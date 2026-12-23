@@ -18,7 +18,7 @@
      @keydown.escape.window="mobileNavOpen = false"
      @keydown.window="$store.sidebar.onKey($event)"
      class="flex h-dvh bg-ground">
-  <a href="#main-content" class="skip-link landing-signin">{% translate "Skip to content" %}</a>
+  <a href="#main-content" class="skip-link">{% translate "Skip to content" %}</a>
   {% include "dashboard/_sidebar.html" %}
   {% include "dashboard/_session_archive_dialog.html" %}
 

@@ -544,7 +544,7 @@ What is particular to it:
   a link inside a sentence.
 - **Landmarks.** Every public page extends `dashboard/landing_base.html`, which holds the nav, the
   `<main id="main-content">` and the footer; pages fill its `landing_head` and `main` blocks. The nav opens
-  with a `.skip-link` to `#main-content`, shown only on focus in the sign-in chip's style (`.landing-signin`),
+  with a `.skip-link` to `#main-content`, shown only on focus, in the sign-in chip's style,
   and sits in the sticky `<header class="landing-header">`.
 - **Search basics.** Every page in the sitemap has one `<title>` and one `<h1>`, a meta description of
   at most 130 characters (search snippets are cut near there), a canonical and `og:url` equal to its

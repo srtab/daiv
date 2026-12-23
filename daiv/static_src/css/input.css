@@ -1543,7 +1543,7 @@ html {
 
   /* A block box, so a wide table scrolls inside itself; its words stay whole to give it a width to scroll. */
   .prose-dark table {
-    @apply my-3 block w-full overflow-x-auto text-left;
+    @apply my-3 block overflow-x-auto text-left;
     overflow-wrap: normal;
   }
 
@@ -4472,8 +4472,7 @@ html {
     color: var(--color-text-faint);
   }
 
-  /* The plug, the text and the buttons share one row; they sit on its last line as the text grows.
-     On a phone the text takes a row of its own above them. */
+  /* The plug, the text and the buttons share one row; they sit on its last line as the text grows. */
   .chat-composer {
     --composer-font: 15px;
     --composer-leading: 1.55;
@@ -4530,8 +4529,7 @@ html {
     font-size: var(--composer-font);
     color: var(--color-text);
     line-height: var(--composer-leading);
-    /* Sizes the box to what's in it, and the empty box to its *placeholder* — two lines
-       where that wraps on a phone, one everywhere it fits, never a dead row. */
+    /* Sizes the box to what's in it, and the empty box to its *placeholder*. */
     field-sizing: content;
     max-height: 14rem;
   }
@@ -4539,8 +4537,10 @@ html {
   /* Without it the box can't measure its own placeholder, so hold the previous two-line
      rest while it shows rather than clipping the wrapped half. */
   @supports not (field-sizing: content) {
-    .chat-composer__textarea:placeholder-shown {
-      min-height: 2lh;
+    @media (width >= 640px) {
+      .chat-composer__textarea:placeholder-shown {
+        min-height: 2lh;
+      }
     }
   }
 
@@ -4581,10 +4581,6 @@ html {
 
     .chat-composer__textarea {
       grid-area: text;
-    }
-
-    .chat-composer__textarea:placeholder-shown {
-      min-height: 0;
     }
 
     .chat-composer__textarea::placeholder {
@@ -4715,7 +4711,6 @@ html {
     color: var(--color-status-found);
   }
 
-  /* On a phone the label keeps to the name. */
   @media (width < 480px) {
     .model-label__effort {
       display: none;
@@ -6524,6 +6519,7 @@ html {
   .landing-link {
     @apply text-[14px] text-text-muted transition-colors duration-200 hover:text-text;
   }
+  .skip-link,
   .landing-signin {
     @apply rounded-lg border border-border bg-surface-2 px-3.5 py-1.5 text-[14px] font-medium
       text-text-muted transition-colors duration-200 hover:bg-surface-3 hover:text-text;

@@ -1613,6 +1613,7 @@ class TestErrorPages:
         page = BeautifulSoup(response.content, "html.parser")
         assert page.select_one('meta[name="robots"]')["content"] == "noindex"
         assert page.select_one("main").find("a", href=reverse("dashboard"))
+        assert {link.url for link in landing.SOCIAL_LINKS} <= {a["href"] for a in page.select("footer a")}
 
     def test_a_database_error_reading_the_user_renders_the_page_signed_out(self, member_client):
         with patch("django.contrib.auth.get_user", side_effect=OperationalError):

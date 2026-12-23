@@ -28,6 +28,7 @@ skills_patterns = [
     path("<slug:name>/usage/", SkillUsageView.as_view(), name="usage"),
 ]
 
+handler403 = "dashboard.views.permission_denied"
 handler404 = "dashboard.views.page_not_found"
 
 urlpatterns = [
