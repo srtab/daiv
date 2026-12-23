@@ -23,9 +23,19 @@ urlpatterns = [
     path("logout/", account_views.logout, name="account_logout"),
     path("login/code/", account_views.request_login_code, name="account_request_login_code"),
     path("login/code/confirm/", account_views.confirm_login_code, name="account_confirm_login_code"),
-    # Required by allauth's reauthentication middleware: any user with a usable
-    # password is redirected here before managing passkeys.
+    # Required by allauth's reauthentication middleware before managing passkeys: it sends a user
+    # with a password to the first, and one with only a verified email to the code routes.
     path("reauthenticate/", account_views.reauthenticate, name="account_reauthenticate"),
+    path(
+        "reauthenticate/code/",
+        account_views.request_reauthentication_code,
+        name="account_request_reauthentication_code",
+    ),
+    path(
+        "reauthenticate/code/confirm/",
+        account_views.confirm_reauthentication_code,
+        name="account_confirm_reauthentication_code",
+    ),
     # MFA / passkeys (WebAuthn). The whole of allauth.mfa.urls is mounted: adding
     # allauth.mfa to INSTALLED_APPS inserts AuthenticateStage into the login
     # pipeline, which reverses mfa_authenticate for any passkey owner signing in by

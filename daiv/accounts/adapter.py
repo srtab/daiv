@@ -46,6 +46,28 @@ class AccountAdapter(DefaultAccountAdapter):
             return redirect("account_login")
         return super().pre_login(request, user, **kwargs)
 
+    def get_reauthentication_methods(self, user):
+        """Offer an emailed code to a user who signed in with one, whom allauth passes over without a verified
+        ``EmailAddress``: an account an admin created has none."""
+        self._record_email_proven_by_code(user)
+        return super().get_reauthentication_methods(user)
+
+    def _record_email_proven_by_code(self, user):
+        from allauth.account.authentication import get_authentication_records
+        from allauth.account.models import EmailAddress
+
+        proven = {
+            (record.get("email") or "").lower()
+            for record in get_authentication_records(self.request, user)
+            if record["method"] == "code"
+        }
+        email = (getattr(user, "email", "") or "").lower()
+        if email and email in proven:
+            has_primary = EmailAddress.objects.filter(user=user, primary=True).exists()
+            EmailAddress.objects.get_or_create(
+                email=email, defaults={"user": user, "verified": True, "primary": not has_primary}
+            )
+
     def send_mail(self, template_prefix, email, context):
         """Write the email in its reader's language: ``context["user"]``'s, else that of the user with the address,
         else the instance default."""

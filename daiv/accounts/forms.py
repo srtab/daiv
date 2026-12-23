@@ -117,6 +117,17 @@ class UserUpdateForm(forms.ModelForm):
 
         return cleaned_data
 
+    def save(self, commit=True):
+        """Forget the replaced address too: a verified ``EmailAddress`` would keep signing its holder in by code."""
+        from allauth.account.models import EmailAddress
+
+        user = super().save(commit)
+        if commit and "email" in self.changed_data:
+            EmailAddress.objects.filter(user=user, email__iexact=self.initial["email"]).exclude(
+                email__iexact=user.email
+            ).delete()
+        return user
+
 
 class PreferencesForm(forms.ModelForm):
     class Meta:

@@ -35,16 +35,7 @@
     </div>
 </form>
 
-{% if reauthentication_alternatives %}
-<div class="mt-6">
-    <p class="mb-3 text-[13px] font-medium text-text">{% translate "Other ways to confirm" %}</p>
-    <div class="flex flex-wrap items-center gap-3">
-        {% for alt in reauthentication_alternatives %}
-        <a href="{{ alt.url }}" class="btn-secondary">{{ alt.description }}</a>
-        {% endfor %}
-    </div>
-</div>
-{% endif %}
+{% include "account/_reauthentication_alternatives.html" %}
 
 {% include "mfa/webauthn/snippets/scripts.html" %}
 {{ js_data|json_script:"js_data" }}

@@ -467,6 +467,8 @@ class TestPasskeyLogin:
         assert reverse("mfa_authenticate") == "/accounts/mfa/authenticate/"
         assert reverse("mfa_reauthenticate") == "/accounts/mfa/reauthenticate/"
         assert reverse("account_reauthenticate") == "/accounts/reauthenticate/"
+        assert reverse("account_request_reauthentication_code") == "/accounts/reauthenticate/code/"
+        assert reverse("account_confirm_reauthentication_code") == "/accounts/reauthenticate/code/confirm/"
 
     def test_passkey_signup_not_mounted(self):
         # Passkey signup stays off: users are created by admins.
@@ -594,6 +596,147 @@ class TestPasskeyManagementPages:
 
         assert '"O browser não conseguiu criar uma chave de acesso. Tente de novo numa ligação segura.";' in html
         assert failed not in html
+
+
+@pytest.mark.django_db
+class TestPasskeyReauthenticationByCode:
+    """A user without a password confirms access with an emailed code before managing passkeys."""
+
+    @pytest.fixture
+    def passwordless_user(self, request):
+        # An address of its own per test: allauth takes 3 code requests per address a minute.
+        email = f"{abs(hash(request.node.name))}@test.com"
+        user = User.objects.create_user(username=email, email=email)
+        user.set_unusable_password()
+        user.save()
+        return user
+
+    @pytest.fixture
+    def client_signed_in_by_code(self, passwordless_user):
+        client = Client()
+        client.post(reverse("account_request_login_code"), {"email": passwordless_user.email})
+        client.post(reverse("account_confirm_login_code"), {"code": self._emailed_code()})
+        assert client.session["_auth_user_id"] == str(passwordless_user.pk)
+        return client
+
+    def _emailed_code(self):
+        return re.search(r"\b[A-Z0-9]{4}-[A-Z0-9]{4}\b", mail.outbox[-1].body).group()
+
+    def _submit(self, client, page, **values):
+        """Post the page's panel as a browser would, with the hidden fields it renders."""
+        form = BeautifulSoup(page.content, "html.parser").select_one("form.panel")
+        data = {field["name"]: field.get("value", "") for field in form.select("input[name]")}
+        return client.post(form["action"], data | values, follow=True)
+
+    def _confirm_with_code(self, client, request_page):
+        assert request_page.request["PATH_INFO"] == reverse("account_request_reauthentication_code")
+        code_page = self._submit(client, request_page)
+        assert code_page.request["PATH_INFO"] == reverse("account_confirm_reauthentication_code")
+        return self._submit(client, code_page, code=self._emailed_code())
+
+    def test_adding_resumes_after_the_code(self, client_signed_in_by_code):
+        request_page = client_signed_in_by_code.get(reverse("mfa_add_webauthn"), follow=True)
+
+        landed = self._confirm_with_code(client_signed_in_by_code, request_page)
+
+        assert landed.status_code == 200
+        assert landed.request["PATH_INFO"] == reverse("mfa_add_webauthn")
+        assert 'id="mfa_webauthn_add"' in landed.content.decode()
+
+    def test_a_suspended_removal_resumes_after_the_code(self, client_signed_in_by_code, passwordless_user):
+        passkey = _create_passkey(passwordless_user)
+        request_page = client_signed_in_by_code.post(reverse("mfa_remove_webauthn", args=[passkey.pk]), follow=True)
+        assert Authenticator.objects.filter(pk=passkey.pk).exists()
+
+        landed = self._confirm_with_code(client_signed_in_by_code, request_page)
+
+        assert landed.request["PATH_INFO"] == reverse("mfa_list_webauthn")
+        assert not Authenticator.objects.filter(pk=passkey.pk).exists()
+
+    def test_a_wrong_code_does_not_confirm(self, client_signed_in_by_code):
+        request_page = client_signed_in_by_code.get(reverse("mfa_add_webauthn"), follow=True)
+        code_page = self._submit(client_signed_in_by_code, request_page)
+
+        refused = self._submit(client_signed_in_by_code, code_page, code="AAAA-AAAA")
+
+        page = BeautifulSoup(refused.content, "html.parser")
+        assert refused.request["PATH_INFO"] == reverse("account_confirm_reauthentication_code")
+        assert page.select_one(".field-error").get_text(strip=True) == "Incorrect code."
+
+    def test_a_user_with_two_addresses_picks_where_the_code_goes(self, client_signed_in_by_code, passwordless_user):
+        from allauth.account.models import EmailAddress
+
+        second = f"second-{passwordless_user.email}"
+        EmailAddress.objects.create(user=passwordless_user, email=second, verified=True)
+        request_page = client_signed_in_by_code.get(reverse("mfa_add_webauthn"), follow=True)
+        options = BeautifulSoup(request_page.content, "html.parser").select("select[name=recipient] option")
+
+        self._submit(client_signed_in_by_code, request_page, recipient=second)
+
+        assert {option["value"] for option in options} == {passwordless_user.email, second}
+        assert mail.outbox[-1].to == [second]
+
+    def test_the_code_field_lets_phones_type_letters(self, client_signed_in_by_code):
+        request_page = client_signed_in_by_code.get(reverse("mfa_add_webauthn"), follow=True)
+        code_page = self._submit(client_signed_in_by_code, request_page)
+
+        field = BeautifulSoup(code_page.content, "html.parser").select_one("input[name=code]")
+
+        assert (field["inputmode"], field["autocapitalize"]) == ("text", "characters")
+
+    def test_the_email_says_what_the_code_confirms(self, client_signed_in_by_code):
+        sign_in = mail.outbox[-1]
+        request_page = client_signed_in_by_code.get(reverse("mfa_add_webauthn"), follow=True)
+        self._submit(client_signed_in_by_code, request_page)
+        confirm = mail.outbox[-1]
+
+        for body in (confirm.body, confirm.alternatives[0][0]):
+            assert "to confirm it's you" in body.replace("&#x27;", "'")
+            assert "safely ignore" not in body
+        for body in (sign_in.body, sign_in.alternatives[0][0]):
+            assert "to complete sign-in" in body
+            assert "safely ignore" in body
+
+    def test_the_proven_address_joins_a_primary_one(self, client_signed_in_by_code, passwordless_user):
+        from allauth.account.models import EmailAddress
+
+        platform = f"platform-{passwordless_user.email}"
+        EmailAddress.objects.create(user=passwordless_user, email=platform, verified=True, primary=True)
+
+        client_signed_in_by_code.get(reverse("mfa_add_webauthn"))
+
+        rows = EmailAddress.objects.filter(user=passwordless_user, verified=True).values_list("email", "primary")
+        assert set(rows) == {(platform, True), (passwordless_user.email, False)}
+
+    def test_only_an_address_a_code_proved_is_trusted(self, passwordless_user):
+        from allauth.account.models import EmailAddress
+
+        client = Client()
+        client.force_login(passwordless_user)
+
+        assert client.get(reverse("mfa_add_webauthn")).status_code == 403
+        assert not EmailAddress.objects.exists()
+
+    def test_an_address_an_admin_replaced_is_no_longer_trusted(
+        self, admin_client, client_signed_in_by_code, passwordless_user
+    ):
+        from allauth.account.models import EmailAddress
+
+        old = passwordless_user.email
+        client_signed_in_by_code.get(reverse("mfa_add_webauthn"))
+        assert EmailAddress.objects.filter(email=old, verified=True).exists()
+
+        admin_client.post(
+            reverse("user_update", args=[passwordless_user.pk]),
+            {"name": "", "email": f"new-{old}", "role": Role.MEMBER, "is_active": "true"},
+        )
+
+        passwordless_user.refresh_from_db()
+        assert passwordless_user.email == f"new-{old}"
+        assert client_signed_in_by_code.get(reverse("mfa_add_webauthn")).status_code == 403
+        sent = len(mail.outbox)
+        Client().post(reverse("account_request_login_code"), {"email": old})
+        assert len(mail.outbox) == sent
 
 
 @pytest.mark.django_db

@@ -81,6 +81,8 @@ To turn on Git platform sign-in, [create the OAuth app](#create-the-oauth-app), 
 
 A passkey is Touch ID, Face ID, Windows Hello or a security key. After a user signs in, they add one in the sidebar, under **Settings** → **Passkeys**. On the login page they then select **Sign in with a passkey**. Email sign-in stays available, so a lost passkey does not lock the user out.
 
+Before a user adds, renames or removes a passkey, DAIV asks them to confirm who they are with an emailed code, with their password if they have one, or with a passkey they already have. A confirmation lasts 5 minutes.
+
 ### Create the OAuth app
 
 Create an OAuth app on your Git platform to get the client ID and client secret that DAIV needs for OAuth login. You need an account that can create the app on that platform, and the URL DAIV is served from (`DAIV_EXTERNAL_URL`), for example `https://daiv.example.com`.
@@ -157,6 +159,8 @@ DAIV emails the user a welcome message with a sign-in link. The new account has 
 1. Under **Admin** → **Users**, select the user.
 2. Change **Name**, **Email**, **Role** or **Active**. Change **Role** to promote a member to admin or demote an admin to member.
 3. Select **Save changes**.
+
+After you change **Email**, DAIV no longer accepts the old address for sign-in by email code.
 
 DAIV keeps at least one active admin. You cannot deactivate your own account, and you cannot demote or delete the last active admin: promote another user first.
 
