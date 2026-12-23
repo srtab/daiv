@@ -79,7 +79,7 @@ sets up once, and for admins the instance's own.
     {% translate "MCP servers" as label %}
     {% translate "Extra tools the agent can call" as description %}
     {% url 'mcp_connectors:list' as href %}
-    {% include "dashboard/_described_nav_item.html" with section="mcp_servers" icon="puzzle-piece" %}
+    {% include "dashboard/_described_nav_item.html" with section="mcp_servers" icon="plug" %}
 
     {% translate "Plugins" as label %}
     {% translate "Skills and agents from Claude Code plugins" as description %}
@@ -89,7 +89,7 @@ sets up once, and for admins the instance's own.
     {% translate "Memory" as label %}
     {% translate "What the agent has learned about each repository" as description %}
     {% url 'memory:list' as href %}
-    {% include "dashboard/_described_nav_item.html" with section="memory" icon="cpu-chip" %}
+    {% include "dashboard/_described_nav_item.html" with section="memory" icon="light-bulb" %}
   </div>
 
   {% if user.is_admin %}
@@ -124,7 +124,7 @@ sets up once, and for admins the instance's own.
     <a href="{% url 'skills:list' %}"
        title="{% translate 'Skills' %}"
        class="sidebar__nav-item {% nav_active 'skills' %}">
-      {% icon "beaker" "h-4 w-4 shrink-0" %}
+      {% icon "puzzle-piece" "h-4 w-4 shrink-0" %}
       <span class="sidebar__collapsible">{% translate "Skills" %}</span>
     </a>
   </div>

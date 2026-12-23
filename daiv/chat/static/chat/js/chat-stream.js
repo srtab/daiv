@@ -98,7 +98,7 @@
   const PATH_TOOLS = new Set(["write_file", "edit_file"]);
 
   // Where this is missing, `autosize()` polyfills growth and the `:placeholder-shown`
-  // floor in input.css covers the empty box, whose wrapped placeholder JS can't measure.
+  // floor in input.css covers the empty box, whose placeholder JS can't measure where it wraps.
   const NATIVE_FIELD_SIZING = CSS.supports("field-sizing", "content");
 
   const scrollBehavior = () => (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
@@ -1161,9 +1161,8 @@
       const diff = stats && (stats.added || stats.removed) ? stats : null;
       if (!todos.length && !files.length && !diff) return null;
 
-      const status = (t) => (t.status || "").toLowerCase();
-      const running = todos.findIndex((t) => status(t) === "in_progress");
-      const at = running >= 0 ? running : todos.findIndex((t) => status(t) !== "completed");
+      const running = todos.findIndex((t) => this.todoStatus(t) === "in_progress");
+      const at = running >= 0 ? running : todos.findIndex((t) => this.todoStatus(t) !== "completed");
       const current = todos[at];
       let text = LABELS.filesChanged;
       if (current) text = stopped ? fill(LABELS.stoppedAt, { step: current.content }) : current.content;
@@ -1546,11 +1545,9 @@
       return file.fromPath ? `${shown}: ${file.fromPath} → ${file.path}` : `${shown}: ${file.path}`;
     },
 
-    todoIcon(status) {
-      const s = (status || "pending").toLowerCase();
-      if (s === "completed") return "✓";
-      if (s === "in_progress") return "▸";
-      return "·";
+    todoStatus(todo) {
+      const status = (todo.status || "pending").toLowerCase();
+      return ["completed", "in_progress"].includes(status) ? status : "pending";
     },
 
     // ---------- User actions ------------------------------------------
