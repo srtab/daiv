@@ -25,6 +25,7 @@ from django.urls import reverse
 
 import httpx
 import pytest
+from allauth.mfa.models import Authenticator
 from bs4 import BeautifulSoup
 from deepagents.backends.composite import CompositeBackend
 from deepagents.backends.protocol import BackendProtocol
@@ -774,6 +775,17 @@ def emailed_code():
 def sign_in_by_code(client, email):
     client.post(reverse("account_request_login_code"), {"email": email})
     return client.post(reverse("account_confirm_login_code"), {"code": emailed_code()})
+
+
+def create_passkey(user, name="My key"):
+    return Authenticator.objects.create(
+        user=user, type=Authenticator.Type.WEBAUTHN, data={"name": name, "credential": {}}
+    )
+
+
+def sign_in_by_passkey(client, passkey):
+    with patch("allauth.mfa.webauthn.forms.LoginWebAuthnForm.clean_credential", return_value=passkey):
+        return client.post(reverse("mfa_login_webauthn"), {"credential": '{"id": "passkey"}'})
 
 
 def choose_language(user, code):

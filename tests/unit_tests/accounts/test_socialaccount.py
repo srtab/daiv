@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
+from django.contrib.messages import get_messages
 from django.http import HttpResponse
 from django.urls import include, path
 
@@ -26,7 +27,6 @@ from codebase.base import GitPlatform
 urlpatterns = [
     path("accounts/", include("accounts.urls.allauth")),
     path("dashboard/", lambda request: HttpResponse("dashboard"), name="dashboard"),
-    path("inactive/", lambda request: HttpResponse("inactive", status=403), name="account_inactive"),
 ]
 
 
@@ -47,7 +47,6 @@ def gitlab_oauth(settings):
                             "account/signup_closed.html": "signup closed",
                             "socialaccount/signup.html": "signup form {{ form.errors }}",
                             "socialaccount/authentication_error.html": "authentication failed",
-                            "account/account_inactive.html": "inactive",
                         },
                     )
                 ],
@@ -69,6 +68,7 @@ def gitlab_oauth(settings):
         "name": "GitLab Member",
         "email": "existing@example.com",
         "confirmed_at": "2026-11-06T12:00:00Z",
+        "other_emails": [],
     }
 
     def backchannel(session, method, url, **kwargs):
@@ -82,7 +82,7 @@ def gitlab_oauth(settings):
         elif url == "https://api.github.com/user":
             payload = {**profile, "login": profile["username"]}
         elif url == "https://api.github.com/user/emails":
-            payload = [{"email": profile["email"], "primary": True, "verified": True}]
+            payload = [{"email": profile["email"], "primary": True, "verified": True}, *profile["other_emails"]]
         elif url.endswith("/api/v4/user"):
             payload = profile
         else:
@@ -172,12 +172,29 @@ def test_existing_gitlab_uid_keeps_its_account_after_email_changes(client, gitla
 
 
 @pytest.mark.django_db
-def test_inactive_precreated_user_cannot_sign_in(client, gitlab_oauth, precreated_user):
+@pytest.mark.parametrize("linked", [False, True])
+@pytest.mark.parametrize("signup_open", [False, True])
+def test_a_deactivated_user_is_refused_and_not_linked(
+    client, gitlab_oauth, precreated_user, linked, signup_open, caplog
+):
+    gitlab_oauth[1].auth_signup_open = signup_open
+    if linked:
+        SocialAccount.objects.create(user=precreated_user, provider="gitlab", uid="42")
     precreated_user.is_active = False
     precreated_user.save(update_fields=["is_active"])
-    oauth_callback(client)
+
+    with caplog.at_level(logging.WARNING, logger="accounts.adapter"):
+        response = oauth_callback(client)
+
+    assert response.status_code == 302
+    assert response["Location"] == "/accounts/login/"
+    assert [str(message) for message in get_messages(response.wsgi_request)] == [
+        "Your account is deactivated. Ask an admin to activate it."
+    ]
     assert "_auth_user_id" not in client.session
     assert User.objects.count() == 2
+    assert SocialAccount.objects.count() == int(linked)
+    assert f"Refused sign-in for deactivated user pk={precreated_user.pk}" in caplog.messages
 
 
 @pytest.mark.django_db
@@ -295,3 +312,20 @@ def test_an_address_that_is_not_the_accounts_never_links_it(client, gitlab_oauth
 
     assert "_auth_user_id" not in client.session
     assert not SocialAccount.objects.filter(provider="gitlab", uid="42").exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("verified", [True, False])
+def test_a_github_signup_keeps_only_the_accounts_address(client, gitlab_oauth, precreated_user, verified):
+    profile, config = gitlab_oauth
+    config.auth_signup_open = True
+    profile["email"] = "octocat@example.com"
+    profile["other_emails"] = [{"email": "second@example.com", "primary": False, "verified": verified}]
+
+    with patch("accounts.adapter.codebase_settings.CLIENT", GitPlatform.GITHUB):
+        oauth_callback(client, "github")
+
+    user = User.objects.get(pk=client.session["_auth_user_id"])
+    assert user.email == "octocat@example.com"
+    rows = EmailAddress.objects.filter(user=user).values_list("email", "verified", "primary")
+    assert list(rows) == [("octocat@example.com", True, True)]

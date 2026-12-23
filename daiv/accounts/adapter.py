@@ -6,9 +6,9 @@ from django.shortcuts import redirect
 from django.utils import translation
 from django.utils.translation import gettext as _
 
-from allauth.account.adapter import DefaultAccountAdapter
+from allauth.account.adapter import DefaultAccountAdapter, get_adapter
 from allauth.account.models import EmailAddress
-from allauth.core.exceptions import SignupClosedException
+from allauth.core.exceptions import ImmediateHttpResponse, SignupClosedException
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from allauth.socialaccount.models import SocialApp
 
@@ -48,9 +48,15 @@ class AccountAdapter(DefaultAccountAdapter):
             return redirect("account_login")
         return super().pre_login(request, user, **kwargs)
 
+    def respond_user_inactive(self, request, user):
+        """Return to the sign-in page: DAIV has none of allauth's page for a deactivated user."""
+        logger.warning("Refused sign-in for deactivated user pk=%s", user.pk)
+        messages.error(request, _("Your account is deactivated. Ask an admin to activate it."))
+        return redirect("account_login")
+
     def get_reauthentication_methods(self, user):
-        """Offer an emailed code to everyone signed in: allauth sends one only to a verified ``EmailAddress``, which
-        an account an admin created has none of."""
+        """Offer everyone signed in a code emailed to their account's address, and to no other: allauth sends one to
+        each verified ``EmailAddress``, and an account an admin created has none."""
         if user.is_authenticated:
             self._ensure_verified_email(user)
         return super().get_reauthentication_methods(user)
@@ -65,28 +71,31 @@ class AccountAdapter(DefaultAccountAdapter):
     def _ensure_verified_email(self, user):
         """Trust ``user.email`` as sign-in by code already does, unless the git platform reported it unconfirmed. An
         account that had the address before loses it."""
+        user.forget_other_addresses()
         email = user.email.lower()
         if EmailAddress.objects.filter(user=user, email=email).exists():
             return
         with transaction.atomic():
             EmailAddress.objects.filter(email=email, verified=True).delete()
-            EmailAddress.objects.get_or_create(
-                user=user,
-                email=email,
-                defaults={"verified": True, "primary": EmailAddress.objects.get_primary(user) is None},
-            )
+            EmailAddress.objects.get_or_create(user=user, email=email, defaults={"verified": True, "primary": True})
 
     def send_mail(self, template_prefix, email, context):
         """Write the email in its reader's language: ``context["user"]``'s, else that of the user confirming access
-        or signing in, else the instance default."""
+        or signing in, else the instance default. A sign-in code the mail server refuses is only logged: an error
+        would tell which addresses have an account."""
         from accounts.models import User
 
         reader = context.get("user") or (
             context["request"].user if context.get("reauthentication") else User.objects.by_email(email)
         )
         language = reader.reader_language if reader is not None else site_settings.reader_language()
-        with translation.override(language):
-            super().send_mail(template_prefix, email, context)
+        try:
+            with translation.override(language):
+                super().send_mail(template_prefix, email, context)
+        except OSError:
+            if template_prefix != "account/email/login_code" or context["reauthentication"]:
+                raise
+            logger.exception("Failed to email a sign-in code to user pk=%s", reader and reader.pk)
 
     def send_notification_mail(self, template_prefix, user, context=None, email=None):
         """
@@ -104,6 +113,11 @@ class AccountAdapter(DefaultAccountAdapter):
 
 
 class SocialAccountAdapter(DefaultSocialAccountAdapter):
+    def pre_social_login(self, request, sociallogin):
+        """Refuse a deactivated user before allauth links the platform account to them."""
+        if not sociallogin.user.is_active:
+            raise ImmediateHttpResponse(get_adapter().respond_user_inactive(request, sociallogin.user))
+
     def authenticate_by_email(self, sociallogin):
         """Match only the address on a user's account. allauth prefers any verified ``EmailAddress``, which may be one
         an admin has since given to someone else."""
@@ -132,6 +146,7 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         if not self.is_open_for_signup(request, sociallogin):
             raise SignupClosedException()
         user = super().save_user(request, sociallogin, form)
+        user.forget_other_addresses()
         if not User.objects.filter(role=Role.ADMIN).exists():
             user.role = Role.ADMIN
             try:
