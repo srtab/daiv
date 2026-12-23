@@ -12,6 +12,7 @@ from automation.agent.provider_clients import OPENROUTER_BASE_URL
 from automation.agent.provider_health import ProviderHealthCallback
 from core.constants import ModelName
 from core.models import Provider, ProviderType, ThinkingLevelChoices
+from core.site_settings import site_settings
 
 if TYPE_CHECKING:
     import httpx
@@ -121,6 +122,116 @@ class TestGetModelKwargs:
         self._enable_seed("openai", "sk-o")
         kw = get_model_kwargs(resolved=parse_model_spec("openai:gpt-5.4"))
         assert kw["use_responses_api"] is True
+
+    def _compatible_model(self, model_name: str = "qwen4-35b", *, thinking_level=None, timeout=None, **row_fields):
+        Provider.objects.create(
+            slug="vllm",
+            display_name="vLLM",
+            provider_type=ProviderType.OPENAI,
+            api_key="sk-v",
+            base_url="http://localhost:8000/v1",
+            **row_fields,
+        )
+        return get_model(model=f"vllm:{model_name}", thinking_level=thinking_level, timeout=timeout)
+
+    def _compatible_payload(self, *args, **kwargs) -> dict:
+        return self._compatible_model(*args, **kwargs)._get_request_payload("hi")
+
+    def test_unknown_openai_model_with_thinking_uses_the_servers_temperature(self):
+        payload = self._compatible_payload(thinking_level=ThinkingLevelChoices.XHIGH)
+        assert "temperature" not in payload
+        assert "reasoning_effort" not in payload
+        assert "max_completion_tokens" not in payload
+
+    def test_unknown_openai_model_without_thinking_keeps_temperature_zero(self):
+        payload = self._compatible_payload(send_reasoning_effort=True)
+        assert payload["temperature"] == 0
+        assert "reasoning_effort" not in payload
+
+    @pytest.mark.parametrize(
+        ("thinking_level", "expected_effort"),
+        [
+            (ThinkingLevelChoices.MINIMAL, "low"),
+            (ThinkingLevelChoices.MEDIUM, "medium"),
+            (ThinkingLevelChoices.XHIGH, "xhigh"),
+        ],
+    )
+    def test_send_reasoning_effort_reaches_unknown_openai_models(self, thinking_level, expected_effort):
+        payload = self._compatible_payload(thinking_level=thinking_level, send_reasoning_effort=True)
+        assert payload["reasoning_effort"] == expected_effort
+        assert "temperature" not in payload
+
+    @pytest.mark.parametrize("send_reasoning_effort", [False, True])
+    def test_known_openai_model_ignores_send_reasoning_effort(self, send_reasoning_effort):
+        payload = self._compatible_payload(
+            "gpt-5.4", thinking_level=ThinkingLevelChoices.HIGH, send_reasoning_effort=send_reasoning_effort
+        )
+        assert payload["temperature"] == 1
+        assert payload["reasoning_effort"] == "high"
+
+    @pytest.mark.parametrize("thinking_level", [None, ThinkingLevelChoices.HIGH])
+    @pytest.mark.parametrize("model_name", ["qwen4-35b", "gpt-5.4"])
+    def test_max_output_tokens_caps_every_reply(self, model_name, thinking_level):
+        payload = self._compatible_payload(model_name, thinking_level=thinking_level, max_output_tokens=64_000)
+        assert payload["max_completion_tokens"] == 64_000
+        assert "max_tokens" not in payload
+
+    @pytest.mark.parametrize(("cap", "expected"), [(64_000, 32_768), (8_000, 8_000)])
+    def test_max_output_tokens_is_lowered_to_the_models_own_limit(self, cap, expected):
+        payload = self._compatible_payload("gpt-4.1", max_output_tokens=cap)
+        assert payload["max_completion_tokens"] == expected
+
+    def test_request_settings_reach_the_responses_api(self):
+        payload = self._compatible_payload(
+            thinking_level=ThinkingLevelChoices.HIGH,
+            use_responses_api=True,
+            send_reasoning_effort=True,
+            max_output_tokens=64_000,
+        )
+        assert payload["max_output_tokens"] == 64_000
+        assert payload["reasoning"] == {"effort": "high"}
+
+    def test_response_timeout_sets_the_request_and_the_stream_limit(self):
+        model = self._compatible_model(response_timeout_seconds=300)
+        assert (model.request_timeout.read, model.request_timeout.connect) == (300.0, 10.0)
+        assert model.stream_chunk_timeout == 300.0
+
+    def test_empty_response_timeout_keeps_both_defaults(self):
+        self._enable_seed("openai", "sk-o")
+        kw = get_model_kwargs(resolved=parse_model_spec("openai:gpt-5.4"))
+        assert (kw["timeout"].read, kw["timeout"].connect) == (120.0, 10.0)
+        assert "stream_chunk_timeout" not in kw
+
+    @pytest.mark.parametrize(
+        ("caller_timeout", "expected_read", "expected_chunk"), [(60, 60.0, 120.0), (None, 300.0, 300.0)]
+    )
+    def test_caller_timeout_wins_over_the_response_timeout(self, caller_timeout, expected_read, expected_chunk):
+        model = self._compatible_model(response_timeout_seconds=300, timeout=caller_timeout)
+        assert model.request_timeout.read == expected_read
+        assert model.stream_chunk_timeout == expected_chunk
+
+    @pytest.mark.parametrize("thinking_level", [None, ThinkingLevelChoices.HIGH])
+    @pytest.mark.parametrize(
+        ("provider_type", "model_name"),
+        [
+            (ProviderType.ANTHROPIC, "claude-sonnet-4-6"),
+            (ProviderType.OPENROUTER, "z-ai/glm-5"),
+            (ProviderType.GOOGLE_GENAI, "gemini-2.5-pro"),
+        ],
+    )
+    def test_other_provider_types_ignore_the_openai_request_settings(self, provider_type, model_name, thinking_level):
+        row = Provider.objects.create(slug="other", display_name="O", provider_type=provider_type, api_key="k")
+        before = get_model_kwargs(resolved=parse_model_spec(f"other:{model_name}"), thinking_level=thinking_level)
+        row.send_reasoning_effort = True
+        row.max_output_tokens = 1_234
+        row.response_timeout_seconds = 300
+        row.save()
+        Provider.invalidate_cache()
+        resolved = parse_model_spec(f"other:{model_name}")
+        assert resolved.row.max_output_tokens == 1_234
+        assert resolved.row.response_timeout_seconds == 300
+        after = get_model_kwargs(resolved=resolved, thinking_level=thinking_level)
+        assert after == before
 
     def test_verify_ssl_disabled_injects_insecure_http_clients(self):
         import httpx
@@ -464,6 +575,17 @@ class TestGetModelKwargs:
             assert (kw["timeout"].read, kw["timeout"].connect) == (120.0, 10.0)
         else:
             assert kw["timeout"] == 120.0
+
+    @pytest.mark.parametrize(("site_timeout", "expected_chunk"), [(600, 600.0), (60, 120.0)])
+    @pytest.mark.parametrize("provider_type", [ProviderType.OPENAI, ProviderType.OPENROUTER])
+    def test_a_longer_site_timeout_raises_the_stream_limit(
+        self, monkeypatch, provider_type, site_timeout, expected_chunk
+    ):
+        monkeypatch.setattr(site_settings, "model_request_timeout_seconds", site_timeout)
+        Provider.objects.create(slug="other", display_name="O", provider_type=provider_type, api_key="k")
+        model = get_model(model="other:some-model")
+        assert model.request_timeout.read == float(site_timeout)
+        assert model.stream_chunk_timeout == expected_chunk
 
     def test_caller_timeout_and_retries_take_precedence(self):
         self._enable_seed("openai", "sk-o")
