@@ -120,7 +120,7 @@ class TestGetContent:
         response = client.get(url)
         assert b"Configuration" in response.content
         assert b"Agent" in response.content
-        assert b"Save configuration" in response.content
+        assert b"Save changes" in response.content
 
     def test_renders_agent_placeholders(self, client, admin_user, url):
         client.force_login(admin_user)
@@ -169,10 +169,13 @@ class TestSectionPicker:
         # Both lists render every group: a sheet holding a subset would strand the missing
         # sections at widths where the sidebar is hidden.
         client.force_login(admin_user)
-        content = client.get(url).content.decode()
-        for group in SiteConfiguration.get_field_groups():
-            target = reverse("site_configuration", kwargs={"group_key": group.key})
-            assert content.count(f'href="{target}"') == 2, f"{group.key} is missing from a section list"
+        page = BeautifulSoup(client.get(url).content, "html.parser")
+        targets = [
+            reverse("site_configuration", kwargs={"group_key": group.key})
+            for group in SiteConfiguration.get_field_groups()
+        ]
+        for section_list in ("aside[aria-label='Configuration sections']", ".popover\\:hidden .picker-popover"):
+            assert [link["href"] for link in page.select(f"{section_list} a")] == targets, section_list
 
     def test_the_two_lists_switch_on_the_surface_breakpoint(self, client, admin_user, url):
         # Not `lg`: that is 64rem, and it crosses `--breakpoint-popover`'s fixed 1100px once
@@ -735,6 +738,24 @@ class TestAuthCredentialValidation:
         assert "auth_client_secret" in form.errors
 
 
+class TestUnsavedChanges:
+    def _page(self, response) -> BeautifulSoup:
+        return BeautifulSoup(response.content, "html.parser").find(attrs={"x-data": re.compile("^configPage")})
+
+    def test_a_loaded_section_has_none(self, admin_client, group_url):
+        assert self._page(admin_client.get(group_url("jobs")))["x-data"] == "configPage({ dirty: false })"
+
+    def test_a_rejected_save_still_has_them(self, admin_client, group_url):
+        response = admin_client.post(group_url("sandbox"), {"sandbox_browser_cpus": "0.1"})
+
+        page = self._page(response)
+        assert page["x-data"] == "configPage({ dirty: true })"
+        assert page.select_one(".save-bar a")["href"] == group_url("sandbox")
+
+    def test_the_section_loads_the_script_that_guards_them(self, admin_client, group_url):
+        assert "configuration/js/config-page.js" in admin_client.get(group_url("jobs")).content.decode()
+
+
 class TestReplaceStoredSecret:
     @pytest.fixture
     def stored_credentials(self, db):
@@ -759,7 +780,7 @@ class TestReplaceStoredSecret:
 
         form = soup.find("input", attrs={"name": "auth_client_secret"}).find_parent("form")
         default_button = next(b for b in form.find_all("button") if b.get("type", "submit") == "submit")
-        assert default_button.get_text(strip=True) == "Save configuration"
+        assert default_button.get_text(strip=True) == "Save changes"
 
     def test_replaces_client_id_and_secret_together(self, client, admin_user, group_url, stored_credentials):
         client.force_login(admin_user)
