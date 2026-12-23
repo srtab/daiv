@@ -188,6 +188,10 @@ class TestReview:
             assert response.redirect_chain[-1][0].startswith(INSTALL)
             assert "This review expired" in response.content.decode()
 
+    def test_an_id_from_the_address_stays_one_value_of_the_redirect(self, member_client):
+        response = member_client.get(reverse("plugins:review", args=["a&fetch=b"]))
+        assert response["Location"] == f"{INSTALL}?fetch=a%26fetch%3Db"
+
 
 class TestInstall:
     def test_opens_the_plugins_page_with_a_toast(self, member_client, git_server):

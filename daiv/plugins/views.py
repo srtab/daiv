@@ -56,7 +56,7 @@ class FetchResponses:
     @staticmethod
     def refused_url(fetch: Fetch) -> str:
         """The source form, filled in with the fetch's source and refusal."""
-        return f"{reverse('plugins:install')}?fetch={fetch.id}"
+        return reverse("plugins:install", query={"fetch": fetch.id})
 
 
 class PluginListView(PersonMixin, TemplateView):
