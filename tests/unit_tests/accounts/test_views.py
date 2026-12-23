@@ -1,8 +1,10 @@
 import logging
 import re
 from datetime import UTC, datetime, timedelta
+from smtplib import SMTPSenderRefused
 from unittest.mock import patch
 
+from django.conf import settings as django_settings
 from django.contrib.messages import get_messages
 from django.core import mail
 from django.db import DatabaseError, IntegrityError
@@ -917,6 +919,35 @@ class TestPasskeyReauthenticationByCode:
         assert [record.levelno for record in caplog.records if record.name == "accounts.views"] == [logging.ERROR]
         sign_in_by_code(client, passwordless_user.email)
         assert client.session["_auth_user_id"] == str(passwordless_user.pk)
+
+    @pytest.mark.parametrize(("url", "field"), [("account_login", "login"), ("account_request_login_code", "email")])
+    def test_a_refused_sign_in_code_does_not_tell_which_addresses_have_an_account(
+        self, passwordless_user, url, field, caplog
+    ):
+        def answer(address):
+            client = Client()
+            response = client.post(reverse(url), {field: address, "next": "/dashboard/sessions/"}, follow=True)
+            shown = [str(message).replace(address, "") for message in response.context["messages"]]
+            refused = client.post(reverse("account_confirm_login_code"), {"code": "WRONG"})
+            return response.redirect_chain, shown, refused.status_code
+
+        with (
+            patch(
+                "django.core.mail.backends.locmem.EmailBackend.send_messages",
+                side_effect=SMTPSenderRefused(530, b"Authentication required", "noreply@daiv.dev"),
+            ),
+            caplog.at_level(logging.ERROR, logger="accounts.views"),
+        ):
+            known, unknown = answer(passwordless_user.email), answer("nobody@test.com")
+
+        assert known == unknown
+        assert known[0] == [(f"{reverse('account_confirm_login_code')}?next=%2Fdashboard%2Fsessions%2F", 302)]
+        assert [record.getMessage() for record in caplog.records if record.name == "accounts.views"] == [
+            f"Failed to email a sign-in code to user pk={passwordless_user.pk}"
+        ]
+
+    def test_a_mail_server_that_never_answers_holds_the_sign_in_page_for_seconds_only(self):
+        assert 0 < django_settings.EMAIL_TIMEOUT <= 30
 
     def test_a_user_deactivated_after_the_code_was_sent_is_refused(self, passwordless_user):
         client = Client()

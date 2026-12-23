@@ -486,19 +486,23 @@ class AddPasskeyView(AddWebAuthnView):
 
 
 class SignInCodeMixin:
-    """Returns to the sign-in page, saying so, when the code can't be emailed."""
+    """Returns to the sign-in page, saying so, when the mail server can't be reached. A code it refuses is only logged:
+    the answer is the one an address without an account gets, or it would tell which addresses have one."""
 
     def form_valid(self, form):
         try:
-            if form.user is None:
-                # Fails as sending would, or only an address with an account would show the error.
-                with mailers.default:
-                    pass
+            with mailers.default:
+                pass
+        except OSError:
+            logger.exception("Failed to reach the mail server to send a sign-in code")
+            messages.error(self.request, CODE_NOT_SENT)
+            return redirect(self.passthrough_next_url(reverse("account_login")))
+        try:
             return super().form_valid(form)
         except OSError:
             logger.exception("Failed to email a sign-in code to user pk=%s", form.user and form.user.pk)
-            messages.error(self.request, CODE_NOT_SENT)
-            return redirect(self.passthrough_next_url(reverse("account_login")))
+            form.user = form._user = None
+            return super().form_valid(form)
 
 
 class LoginView(SignInCodeMixin, account_views.LoginView):

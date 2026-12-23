@@ -65,7 +65,7 @@ DAIV emails a one-time code that signs a user in without a password. Admin-creat
 2. Read the code in the email DAIV sends. The code expires after 5 minutes and accepts 3 attempts.
 3. Enter the code and select **Verify & sign in**.
 
-Without an SMTP server, set `EMAIL_BACKEND` to `django.core.mail.backends.console.EmailBackend` and read the code from the app's log with `docker compose logs app`. [Environment variables](../reference/env-variables.md#authentication) lists the email settings. When DAIV can't send email, the sign-in page says so for any address, and the app's log holds the error.
+Without an SMTP server, set `EMAIL_BACKEND` to `django.core.mail.backends.console.EmailBackend` and read the code from the app's log with `docker compose logs app`. [Environment variables](../reference/env-variables.md#authentication) lists the email settings. When DAIV can't reach the mail server, the sign-in page says so for any address. When the server refuses the email, for example because it needs a username and password, the page asks for the code as usual, so that nobody can tell which addresses have an account. The app's log holds the error in both cases.
 
 ### Sign in with GitHub or GitLab
 
