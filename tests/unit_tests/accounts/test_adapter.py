@@ -9,6 +9,7 @@ from django.urls import reverse
 
 import pytest
 from allauth.account.adapter import get_adapter
+from allauth.account.models import EmailAddress
 from allauth.core import context as allauth_context
 from bs4 import BeautifulSoup
 from pydantic import SecretStr
@@ -381,6 +382,14 @@ class TestAccountAdapterLanguage:
         assert message.subject.endswith(self.PT["Your DAIV sign-in code"])
         assert self.PT["Your sign-in code for DAIV is:"] in message.body
         assert '<html lang="pt">' in message.alternatives[0][0]
+
+    def test_a_code_for_a_second_address_is_in_its_owners_language(self, user_in_db):
+        choose_language(user_in_db, "pt")
+        EmailAddress.objects.create(user=user_in_db, email="second@test.com", verified=True)
+
+        message = self._login_code("second@test.com")
+
+        assert self.PT["Your sign-in code for DAIV is:"] in message.body
 
     def test_a_code_for_an_address_no_account_has_is_in_the_instance_default(self, db, portuguese_default):
         message = self._login_code("nobody@test.com")

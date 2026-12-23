@@ -2,6 +2,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 from django import forms
+from django.db import transaction
 from django.db.models import Value
 from django.db.models.functions import Lower
 from django.utils import timezone
@@ -71,7 +72,13 @@ class ServiceAccountNameForm(forms.Form):
         return None
 
 
-class UserCreateForm(forms.ModelForm):
+class UserEmailForm(forms.ModelForm):
+    def clean_email(self):
+        """Lowercased: allauth looks up only the lowercase address when someone signs in by code."""
+        return self.cleaned_data["email"].lower()
+
+
+class UserCreateForm(UserEmailForm):
     class Meta:
         model = User
         fields = ["name", "email", "role"]
@@ -85,7 +92,7 @@ class UserCreateForm(forms.ModelForm):
         return user
 
 
-class UserUpdateForm(forms.ModelForm):
+class UserUpdateForm(UserEmailForm):
     class Meta:
         model = User
         fields = ["name", "email", "role", "is_active"]
@@ -117,6 +124,7 @@ class UserUpdateForm(forms.ModelForm):
 
         return cleaned_data
 
+    @transaction.atomic
     def save(self, commit=True):
         """Forget the replaced address too: a verified ``EmailAddress`` would keep signing its holder in by code."""
         from allauth.account.models import EmailAddress

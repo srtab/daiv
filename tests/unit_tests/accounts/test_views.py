@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from django.contrib.messages import get_messages
 from django.core import mail
-from django.db import IntegrityError
+from django.db import DatabaseError, IntegrityError
 from django.test import Client, TestCase
 from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
@@ -339,6 +339,11 @@ class TestUserCreateView:
         )
         assert response.status_code == 302
         assert response.url == reverse("user_list")
+        assert User.objects.filter(email="new@test.com").exists()
+
+    def test_the_email_is_stored_in_lowercase(self, admin_client):
+        admin_client.post(reverse("user_create"), {"name": "", "email": "New@Test.com", "role": Role.MEMBER})
+
         assert User.objects.filter(email="new@test.com").exists()
 
     def test_member_gets_403(self, member_client):
@@ -767,6 +772,18 @@ class TestPasskeyReauthenticationByCode:
         assert landed.request["PATH_INFO"] == reverse("mfa_list_webauthn")
         assert not Authenticator.objects.filter(pk=passkey.pk).exists()
 
+    def test_a_cancelled_removal_is_not_replayed(self, client_signed_in_by_code, passwordless_user):
+        passkey = _create_passkey(passwordless_user)
+        remove_url = reverse("mfa_remove_webauthn", args=[passkey.pk])
+        client_signed_in_by_code.post(remove_url, follow=True)
+        client_signed_in_by_code.get(reverse("mfa_list_webauthn"))
+        request_page = client_signed_in_by_code.get(remove_url, follow=True)
+
+        landed = self._confirm_with_code(client_signed_in_by_code, request_page)
+
+        assert landed.request["PATH_INFO"] == remove_url
+        assert Authenticator.objects.filter(pk=passkey.pk).exists()
+
     def test_a_wrong_code_does_not_confirm(self, client_signed_in_by_code):
         request_page = client_signed_in_by_code.get(reverse("mfa_add_webauthn"), follow=True)
         code_page = self._submit(client_signed_in_by_code, request_page)
@@ -870,6 +887,31 @@ class TestPasskeyReauthenticationByCode:
         sent = len(mail.outbox)
         Client().post(reverse("account_request_login_code"), {"email": old})
         assert len(mail.outbox) == sent
+
+    def test_an_address_an_admin_typed_in_capitals_signs_in(self, admin_client, passwordless_user):
+        admin_client.post(
+            reverse("user_update", args=[passwordless_user.pk]),
+            {"name": "", "email": "New@Test.com", "role": Role.MEMBER, "is_active": "true"},
+        )
+
+        Client().post(reverse("account_request_login_code"), {"email": "New@Test.com"})
+
+        assert mail.outbox[-1].to == ["new@test.com"]
+
+    def test_the_new_address_is_not_kept_when_the_old_one_cannot_be_dropped(self, admin_client, passwordless_user):
+        old = passwordless_user.email
+        EmailAddress.objects.create(user=passwordless_user, email=old, verified=True, primary=True)
+        admin_client.raise_request_exception = False
+
+        with patch("django.db.models.query.QuerySet.delete", side_effect=DatabaseError):
+            response = admin_client.post(
+                reverse("user_update", args=[passwordless_user.pk]),
+                {"name": "", "email": f"new-{old}", "role": Role.MEMBER, "is_active": "true"},
+            )
+
+        passwordless_user.refresh_from_db()
+        assert response.status_code == 500
+        assert passwordless_user.email == old
 
 
 @pytest.mark.django_db

@@ -52,7 +52,9 @@ class AccountAdapter(DefaultAccountAdapter):
         an account an admin created has none of."""
         if user.is_authenticated:
             self._ensure_verified_email(user)
-        return super().get_reauthentication_methods(user)
+        methods = super().get_reauthentication_methods(user)
+        self._drop_abandoned_request(methods)
+        return methods
 
     def _ensure_verified_email(self, user):
         """Trust ``user.email`` as sign-in by code already does, unless the git platform reported it unconfirmed."""
@@ -64,15 +66,28 @@ class AccountAdapter(DefaultAccountAdapter):
                 defaults={"verified": True, "primary": lambda: EmailAddress.objects.get_primary(user) is None},
             )
 
+    def _drop_abandoned_request(self, methods):
+        """Forget a request an earlier confirmation suspended once another page asks for one: allauth would replay it,
+        though the user cancelled."""
+        from allauth.account.internal.flows.reauthentication import STATE_SESSION_KEY, is_reauthentication_method
+
+        if not any(is_reauthentication_method(self.request, method) for method in methods):
+            self.request.session.pop(STATE_SESSION_KEY, None)
+
     def send_mail(self, template_prefix, email, context):
         """Write the email in its reader's language: ``context["user"]``'s, else that of the user with the address,
         else the instance default."""
-        from accounts.models import User
-
-        reader = context.get("user") or User.objects.filter(email__iexact=email).first()
+        reader = context.get("user") or self._user_with_address(email)
         language = reader.reader_language if reader is not None else site_settings.reader_language()
         with translation.override(language):
             super().send_mail(template_prefix, email, context)
+
+    def _user_with_address(self, email):
+        """The user who verified ``email``, whom sign-in by code prefers too, else the one whose account has it."""
+        from accounts.models import User
+
+        address = EmailAddress.objects.filter(email__iexact=email, verified=True).select_related("user").first()
+        return address.user if address else User.objects.filter(email__iexact=email).first()
 
     def send_notification_mail(self, template_prefix, user, context=None, email=None):
         """
