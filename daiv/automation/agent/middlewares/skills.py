@@ -450,7 +450,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
             if plugin_skill is not None:
                 loaded_skill = plugin_skill.metadata
                 skill_root = plugin_skill.root
-                body, error = await plugin_skill.aload(self._backend)
+                body, error = await plugin_skill.aload(self._backend, skill_args)
                 if error:
                     return f"error: Failed to launch skill '{skill}': {error}."
             else:
@@ -471,24 +471,24 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
 
                 body = extract_body_from_frontmatter(responses[0].content.decode("utf-8").strip())
 
-            try:
-                # Positional args like $1, $2
-                for i, a in enumerate(shlex.split(skill_args or ""), start=1):
-                    body = body.replace(f"${i}", a).replace(f"{SKILL_ARGUMENTS_PLACEHOLDER}[{i}]", a)
-            except ValueError:
-                logger.warning(
-                    "[%s] Failed to apply positional arguments, falling back to named arguments",
-                    self.name,
-                    exc_info=True,
-                )
+                try:
+                    # Positional args like $1, $2
+                    for i, a in enumerate(shlex.split(skill_args or ""), start=1):
+                        body = body.replace(f"${i}", a).replace(f"{SKILL_ARGUMENTS_PLACEHOLDER}[{i}]", a)
+                except ValueError:
+                    logger.warning(
+                        "[%s] Failed to apply positional arguments, falling back to named arguments",
+                        self.name,
+                        exc_info=True,
+                    )
 
-            # Named args, only $ARGUMENTS supported
-            if skill_args and (arg_str := skill_args.strip()):
-                body = (
-                    body.replace(SKILL_ARGUMENTS_PLACEHOLDER, arg_str)
-                    if SKILL_ARGUMENTS_PLACEHOLDER in body
-                    else f"{body}\n\n{SKILL_ARGUMENTS_PLACEHOLDER}: {arg_str}"
-                )
+                # Named args, only $ARGUMENTS supported
+                if skill_args and (arg_str := skill_args.strip()):
+                    body = (
+                        body.replace(SKILL_ARGUMENTS_PLACEHOLDER, arg_str)
+                        if SKILL_ARGUMENTS_PLACEHOLDER in body
+                        else f"{body}\n\n{SKILL_ARGUMENTS_PLACEHOLDER}: {arg_str}"
+                    )
 
             # Skill names can collide between the global tree and per-repo .agents/skills/,
             # so inject the resolved root for relative references inside SKILL.md.

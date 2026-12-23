@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+import re
+import shlex
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -18,6 +21,48 @@ if TYPE_CHECKING:
     from plugins.runs import RunPlugin
 
     from automation.agent.workspace.plugin_roots import PluginRoots
+
+logger = logging.getLogger("daiv.tools")
+
+
+class PluginArguments:
+    """What follows a plugin skill's name, filled into its text by Claude Code's rules.
+
+    They differ from those of DAIV's other skills: ``$0`` and ``$ARGUMENTS[0]`` are the first argument, and a backslash
+    keeps a placeholder as written. Named arguments aren't filled.
+    """
+
+    _PLACEHOLDER = re.compile(r"(?P<escape>(?<!\\)\\)?\$(?:ARGUMENTS(?:\[(?P<index>\d+)\])?|(?P<short>\d+))")
+
+    def __init__(self, arguments: str | None) -> None:
+        self._text = (arguments or "").strip()
+        try:
+            self._words = shlex.split(self._text)
+        except ValueError:
+            logger.warning("Could not split a plugin skill's arguments; only $ARGUMENTS is filled", exc_info=True)
+            self._words = []
+
+    def fill(self, text: str) -> str:
+        """``text`` with its placeholders filled in one pass, so an argument's own ``$1`` stays as typed. A numbered one
+        with no argument stays too, and arguments that no placeholder takes are appended."""
+        taken = False
+
+        def value(placeholder: re.Match[str]) -> str:
+            nonlocal taken
+            if placeholder["escape"]:
+                return placeholder[0][1:]
+            index = placeholder["index"] or placeholder["short"]
+            if index is None:
+                filled = self._text or None
+            else:
+                filled = self._words[int(index)] if int(index) < len(self._words) else None
+            if filled is None:
+                return placeholder[0]
+            taken = True
+            return filled
+
+        filled_text = self._PLACEHOLDER.sub(value, text)
+        return filled_text if taken or not self._text else f"{filled_text}\n\nARGUMENTS: {self._text}"
 
 
 class PluginSkill(NamedTuple):
@@ -48,15 +93,16 @@ class PluginSkill(NamedTuple):
             allowed_tools=[],
         )
 
-    async def aload(self, backend: BackendProtocol) -> tuple[str, str | None]:
-        """Its text, with the plugin's variables filled, and why it could not be read."""
+    async def aload(self, backend: BackendProtocol, arguments: str | None) -> tuple[str, str | None]:
+        """Its text, with the plugin's variables and ``arguments`` filled, and why it could not be read."""
         text = self.part.content
         if self.path:
             (response,) = await backend.adownload_files([self.path])
             if response.error or response.content is None:
                 return "", response.error or "the file could not be read"
             text = response.content.decode("utf-8-sig", errors="replace")
-        return self.plugin.fill(extract_body_from_frontmatter(text.strip())), None
+        body = self.plugin.fill(extract_body_from_frontmatter(text.strip()))
+        return PluginArguments(arguments).fill(body), None
 
 
 class PluginSkills:

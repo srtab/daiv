@@ -22,7 +22,7 @@ from automation.agent.utils import extract_text_content
 from tests.unit_tests.automation.agent.middlewares.test_skills import _ToolModel
 from tests.unit_tests.plugins.helpers import plugin_json, read, skill
 
-BODY = "Root ${CLAUDE_PLUGIN_ROOT}/run.py, $1, all: $ARGUMENTS"
+BODY = "Root ${CLAUDE_PLUGIN_ROOT}/run.py, $0, all: $ARGUMENTS"
 
 
 def _plugin(files: dict[str, str], name: str = "demo", **manifest) -> RunPlugin:
@@ -128,6 +128,36 @@ class TestInvocation:
         assert text.startswith("<skill_root>/workspace/plugins/demo/skills/hello</skill_root>\n")
         assert text.endswith("Root /workspace/plugins/demo/run.py, a, all: a b")
         assert recorded == [("demo:hello", SkillInvocation.Source.PLUGIN)]
+
+    @pytest.mark.parametrize(
+        ("body", "args", "filled"),
+        [
+            ("$0 $1 $ARGUMENTS[0] $ARGUMENTS[1]", "staging eu", "staging eu staging eu"),
+            ("$0|$1", '"hello world" second', "hello world|second"),
+            ("$10 $1", "a b c d e f g h i j k", "k b"),
+            ("$0 $2 $ARGUMENTS[2]", "a", "a $2 $ARGUMENTS[2]"),
+            ("Summarize $0, not $1", '"$1 from $ARGUMENTS" x', "Summarize $1 from $ARGUMENTS, not x"),
+            (r"\$1.00 \\$0 \$ARGUMENTS \$x", "a", r"$1.00 \\a $ARGUMENTS \$x"),
+            ("No placeholder, $5", "a b", "No placeholder, $5\n\nARGUMENTS: a b"),
+            ("$ARGUMENTS and $0", "it's", "it's and $0"),
+        ],
+        ids=[
+            "from-zero",
+            "quoted",
+            "two-digits",
+            "missing",
+            "literal-values",
+            "escaped",
+            "appended",
+            "unbalanced-quote",
+        ],
+    )
+    async def test_arguments_are_filled_as_claude_code_fills_them(self, body, args, filled):
+        files = {"commands/args.md": body}
+
+        text, _ = await _invoke(_middleware(_plugin(files), files=files), "demo:args", args=args)
+
+        assert text.split("\n\n", 1)[1] == filled
 
     async def test_a_command_is_invoked_like_a_skill_under_the_plugins_root(self):
         text, recorded = await _invoke(_middleware(_plugin(FILES)), "demo:greet", args="Ana")

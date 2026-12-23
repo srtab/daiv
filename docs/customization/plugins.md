@@ -43,7 +43,7 @@ Each skill and command has its plugin's name in front, such as `hookify:list`. A
 - **To start one yourself**, type `/` in the chat box and pick it from the list. Your plugins come after DAIV's own commands and skills, and typing `/hookify:` shows that plugin's. The list leaves out one that sets `user-invocable: false`.
 - **To let the agent choose**, describe the task. The agent sees the name and description of each skill and command, except one that sets `disable-model-invocation: true`: it starts that one only when you name it.
 
-What you type after the name fills `$ARGUMENTS`, and its words fill `$1`, `$2` and so on, or `$ARGUMENTS[1]`, `$ARGUMENTS[2]` and so on. DAIV counts the words from 1, where Claude Code counts from 0, and does not fill named arguments. Check a plugin whose text uses numbered arguments before you rely on it.
+What you type after the name fills `$ARGUMENTS`, and each word of it fills a numbered placeholder. As in Claude Code, counting starts at 0: `$0` and `$ARGUMENTS[0]` are the first word. DAIV's other skills count from 1. DAIV does not fill the named placeholders a skill declares in its `arguments` frontmatter.
 
 DAIV also fills these variables in the text:
 
