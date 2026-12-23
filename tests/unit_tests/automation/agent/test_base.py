@@ -122,7 +122,7 @@ class TestGetModelKwargs:
         kw = get_model_kwargs(resolved=parse_model_spec("openai:gpt-5.4"))
         assert kw["use_responses_api"] is True
 
-    def _compatible_payload(self, model_name: str = "qwen4-35b", *, thinking_level=None, **row_fields) -> dict:
+    def _compatible_model(self, model_name: str = "qwen4-35b", *, thinking_level=None, timeout=None, **row_fields):
         Provider.objects.create(
             slug="vllm",
             display_name="vLLM",
@@ -131,7 +131,10 @@ class TestGetModelKwargs:
             base_url="http://localhost:8000/v1",
             **row_fields,
         )
-        return get_model(model=f"vllm:{model_name}", thinking_level=thinking_level)._get_request_payload("hi")
+        return get_model(model=f"vllm:{model_name}", thinking_level=thinking_level, timeout=timeout)
+
+    def _compatible_payload(self, *args, **kwargs) -> dict:
+        return self._compatible_model(*args, **kwargs)._get_request_payload("hi")
 
     def test_unknown_openai_model_with_thinking_uses_the_servers_temperature(self):
         payload = self._compatible_payload(thinking_level=ThinkingLevelChoices.XHIGH)
@@ -187,17 +190,6 @@ class TestGetModelKwargs:
         assert payload["max_output_tokens"] == 64_000
         assert payload["reasoning"] == {"effort": "high"}
 
-    def _compatible_model(self, *, response_timeout_seconds, **kwargs):
-        Provider.objects.create(
-            slug="slow",
-            display_name="Slow",
-            provider_type=ProviderType.OPENAI,
-            api_key="sk-s",
-            base_url="http://localhost:8000/v1",
-            response_timeout_seconds=response_timeout_seconds,
-        )
-        return get_model(model="slow:qwen4-35b", **kwargs)
-
     def test_response_timeout_sets_the_request_and_the_stream_limit(self):
         model = self._compatible_model(response_timeout_seconds=300)
         assert (model.request_timeout.read, model.request_timeout.connect) == (300.0, 10.0)
@@ -238,8 +230,6 @@ class TestGetModelKwargs:
         assert resolved.row.max_output_tokens == 1_234
         assert resolved.row.response_timeout_seconds == 300
         after = get_model_kwargs(resolved=resolved, thinking_level=thinking_level)
-        for kw in (before, after):
-            kw["timeout"] = str(kw["timeout"])
         assert after == before
 
     def test_verify_ssl_disabled_injects_insecure_http_clients(self):

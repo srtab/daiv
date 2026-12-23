@@ -19,9 +19,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("daiv.agent")
 
-# OpenAI chat completions and OpenRouter, OpenAI Responses, Anthropic, Google.
-LENGTH_STOP_REASONS = frozenset({"length", "max_output_tokens", "max_tokens", "MAX_TOKENS"})
-
 TRUNCATED_RESPONSE_NUDGE = (
     "<system-reminder>"
     "Your previous reply hit the output token limit and was discarded; none of its tool calls ran. "
@@ -65,15 +62,9 @@ class TruncatedResponseMiddleware(AgentMiddleware):
     @staticmethod
     def _truncated_reply(response: ModelResponse) -> AIMessage | None:
         message = response.result[-1]
-        if not isinstance(message, AIMessage):
-            return None
-        metadata = message.response_metadata
-        reason = (
-            metadata.get("finish_reason")
-            or metadata.get("stop_reason")
-            or (metadata.get("incomplete_details") or {}).get("reason")
-        )
-        return message if reason in LENGTH_STOP_REASONS else None
+        if isinstance(message, AIMessage) and message.response_metadata.get("normalized_finish_reason") == "length":
+            return message
+        return None
 
     async def _flagged(self, reply: AIMessage) -> AIMessage:
         if self.terminal == "error":

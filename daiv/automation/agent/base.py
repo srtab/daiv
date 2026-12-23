@@ -153,13 +153,13 @@ def _apply_openai_reasoning(
 ) -> None:
     if not thinking_level:
         return
-    if model_name.startswith(OPENAI_THINKING_MODELS):
+    known_model = model_name.startswith(OPENAI_THINKING_MODELS)
+    if known_model:
         kw["temperature"] = 1
-        kw["reasoning_effort"] = _EFFORT_BY_LEVEL[thinking_level]
-        return
-    # A thinking model on a compatible server has its own recommended temperature, often not 0.
-    kw.pop("temperature", None)
-    if send_reasoning_effort:
+    else:
+        # A thinking model on a compatible server has its own recommended temperature, often not 0.
+        kw.pop("temperature", None)
+    if known_model or send_reasoning_effort:
         kw["reasoning_effort"] = _EFFORT_BY_LEVEL[thinking_level]
 
 
@@ -381,7 +381,7 @@ def get_model_kwargs(*, resolved: ResolvedProvider, thinking_level: ThinkingLeve
         if row.response_timeout_seconds and kw.get("timeout") is None:
             kw["timeout"] = row.response_timeout_seconds
             # langchain-openai's own 120 s limit on a stream would otherwise fire first.
-            kw.setdefault("stream_chunk_timeout", float(row.response_timeout_seconds))
+            kw.setdefault("stream_chunk_timeout", row.response_timeout_seconds)
         _apply_openai_reasoning(
             kw, thinking_level, resolved.model_name, send_reasoning_effort=row.send_reasoning_effort
         )
