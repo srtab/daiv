@@ -471,6 +471,25 @@ class TestUserUpdateView:
             ),
         }
 
+    def test_a_rejected_edit_names_the_user_as_stored(self, admin_client, admin_user, member_user):
+        User.objects.filter(pk=member_user.pk).update(name="Stored")
+        create_passkey(member_user, name="key")
+
+        page = admin_client.post(
+            reverse("user_update", args=[member_user.pk]),
+            {"name": "Typed", "email": admin_user.email, "role": Role.MEMBER, "is_active": "true"},
+        )
+
+        main = BeautifulSoup(page.content, "html.parser").main
+        assert [dialog.h2.get_text() for dialog in main.select("dialog.confirm-dialog")] == [
+            "Delete Stored?",
+            "Remove all passkeys for member@test.com?",
+            "Remove passkey 'key' from member@test.com?",
+        ]
+        assert main.select_one(".page-lede").get_text(strip=True) == "Update member@test.com."
+        assert main.select_one("#id_name")["value"] == "Typed"
+        assert main.select_one("#id_email")["value"] == admin_user.email
+
     def test_passkeys_in_context(self, admin_client, member_user):
         create_passkey(member_user, name="alice-key")
         response = admin_client.get(reverse("user_update", kwargs={"pk": member_user.pk}))

@@ -7,9 +7,13 @@
  *
  * Every way the user closes it goes through requestClose(). Unsaved changes are the difference between the form now
  * and the form as it loaded, so a form the server sent back with errors still counts as changed.
+ *
+ * While a save runs the form is inert and the drawer stays open, so nothing is typed that the save would drop and no
+ * change is discarded that the server goes on to store.
  */
 document.addEventListener("alpine:init", () => {
     const TYPED = "input:not([type='checkbox'], [type='radio'], [type='hidden'])";
+    const FIRST_INPUT = "input:not([type='hidden'])";
 
     /** What the form holds, with the text typed in fields that are only submitted once added or named. */
     function formSnapshot(form) {
@@ -23,6 +27,7 @@ document.addEventListener("alpine:init", () => {
         mode: "create",
         url: "",
         error: false,
+        saving: false,
         createTitle: gettext("New sandbox environment"),
         editTitle: gettext("Edit sandbox environment"),
         createSubtitle: gettext("Create an environment without leaving this page."),
@@ -35,13 +40,13 @@ document.addEventListener("alpine:init", () => {
             this.mode = mode;
             this.url = url || "";
             this.open = true;
-            this.$nextTick(() => {
-                window.drawerFocus.whenShown(this.$refs.panel);
-                this.loadBody();
-            });
+            this.loadBody();
+            this.$nextTick(() => window.drawerFocus.whenShown(this.$refs.panel));
         },
 
         loadBody() {
+            // htmx would queue this load behind one still running, and show that one's form first.
+            htmx.trigger(this.$refs.body, "htmx:abort");
             this.error = false;
             this._loaded = null;
             this.$refs.body.replaceChildren(this.$refs.skeleton.content.cloneNode(true));
@@ -50,13 +55,45 @@ document.addEventListener("alpine:init", () => {
             htmx.ajax("GET", this.url, {source: body, target: body, swap: "innerHTML"}).catch(() => {});
         },
 
+        onBeforeRequest(event) {
+            if (event.detail.requestConfig.verb === "get") return;
+            this.saving = true;
+            this.$refs.panel.focus({preventScroll: true});
+        },
+
+        onAfterRequest(event) {
+            const wasSaving = this.saving;
+            this.saving = false;
+            if (!this.open) return;
+            this.error = !event.detail.successful;
+            if (!this.error || !wasSaving) return;
+            this.$refs.body.parentElement.scrollTop = 0;
+            window.drawerFocus.whenShown(this.$refs.retry);
+        },
+
         onSettle(event) {
             const form = this._form();
             if (!this.open || !form) return;
             if (event.detail.requestConfig?.verb === "get") this._loaded = formSnapshot(form);
+            const error = [...form.querySelectorAll(".field-error, .notice--fail")].find(window.drawerFocus.shown);
+            if (error) {
+                error.scrollIntoView({block: "center"});
+                this._controlFor(error, form)?.focus({preventScroll: true});
+                return;
+            }
             const active = document.activeElement;
             if (active !== this.$refs.panel && this.$refs.panel.contains(active)) return;
-            (form.querySelector("[aria-invalid='true']") ?? form.querySelector("input:not([type='hidden'])"))?.focus();
+            form.querySelector(FIRST_INPUT)?.focus();
+        },
+
+        /** The control `error` describes, or the one to correct in the group it describes. */
+        _controlFor(error, form) {
+            const described = error.id && form.querySelector(`[aria-describedby~="${error.id}"]`);
+            if (!described) return form.querySelector(FIRST_INPUT);
+            return described.querySelector("[aria-invalid='true']")
+                ?? described.querySelector("input[type='radio']:checked")
+                ?? described.querySelector(`${FIRST_INPUT}, button`)
+                ?? described;
         },
 
         /** After a failed save the form is still there, so send it again rather than load a blank one over it. */
@@ -75,7 +112,15 @@ document.addEventListener("alpine:init", () => {
             if (this.isDirty()) event.preventDefault();
         },
 
+        /** The second click of a double click on the row that opened the drawer lands on the backdrop. */
+        onBackdropClick(event) {
+            const loading = this._loaded === null && !this.error;
+            if (event.detail > 1 || loading) return;
+            this.requestClose();
+        },
+
         requestClose() {
+            if (this.saving) return;
             if (this.isDirty()) this.$refs.discardDialog.showModal();
             else this.close();
         },

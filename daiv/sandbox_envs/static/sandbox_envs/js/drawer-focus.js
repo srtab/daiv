@@ -7,6 +7,8 @@
     const shown = (el) => el.getClientRects().length > 0;
 
     window.drawerFocus = {
+        shown,
+
         /** Focus `el` once `x-show` has revealed it, which takes a frame or two. */
         whenShown(el, tries = 10) {
             if (!el) return;

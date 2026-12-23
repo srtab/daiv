@@ -48,7 +48,7 @@ let watcher;
 page.$watch = (key, fn) => { watcher = fn; };
 page.$nextTick = (fn) => fn();
 page.$refs = {
-  form: { submit: () => { submitted += 1; }, contains: (el) => Boolean(el?.inForm) },
+  form: { elements: [], submit: () => { submitted += 1; }, contains: (el) => Boolean(el?.inForm) },
   leaveDialog: { showModal: () => { asked += 1; } },
   discard: discardLink,
 };

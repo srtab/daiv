@@ -54,7 +54,7 @@ You need a base image for the environment, such as `python:3.14`. To let the age
 3. Fill in the fields in the table below, starting with **Name** and **Base image**.
 4. Select **Save**. The drawer closes, and the environment appears in its list.
 
-If you close the drawer with unsaved changes, DAIV asks before it discards them.
+If a value isn't valid, the drawer stays open and moves to the first error. If you close the drawer with unsaved changes, DAIV asks before it discards them. The drawer can't be closed or edited while it saves.
 
 | Field | What to enter |
 |-------|---------------|

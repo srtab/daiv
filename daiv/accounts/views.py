@@ -33,7 +33,7 @@ from accounts.models import APIKey, User
 from accounts.subscribers import RepositorySubscribers
 from codebase.base import normalize_repo_id
 from codebase.models import ServiceAccountRepository
-from core.mixins import AdminRequiredMixin, BreadcrumbMixin
+from core.mixins import AdminRequiredMixin, BreadcrumbMixin, StoredObjectUpdateView
 from core.utils import safe_next
 
 if TYPE_CHECKING:
@@ -303,7 +303,7 @@ class ServiceAccountCreateView(BreadcrumbMixin, AdminRequiredMixin, FormView):
         ]
 
 
-class UserUpdateView(BreadcrumbMixin, SuccessMessageMixin, AdminRequiredMixin, UpdateView):
+class UserUpdateView(BreadcrumbMixin, SuccessMessageMixin, AdminRequiredMixin, StoredObjectUpdateView):
     """A person's edit page. A service account has no role or email to edit, so its requests go to its own page."""
 
     model = User
