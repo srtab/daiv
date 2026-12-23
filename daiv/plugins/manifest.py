@@ -12,7 +12,7 @@ import math
 import posixpath
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, NamedTuple, Self
@@ -101,15 +101,7 @@ class Part:
         return cls(**fields)
 
     def as_dict(self) -> dict[str, Any]:
-        return {
-            "kind": self.kind.value,
-            "name": self.name,
-            "path": self.path,
-            "description": self.description,
-            "content": self.content,
-            "hidden_from_model": self.hidden_from_model,
-            "hidden_from_people": self.hidden_from_people,
-        }
+        return {**asdict(self), "kind": self.kind.value}
 
 
 @dataclass(frozen=True)
@@ -175,11 +167,7 @@ class Manifest:
     @property
     def homepage_url(self) -> str:
         """The homepage when a page may link to it: only an ``http`` or ``https`` URL."""
-        try:
-            scheme = urlsplit(self.homepage).scheme
-        except ValueError:
-            return ""
-        return self.homepage if scheme in ("http", "https") else ""
+        return self.homepage if urlsplit(self.homepage).scheme in ("http", "https") else ""
 
     @property
     def lists_parts(self) -> bool:
@@ -249,7 +237,7 @@ class _Files:
     def is_directory(self, path: str) -> bool:
         return path in self._directories
 
-    def under(self, directory: str, suffix: str = "") -> list[str]:
+    def under(self, directory: str, suffix: str) -> list[str]:
         prefix = f"{directory}/" if directory else ""
         return sorted(path for path in self._files if path.startswith(prefix) and path.endswith(suffix))
 
@@ -310,19 +298,13 @@ class _Fields:
         "max",
     })
     MAX_CHOICE_LENGTH = 64
+    MAX_HOMEPAGE_LENGTH = 2048
 
     @classmethod
     def check(cls, data: Mapping[str, Any]) -> None:
         """Checks the fields that name no part; the reader checks the others as it reads them."""
         for name in cls.STRINGS:
             cls.string(data, name)
-        if homepage := data.get("homepage"):
-            try:
-                valid = bool(urlsplit(homepage).scheme)
-            except ValueError:
-                valid = False
-            if not valid:
-                raise PluginRefusedError.invalid_manifest(Code.FIELD_URL, field="homepage")
         if (author := data.get("author")) is not None:
             cls.is_object(author, "author")
             cls.string(author, "name", label="author.name", required=True)
@@ -339,6 +321,21 @@ class _Fields:
             cls.strict(entry, "channels", cls.CHANNEL_FIELDS, required=("server",))
             cls.options(entry.get("userConfig"), "channels.userConfig")
         cls.options(data.get("userConfig"), "userConfig")
+
+    @classmethod
+    def homepage(cls, data: Mapping[str, Any]) -> str:
+        """The homepage as it is stored: a URL, or empty for one that is too long, since a cut one leads elsewhere."""
+        homepage = cls.string(data, "homepage")
+        homepage = _Text.clean(homepage, len(homepage))
+        if not homepage:
+            return ""
+        try:
+            valid = bool(urlsplit(homepage).scheme)
+        except ValueError:
+            valid = False
+        if not valid:
+            raise PluginRefusedError.invalid_manifest(Code.FIELD_URL, field="homepage")
+        return homepage if len(homepage) <= cls.MAX_HOMEPAGE_LENGTH else ""
 
     @staticmethod
     def string(data: Mapping[str, Any], name: str, *, label: str = "", required: bool = False) -> str:
@@ -401,15 +398,14 @@ class _Fields:
             cls.is_object(server["extensionToLanguage"], f"{label}.extensionToLanguage")
 
     @classmethod
-    def options(cls, value: Any, label: str) -> dict[str, dict[str, Any]]:
+    def options(cls, value: Any, label: str) -> None:
         if value is None:
-            return {}
+            return
         cls.is_object(value, label)
         for key, option in value.items():
             if not cls.OPTION_KEY.fullmatch(key):
                 raise PluginRefusedError.invalid_manifest(Code.OPTION_KEY, key=_Text.clean(key, 200))
             cls._option(option, _Text.clean(f"{label}.{key}", 200))
-        return value
 
     @classmethod
     def _option(cls, option: Any, label: str) -> None:
@@ -508,9 +504,9 @@ class ManifestReader:
         Raises :class:`PluginRefusedError` when the plugin breaks Claude Code's format.
         """
         self._data = self._plugin_json()
-        self._skipped = []
         name = self._plugin_name()
         _Fields.check(self._data)
+        homepage = _Fields.homepage(self._data)
         parts = self._named_parts(name)
         self._skip_hooks()
         self._skip_mcp_servers()
@@ -524,7 +520,7 @@ class ManifestReader:
             version=_Text.clean(self._data.get("version") or "", 100),
             description=_Text.clean(self._data.get("description") or ""),
             author=_Text.clean(author.get("name") or "", 200),
-            homepage=_Text.clean(self._data.get("homepage") or "", 2048),
+            homepage=homepage,
             parts=tuple(sorted(parts, key=lambda part: (self.KIND_ORDER.index(part.kind), part.name))),
             skipped=tuple(
                 sorted(self._skipped, key=lambda part: (self.KIND_ORDER.index(part.kind), part.path, part.name))

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from django.tasks import task
 
 from accounts.models import User
@@ -16,10 +18,8 @@ def review_plugin_task(user_id: int, fetch_id: str, source: dict[str, str]) -> N
 
 
 @task(queue_name=TASK_QUEUE_INTERACTIVE)
-def install_plugin_task(
-    user_id: int, fetch_id: str, source: dict[str, str], commit: str, archive_digest: str, manifest_digest: str
-) -> None:
-    """Fetch the reviewed ``commit`` again and install it for person ``user_id``."""
+def install_plugin_task(user_id: int, fetch_id: str, reviewed: dict[str, Any]) -> None:
+    """Fetch the ``reviewed`` version again and install it for person ``user_id``."""
     user = User.objects.get(pk=user_id)
-    reviewed = ReviewedVersion(GitSource(**source), commit, archive_digest, manifest_digest)
-    PluginService(user).run_install(Fetch(user_id, fetch_id, reviewed.source), reviewed)
+    version = ReviewedVersion.from_dict(reviewed)
+    PluginService(user).run_install(Fetch(user_id, fetch_id, version.source), version)

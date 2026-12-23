@@ -32,11 +32,6 @@ class PluginSourceForm(forms.Form):
         widget=forms.TextInput(attrs={"placeholder": _("Repository root")}),
     )
 
-    def __init__(self, *args, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
-        for field in self.fields.values():
-            field.widget.attrs |= {"class": "font-mono", "autocomplete": "off", "spellcheck": "false"}
-
     def clean_url(self) -> str:
         url = self.cleaned_data["url"]
         if not GitSource.is_url(url):

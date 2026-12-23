@@ -19,11 +19,12 @@ import subprocess  # noqa: S404
 import tempfile
 import time
 from contextlib import suppress
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Self
 from urllib.parse import quote, urlsplit
 
+from codebase.clients.base import GIT_INHERITED_ENV, GIT_NO_PROMPT_ENV
 from core import worker_shutdown
 from core.ssrf import BlockedAddressError, PublicResolver
 from plugins.conf import settings
@@ -145,11 +146,18 @@ class GitSource:
         """The plugin folder's name: the subdirectory's, or else the repository's."""
         return posixpath.basename(self.label)
 
+    @property
+    def dot_git_url(self) -> str:
+        """The URL with ``.git`` added; empty when it ends in it already, or has no path, where it would name another
+        host."""
+        path = urlsplit(self.url).path
+        return f"{self.url}.git" if path and not path.endswith(".git") else ""
+
     def at(self, commit: str) -> GitSource:
         return replace(self, ref=commit)
 
     def as_dict(self) -> dict[str, str]:
-        return {"url": self.url, "ref": self.ref, "subdirectory": self.subdirectory}
+        return asdict(self)
 
 
 @dataclass(frozen=True)
@@ -238,15 +246,9 @@ class _Tree:
 
     def _follow(self, link: str, targets: Mapping[str, bytes]) -> str:
         """The file or directory ``link`` leads to, through any link on the way."""
-        try:
-            target = targets[self.entries[link].oid].decode("utf-8")
-        except UnicodeDecodeError:
-            raise PluginRefusedError(Code.UNSAFE_FILES) from None
-        if target.startswith("/"):
-            raise PluginRefusedError(Code.UNSAFE_FILES)
-        hops = 1
-        real = posixpath.dirname(link).split("/") if "/" in link else []
-        pending = target.split("/")[::-1]
+        hops = 0
+        *real, name = link.split("/")
+        pending = [name]
         while pending:
             part = pending.pop()
             if part in ("", "."):
@@ -260,10 +262,13 @@ class _Tree:
             entry = self.entries.get(path)
             if entry is not None and entry.link:
                 hops += 1
-                nested = targets[entry.oid].decode("utf-8", errors="replace")
-                if hops > self.MAX_HOPS or nested.startswith("/"):
+                try:
+                    target = targets[entry.oid].decode("utf-8")
+                except UnicodeDecodeError:
+                    raise PluginRefusedError(Code.UNSAFE_FILES) from None
+                if hops > self.MAX_HOPS or target.startswith("/"):
                     raise PluginRefusedError(Code.UNSAFE_FILES)
-                pending += nested.split("/")[::-1]
+                pending += target.split("/")[::-1]
             elif path in self._children or (entry is not None and not pending):
                 real.append(part)
             else:
@@ -451,21 +456,6 @@ class PluginFetcher:
     UNFILTERED_BYTES = 100 * 1024 * 1024
     MAX_LINK_BYTES = 4096
     REDIRECTED = re.compile(r"returned error: 30[1278]\b")
-    INHERITED_ENV = (
-        "PATH",
-        "http_proxy",
-        "https_proxy",
-        "no_proxy",
-        "all_proxy",
-        "HTTP_PROXY",
-        "HTTPS_PROXY",
-        "NO_PROXY",
-        "ALL_PROXY",
-        "GIT_SSL_CAINFO",
-        "GIT_SSL_CAPATH",
-        "SSL_CERT_FILE",
-        "SSL_CERT_DIR",
-    )
 
     def __init__(self, source: GitSource, *, cancelled: Callable[[], bool] = lambda: False) -> None:
         self.source = source
@@ -502,13 +492,14 @@ class PluginFetcher:
         home = work / "home"
         home.mkdir()
         return {
-            **{name: os.environ[name] for name in self.INHERITED_ENV if name in os.environ},
+            **{name: os.environ[name] for name in GIT_INHERITED_ENV if name in os.environ},
+            **GIT_NO_PROMPT_ENV,
+            # After the inherited ones, which name the worker's own home and git config.
             "HOME": str(home),
             "LC_ALL": "C",
-            "GIT_ASKPASS": "",
-            "GIT_TERMINAL_PROMPT": "0",
             "GIT_ALLOW_PROTOCOL": "https",
             "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_SYSTEM": os.devnull,
             "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_NO_LAZY_FETCH": "1",
         }
@@ -533,11 +524,9 @@ class PluginFetcher:
         try:
             self._fetch_trees(git, remote)
         except _GitError as err:
-            path = urlsplit(self.source.url).path
-            # Without a path, the suffix would name another host than the vetted one.
-            if not path or path.endswith(".git") or not self.REDIRECTED.search(str(err)):
+            if not self.source.dot_git_url or not self.REDIRECTED.search(str(err)):
                 raise
-            remote = self._remote_config(f"{self.source.url}.git", addresses)
+            remote = self._remote_config(self.source.dot_git_url, addresses)
             self._fetch_trees(git, remote)
         return remote
 

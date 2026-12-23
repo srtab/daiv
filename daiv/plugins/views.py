@@ -48,10 +48,10 @@ class FetchResponses:
 
     @staticmethod
     def refusal(state: Mapping[str, Any] | None) -> str:
-        """Why the fetch was refused, in the reader's language; one the cache no longer holds has expired."""
-        if state is None:
+        """Why the fetch leads back to the source form, in the reader's language: one without a refusal expired."""
+        if state is None or "reason" not in state:
             return str(Reason.of(Code.REVIEW_EXPIRED))
-        return str(Reason.from_dict(state["reason"])) if "reason" in state else ""
+        return str(Reason.from_dict(state["reason"]))
 
     @staticmethod
     def refused_url(fetch: Fetch) -> str:
@@ -116,10 +116,10 @@ class PluginReviewView(BreadcrumbMixin, PersonMixin, TemplateView):
         ]
 
     def get(self, request: HttpRequest, fetch_id: str) -> HttpResponse:
-        state = Fetch(self.person.pk, fetch_id).read()
+        fetch = Fetch(self.person.pk, fetch_id)
+        state = fetch.read()
         if state is None or state["status"] != FetchStatus.REVIEWED:
-            expired = Fetch.refuse(self.person.pk, Fetch.NO_SOURCE, Reason.of(Code.REVIEW_EXPIRED))
-            return redirect(FetchResponses.refused_url(expired))
+            return redirect(FetchResponses.refused_url(fetch))
         page = VersionPage(Manifest.from_dict(state["manifest"]), GitSource(**state["source"]), state["commit"])
         return self.render_to_response(self.get_context_data(page=page, token=state["token"], fetch_id=fetch_id))
 

@@ -30,8 +30,7 @@ def test_reads_as_the_approved_copy(reason, text):
 
 
 def test_every_code_has_a_text():
-    own_text = {Code.TIME_LIMIT, Code.LIMIT_REACHED, Code.NAME_LENGTH}
-    assert set(_TEXTS) | own_text == set(Code)
+    assert set(_TEXTS) == set(Code)
 
 
 def test_becomes_text_in_the_language_it_is_read_in():

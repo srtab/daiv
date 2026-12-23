@@ -76,7 +76,7 @@ class PluginVersion(models.Model):
         ]
 
     def __str__(self) -> str:
-        return self.label
+        return self.manifest.label(self.commit)
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         if not self._state.adding:
@@ -86,7 +86,3 @@ class PluginVersion(models.Model):
     @cached_property
     def manifest(self) -> Manifest:
         return Manifest.from_dict(self.manifest_data)
-
-    @property
-    def label(self) -> str:
-        return self.manifest.label(self.commit)

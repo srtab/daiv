@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import secrets
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Self
 
@@ -25,7 +25,7 @@ from plugins.sources import GitSource, PluginFetcher
 from plugins.storage import PluginArchive
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from accounts.models import User
 
@@ -41,6 +41,14 @@ class ReviewedVersion:
     archive_digest: str
     manifest_digest: str
 
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> Self:
+        fields: dict[str, Any] = {**data, "source": GitSource(**data["source"])}
+        return cls(**fields)
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
 
 class ReviewToken:
     """Signs what a review showed to its installer, for ``PLUGINS_REVIEW_TTL``."""
@@ -53,13 +61,7 @@ class ReviewToken:
 
     @classmethod
     def sign(cls, user_id: int, reviewed: ReviewedVersion) -> str:
-        return cls._signer().sign_object({
-            "user": user_id,
-            "source": reviewed.source.as_dict(),
-            "commit": reviewed.commit,
-            "archive": reviewed.archive_digest,
-            "manifest": reviewed.manifest_digest,
-        })
+        return cls._signer().sign_object({"user": user_id, "reviewed": reviewed.as_dict()})
 
     @classmethod
     def read(cls, user_id: int, token: str) -> ReviewedVersion:
@@ -73,7 +75,7 @@ class ReviewToken:
             raise PluginRefusedError(Code.REVIEW_EXPIRED) from None
         if data["user"] != user_id:
             raise PluginRefusedError(Code.REVIEW_EXPIRED)
-        return ReviewedVersion(GitSource(**data["source"]), data["commit"], data["archive"], data["manifest"])
+        return ReviewedVersion.from_dict(data["reviewed"])
 
 
 class FetchStatus(StrEnum):
@@ -92,7 +94,7 @@ class Fetch:
         source: What it fetches; a page that only follows the fetch leaves it out.
     """
 
-    # A page that polls less often than this has been left.
+    # How long a finished review waits for its page to ask: one that polls less often has been left.
     PAGE_SECONDS = 30
     # What a worker may need besides the fetch itself; a fetch still running after that lost its worker.
     MARGIN_SECONDS = 60
@@ -106,7 +108,6 @@ class Fetch:
     @classmethod
     def start(cls, user_id: int, source: GitSource) -> Self:
         fetch = cls(user_id, secrets.token_urlsafe(16), source)
-        fetch._mark_page()
         fetch._write(FetchStatus.RUNNING, settings.REVIEW_TTL)
         return fetch
 
@@ -118,8 +119,7 @@ class Fetch:
         return fetch
 
     def read(self) -> dict[str, Any] | None:
-        """The fetch's state. Reading it says the page is still there, and keeps a finished fetch for its page."""
-        self._mark_page()
+        """The fetch's state. Reading a finished one keeps it for its page."""
         state = cache.get(self._key)
         if state is not None and state["status"] != FetchStatus.RUNNING:
             cache.touch(self._key, settings.REVIEW_TTL)
@@ -138,16 +138,8 @@ class Fetch:
         return cache.get(f"{self._key}:cancelled") is not None
 
     def finish(self, status: FetchStatus, **data: Any) -> None:
-        """Keep the outcome for the page. A review holds a whole manifest, so it is dropped when the person left."""
-        if status != FetchStatus.REVIEWED:
-            self._write(status, settings.REVIEW_TTL, **data)
-        elif cache.get(f"{self._key}:page") is None:
-            self.forget()
-        else:
-            self._write(status, self.PAGE_SECONDS, **data)
-
-    def _mark_page(self) -> None:
-        cache.set(f"{self._key}:page", True, self.PAGE_SECONDS)
+        """Keep the outcome for the page: a review, which holds a whole manifest, only until the person has left."""
+        self._write(status, self.PAGE_SECONDS if status == FetchStatus.REVIEWED else settings.REVIEW_TTL, **data)
 
     def _write(self, status: FetchStatus, timeout: int, **data: Any) -> None:
         cache.set(self._key, {"status": status.value, "source": self.source.as_dict(), **data}, timeout)
@@ -184,14 +176,7 @@ class PluginService:
 
         reviewed = ReviewToken.read(self.user.pk, token)
         fetch = Fetch.start(self.user.pk, reviewed.source)
-        install_plugin_task.enqueue(
-            user_id=self.user.pk,
-            fetch_id=fetch.id,
-            source=reviewed.source.as_dict(),
-            commit=reviewed.commit,
-            archive_digest=reviewed.archive_digest,
-            manifest_digest=reviewed.manifest_digest,
-        )
+        install_plugin_task.enqueue(user_id=self.user.pk, fetch_id=fetch.id, reviewed=reviewed.as_dict())
         return fetch
 
     def remove(self, plugin: Plugin) -> None:
@@ -230,7 +215,7 @@ class PluginService:
         Raises :class:`PluginRefusedError` when it isn't the reviewed version, or the person can't hold it anymore.
         """
         try:
-            commit, archive, manifest = self._read(reviewed.source, commit=reviewed.commit)
+            commit, archive, manifest = self._read(reviewed.source.at(reviewed.commit))
         except PluginRefusedError as refused:
             if refused.reason.code != Code.NOT_FOUND:
                 raise
@@ -269,9 +254,9 @@ class PluginService:
 
     @staticmethod
     def _read(
-        source: GitSource, *, commit: str = "", cancelled: Callable[[], bool] = lambda: False
+        source: GitSource, *, cancelled: Callable[[], bool] = lambda: False
     ) -> tuple[str, PluginArchive, Manifest]:
-        fetcher = PluginFetcher(source.at(commit) if commit else source, cancelled=cancelled)
+        fetcher = PluginFetcher(source, cancelled=cancelled)
         fetched = fetcher.fetch()
         manifest = ManifestReader(
             fetched.files, folder_name=source.folder_name, subdirectory=source.subdirectory, check=fetcher.check

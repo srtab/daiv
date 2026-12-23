@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import http.server
 import logging
 import os
@@ -15,7 +14,6 @@ import pytest
 from plugins.reasons import Code, PluginRefusedError
 from plugins.sources import GitSource, PluginFetcher, _GitError
 
-from core import worker_shutdown
 from core.ssrf import PublicResolver
 from tests.unit_tests.plugins.git_server import HOST, git
 
@@ -57,17 +55,13 @@ class TestParse:
         [
             ("https://github.com/owner/repo", "https://github.com/owner/repo"),
             (" https://GitHub.com:443/owner/repo.git/ ", "https://github.com/owner/repo.git"),
-            ("https://git.example.com:8443/a b", None),
             ("https://git.example.com:8443/é", "https://git.example.com:8443/%C3%A9"),
             ("https://git.example.com./p", "https://git.example.com/p"),
             ("https://münchen.example/p", "https://xn--mnchen-3ya.example/p"),
         ],
     )
     def test_rebuilds_the_url_from_ascii_parts(self, text, url):
-        if url is None:
-            assert refused_code(GitSource.parse, text) == Code.UNSUPPORTED_SOURCE
-        else:
-            assert GitSource.parse(text).url == url
+        assert GitSource.parse(text).url == url
 
     @pytest.mark.parametrize(
         "url",
@@ -80,6 +74,7 @@ class TestParse:
             "ext::sh -c true",
             "https:///p.git",
             "https://example.com:port/p.git",
+            "https://git.example.com:8443/a b",
             "https://example.com/p.git?x=1",
             "https://-x.example.com/p.git",
             "https://0x7f.1/p.git",
@@ -264,7 +259,7 @@ class TestConnection:
                 pass
 
         proxy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
-        threading.Thread(target=proxy.serve_forever, daemon=True).start()
+        threading.Thread(target=proxy.serve_forever, args=(0.01,), daemon=True).start()
         monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{proxy.server_address[1]}")
         try:
             vetted = []
@@ -351,9 +346,9 @@ class TestCaps:
         assert running_fetches(git_server) == []
         assert list(work_root.iterdir()) == []
 
-    def test_a_worker_that_shuts_down_ends_the_fetch(self, git_server, monkeypatch):
+    def test_a_worker_that_shuts_down_ends_the_fetch(self, git_server, worker_shutdown):
         git_server.repository().commit(FILES)
-        monkeypatch.setattr(worker_shutdown, "requested", lambda: True)
+        worker_shutdown.request()
         assert refused_code(fetch, git_server) == Code.INTERRUPTED
 
 
@@ -413,5 +408,4 @@ class TestLinks:
 
 def test_the_same_commit_gives_the_same_files(git_server):
     git_server.repository().commit(FILES)
-    digests = [hashlib.sha384(repr(sorted(fetch(git_server).files.items())).encode()).hexdigest() for _ in range(2)]
-    assert digests[0] == digests[1]
+    assert fetch(git_server) == fetch(git_server)

@@ -43,7 +43,6 @@ class Repository:
     """A repository the server serves, with a worktree to commit from."""
 
     def __init__(self, root: Path, name: str) -> None:
-        self.name = name
         self.bare = root / f"{name}.git"
         self.worktree = root.parent / f"{name}-worktree"
         git(root, "init", "--quiet", "--bare", "--initial-branch=main", str(self.bare))
@@ -75,20 +74,20 @@ class Repository:
         git(self.worktree, "add", "--all", "--force")
         return self._push(branch)
 
-    def commit_entries(self, *entries: str, branch: str = "main") -> str:
+    def commit_entries(self, *entries: str) -> str:
         """Commit raw ``mode oid<TAB>path`` index entries, such as a submodule's."""
         git(self.worktree, "update-index", "--add", "--index-info", stdin=("\n".join(entries) + "\n").encode())
-        return self._push(branch)
+        return self._push("main")
 
     def _push(self, branch: str) -> str:
         git(self.worktree, "commit", "--quiet", "--allow-empty", "-m", "c")
         git(self.worktree, "push", "--quiet", "--force", "origin", f"HEAD:{branch}")
         return git(self.worktree, "rev-parse", "HEAD")
 
-    def commit_tree(self, tree: str, branch: str = "main") -> str:
-        """Point ``branch`` at a commit of ``tree``, an object already in the bare repository."""
+    def commit_tree(self, tree: str) -> str:
+        """Point ``main`` at a commit of ``tree``, an object already in the bare repository."""
         commit = git(self.bare, "commit-tree", tree, "-m", "c")
-        git(self.bare, "update-ref", f"refs/heads/{branch}", commit)
+        git(self.bare, "update-ref", "refs/heads/main", commit)
         return commit
 
     def tag(self, name: str) -> None:
@@ -125,7 +124,7 @@ class GitServer:
         self._httpd.daemon_threads = True
         self._httpd.socket = self._tls_context(folder).wrap_socket(self._httpd.socket, server_side=True)
         self.port = self._httpd.server_address[1]
-        self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
+        self._thread = threading.Thread(target=self._httpd.serve_forever, args=(0.01,), daemon=True)
         self._thread.start()
 
     def close(self) -> None:

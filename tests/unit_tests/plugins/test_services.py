@@ -16,7 +16,6 @@ from plugins.services import Fetch, FetchStatus, PluginService, ReviewToken
 from plugins.sources import GitSource, PluginFetcher, _Watch
 from plugins.storage import PluginArchive
 
-from core import worker_shutdown
 from tests.unit_tests.plugins.helpers import install, plugin_json, skill
 
 pytestmark = pytest.mark.django_db
@@ -60,7 +59,7 @@ def assert_nothing_stored() -> None:
 
 
 class TestReview:
-    def test_leaves_what_it_found_for_the_page_and_stores_nothing(self, member_user, source, repository, work_root):
+    def test_leaves_what_it_found_for_the_page_and_stores_nothing(self, member_user, source, work_root):
         state = review(member_user, source)
         assert state["status"] == FetchStatus.REVIEWED
         assert state["manifest"]["name"] == "hookify"
@@ -91,12 +90,14 @@ class TestReview:
         if refused:
             assert state["reason"] == {"code": Code.OPTION_VALUES, "params": {"option": "API key"}}
 
-    def test_a_fetch_whose_page_left_finishes_and_keeps_nothing(self, member_user, source):
+    def test_is_kept_only_briefly_until_its_page_reads_it(self, member_user, source):
         fetch = Fetch.start(member_user.pk, source)
-        cache.delete(f"{fetch._key}:page")
-        PluginService(member_user).run_review(fetch)
-        assert fetch.read() is None
-        assert_nothing_stored()
+        with patch("plugins.services.cache.set", wraps=cache.set) as kept:
+            PluginService(member_user).run_review(fetch)
+        assert kept.call_args.args[2] == Fetch.PAGE_SECONDS
+        with patch("plugins.services.cache.touch") as kept:
+            fetch.read()
+        assert kept.call_args.args[1] == settings.REVIEW_TTL
 
     def test_a_cancelled_fetch_ends(self, member_user, source, git_server):
         git_server.stall = True
@@ -106,7 +107,9 @@ class TestReview:
         assert refused_code(fetch.read()) == Code.CANCELLED
 
     @pytest.mark.parametrize("code", [Code.TIME_LIMIT, Code.CANCELLED, Code.INTERRUPTED])
-    def test_what_ends_a_fetch_also_ends_the_reading_of_its_files(self, member_user, source, monkeypatch, code):
+    def test_what_ends_a_fetch_also_ends_the_reading_of_its_files(
+        self, member_user, source, monkeypatch, worker_shutdown, code
+    ):
         fetch = Fetch.start(member_user.pk, source)
         fetch_files = PluginFetcher.fetch
 
@@ -118,7 +121,7 @@ class TestReview:
                 case Code.CANCELLED:
                     fetch.cancel()
                 case Code.INTERRUPTED:
-                    monkeypatch.setattr(worker_shutdown, "requested", lambda: True)
+                    worker_shutdown.request()
             return fetched
 
         monkeypatch.setattr(_Watch, "CANCEL_POLL_SECONDS", 0)
@@ -180,7 +183,6 @@ class TestInstall:
     def test_keeps_its_outcome_for_a_page_that_was_away(self, member_user, source):
         token = ReviewToken.read(member_user.pk, review(member_user, source)["token"])
         fetch = Fetch.start(member_user.pk, source)
-        cache.delete(f"{fetch._key}:page")
         with patch("plugins.services.cache.set", wraps=cache.set) as kept:
             PluginService(member_user).run_install(fetch, token)
         assert kept.call_args.args[2] == settings.REVIEW_TTL
@@ -222,7 +224,7 @@ class TestReviewToken:
         assert str(refused.value.reason) == "This review expired. Fetch the plugin again."
         assert_nothing_stored()
 
-    def test_is_refused_after_its_time(self, member_user, token, limits):
+    def test_is_refused_after_its_time(self, member_user, token):
         later = (timezone.now() + timedelta(seconds=3601)).timestamp()
         with patch("django.core.signing.time.time", return_value=later):
             self.assert_expired(member_user, token)

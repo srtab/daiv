@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 from django.template.defaultfilters import filesizeformat
 from django.utils.formats import number_format
 from django.utils.translation import gettext_lazy as _
-from django.utils.translation import ngettext
+from django.utils.translation import ngettext_lazy
 
 from plugins.conf import settings
 
@@ -79,9 +79,19 @@ _TEXTS = {
     Code.UNSUPPORTED_SOURCE: _("Use an https git repository URL."),
     Code.NOT_FOUND: _("Not found. Check the URL, or ask for access to the repository."),
     Code.TOO_LARGE: _("It’s larger than %(size)s or %(files)s files, the most a plugin may hold."),
+    Code.TIME_LIMIT: ngettext_lazy(
+        "The fetch took longer than %(seconds)d second. Try again, or ask an admin to raise the limit.",
+        "The fetch took longer than %(seconds)d seconds. Try again, or ask an admin to raise the limit.",
+        "seconds",
+    ),
     Code.UNSAFE_FILES: _("It holds a link, a special file, or a path that leads outside the plugin’s folder."),
     Code.INVALID_MANIFEST: _("Its plugin.json isn’t valid: %(problem)s."),
     Code.NAME_TAKEN: _("You already have a plugin named %(name)s."),
+    Code.LIMIT_REACHED: ngettext_lazy(
+        "You have %(max)d plugin, the most allowed. Remove it first.",
+        "You have %(max)d plugins, the most allowed. Remove one first.",
+        "max",
+    ),
     Code.REVIEW_EXPIRED: _("This review expired. Fetch the plugin again."),
     Code.OPTION_VALUES: _("It needs a value for “%(option)s”, and DAIV can’t collect option values yet."),
     Code.INTERRUPTED: _("DAIV couldn’t finish the fetch. Fetch the plugin again."),
@@ -110,6 +120,9 @@ _TEXTS = {
     Code.COMMAND_SOURCE: _("“%(field)s” must set either source or content"),
     Code.OPTION_KEY: _("the option key “%(key)s” may hold only letters, digits and underscores"),
     Code.BAD_NAME: _("the name “%(name)s” holds a space or a character that Claude Code doesn’t allow"),
+    Code.NAME_LENGTH: ngettext_lazy(
+        "the name is longer than %(max)d character", "the name is longer than %(max)d characters", "max"
+    ),
     Code.FRONTMATTER_YAML: _("Its frontmatter isn’t valid YAML"),
     Code.FRONTMATTER_TYPE: _("Its frontmatter isn’t a list of fields"),
     Code.FRONTMATTER_SIZE: _("Its frontmatter is larger than %(size)s"),
@@ -151,24 +164,6 @@ class Reason:
     def __str__(self) -> str:
         params = self.params
         match self.code:
-            case Code.TIME_LIMIT:
-                return ngettext(
-                    "The fetch took longer than %(seconds)d second. Try again, or ask an admin to raise the limit.",
-                    "The fetch took longer than %(seconds)d seconds. Try again, or ask an admin to raise the limit.",
-                    params["seconds"],
-                ) % {"seconds": params["seconds"]}
-            case Code.LIMIT_REACHED:
-                return ngettext(
-                    "You have %(max)d plugin, the most allowed. Remove it first.",
-                    "You have %(max)d plugins, the most allowed. Remove one first.",
-                    params["max"],
-                ) % {"max": params["max"]}
-            case Code.NAME_LENGTH:
-                return ngettext(
-                    "the name is longer than %(max)d character",
-                    "the name is longer than %(max)d characters",
-                    params["max"],
-                ) % {"max": params["max"]}
             case Code.TOO_LARGE:
                 params = {
                     "size": filesizeformat(params["size"]),
@@ -178,7 +173,7 @@ class Reason:
                 params = {"size": filesizeformat(params["size"])}
             case Code.INVALID_MANIFEST:
                 params = {"problem": str(Reason.from_dict(params["problem"]))}
-        return str(_TEXTS[self.code]) % params
+        return _TEXTS[self.code] % params
 
 
 class PluginRefusedError(Exception):

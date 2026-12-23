@@ -4,7 +4,6 @@ import json
 from unittest.mock import Mock, patch
 
 import pytest
-from plugins.conf import settings
 from plugins.manifest import MANIFEST_PATH, Manifest, ManifestReader, Part, PartKind, _Files
 from plugins.reasons import Code, PluginRefusedError
 
@@ -303,10 +302,10 @@ class TestCaps:
             {"commands": {str(number): {"content": "x"} for number in range(11)}},
         ],
     )
-    def test_refuses_more_declared_parts_than_the_file_cap(self, monkeypatch, fields):
-        monkeypatch.setattr(settings, "MAX_FILES", 11)
+    def test_refuses_more_declared_parts_than_the_file_cap(self, limits, fields):
+        limits(MAX_FILES=11)
         read(plugin_json(**fields))
-        monkeypatch.setattr(settings, "MAX_FILES", 10)
+        limits(MAX_FILES=10)
         with pytest.raises(PluginRefusedError) as refused:
             read(plugin_json(**fields))
         assert refused.value.reason.code == Code.TOO_LARGE
@@ -364,7 +363,5 @@ class TestManifest:
     def test_links_only_a_web_homepage(self, homepage, linked):
         assert bool(Manifest(name="x", homepage=homepage).homepage_url) is linked
 
-    def test_a_homepage_cut_until_it_is_no_url_is_not_linked(self):
-        manifest = read(plugin_json(homepage=f"http://[v1.{'a' * 3000}]/"))
-        assert manifest.homepage
-        assert manifest.homepage_url == ""
+    def test_leaves_out_a_homepage_too_long_to_store_whole(self):
+        assert read(plugin_json(homepage=f"https://example.com/{'a' * 3000}")).homepage == ""
