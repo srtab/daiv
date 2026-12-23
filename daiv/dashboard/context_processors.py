@@ -45,6 +45,9 @@ _SETTINGS_SECTION_URL_NAMES: dict[str, set[str]] = {
         "mfa_edit_webauthn",
         "mfa_remove_webauthn",
         "mfa_reauthenticate_webauthn",
+        "account_reauthenticate",
+        "account_request_reauthentication_code",
+        "account_confirm_reauthentication_code",
     },
     "preferences": {"preferences"},
     "schedule_templates": {

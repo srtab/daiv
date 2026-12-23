@@ -2,6 +2,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 from django import forms
+from django.db import transaction
 from django.db.models import Value
 from django.db.models.functions import Lower
 from django.utils import timezone
@@ -9,11 +10,33 @@ from django.utils.html import format_html
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
+from allauth.account.forms import LoginForm, RequestLoginCodeForm
+from allauth.account.models import EmailAddress
+
 from accounts.models import APIKey, Role, User
 from core.languages import LanguageSelect, is_shipped, language_choices, own_name
 from core.site_settings import site_settings
 
 ENTER_A_NAME = _("Enter a name.")
+
+
+class AccountEmailLoginForm(LoginForm):
+    """The login page's form, which sends a code only to the address on a user's account."""
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if not self.errors:
+            self.user = User.objects.filter(is_active=True).by_email(cleaned_data["login"])
+        return cleaned_data
+
+
+class AccountEmailRequestLoginCodeForm(RequestLoginCodeForm):
+    """``AccountEmailLoginForm`` for the page that asks only for a code."""
+
+    def clean_email(self):
+        email = super().clean_email()
+        self._user = User.objects.filter(is_active=True).by_email(email)
+        return email
 
 
 class APIKeyCreateForm(forms.ModelForm):
@@ -116,6 +139,16 @@ class UserUpdateForm(forms.ModelForm):
             self.add_error("role", _("This is the last admin. Promote another user before demoting this one."))
 
         return cleaned_data
+
+    @transaction.atomic
+    def save(self, commit=True):
+        """Forget the replaced address too: a verified ``EmailAddress`` would keep getting codes that confirm access."""
+        user = super().save(commit)
+        if commit:
+            EmailAddress.objects.filter(user=user, email__iexact=self.initial["email"]).exclude(
+                email__iexact=user.email
+            ).delete()
+        return user
 
 
 class PreferencesForm(forms.ModelForm):

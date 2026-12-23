@@ -272,3 +272,26 @@ def test_service_account_linked_to_a_gitlab_account_is_refused(client, gitlab_oa
     assert [record.getMessage() for record in caplog.records if record.name == "accounts.adapter"] == [
         f"Refused sign-in for service account pk={service_account.pk}"
     ]
+
+
+@pytest.mark.django_db
+def test_a_leftover_address_links_the_user_who_has_it_now(client, gitlab_oauth, precreated_user):
+    former = User.objects.create_user(username="former", email="former@example.com")
+    EmailAddress.objects.create(user=former, email=precreated_user.email, verified=True, primary=True)
+
+    oauth_callback(client)
+
+    assert client.session["_auth_user_id"] == str(precreated_user.pk)
+    assert SocialAccount.objects.get(provider="gitlab", uid="42").user == precreated_user
+
+
+@pytest.mark.django_db
+def test_an_address_that_is_not_the_accounts_never_links_it(client, gitlab_oauth, precreated_user):
+    profile, _ = gitlab_oauth
+    profile["email"] = "former@example.com"
+    EmailAddress.objects.create(user=precreated_user, email="former@example.com", verified=True, primary=True)
+
+    oauth_callback(client)
+
+    assert "_auth_user_id" not in client.session
+    assert not SocialAccount.objects.filter(provider="gitlab", uid="42").exists()

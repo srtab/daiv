@@ -199,17 +199,42 @@ msgstr "Verificar e iniciar sessão"
 msgid "Back to sign in"
 msgstr "Voltar ao início de sessão"
 
+#, python-format
+msgid "Enter the code DAIV sent to %(email)s."
+msgstr "Introduza o código que o DAIV enviou para %(email)s."
+
+msgid "Code"
+msgstr "Código"
+
+msgid "Confirm"
+msgstr "Confirmar"
+
+msgid "Request a new code"
+msgstr "Pedir um novo código"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
 msgid "Sign-in code"
 msgstr "Código de autenticação"
 
+msgid "Enter the code below in your open browser window to confirm it's you."
+msgstr "Introduza o código abaixo na janela do navegador para confirmar a sua identidade."
+
 msgid "Enter the code below in your open browser window to complete sign-in."
 msgstr "Introduza o código abaixo na janela do navegador para concluir a autenticação."
+
+msgid "This code expires in 5 minutes. If you did not request this, someone else may be signed in to your account: do not share the code, and tell a DAIV admin."
+msgstr "Este código expira em 5 minutos. Se não solicitou este código, outra pessoa pode ter sessão iniciada na sua conta: não partilhe o código e avise um administrador do DAIV."
 
 msgid "This code expires in 5 minutes. If you did not request this, you can safely ignore this email."
 msgstr "Este código expira em 5 minutos. Se não solicitou este código, pode ignorar este email."
 
 msgid "Your sign-in code for DAIV is:"
 msgstr "O seu código de autenticação DAIV é:"
+
+msgid "Enter this code in your open browser window to confirm it's you."
+msgstr "Introduza este código na janela do navegador para confirmar a sua identidade."
 
 msgid "Enter this code in your open browser window to complete sign-in."
 msgstr "Introduza este código na janela do navegador para concluir a autenticação."
@@ -256,20 +281,14 @@ msgstr "Terminar sessão"
 msgid "Are you sure you want to sign out?"
 msgstr "Tem a certeza de que pretende terminar a sessão?"
 
-msgid "Cancel"
-msgstr "Cancelar"
-
-msgid "Confirm access"
-msgstr "Confirmar acesso"
-
 msgid "Enter your password before changing your security settings."
 msgstr "Introduza a sua palavra-passe antes de alterar as definições de segurança."
 
 msgid "Password"
 msgstr "Palavra-passe"
 
-msgid "Confirm"
-msgstr "Confirmar"
+msgid "Confirm access"
+msgstr "Confirmar acesso"
 
 msgid "Other ways to confirm"
 msgstr "Outras formas de confirmar"
@@ -282,6 +301,19 @@ msgstr "Introduza o seu email para iniciar sessão"
 
 msgid "Send sign-in code"
 msgstr "Enviar código de autenticação"
+
+msgid "Confirm it's you with a code sent by email before changing your security settings."
+msgstr "Confirme a sua identidade com um código enviado por email antes de alterar as definições de segurança."
+
+#, python-format
+msgid "DAIV will send the code to <strong>%(email)s</strong>."
+msgstr "O DAIV vai enviar o código para <strong>%(email)s</strong>."
+
+msgid "Send the code to"
+msgstr "Enviar o código para"
+
+msgid "Send code"
+msgstr "Enviar código"
 
 msgid "Sign up closed"
 msgstr "Registo fechado"
@@ -938,7 +970,6 @@ msgid "Removed %(count)d passkey from '%(email)s'. The user has been notified."
 msgid_plural "Removed %(count)d passkeys from '%(email)s'. The user has been notified."
 msgstr[0] "Removida %(count)d chave de acesso de '%(email)s'. O utilizador foi notificado."
 msgstr[1] "Removidas %(count)d chaves de acesso de '%(email)s'. O utilizador foi notificado."
-
 
 #~ msgid "User deleted."
 #~ msgstr "Utilizador eliminado."
