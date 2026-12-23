@@ -23,6 +23,7 @@ from django.utils.translation import pgettext_lazy
 
 import yaml
 
+from plugins.conf import settings
 from plugins.reasons import Code, PluginRefusedError, Reason
 
 if TYPE_CHECKING:
@@ -174,7 +175,11 @@ class Manifest:
     @property
     def homepage_url(self) -> str:
         """The homepage when a page may link to it: only an ``http`` or ``https`` URL."""
-        return self.homepage if urlsplit(self.homepage).scheme in ("http", "https") else ""
+        try:
+            scheme = urlsplit(self.homepage).scheme
+        except ValueError:
+            return ""
+        return self.homepage if scheme in ("http", "https") else ""
 
     @property
     def lists_parts(self) -> bool:
@@ -597,6 +602,8 @@ class ManifestReader:
         parts: dict[str, Part] = {}
         agents: set[str] = set()
         found = [*self._skill_files(plugin), *self._command_files(), *self._agent_files()]
+        if len(found) > settings.MAX_FILES:
+            raise PluginRefusedError.too_large()
         # The first to claim a name keeps it, and Claude Code gives a skill's name priority over a command's.
         for item in sorted(
             dict.fromkeys(found), key=lambda item: (self.KIND_ORDER.index(item.kind), item.path, item.default_name)
@@ -752,6 +759,8 @@ class ManifestReader:
         return default
 
     def _skip(self, kind: PartKind, path: str, reason: Reason, name: str = "") -> None:
+        if len(self._skipped) >= settings.MAX_FILES:
+            raise PluginRefusedError.too_large()
         self._skipped.append(SkippedPart(kind, _Text.clean(path), reason, _Text.clean(name, 200)))
 
     def _merged(self, name: str, default: str) -> Iterator[tuple[str, dict[str, Any] | None]]:
@@ -789,7 +798,7 @@ class ManifestReader:
             self._skip(PartKind.HOOKS, path, Reason.of(Code.HOOKS))
 
     def _skip_mcp_servers(self) -> None:
-        servers: dict[str, tuple[str, Reason]] = {}
+        servers: dict[str, tuple[str, Any]] = {}
         for path, inline in self._merged("mcpServers", ".mcp.json"):
             if self._is_bundle(path):
                 self._skip(PartKind.MCP_SERVER, path, Reason.of(Code.MCP_TRANSPORT))
@@ -799,10 +808,9 @@ class ManifestReader:
             except _PartError as problem:
                 self._skip(PartKind.MCP_SERVER, path, problem.reason)
                 continue
-            for name, server in entries.items():
-                servers[name] = (path, self._mcp_reason(server))
-        for name, (path, reason) in servers.items():
-            self._skip(PartKind.MCP_SERVER, path, reason, name)
+            servers |= {name: (path, server) for name, server in entries.items()}
+        for name, (path, server) in servers.items():
+            self._skip(PartKind.MCP_SERVER, path, self._mcp_reason(server), name)
 
     @staticmethod
     def _servers(data: dict[str, Any]) -> dict[str, Any]:

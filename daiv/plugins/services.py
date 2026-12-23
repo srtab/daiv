@@ -138,11 +138,13 @@ class Fetch:
         return cache.get(f"{self._key}:cancelled") is not None
 
     def finish(self, status: FetchStatus, **data: Any) -> None:
-        """Keep the outcome for the page, or drop it when the person left."""
-        if cache.get(f"{self._key}:page") is None:
+        """Keep the outcome for the page. A review holds a whole manifest, so it is dropped when the person left."""
+        if status != FetchStatus.REVIEWED:
+            self._write(status, settings.REVIEW_TTL, **data)
+        elif cache.get(f"{self._key}:page") is None:
             self.forget()
-            return
-        self._write(status, self.PAGE_SECONDS, **data)
+        else:
+            self._write(status, self.PAGE_SECONDS, **data)
 
     def _mark_page(self) -> None:
         cache.set(f"{self._key}:page", True, self.PAGE_SECONDS)
@@ -230,6 +232,8 @@ class PluginService:
         try:
             commit, archive, manifest = self._read(reviewed.source, commit=reviewed.commit)
         except PluginRefusedError as refused:
+            if refused.reason.code != Code.NOT_FOUND:
+                raise
             logger.warning("Could not fetch %s again to install it: %s", reviewed.source.label, refused)
             raise PluginRefusedError(Code.REVIEW_EXPIRED) from refused
         if (archive.digest, manifest.digest) != (reviewed.archive_digest, reviewed.manifest_digest):

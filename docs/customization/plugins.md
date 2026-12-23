@@ -58,8 +58,8 @@ A refusal appears above **Fetch plugin**, with what you entered kept in the form
 |---------|------------|
 | **Use an https git repository URL.** | Enter an https URL. DAIV does not fetch plugins over ssh, `git://` or `http://`. The same message appears for a branch, tag or commit that starts with `-`, and for a subdirectory that leaves the repository. |
 | **Remove the user name and password.** | Take the credentials out of the URL. |
-| **Not found.** | Check the URL and the branch, tag or commit. DAIV also gives this answer for a private repository, for a server that redirects to another URL, and for a host on an internal network that the site does not allow. |
-| **It's larger than…** | The plugin holds more bytes or files than the site allows. Only the subdirectory you enter counts. |
+| **Not found.** | Check the URL and the branch, tag or commit. DAIV also gives this answer for a private repository, for a server that redirects to another URL than the same one with `.git` added, and for a host on an internal network that the site does not allow. |
+| **It's larger than…** | The plugin holds more bytes or files than the site allows, or declares more parts than it allows files. Only the subdirectory you enter counts. |
 | **The fetch took longer than…** | Try again, or ask an admin to raise the limit. |
 | **It holds a link, a special file, or a path that leads outside the plugin's folder.** | Ask the plugin's author to fix it. A git submodule inside the plugin is refused too. |
 | **Its plugin.json isn't valid.** | The message names the first problem. When it says no plugin was found, check the subdirectory. |

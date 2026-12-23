@@ -106,8 +106,9 @@ class Repository:
 class GitServer:
     """Serves ``root`` through ``git http-backend``.
 
-    ``requests`` holds each request's path and headers. ``redirect_to`` answers every request with a 301, and
-    ``stall`` holds each answer until the server stops.
+    ``requests`` holds each request's path and headers. ``redirect_to`` answers every request with a 301, or only one
+    for a path without ``.git`` when ``redirect_bare`` is set, as GitLab does. ``stall`` holds each answer until the
+    server stops.
     """
 
     def __init__(self, folder: Path) -> None:
@@ -116,6 +117,7 @@ class GitServer:
         self.ca_file = folder / "ca.pem"
         self.requests: list[tuple[str, dict[str, str]]] = []
         self.redirect_to = ""
+        self.redirect_bare = False
         self.stall = False
         self.stalled = threading.Event()
         self._stop = threading.Event()
@@ -174,7 +176,7 @@ class GitServer:
             def _answer(self) -> None:
                 server.requests.append((self.path, dict(self.headers)))
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-                if server.redirect_to:
+                if server.redirect_to and not (server.redirect_bare and ".git/" in self.path):
                     self.send_response(301)
                     self.send_header("Location", server.redirect_to)
                     self.send_header("Content-Length", "0")

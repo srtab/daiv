@@ -233,7 +233,7 @@ class _Tree:
                 files[path] = self.entries[real]
                 total += sizes[files[path].oid]
             if len(files) > settings.MAX_FILES or total > settings.MAX_BYTES:
-                raise _too_large()
+                raise PluginRefusedError.too_large()
         return files
 
     def _follow(self, link: str, targets: Mapping[str, bytes]) -> str:
@@ -269,10 +269,6 @@ class _Tree:
             else:
                 raise PluginRefusedError(Code.UNSAFE_FILES)
         return "/".join(real)
-
-
-def _too_large() -> PluginRefusedError:
-    return PluginRefusedError(Code.TOO_LARGE, size=settings.MAX_BYTES, files=settings.MAX_FILES)
 
 
 class _GitError(Exception):
@@ -386,7 +382,7 @@ class _Git:
             if process.returncode in (126, 127):
                 raise RuntimeError(f"Could not run git: {message}")
             if "out of memory" in message.lower():
-                raise _too_large()
+                raise PluginRefusedError.too_large()
             raise _GitError(message)
         return output
 
@@ -417,7 +413,7 @@ class _Git:
                 output += chunk
                 records += chunk.count(b"\0")
                 if len(output) > max_bytes or (max_records is not None and records > max_records):
-                    raise _too_large()
+                    raise PluginRefusedError.too_large()
         self._check(max_folder)
         return bytes(output)
 
@@ -429,7 +425,7 @@ class _Git:
     def _check(self, max_folder: int | None) -> None:
         self._fetch_watch.check()
         if max_folder is not None and self.folder_bytes() > max_folder:
-            raise _too_large()
+            raise PluginRefusedError.too_large()
 
     def folder_bytes(self) -> int:
         total = 0
@@ -454,6 +450,7 @@ class PluginFetcher:
     # What a server that ignores the blob filter may send for a plugin in a subdirectory.
     UNFILTERED_BYTES = 100 * 1024 * 1024
     MAX_LINK_BYTES = 4096
+    REDIRECTED = re.compile(r"returned error: 30[1278]\b")
     INHERITED_ENV = (
         "PATH",
         "http_proxy",
@@ -487,7 +484,7 @@ class PluginFetcher:
         work = Path(tempfile.mkdtemp(prefix="daiv-plugin-"))
         try:
             git = _Git(work, self._env(work), self._watch)
-            return self._fetch(git, self._remote_config(addresses))
+            return self._fetch(git, addresses)
         except _GitError as err:
             logger.warning("Git could not fetch the plugin source %s: %s", self.source.label, err)
             raise PluginRefusedError(Code.NOT_FOUND) from None
@@ -516,9 +513,9 @@ class PluginFetcher:
             "GIT_NO_LAZY_FETCH": "1",
         }
 
-    def _remote_config(self, addresses: list[str]) -> list[str]:
+    def _remote_config(self, url: str, addresses: list[str]) -> list[str]:
         config = [
-            f"remote.{self.REMOTE}.url={self.source.url}",
+            f"remote.{self.REMOTE}.url={url}",
             f"remote.{self.REMOTE}.promisor=true",
             f"remote.{self.REMOTE}.partialclonefilter=blob:none",
         ]
@@ -527,8 +524,24 @@ class PluginFetcher:
             config.append(f"http.curloptResolve={self.source.host}:{self.source.port}:{pinned}")
         return config
 
-    def _fetch(self, git: _Git, remote: list[str]) -> FetchedPlugin:
-        git.run("init", "--quiet", "--bare", "--template=")
+    def _fetch_commit(self, git: _Git, addresses: list[str]) -> list[str]:
+        """Fetches the source's commit and trees, and returns the remote's config that reached them.
+
+        GitLab redirects a repository's page URL to its ``.git`` one, which is tried here since git follows no redirect.
+        """
+        remote = self._remote_config(self.source.url, addresses)
+        try:
+            self._fetch_trees(git, remote)
+        except _GitError as err:
+            path = urlsplit(self.source.url).path
+            # Without a path, the suffix would name another host than the vetted one.
+            if not path or path.endswith(".git") or not self.REDIRECTED.search(str(err)):
+                raise
+            remote = self._remote_config(f"{self.source.url}.git", addresses)
+            self._fetch_trees(git, remote)
+        return remote
+
+    def _fetch_trees(self, git: _Git, remote: list[str]) -> None:
         git.run(
             "fetch",
             "--quiet",
@@ -542,6 +555,10 @@ class PluginFetcher:
             max_folder=self.OVERHEAD_BYTES
             + (self.UNFILTERED_BYTES if self.source.subdirectory else settings.MAX_BYTES),
         )
+
+    def _fetch(self, git: _Git, addresses: list[str]) -> FetchedPlugin:
+        git.run("init", "--quiet", "--bare", "--template=")
+        remote = self._fetch_commit(git, addresses)
         commit = self._object_id(git, "FETCH_HEAD^{commit}")
         tree = _Tree(self._listing(git, commit))
         oids = sorted({entry.oid for entry in tree.entries.values()})

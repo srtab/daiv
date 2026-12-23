@@ -389,7 +389,7 @@ These variables limit the Claude Code plugins that people install. See [Plugins]
 | Variable                        | Description                                                    | Default        | Example |
 |---------------------------------|----------------------------------------------------------------|:--------------:|---------|
 | `PLUGINS_MAX_BYTES`             | Maximum size, in bytes, of one plugin's unpacked files         | `20971520` (20 MiB) | `52428800` |
-| `PLUGINS_MAX_FILES`             | Maximum number of files one plugin may hold                    | `2000`         | `5000` |
+| `PLUGINS_MAX_FILES`             | Maximum number of files one plugin may hold, and of parts it may declare | `2000`         | `5000` |
 | `PLUGINS_FETCH_TIMEOUT_SECONDS` | Maximum time, in seconds, that fetching one plugin may take    | `120`          | `300` |
 | `PLUGINS_MAX_PER_PERSON`        | Maximum number of plugins one person may hold                  | `50`           | `10` |
 | `PLUGINS_REVIEW_TTL`            | Time, in seconds, that an install review stays valid after its fetch | `3600` (1 hour) | `7200` |

@@ -9,6 +9,7 @@ from django.core.files.storage import default_storage
 from django.utils import timezone
 
 import pytest
+from plugins.conf import settings
 from plugins.models import Plugin, PluginVersion
 from plugins.reasons import Code, PluginRefusedError
 from plugins.services import Fetch, FetchStatus, PluginService, ReviewToken
@@ -168,6 +169,22 @@ class TestInstall:
         repository.replace_history(plugin_json(version="2.0"))
         assert refused_code(install_review(member_user, reviewed)) == Code.REVIEW_EXPIRED
         assert_nothing_stored()
+
+    @pytest.mark.parametrize("code", [Code.TIME_LIMIT, Code.INTERRUPTED])
+    def test_says_why_the_second_fetch_ended(self, member_user, source, code):
+        reviewed = review(member_user, source)
+        with patch.object(PluginFetcher, "fetch", side_effect=PluginRefusedError(code, seconds=120)):
+            assert refused_code(install_review(member_user, reviewed)) == code
+        assert_nothing_stored()
+
+    def test_keeps_its_outcome_for_a_page_that_was_away(self, member_user, source):
+        token = ReviewToken.read(member_user.pk, review(member_user, source)["token"])
+        fetch = Fetch.start(member_user.pk, source)
+        cache.delete(f"{fetch._key}:page")
+        with patch("plugins.services.cache.set", wraps=cache.set) as kept:
+            PluginService(member_user).run_install(fetch, token)
+        assert kept.call_args.args[2] == settings.REVIEW_TTL
+        assert fetch.read()["status"] == FetchStatus.INSTALLED
 
     @pytest.mark.parametrize("digest", ["plugins.services.PluginArchive.build", "plugins.services.ManifestReader.read"])
     def test_refuses_other_content_than_the_review_showed(self, member_user, source, digest):

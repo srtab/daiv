@@ -8,7 +8,9 @@ class PluginsSettings(BaseSettings):
     MAX_BYTES: int = Field(
         default=20 * 1024 * 1024, gt=0, description="Maximum size, in bytes, of one plugin's unpacked files."
     )
-    MAX_FILES: int = Field(default=2000, gt=0, description="Maximum number of files one plugin may hold.")
+    MAX_FILES: int = Field(
+        default=2000, gt=0, description="Maximum number of files one plugin may hold, and of parts it may declare."
+    )
     FETCH_TIMEOUT_SECONDS: int = Field(
         default=120, gt=0, description="Maximum time, in seconds, that fetching one plugin may take."
     )

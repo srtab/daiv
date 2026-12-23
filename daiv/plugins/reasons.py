@@ -9,6 +9,8 @@ from django.utils.formats import number_format
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import ngettext
 
+from plugins.conf import settings
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -185,6 +187,10 @@ class PluginRefusedError(Exception):
     def __init__(self, code: Code, **params: Any) -> None:
         self.reason = Reason.of(code, **params)
         super().__init__(code.value)
+
+    @classmethod
+    def too_large(cls) -> PluginRefusedError:
+        return cls(Code.TOO_LARGE, size=settings.MAX_BYTES, files=settings.MAX_FILES)
 
     @classmethod
     def invalid_manifest(cls, code: Code, **params: Any) -> PluginRefusedError:

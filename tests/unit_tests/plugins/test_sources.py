@@ -13,7 +13,7 @@ from unittest.mock import Mock
 
 import pytest
 from plugins.reasons import Code, PluginRefusedError
-from plugins.sources import GitSource, PluginFetcher
+from plugins.sources import GitSource, PluginFetcher, _GitError
 
 from core import worker_shutdown
 from core.ssrf import PublicResolver
@@ -236,6 +236,21 @@ class TestConnection:
         git_server.redirect_to = f"https://{HOST}:{git_server.port}/elsewhere"
         assert refused_code(fetch, git_server) == Code.NOT_FOUND
         assert len(git_server.requests) == 1
+
+    def test_a_url_redirected_for_its_missing_suffix_is_fetched_with_it(self, git_server):
+        git_server.repository().commit(FILES)
+        git_server.redirect_to = f"https://{HOST}:{git_server.port}/elsewhere"
+        git_server.redirect_bare = True
+        source = GitSource.parse(git_server.url().removesuffix(".git"))
+        assert PluginFetcher(source).fetch().files["plugins/x/a.md"].content == b"a"
+        assert not any("elsewhere" in path for path, _ in git_server.requests)
+
+    def test_a_redirected_url_without_a_path_is_not_tried_at_another_host(self, monkeypatch):
+        fetched = Mock(side_effect=_GitError("The requested URL returned error: 301"))
+        monkeypatch.setattr(PluginFetcher, "_fetch_trees", fetched)
+        monkeypatch.setattr(PublicResolver, "resolve", Mock(return_value=["93.184.215.14"]))
+        assert refused_code(PluginFetcher(GitSource.parse(f"https://{HOST}")).fetch) == Code.NOT_FOUND
+        assert fetched.call_count == 1
 
     def test_vets_the_host_before_using_a_proxy(self, git_server, monkeypatch):
         reached = []
