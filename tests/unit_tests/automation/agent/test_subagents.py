@@ -40,7 +40,9 @@ from automation.agent.middlewares.git_platform import GitPlatformMiddleware
 from automation.agent.middlewares.loop_breaker import LoopBreakerMiddleware
 from automation.agent.middlewares.model_fallback import LoggedModelFallbackMiddleware
 from automation.agent.middlewares.sandbox import SandboxMiddleware
+from automation.agent.middlewares.step_budget import INCOMPLETE_REPORT_NOTICE
 from automation.agent.middlewares.tool_args import ToolArgumentBoundsMiddleware
+from automation.agent.middlewares.truncated_response import TRUNCATED_RESPONSE_NUDGE, TruncatedResponseMiddleware
 from automation.agent.middlewares.web_fetch import WebFetchMiddleware
 from automation.agent.middlewares.web_search import WebSearchMiddleware
 from automation.agent.questions import ASK_USER_QUESTION_TOOL_NAME
@@ -242,6 +244,11 @@ class TestGeneralPurposeMiddleware:
         breakers = [m for m in middleware if isinstance(m, LoopBreakerMiddleware)]
         assert len(breakers) == 1
         assert breakers[0].terminal == "error"
+
+    def test_detector_stack_ends_a_cut_off_reply_with_error_terminal(self, mock_model, mock_backend):
+        middleware = _build_detector_middleware(mock_model, mock_backend)
+        [truncated] = [m for m in middleware if isinstance(m, TruncatedResponseMiddleware)]
+        assert truncated.terminal == "error"
 
     def test_detector_stack_uses_daiv_filesystem_middleware(self, mock_model, mock_backend):
         """The grep output-mode label lives on DAIV's filesystem subclass, so wiring the plain
@@ -1743,7 +1750,9 @@ class TestSubagentGuard:
 
 
 class _RestlessDetector(BaseChatModel):
-    """Calls a tool, with new arguments each time, whenever it may."""
+    """Calls a tool, with new arguments each time, whenever it may. Its first report is cut off if ``cut_off``."""
+
+    cut_off: bool = False
 
     @property
     def _llm_type(self) -> str:
@@ -1756,6 +1765,8 @@ class _RestlessDetector(BaseChatModel):
         call = {"name": "ls", "args": {"path": f"/{len(messages)}"}, "id": f"call_{len(messages)}"}
         rounds = sum(isinstance(m, ToolMessage) for m in messages)
         reply = AIMessage(f"Report after {rounds}") if tool_choice == "none" else AIMessage("", tool_calls=[call])
+        if self.cut_off and tool_choice == "none" and messages[-1].content != TRUNCATED_RESPONSE_NUDGE:
+            reply = AIMessage("Repo", response_metadata={"normalized_finish_reason": "length"})
         return ChatResult(generations=[ChatGeneration(message=reply)])
 
 
@@ -1765,8 +1776,9 @@ class _Orchestrator(GenericFakeChatModel):
 
 
 class TestDetectorStepLimit:
+    @pytest.mark.parametrize("cut_off", [False, True])
     @pytest.mark.parametrize("step_limit", [40, 41, 42, 43])
-    async def test_parallel_tasks_of_one_detector_each_end_on_a_report(self, tmp_path, step_limit):
+    async def test_parallel_tasks_of_one_detector_each_end_on_a_report(self, tmp_path, step_limit, cut_off):
         from automation.agent.subagents import load_builtin_code_review_detectors
 
         agents_dir = tmp_path / "agents"
@@ -1775,7 +1787,7 @@ class TestDetectorStepLimit:
         backend = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
         with patch("automation.agent.subagents.DETECTOR_STEP_LIMIT", step_limit):
             detectors = load_builtin_code_review_detectors(
-                _RestlessDetector(), backend, "/", agents_dir=agents_dir, expected_names=("cr-tests",)
+                _RestlessDetector(cut_off=cut_off), backend, "/", agents_dir=agents_dir, expected_names=("cr-tests",)
             )
         tasks = [
             {"name": "task", "args": {"description": "Review", "subagent_type": "cr-tests"}, "id": call_id}
@@ -1791,7 +1803,7 @@ class TestDetectorStepLimit:
         reports = [m.content for m in result["messages"] if isinstance(m, ToolMessage)]
         assert len(reports) == 2
         for report in reports:
-            assert report.startswith("Report after ")
+            assert report.startswith(f"{INCOMPLETE_REPORT_NOTICE}\n\nReport after ")
             assert int(report.rpartition(" ")[2]) >= step_limit // 2 - 3
 
 

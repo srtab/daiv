@@ -12,7 +12,7 @@ import pytest
 from deepagents import create_deep_agent
 from deepagents.backends import StateBackend
 from deepagents.middleware.memory import MemoryMiddleware
-from langchain.agents.middleware import ModelRequest, ModelResponse
+from langchain.agents.middleware import ModelFallbackMiddleware, ModelRequest, ModelResponse
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool
@@ -33,6 +33,7 @@ from automation.agent.middlewares.sandbox import BASH_TOOL_NAME, SandboxMiddlewa
 from automation.agent.middlewares.step_budget import StepBudgetMiddleware
 from automation.agent.middlewares.summarization import build_summarization_middleware
 from automation.agent.middlewares.tool_media import ToolMediaMiddleware
+from automation.agent.middlewares.truncated_response import TruncatedResponseMiddleware
 from automation.agent.prompts import AGENTS_MEMORY_SYSTEM_PROMPT
 from automation.agent.questions import ASK_USER_QUESTION_TOOL_NAME
 from automation.agent.session_links import SessionLinks
@@ -42,7 +43,7 @@ from automation.agent.workspace.disk import DiskWorkspace
 from automation.agent.workspace.sandbox import SandboxWorkspace
 from automation.agent.workspace.session import SandboxSession
 from codebase.base import GitPlatform
-from core.model_choice import EMPTY_CHOICE
+from core.model_choice import EMPTY_CHOICE, ModelChoice
 from tests.unit_tests.conftest import (
     FakeArtifactStore,
     FakeSandboxClient,
@@ -277,6 +278,14 @@ async def test_the_empty_reply_retry_runs_inside_the_reminder_middlewares():
     assert middleware.index(step_budget) < retry
 
 
+async def test_the_cut_off_reply_retry_runs_inside_the_empty_reply_retry():
+    middleware = _middleware(await _build(_disk_workspace()))
+    [truncated] = [m for m in middleware if isinstance(m, TruncatedResponseMiddleware)]
+
+    assert truncated.terminal == "finalize"
+    assert middleware.index(ensure_non_empty_response) < middleware.index(truncated)
+
+
 async def test_the_step_budget_is_bound_to_the_built_graph():
     with patch.object(StepBudgetMiddleware, "bind", autospec=True) as bind:
         built = await _build(_disk_workspace())
@@ -292,6 +301,27 @@ async def test_the_main_stack_logs_failed_models_and_bounds_tool_arguments():
     names = [m.name for m in _middleware(built)]
     assert "LoggedModelFallbackMiddleware" in names
     assert "ToolArgumentBoundsMiddleware" in names
+
+
+async def test_a_detector_pinned_to_the_runs_model_falls_back_past_it():
+    site = {
+        "agent_model_name": "m",
+        "agent_thinking_level": "medium",
+        "agent_fallback_model_name": "fallback",
+        "agent_skill_models": {"code-review": ModelChoice(model="m", thinking_level="medium")},
+    }
+    with (
+        patch("automation.agent.configured_models.get_model", side_effect=lambda **kwargs: MagicMock(**kwargs)),
+        patch("automation.agent.subagents.create_agent") as create_agent,
+    ):
+        built = await _build(_disk_workspace(), site_overrides=site)
+
+    detectors = [c.kwargs for c in create_agent.call_args_list if c.kwargs["name"].startswith("cr-")]
+    assert detectors
+    for detector in detectors:
+        [fallback] = [m for m in detector["middleware"] if isinstance(m, ModelFallbackMiddleware)]
+        assert detector["model"] is built.get_model.return_value
+        assert [m.model for m in fallback.models] == ["fallback"]
 
 
 async def test_ask_user_is_enabled_by_default():

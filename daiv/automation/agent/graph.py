@@ -56,6 +56,7 @@ from automation.agent.middlewares.step_budget import StepBudgetMiddleware
 from automation.agent.middlewares.summarization import build_summarization_middleware
 from automation.agent.middlewares.tool_args import ToolArgumentBoundsMiddleware
 from automation.agent.middlewares.tool_media import ToolImageNoticeMiddleware, ToolMediaMiddleware
+from automation.agent.middlewares.truncated_response import TruncatedResponseMiddleware
 from automation.agent.middlewares.web_fetch import WebFetchMiddleware
 from automation.agent.middlewares.web_search import WebSearchMiddleware
 from automation.agent.profile import register as _register_harness_profile
@@ -274,7 +275,9 @@ async def create_daiv_agent(
     # receive it.
     bind_mcp_tools(mcp_tools, backend)
 
-    subagent_models = ConfiguredModels("subagent", settings.subagent_models, chain=chain)
+    subagent_models = ConfiguredModels(
+        "subagent", settings.subagent_models, chain=chain, builds={(chain.names[0], chain.thinking_level): model}
+    )
     skill_models = ConfiguredModels("skill", settings.skill_models, chain=chain, builds=subagent_models.builds)
     code_review = skill_models.skill_choice(CODE_REVIEW_SKILL, await adeclared_skill_choice(CODE_REVIEW_SKILL))
     general_purpose_model = subagent_models.for_subagent(GENERAL_PURPOSE_NAME, EMPTY_CHOICE, model)
@@ -372,6 +375,7 @@ async def create_daiv_agent(
         ToolCallLoggingMiddleware(),
         ToolArgumentBoundsMiddleware(),
         ensure_non_empty_response,
+        TruncatedResponseMiddleware(terminal="finalize"),
         GitMiddleware(
             workspace=workspace,
             settings=settings,

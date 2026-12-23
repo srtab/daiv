@@ -131,7 +131,7 @@ When an entry names a provider that is unknown, disabled or missing its API key,
 
 ## Code-review detector limits
 
-A code-review detector stops after 200 steps, about 100 rounds of tool calls, or after the [agent recursion limit](../reference/env-variables.md) if that is lower. DAIV tells it when it gets close, and its last reply cannot call tools, so it reports what it has found so far, or that it did not finish when it has found nothing.
+A code-review detector stops after 200 steps, about 100 rounds of tool calls, or after the [agent recursion limit](../reference/env-variables.md) if that is lower. DAIV tells it when it gets close, and its last reply cannot call tools, so it reports what it has found so far, or that it did not finish when it has found nothing. Either way the review names that kind of problem as one it could not fully check, and the next review [covers it again](pull-request-assistant.md#review-reports).
 
 A detector that fails, or that ends without writing a report, does not stop the review. The review names the kind of problem it could not check for, and the log has the error.
 

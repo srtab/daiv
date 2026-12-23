@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from langchain.agents.middleware import AgentMiddleware
+from langchain_core.messages import AIMessage
 from langgraph.config import get_config
 
 from automation.agent.chat_models import no_tool_calls_choice
@@ -51,6 +52,8 @@ BUDGET_FINAL_REPORT = (
     "`ERROR: stopped at the step limit before finishing.`"
     "</system-reminder>"
 )
+
+INCOMPLETE_REPORT_NOTICE = "INCOMPLETE: stopped at the step limit before finishing."
 
 type Band = Literal["warn", "finalize", "final_report"]
 
@@ -100,8 +103,10 @@ class StepBudgetMiddleware(AgentMiddleware):
     agent; until then no reminder is sent.
 
     ``final_report`` forbids tool calls on the last model call that fits the limit, so the run ends on
-    a report of what it has instead of a ``GraphRecursionError``. The choice depends on the model
-    serving the call, so register such an instance after ``ModelFallbackMiddleware``.
+    a report of what it has instead of a ``GraphRecursionError``. The report starts with
+    ``INCOMPLETE_REPORT_NOTICE``, which the code-review skill reads as a gap in coverage. The choice
+    depends on the model serving the call, so register such an instance after ``ModelFallbackMiddleware``,
+    and before ``TruncatedResponseMiddleware`` so that a retried last reply is sent without tools too.
     """
 
     def __init__(
@@ -137,7 +142,19 @@ class StepBudgetMiddleware(AgentMiddleware):
             request = request.override(tool_choice=no_tool_calls_choice(request.model))
         response = await call_with_reminder(request, handler, text, kind="step_budget")
         self._budget(get_config()).sent_bands.add(band)
-        return response
+        return self._marked_incomplete(response) if band == "final_report" else response
+
+    @staticmethod
+    def _marked_incomplete(response: ModelResponse) -> ModelResponse:
+        """``response`` with its report marked incomplete; an empty or ``ERROR:`` one already reads as a failure."""
+        reply = response.result[-1]
+        if not isinstance(reply, AIMessage) or reply.tool_calls:
+            return response
+        report = reply.text.strip()
+        if not report or report.startswith("ERROR:"):
+            return response
+        marked = reply.model_copy(update={"content": f"{INCOMPLETE_REPORT_NOTICE}\n\n{report}"})
+        return replace(response, result=[*response.result[:-1], marked])
 
     def _budget(self, config: RunnableConfig) -> RunBudget:
         """The budget of the run ``config`` belongs to; its namespace is the model node's without the node itself."""

@@ -28,13 +28,17 @@ async def test_a_clamped_reply_survives_a_checkpoint_round_trip():
 
     stored = serializer.loads_typed(serializer.dumps_typed(await _reply(message)))
 
-    clamped = {"limit": 2**64 - 1, "ranges": [{"start": -(2**63)}]}
+    clamped = {"limit": 2**63 - 1, "ranges": [{"start": -(2**63)}]}
     assert stored.tool_calls[0]["args"] == clamped
     assert stored.content[0]["input"] == clamped
 
 
-@pytest.mark.parametrize("value", [2**64 - 1, -(2**63), 7, True, 1e300, "9" * 40])
+@pytest.mark.parametrize("value", [2**63 - 1, -(2**63), 7, True, 1e300, "9" * 40])
 async def test_a_reply_within_bounds_is_untouched(value):
     message = _calling({"value": value})
 
     assert await _reply(message) is message
+
+
+async def test_a_number_the_checkpointer_stores_but_the_sandbox_refuses_is_clamped():
+    assert (await _reply(_calling({"limit": 2**63}))).tool_calls[0]["args"] == {"limit": 2**63 - 1}

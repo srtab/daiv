@@ -44,6 +44,7 @@ from automation.agent.middlewares.sandbox import BASH_TOOL_NAME, SandboxMiddlewa
 from automation.agent.middlewares.step_budget import StepBudgetMiddleware
 from automation.agent.middlewares.summarization import build_summarization_middleware
 from automation.agent.middlewares.tool_args import ToolArgumentBoundsMiddleware
+from automation.agent.middlewares.truncated_response import TruncatedResponseMiddleware
 from automation.agent.middlewares.web_fetch import WebFetchMiddleware
 from automation.agent.middlewares.web_search import WebSearchMiddleware
 from automation.agent.prompts import WRITE_TODOS_SYSTEM_PROMPT
@@ -100,12 +101,18 @@ SUBAGENT_ALWAYS_LOADED_TOOLS = frozenset({
 
 
 def _shared_subagent_middleware(
-    model: BaseChatModel, backend: BackendProtocol, fallback_models: list[BaseChatModel] | None = None
+    model: BaseChatModel,
+    backend: BackendProtocol,
+    fallback_models: list[BaseChatModel] | None = None,
+    *,
+    step_budget: StepBudgetMiddleware | None = None,
 ) -> list[AgentMiddleware[Any, Any, Any]]:
     """The middleware every subagent stack shares.
 
     Context summarization, loop-break detection, model fallback (when ``fallback_models`` is
-    given), tool-call logging, tool-call patching, and tool-argument bounds, in that order. Each stack adds
+    given), ``step_budget`` (when given), tool-call logging, tool-call patching, tool-argument bounds, and the
+    cut-off reply retry, in that order. The retry comes after the budget so that it is sent with the budget's
+    reminder, and without tools on the last turn. Each stack adds
     ``AnthropicPromptCachingMiddleware`` after these, so the fallback wraps it and caching re-runs for
     each attempt's model, and after every middleware that rewrites the system prompt or the tools,
     which would drop the cache breakpoints it tags them with.
@@ -114,9 +121,11 @@ def _shared_subagent_middleware(
         build_summarization_middleware(model, backend),
         LoopBreakerMiddleware(terminal="error"),
         *([LoggedModelFallbackMiddleware(*fallback_models)] if fallback_models else []),
+        *([step_budget] if step_budget else []),
         ToolCallLoggingMiddleware(),
         PatchToolCallsMiddleware(),
         ToolArgumentBoundsMiddleware(),
+        TruncatedResponseMiddleware(terminal="error"),
     ]
 
 
@@ -192,8 +201,9 @@ def _build_detector_middleware(
             tools=READ_ONLY_FS_TOOLS,
             _permissions=READ_ONLY_PERMISSIONS,
         ),
-        *_shared_subagent_middleware(model, backend, fallback_models),
-        StepBudgetMiddleware(final_report=True),
+        *_shared_subagent_middleware(
+            model, backend, fallback_models, step_budget=StepBudgetMiddleware(final_report=True)
+        ),
         AnthropicPromptCachingMiddleware(),
     ]
 
