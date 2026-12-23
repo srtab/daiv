@@ -7,14 +7,14 @@ from django.tasks import task
 from accounts.models import User
 from core.constants import TASK_QUEUE_INTERACTIVE
 from plugins.services import Fetch, PluginService, ReviewedVersion
-from plugins.sources import GitSource
+from plugins.sources import PluginSource
 
 
 @task(queue_name=TASK_QUEUE_INTERACTIVE)
 def review_plugin_task(user_id: int, fetch_id: str, source: dict[str, str]) -> None:
     """Fetch ``source`` for the review person ``user_id`` waits for."""
     user = User.objects.get(pk=user_id)
-    PluginService(user).run_review(Fetch(user_id, fetch_id, GitSource(**source)))
+    PluginService(user).run_review(Fetch(user_id, fetch_id, PluginSource.from_dict(source)))
 
 
 @task(queue_name=TASK_QUEUE_INTERACTIVE)

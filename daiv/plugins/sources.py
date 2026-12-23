@@ -1,7 +1,9 @@
-"""Fetches a plugin's files from a git repository without running anything the repository or the worker names.
+"""Where a plugin comes from, and the fetch of one from a git repository without running anything the repository or
+the worker names; ``archives`` fetches the https archives.
 
-Git runs in an empty bare repository, with no config, hook or credential of the worker's, and connects only to the
-address ``PublicResolver`` vetted. A fetch has two phases: the commit and its trees, then the plugin folder's files,
+Git runs in an empty bare repository, with no config, hook or credential of the worker's. It connects only to the
+address ``PublicResolver`` vetted, or to the connected git platform, whose access ``platform`` decides. A fetch has two
+phases: the commit and its trees, then the plugin folder's files,
 once their count and kinds are checked. Files are read from git's objects, never from a checkout.
 """
 
@@ -21,17 +23,25 @@ import time
 from contextlib import suppress
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 from urllib.parse import quote, urlsplit
 
+from git import GitCommandError
+
 from codebase.clients.base import GIT_INHERITED_ENV, GIT_NO_PROMPT_ENV
+from codebase.clients.checkout import scrub_userinfo
 from core import worker_shutdown
 from core.ssrf import BlockedAddressError, PublicResolver
 from plugins.conf import settings
+from plugins.platform import RecordedRepository
 from plugins.reasons import Code, PluginRefusedError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
+
+    from codebase.clients.addresses import PlatformAddresses
+    from codebase.clients.base import GitAuthEnv
+    from plugins.platform import PlatformAccess
 
 logger = logging.getLogger("daiv.plugins")
 
@@ -43,50 +53,52 @@ _CONTROL = re.compile(r"[\x00-\x20\x7f]")
 # What ``git check-ref-format`` refuses in a ref, plus the refspec characters ``+`` (leading) and ``:``.
 _REF_REFUSED = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]|\.\.|@\{|//|^[+/]|[/.]$|\.lock$")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+_ARCHIVE_SUFFIX = re.compile(r"\.(tar(\.[a-z0-9]+)?|tgz|tbz2?|txz|tzst|zip)$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
-class GitSource:
-    """Where a plugin lives: an https repository URL without credentials, a ref (empty for the default branch) and a
-    subdirectory (empty for the repository's root)."""
+class PluginSource:
+    """Where a plugin lives, at an HTTP(S) URL without credentials."""
 
     url: str
-    ref: str = ""
-    subdirectory: str = ""
+
+    DEFAULT_PORTS: ClassVar[dict[str, int]] = {"http": 80, "https": 443}
 
     @staticmethod
-    def is_url(text: str) -> bool:
-        return bool(_URL_SCHEME.fullmatch(text) or _SCP_URL.fullmatch(text))
+    def from_dict(data: Mapping[str, str]) -> GitSource | ArchiveSource:
+        """The source whose :meth:`as_dict` gave ``data``."""
+        return ArchiveSource(**data) if "sha256" in data else GitSource(**data)
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @property
+    def host(self) -> str:
+        return (urlsplit(self.url).hostname or "").strip("[]")
+
+    @property
+    def port(self) -> int:
+        parts = urlsplit(self.url)
+        return parts.port or self.DEFAULT_PORTS.get(parts.scheme, 443)
 
     @classmethod
-    def parse(cls, url: str, ref: str = "", subdirectory: str = "") -> Self:
-        """The source a person typed, its URL rebuilt from checked ASCII parts.
+    def _rebuild(cls, text: str) -> str:
+        """The HTTP(S) URL ``text`` holds, rebuilt from checked ASCII parts without its user info, query and fragment.
 
-        Raises :class:`PluginRefusedError` for a source DAIV must not hand to git.
+        Raises :class:`PluginRefusedError` for one DAIV must not hand to git or an HTTP client.
         """
-        return cls(
-            url=cls._parse_url(url.strip()),
-            ref=cls._parse_ref(ref.strip()),
-            subdirectory=cls._parse_subdirectory(subdirectory.strip()),
-        )
-
-    @classmethod
-    def _parse_url(cls, text: str) -> str:
         try:
             parts = urlsplit(text)
             port = parts.port
         except ValueError:
             raise PluginRefusedError(Code.UNSUPPORTED_SOURCE) from None
-        if parts.scheme != "https" or not parts.hostname or _CONTROL.search(text):
-            raise PluginRefusedError(Code.UNSUPPORTED_SOURCE)
-        if "@" in parts.netloc:
-            raise PluginRefusedError(Code.URL_CREDENTIALS)
-        if parts.query or parts.fragment:
+        if parts.scheme not in cls.DEFAULT_PORTS or not parts.hostname or _CONTROL.search(text):
             raise PluginRefusedError(Code.UNSUPPORTED_SOURCE)
         host = cls._ascii_host(parts.hostname)
-        netloc = host if port in (None, 443) else f"{host}:{port}"
-        path = quote(parts.path.rstrip("/"), safe="/%:@!$&'()*+,;=~")
-        return f"https://{netloc}{path}"
+        netloc = host if port in (None, cls.DEFAULT_PORTS[parts.scheme]) else f"{host}:{port}"
+        path = quote(parts.path, safe="/%:@!$&'()*+,;=~")
+        return f"{parts.scheme}://{netloc}{path}"
 
     @staticmethod
     def _ascii_host(host: str) -> str:
@@ -109,6 +121,54 @@ class GitSource:
                 raise PluginRefusedError(Code.UNSUPPORTED_SOURCE) from None
         return host
 
+
+@dataclass(frozen=True)
+class GitSource(PluginSource):
+    """A git repository, at a ref (empty for the default branch) and a subdirectory (empty for the repository's root).
+    Its URL is https, or the connected platform's own scheme."""
+
+    ref: str = ""
+    subdirectory: str = ""
+
+    @staticmethod
+    def is_url(text: str) -> bool:
+        return bool(_URL_SCHEME.fullmatch(text) or _SCP_URL.fullmatch(text))
+
+    @classmethod
+    def parse(
+        cls, url: str, ref: str = "", subdirectory: str = "", *, platform: PlatformAddresses | None = None
+    ) -> Self:
+        """The source a person typed. An ssh or scp-style URL on ``platform`` becomes the repository's HTTP(S) one.
+
+        Raises :class:`PluginRefusedError` for a source DAIV must not hand to git.
+        """
+        return cls(
+            url=cls._parse_url(url.strip(), platform),
+            ref=cls._parse_ref(ref.strip()),
+            subdirectory=cls._parse_subdirectory(subdirectory.strip()),
+        )
+
+    @classmethod
+    def _parse_url(cls, text: str, platform: PlatformAddresses | None) -> str:
+        try:
+            parts = urlsplit(text)
+        except ValueError:
+            raise PluginRefusedError(Code.UNSUPPORTED_SOURCE) from None
+        over_http = parts.scheme in cls.DEFAULT_PORTS
+        url = cls._rebuild(text).rstrip("/") if over_http else text
+        repo_id = platform.repo_id(url) if platform else None
+        if repo_id is None and parts.scheme != "https":
+            raise PluginRefusedError(Code.UNSUPPORTED_SOURCE)
+        if "@" in parts.netloc if over_http else parts.password is not None:
+            if platform is None or repo_id is None:
+                raise PluginRefusedError(Code.URL_CREDENTIALS)
+            raise PluginRefusedError(Code.PLATFORM_URL_CREDENTIALS, host=platform.web.netloc)
+        if parts.query or parts.fragment:
+            raise PluginRefusedError(Code.UNSUPPORTED_SOURCE)
+        if platform is None or repo_id is None or over_http:
+            return url
+        return cls._rebuild(platform.web.url(repo_id))
+
     @staticmethod
     def _parse_ref(ref: str) -> str:
         if ref.startswith("-"):
@@ -125,17 +185,9 @@ class GitSource:
         return "/".join(parts)
 
     @property
-    def host(self) -> str:
-        return (urlsplit(self.url).hostname or "").strip("[]")
-
-    @property
-    def port(self) -> int:
-        return urlsplit(self.url).port or 443
-
-    @property
     def repository(self) -> str:
         """The host and path, as pages and logs name the source: ``github.com/owner/repo``."""
-        return self.url.removeprefix("https://").removesuffix(".git")
+        return self.url.partition("://")[2].removesuffix(".git")
 
     @property
     def label(self) -> str:
@@ -156,8 +208,51 @@ class GitSource:
     def at(self, commit: str) -> GitSource:
         return replace(self, ref=commit)
 
-    def as_dict(self) -> dict[str, str]:
-        return asdict(self)
+
+@dataclass(frozen=True)
+class ArchiveSource(PluginSource):
+    """An https archive that must have the SHA-256 ``sha256``."""
+
+    sha256: str
+    subdirectory: ClassVar[str] = ""
+
+    @staticmethod
+    def is_url(text: str) -> bool:
+        return bool(_URL_SCHEME.fullmatch(text)) and text.lower().startswith("https://")
+
+    @staticmethod
+    def is_sha256(text: str) -> bool:
+        return bool(_SHA256.fullmatch(text.lower()))
+
+    @classmethod
+    def parse(cls, url: str, sha256: str) -> Self:
+        """The archive a person typed. Its URL keeps its query, which some servers need to name the file.
+
+        Raises :class:`PluginRefusedError` for a source DAIV must not fetch.
+        """
+        text = url.strip()
+        rebuilt = cls._rebuild(text)
+        if not cls.is_url(text) or not cls.is_sha256(sha256):
+            raise PluginRefusedError(Code.UNSUPPORTED_SOURCE)
+        parts = urlsplit(text)
+        if "@" in parts.netloc:
+            raise PluginRefusedError(Code.URL_CREDENTIALS)
+        query = quote(parts.query, safe="/?%:@!$&'()*+,;=~")
+        return cls(url=f"{rebuilt}?{query}" if query else rebuilt, sha256=sha256.lower())
+
+    @property
+    def label(self) -> str:
+        """The host and path; the query is left out, since a signed URL's holds a credential."""
+        return self.url.partition("?")[0].removeprefix("https://")
+
+    @property
+    def folder_name(self) -> str:
+        """The plugin's name when the archive has no single folder at its root to name it."""
+        return _ARCHIVE_SUFFIX.sub("", posixpath.basename(self.label)) or self.host
+
+    def at(self, commit: str) -> ArchiveSource:
+        """The archive itself: its SHA-256 already pins it."""
+        return self
 
 
 @dataclass(frozen=True)
@@ -169,44 +264,59 @@ class PluginFile:
 @dataclass(frozen=True)
 class FetchedPlugin:
     commit: str
+    """The commit, or an archive's SHA-256."""
     files: Mapping[str, PluginFile]
     """The plugin folder's files, by their path under it."""
+    folder_name: str
+    repository: RecordedRepository | None = None
+    """The platform repository DAIV used its own access for; ``None`` for a fetch without credentials."""
 
 
 @dataclass(frozen=True)
-class _Entry:
+class TreeEntry:
+    """A file or link of a :class:`FileTree`; ``oid`` names its content, by git's object id or the tree's own."""
+
     oid: str
     executable: bool = False
     link: bool = False
 
 
-class _Tree:
-    """The plugin folder as git records it: every file and link by path, and what each link leads to."""
+class FileTree:
+    """The plugin folder's files and links by path, and what each link leads to."""
 
     MAX_HOPS = 40
 
-    def __init__(self, listing: bytes) -> None:
-        self.entries: dict[str, _Entry] = {}
+    def __init__(self) -> None:
+        self.entries: dict[str, TreeEntry] = {}
         self._children: dict[str, set[str]] = {"": set()}
+
+    @classmethod
+    def of_listing(cls, listing: bytes) -> Self:
+        """The tree ``git ls-tree -r -z`` lists."""
+        tree = cls()
         for record in listing.split(b"\0"):
             if record:
-                self._add(record)
+                tree._add_record(record)
+        return tree
 
-    def _add(self, record: bytes) -> None:
+    def _add_record(self, record: bytes) -> None:
         meta, _, raw_path = record.partition(b"\t")
         mode, _, oid = meta.decode("ascii").split(" ")
         try:
             path = raw_path.decode("utf-8")
         except UnicodeDecodeError:
             raise PluginRefusedError(Code.UNSAFE_FILES) from None
+        if mode == "120000":
+            self.add(path, TreeEntry(oid, link=True))
+        elif mode.startswith("100"):
+            self.add(path, TreeEntry(oid, executable=bool(int(mode, 8) & 0o100)))
+        else:
+            raise PluginRefusedError(Code.UNSAFE_FILES)
+
+    def add(self, path: str, entry: TreeEntry) -> None:
+        """Raises :class:`PluginRefusedError` for a path git would not check out, or one the tree already holds."""
         parts = path.split("/")
         if any(part in ("", ".", "..") or part.lower() == ".git" for part in parts) or path in self.entries:
-            raise PluginRefusedError(Code.UNSAFE_FILES)
-        if mode == "120000":
-            entry = _Entry(oid, link=True)
-        elif mode.startswith("100"):
-            entry = _Entry(oid, executable=bool(int(mode, 8) & 0o100))
-        else:
             raise PluginRefusedError(Code.UNSAFE_FILES)
         parent = ""
         for part in parts[:-1]:
@@ -221,10 +331,10 @@ class _Tree:
         self._children[parent].add(parts[-1])
         self.entries[path] = entry
 
-    def resolve(self, targets: Mapping[str, bytes], sizes: Mapping[str, int]) -> dict[str, _Entry]:
+    def resolve(self, targets: Mapping[str, bytes], sizes: Mapping[str, int]) -> dict[str, TreeEntry]:
         """Every file by path, with each link replaced by what it leads to. ``targets`` holds the links' text and
         ``sizes`` the files' bytes, both by object id; the plugin's caps count every copy a link makes."""
-        files: dict[str, _Entry] = {}
+        files: dict[str, TreeEntry] = {}
         total = 0
         pending: list[tuple[str, str, frozenset[str]]] = [("", "", frozenset())]
         while pending:
@@ -276,11 +386,60 @@ class _Tree:
         return "/".join(real)
 
 
-class _GitError(Exception):
-    """A git command failed; the message is the end of what it printed."""
+class _GitError(GitCommandError):
+    """A git command failed; the message is the end of what it printed. It is the error the platform client knows a
+    refused token by."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(["git"], 128, stderr=message)
+        self._message = message
+
+    def __str__(self) -> str:
+        return self._message
 
 
-class _Watch:
+@dataclass(frozen=True)
+class _Remote:
+    """What git fetches from.
+
+    Args:
+        url: The repository's clone URL.
+        addresses: The host's vetted addresses, the only ones git connects to; ``None`` for the connected platform.
+        auth: The credential for the platform, handed to git through its environment.
+        dot_git_url: Where to go on when ``url`` answers with a redirect, if anywhere.
+    """
+
+    url: str
+    addresses: tuple[str, ...] | None = None
+    auth: GitAuthEnv | None = None
+    dot_git_url: str = ""
+
+    NAME: ClassVar[str] = "source"
+
+    @property
+    def config(self) -> list[str]:
+        config = [
+            f"remote.{self.NAME}.url={self.url}",
+            f"remote.{self.NAME}.promisor=true",
+            f"remote.{self.NAME}.partialclonefilter=blob:none",
+        ]
+        source = PluginSource(self.url)
+        if self.addresses is not None and self.addresses != (source.host,):
+            pinned = ",".join(f"[{address}]" if ":" in address else address for address in self.addresses)
+            config.append(f"http.curloptResolve={source.host}:{source.port}:{pinned}")
+        return config
+
+    @property
+    def env(self) -> dict[str, str]:
+        auth = self.auth.as_env() if self.auth else {}
+        return {**auth, "GIT_ALLOW_PROTOCOL": "https" if self.addresses is not None else urlsplit(self.url).scheme}
+
+    def scrub(self, text: str) -> str:
+        """What git printed, without any credential."""
+        return scrub_userinfo(self.auth.scrub(text) if self.auth else text)
+
+
+class FetchWatch:
     """What ends a fetch early: its deadline, which runs from here, the person's cancel or the worker's shutdown."""
 
     CANCEL_POLL_SECONDS = 0.5
@@ -310,6 +469,7 @@ class _Git:
         work: The empty folder git works in.
         env: The only environment git gets.
         watch: What ends the fetch early.
+        scrub: Takes the credentials out of what git prints when it fails.
     """
 
     POLL_SECONDS = 0.1
@@ -332,13 +492,16 @@ class _Git:
         "transfer.bundleURI=false",
     )
 
-    def __init__(self, work: Path, env: Mapping[str, str], watch: _Watch) -> None:
+    def __init__(
+        self, work: Path, env: Mapping[str, str], watch: FetchWatch, scrub: Callable[[str], str] = scrub_userinfo
+    ) -> None:
         self.repository = work / "repository"
         self._stdin = work / "stdin"
         self._stderr = work / "stderr"
         self._work = work
         self._env = dict(env)
         self._fetch_watch = watch
+        self._scrub = scrub
 
     def run(
         self,
@@ -383,7 +546,9 @@ class _Git:
                 with suppress(ProcessLookupError, PermissionError):
                     os.killpg(process.pid, signal.SIGKILL)
         if process.returncode != 0:
-            message = " ".join(self._stderr.read_bytes()[-2000:].decode(errors="replace").split())
+            # Scrubbed before it is cut, which could leave half a credential nothing recognizes.
+            printed = self._scrub(self._stderr.read_bytes()[-65536:].decode(errors="replace"))
+            message = " ".join(printed[-2000:].split())
             if process.returncode in (126, 127):
                 raise RuntimeError(f"Could not run git: {message}")
             if "out of memory" in message.lower():
@@ -442,14 +607,14 @@ class _Git:
 
 
 class PluginFetcher:
-    """Fetches one plugin source; the only way plugin files enter DAIV. Its time runs from its creation.
+    """Fetches one plugin from a git repository. Its time runs from its creation.
 
     Args:
         source: What to fetch.
+        platform: The installer's access to the connected platform; without it, every host is another host.
         cancelled: Whether the person cancelled the fetch, asked while it runs.
     """
 
-    REMOTE = "source"
     # Trees, indexes and git's own files, on top of the plugin's.
     OVERHEAD_BYTES = 8 * 1024 * 1024
     # What a server that ignores the blob filter may send for a plugin in a subdirectory.
@@ -457,9 +622,16 @@ class PluginFetcher:
     MAX_LINK_BYTES = 4096
     REDIRECTED = re.compile(r"returned error: 30[1278]\b")
 
-    def __init__(self, source: GitSource, *, cancelled: Callable[[], bool] = lambda: False) -> None:
+    def __init__(
+        self,
+        source: GitSource,
+        *,
+        platform: PlatformAccess | None = None,
+        cancelled: Callable[[], bool] = lambda: False,
+    ) -> None:
         self.source = source
-        self._watch = _Watch(cancelled)
+        self._platform = platform
+        self._watch = FetchWatch(cancelled)
 
     def check(self) -> None:
         """Raises :class:`PluginRefusedError` when the fetch must end, also while its files are read after ``fetch``."""
@@ -470,14 +642,28 @@ class PluginFetcher:
 
         Raises :class:`PluginRefusedError` when the source is refused or the fetch is stopped.
         """
-        addresses = self._vetted_addresses()
-        work = Path(tempfile.mkdtemp(prefix="daiv-plugin-"))
         try:
-            git = _Git(work, self._env(work), self._watch)
-            return self._fetch(git, addresses)
+            repo_id = self._platform.addresses.repo_id(self.source.url) if self._platform else None
+            if self._platform is None or repo_id is None:
+                addresses = tuple(self._vetted_addresses())
+                return self._fetch_from(_Remote(self.source.url, addresses, dot_git_url=self.source.dot_git_url))
+            return self._fetch_from_platform(self._platform, repo_id)
         except _GitError as err:
             logger.warning("Git could not fetch the plugin source %s: %s", self.source.label, err)
             raise PluginRefusedError(Code.NOT_FOUND) from None
+
+    def _fetch_from_platform(self, platform: PlatformAccess, repo_id: str) -> FetchedPlugin:
+        repository = platform.repository(repo_id)
+        if repository is None:
+            return self._fetch_from(_Remote(platform.addresses.configured.url(repo_id)))
+        clone_url = repository.clone_url
+        fetched = platform.with_token(repository, lambda auth: self._fetch_from(_Remote(clone_url, auth=auth)))
+        return replace(fetched, repository=RecordedRepository.of(repository))
+
+    def _fetch_from(self, remote: _Remote) -> FetchedPlugin:
+        work = Path(tempfile.mkdtemp(prefix="daiv-plugin-"))
+        try:
+            return self._fetch(_Git(work, self._env(work) | remote.env, self._watch, remote.scrub), remote)
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
@@ -497,40 +683,27 @@ class PluginFetcher:
             # After the inherited ones, which name the worker's own home and git config.
             "HOME": str(home),
             "LC_ALL": "C",
-            "GIT_ALLOW_PROTOCOL": "https",
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_SYSTEM": os.devnull,
             "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_NO_LAZY_FETCH": "1",
         }
 
-    def _remote_config(self, url: str, addresses: list[str]) -> list[str]:
-        config = [
-            f"remote.{self.REMOTE}.url={url}",
-            f"remote.{self.REMOTE}.promisor=true",
-            f"remote.{self.REMOTE}.partialclonefilter=blob:none",
-        ]
-        if addresses != [self.source.host]:
-            pinned = ",".join(f"[{address}]" if ":" in address else address for address in addresses)
-            config.append(f"http.curloptResolve={self.source.host}:{self.source.port}:{pinned}")
-        return config
-
-    def _fetch_commit(self, git: _Git, addresses: list[str]) -> list[str]:
-        """Fetches the source's commit and trees, and returns the remote's config that reached them.
+    def _fetch_commit(self, git: _Git, remote: _Remote) -> _Remote:
+        """Fetches the source's commit and trees, and returns the remote that gave them.
 
         GitLab redirects a repository's page URL to its ``.git`` one, which is tried here since git follows no redirect.
         """
-        remote = self._remote_config(self.source.url, addresses)
         try:
             self._fetch_trees(git, remote)
         except _GitError as err:
-            if not self.source.dot_git_url or not self.REDIRECTED.search(str(err)):
+            if not remote.dot_git_url or not self.REDIRECTED.search(str(err)):
                 raise
-            remote = self._remote_config(self.source.dot_git_url, addresses)
+            remote = replace(remote, url=remote.dot_git_url, dot_git_url="")
             self._fetch_trees(git, remote)
         return remote
 
-    def _fetch_trees(self, git: _Git, remote: list[str]) -> None:
+    def _fetch_trees(self, git: _Git, remote: _Remote) -> None:
         git.run(
             "fetch",
             "--quiet",
@@ -538,18 +711,18 @@ class PluginFetcher:
             "--no-tags",
             "--filter=blob:none",
             "--end-of-options",
-            self.REMOTE,
+            remote.NAME,
             self.source.ref or "HEAD",
-            config=remote,
+            config=remote.config,
             max_folder=self.OVERHEAD_BYTES
             + (self.UNFILTERED_BYTES if self.source.subdirectory else settings.MAX_BYTES),
         )
 
-    def _fetch(self, git: _Git, addresses: list[str]) -> FetchedPlugin:
+    def _fetch(self, git: _Git, remote: _Remote) -> FetchedPlugin:
         git.run("init", "--quiet", "--bare", "--template=")
-        remote = self._fetch_commit(git, addresses)
+        remote = self._fetch_commit(git, remote)
         commit = self._object_id(git, "FETCH_HEAD^{commit}")
-        tree = _Tree(self._listing(git, commit))
+        tree = FileTree.of_listing(self._listing(git, commit))
         oids = sorted({entry.oid for entry in tree.entries.values()})
         if oids:
             git.run(
@@ -559,8 +732,8 @@ class PluginFetcher:
                 "--no-write-fetch-head",
                 "--filter=blob:none",
                 "--stdin",
-                self.REMOTE,
-                config=remote,
+                remote.NAME,
+                config=remote.config,
                 stdin=self._lines(oids),
                 max_folder=git.folder_bytes() + settings.MAX_BYTES + self.OVERHEAD_BYTES,
             )
@@ -573,6 +746,7 @@ class PluginFetcher:
         return FetchedPlugin(
             commit=commit,
             files={path: PluginFile(contents[files[path].oid], files[path].executable) for path in sorted(files)},
+            folder_name=self.source.folder_name,
         )
 
     @staticmethod

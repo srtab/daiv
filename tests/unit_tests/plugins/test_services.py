@@ -13,7 +13,7 @@ from plugins.conf import settings
 from plugins.models import Plugin, PluginVersion
 from plugins.reasons import Code, PluginRefusedError
 from plugins.services import Fetch, FetchStatus, PluginService, ReviewToken
-from plugins.sources import GitSource, PluginFetcher, _Watch
+from plugins.sources import FetchWatch, GitSource, PluginFetcher
 from plugins.storage import PluginArchive
 
 from tests.unit_tests.plugins.helpers import install, plugin_json, skill
@@ -124,7 +124,7 @@ class TestReview:
                     worker_shutdown.request()
             return fetched
 
-        monkeypatch.setattr(_Watch, "CANCEL_POLL_SECONDS", 0)
+        monkeypatch.setattr(FetchWatch, "CANCEL_POLL_SECONDS", 0)
         monkeypatch.setattr(PluginFetcher, "fetch", fetch_then_stop)
         PluginService(member_user).run_review(fetch)
         assert refused_code(fetch.read()) == code

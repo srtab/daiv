@@ -17,17 +17,20 @@ from django.core import signing
 from django.core.cache import cache
 from django.db import transaction
 
+from plugins.archives import ArchiveFetcher
 from plugins.conf import settings
 from plugins.manifest import Manifest, ManifestReader
 from plugins.models import Plugin, PluginVersion
+from plugins.platform import PlatformAccess, RecordedRepository
 from plugins.reasons import Code, PluginRefusedError, Reason
-from plugins.sources import GitSource, PluginFetcher
+from plugins.sources import ArchiveSource, GitSource, PluginFetcher, PluginSource
 from plugins.storage import PluginArchive
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from accounts.models import User
+    from plugins.sources import FetchedPlugin
 
 logger = logging.getLogger("daiv.plugins")
 
@@ -36,14 +39,20 @@ logger = logging.getLogger("daiv.plugins")
 class ReviewedVersion:
     """What a review showed: the only version its **Install** may store."""
 
-    source: GitSource
+    source: GitSource | ArchiveSource
     commit: str
     archive_digest: str
     manifest_digest: str
+    repository: RecordedRepository | None = None
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Self:
-        fields: dict[str, Any] = {**data, "source": GitSource(**data["source"])}
+        repository = data.get("repository")
+        fields: dict[str, Any] = {
+            **data,
+            "source": PluginSource.from_dict(data["source"]),
+            "repository": RecordedRepository(**repository) if repository else None,
+        }
         return cls(**fields)
 
     def as_dict(self) -> dict[str, Any]:
@@ -100,19 +109,19 @@ class Fetch:
     MARGIN_SECONDS = 60
     NO_SOURCE = GitSource(url="")
 
-    def __init__(self, user_id: int, fetch_id: str, source: GitSource = NO_SOURCE) -> None:
+    def __init__(self, user_id: int, fetch_id: str, source: GitSource | ArchiveSource = NO_SOURCE) -> None:
         self.id = fetch_id
         self.source = source
         self._key = f"plugins:fetch:{user_id}:{fetch_id}"
 
     @classmethod
-    def start(cls, user_id: int, source: GitSource) -> Self:
+    def start(cls, user_id: int, source: GitSource | ArchiveSource) -> Self:
         fetch = cls(user_id, secrets.token_urlsafe(16), source)
         fetch._write(FetchStatus.RUNNING, settings.REVIEW_TTL)
         return fetch
 
     @classmethod
-    def refuse(cls, user_id: int, source: GitSource, reason: Reason) -> Self:
+    def refuse(cls, user_id: int, source: GitSource | ArchiveSource, reason: Reason) -> Self:
         """A fetch refused before a worker could take it."""
         fetch = cls(user_id, secrets.token_urlsafe(16), source)
         fetch._write(FetchStatus.REFUSED, settings.REVIEW_TTL, reason=reason.as_dict())
@@ -155,7 +164,7 @@ class PluginService:
     def __init__(self, user: User) -> None:
         self.user = user
 
-    def start_review(self, source: GitSource) -> Fetch:
+    def start_review(self, source: GitSource | ArchiveSource) -> Fetch:
         """Fetch ``source`` in a worker, for a review.
 
         Raises :class:`PluginRefusedError` when the person holds as many plugins as they may.
@@ -186,15 +195,18 @@ class PluginService:
         """The review's fetch: leaves its outcome in ``fetch`` and stores nothing else."""
 
         def review() -> None:
-            commit, archive, manifest = self._read(fetch.source, cancelled=fetch.is_cancelled)
+            fetched, archive, manifest = self._read(fetch.source, cancelled=fetch.is_cancelled)
             if manifest.unset_option:
                 raise PluginRefusedError(Code.OPTION_VALUES, option=manifest.unset_option)
             self._check_name(manifest.name)
-            reviewed = ReviewedVersion(fetch.source, commit, archive.digest, manifest.digest)
+            reviewed = ReviewedVersion(
+                fetch.source, fetched.commit, archive.digest, manifest.digest, fetched.repository
+            )
             fetch.finish(
                 FetchStatus.REVIEWED,
-                commit=commit,
+                commit=fetched.commit,
                 manifest=manifest.as_dict(),
+                repository=fetched.repository.as_dict() if fetched.repository else None,
                 token=ReviewToken.sign(self.user.pk, reviewed),
             )
 
@@ -215,23 +227,24 @@ class PluginService:
         Raises :class:`PluginRefusedError` when it isn't the reviewed version, or the person can't hold it anymore.
         """
         try:
-            commit, archive, manifest = self._read(reviewed.source.at(reviewed.commit))
+            fetched, archive, manifest = self._read(reviewed.source.at(reviewed.commit))
         except PluginRefusedError as refused:
             if refused.reason.code != Code.NOT_FOUND:
                 raise
             logger.warning("Could not fetch %s again to install it: %s", reviewed.source.label, refused)
             raise PluginRefusedError(Code.REVIEW_EXPIRED) from refused
-        if (archive.digest, manifest.digest) != (reviewed.archive_digest, reviewed.manifest_digest):
+        found = ReviewedVersion(reviewed.source, fetched.commit, archive.digest, manifest.digest, fetched.repository)
+        if found != reviewed:
             raise PluginRefusedError(Code.REVIEW_EXPIRED)
         with transaction.atomic():
             get_user_model().objects.select_for_update(no_key=True).get(pk=self.user.pk)
             self._check_name(manifest.name)
             self._check_limit()
             archive.store()
-            plugin = Plugin.objects.create(user=self.user, name=manifest.name, **reviewed.source.as_dict())
+            plugin = Plugin.objects.install(self.user, manifest.name, reviewed.source, reviewed.repository)
             plugin.active_version = PluginVersion.objects.create(
                 plugin=plugin,
-                commit=commit,
+                commit=fetched.commit,
                 archive_digest=archive.digest,
                 manifest_digest=manifest.digest,
                 manifest_data=manifest.as_dict(),
@@ -252,16 +265,19 @@ class PluginService:
             logger.exception("Could not fetch the plugin source %s", fetch.source.label)
             fetch.finish(FetchStatus.REFUSED, reason=Reason.of(Code.INTERRUPTED).as_dict())
 
-    @staticmethod
     def _read(
-        source: GitSource, *, cancelled: Callable[[], bool] = lambda: False
-    ) -> tuple[str, PluginArchive, Manifest]:
-        fetcher = PluginFetcher(source, cancelled=cancelled)
+        self, source: GitSource | ArchiveSource, *, cancelled: Callable[[], bool] = lambda: False
+    ) -> tuple[FetchedPlugin, PluginArchive, Manifest]:
+        fetcher: ArchiveFetcher | PluginFetcher
+        if isinstance(source, ArchiveSource):
+            fetcher = ArchiveFetcher(source, cancelled=cancelled)
+        else:
+            fetcher = PluginFetcher(source, platform=PlatformAccess(self.user), cancelled=cancelled)
         fetched = fetcher.fetch()
         manifest = ManifestReader(
-            fetched.files, folder_name=source.folder_name, subdirectory=source.subdirectory, check=fetcher.check
+            fetched.files, folder_name=fetched.folder_name, subdirectory=source.subdirectory, check=fetcher.check
         ).read()
-        return fetched.commit, PluginArchive.build(fetched.files), manifest
+        return fetched, PluginArchive.build(fetched.files), manifest
 
     def _check_name(self, name: str) -> None:
         if Plugin.objects.filter(user=self.user, name=name).exists():

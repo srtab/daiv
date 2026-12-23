@@ -1,19 +1,19 @@
 ---
-description: Install a Claude Code plugin from a public git repository, review what it adds before anything installs, and use its skills and commands in your runs.
+description: Install a Claude Code plugin from a private or public git repository or an https archive, review what it adds before anything installs, and use its skills and commands in your runs.
 ---
 
 # Plugins
 
-A Claude Code plugin packages skills, commands and other parts in one directory of a git repository. DAIV reads the same format as Claude Code, so a plugin needs no file written for DAIV. Before a plugin installs, DAIV shows you what it adds, what DAIV skips, and about how many tokens its skills add to a request.
+A Claude Code plugin packages skills, commands and other parts in one directory of a git repository or an archive. DAIV reads the same format as Claude Code, so a plugin needs no file written for DAIV. Before a plugin installs, DAIV shows you what it adds, what DAIV skips, and about how many tokens its skills add to a request.
 
 A plugin you install is personal: only you see it, only you can remove it, and only the runs that act for you use it.
 
 ## Install a plugin
 
-You need the https URL of a public git repository. DAIV sends no credential when it fetches a plugin.
+You need the URL of a git repository, or of [an https archive](#install-from-an-archive).
 
-1. In **Settings → Plugins**, select **Install plugin**.
-2. In **Repository URL**, enter the repository's https URL, such as `https://git.example.com/team/plugins`.
+1. In **Settings → Plugins**, select **Install plugin**. The form opens on **Git repository**.
+2. In **Repository URL**, enter the repository's https URL, such as `https://git.example.com/team/plugins`. For a repository on the GitLab or GitHub instance DAIV is connected to, its ssh URL works too, such as `git@gitlab.example.com:team/plugins.git`.
 3. If you want another version than the default branch's, enter it in **Branch, tag or commit**. A commit is its full 40-character SHA.
 4. If the plugin is not at the repository's root, enter its directory in **Subdirectory**, such as `plugins/hookify`.
 5. Select **Fetch plugin**. DAIV fetches the repository in the background and opens the review. **Cancel** stops the fetch.
@@ -21,18 +21,49 @@ You need the https URL of a public git repository. DAIV sends no credential when
 
 DAIV runs nothing from the repository while it fetches it. It does not run hooks or git filters, and it stores a Git LFS file as its pointer.
 
+### Which repositories DAIV can fetch
+
+The form names the host of the GitLab or GitHub instance DAIV is connected to. What DAIV fetches with credentials is the same on both platforms:
+
+| Repository | How DAIV fetches it |
+|------------|---------------------|
+| On that host, among the repositories DAIV works on, and you can read it | With a short-lived token for that repository only. It can be private. |
+| Any other repository on that host | Without credentials, so it must be public. |
+| On another host | Without credentials over https, so it must be public. |
+
+DAIV knows what you can read once you have signed in with your GitLab or GitHub account ([Repository access](../getting-started/accounts.md#repository-access)). Until then, you can install only from public repositories. An admin can install from any repository DAIV works on.
+
+A private repository that DAIV does not work on answers **Not found**, even when you can read it. Give DAIV access to it first: on GitLab, add DAIV's user to the project as a Maintainer; on GitHub, add the repository to the App's installation. DAIV can fetch from it after its next repository access sync.
+
+On GitLab, the short-lived token is a [project access token](../reference/env-variables.md#gitlab). Where DAIV can't create one, it refuses the install instead of using a broader credential.
+
+When DAIV used its own access, the review and the plugin's page show the repository, such as **Repository: team/plugins on GitLab**.
+
+### Install from an archive
+
+An archive is a tar file, compressed or not, or a zip file, at an https URL. You also need its SHA-256, which `sha256sum plugin.tar.gz` prints.
+
+1. In **Settings → Plugins**, select **Install plugin**, then **Archive**.
+2. In **Archive URL**, enter the archive's URL, such as `https://example.com/plugin.tar.gz`.
+3. In **SHA-256**, enter its 64 hexadecimal characters.
+4. Select **Fetch plugin**, check the review, then select **Install**.
+
+DAIV downloads the archive without credentials, from the connected platform's host too, so its URL must be public. It follows redirects to other public https URLs. It unpacks the archive only when its SHA-256 is the one you entered.
+
+When the archive holds a single directory and nothing beside it, that directory is the plugin's, as in the source archives GitLab and GitHub make. Otherwise the plugin is at the archive's root.
+
 ## What the review shows
 
-The review reads the plugin at one commit and stores nothing until you select **Install**:
+The review reads the plugin at one commit, or one archive, and stores nothing until you select **Install**:
 
-- **Source** holds the repository URL, the branch, tag or commit you entered, the commit it named, and the subdirectory.
+- **Source** holds the repository URL, the branch, tag or commit you entered, the commit it named, the subdirectory, and the platform repository when DAIV used its own access. For an archive, it holds the URL and the SHA-256.
 - **What it adds** lists each skill and command with its full name, such as `/hookify:list`. **Hidden from the model** marks one that sets `disable-model-invocation: true`, and **Not in the / list** marks one that sets `user-invocable: false`.
 - The token line estimates what the names and descriptions of its skills and commands add to a request, at four characters per token. Parts hidden from the model do not count.
 - **Skipped** lists each part DAIV does not load, with its path and the reason.
 
-**Install** fetches the reviewed commit again and installs it only when its files are the ones the review showed, even when the branch has moved since. A review is valid for one hour by default.
+**Install** fetches the reviewed commit or archive again and installs it only when its files are the ones the review showed, even when the branch has moved since. A review is valid for one hour by default.
 
-The plugin's page then shows its version: the `version` in its `plugin.json`, or the first 12 characters of the commit when it has none.
+The plugin's page then shows its version: the `version` in its `plugin.json`, or the first 12 characters of the commit or of the archive's SHA-256 when it has none.
 
 ## Use a plugin's skills and commands
 
@@ -84,16 +115,18 @@ A refusal appears above **Fetch plugin**, with what you entered kept in the form
 
 | Message | What to do |
 |---------|------------|
-| **Use an https git repository URL.** | Enter an https URL. DAIV does not fetch plugins over ssh, `git://` or `http://`. The same message appears for a branch, tag or commit that starts with `-`, and for a subdirectory that leaves the repository. |
-| **Remove the user name and password.** | Take the credentials out of the URL. |
-| **Not found.** | Check the URL and the branch, tag or commit. DAIV also gives this answer for a private repository, for a server that redirects to another URL than the same one with `.git` added, and for a host on an internal network that the site does not allow. |
+| **Use a git repository URL, or an https archive with its SHA-256.** | Enter an https URL, or an ssh URL on the connected platform's host. DAIV does not fetch from other hosts over ssh, `git://` or `http://`. The same message appears for a branch, tag or commit that starts with `-`, for a subdirectory that leaves the repository, and for a download that is neither a tar nor a zip file. |
+| **Remove the user name and password.** | Take the credentials out of the URL. DAIV uses its own access to the connected platform. |
+| **DAIV couldn't fetch with its access to…** | Ask an admin. DAIV can't create a token for the repository, or the platform refuses it or does not answer. DAIV logs the reason at ERROR. |
+| **The archive's SHA-256 doesn't match the one you gave.** | Check that the SHA-256 is of the file at that URL. If it is, the file changed since. |
+| **Not found.** | Check the URL and the branch, tag or commit. DAIV also gives this answer for a private repository that you can't read or [DAIV does not work on](#which-repositories-daiv-can-fetch), for a git server that redirects to another URL than the same one with `.git` added, and for a host on an internal network that the site does not allow, except the connected platform's. |
 | **It's larger than…** | The plugin holds more bytes or files than the site allows, or declares more parts than it allows files. Only the subdirectory you enter counts. |
 | **The fetch took longer than…** | Try again, or ask an admin to raise the limit. |
 | **It holds a link, a special file, or a path that leads outside the plugin's folder.** | Ask the plugin's author to fix it. A git submodule inside the plugin is refused too. |
 | **Its plugin.json isn't valid.** | The message names the first problem. When it says no plugin was found, check the subdirectory. |
 | **You already have a plugin named…** | Remove the one you have, then install the other. |
 | **You have…, the most allowed.** | Remove a plugin first. |
-| **This review expired.** | Fetch the plugin again. DAIV also gives this answer when the reviewed commit is gone from the repository. |
+| **This review expired.** | Fetch the plugin again. DAIV also gives this answer when the reviewed commit is gone from the repository, or you can no longer read the repository. |
 
 An operator sets the limits on size, files, time and plugins per person with the `PLUGINS_` variables in [Environment variables](../reference/env-variables.md#plugins).
 

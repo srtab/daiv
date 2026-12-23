@@ -6,17 +6,22 @@ from django.urls import reverse
 import pytest
 from bs4 import BeautifulSoup
 from plugins.models import Plugin
+from plugins.platform import RecordedRepository
 from plugins.reasons import Code, Reason
 from plugins.services import Fetch, FetchStatus
-from plugins.sources import GitSource
+from plugins.sources import ArchiveSource, GitSource
 
+from codebase.conf import settings as codebase_settings
 from tests.unit_tests.plugins.helpers import COMMIT, FULL_PLUGIN, install, plugin_json, read, skill
 
 pytestmark = pytest.mark.django_db
 
 SOURCE = GitSource(url="https://example.com/owner/repo.git", ref="main", subdirectory="plugins/x")
+ARCHIVE = ArchiveSource(url="https://example.com/p.tar.gz?token=x&y=1", sha256="ab" * 32)
+RECORDED = RecordedRepository("gitlab", "7", "group/repo")
 LIST = reverse("plugins:list")
 INSTALL = reverse("plugins:install")
+REPOSITORY = "[data-testid=plugin-repository]"
 
 
 def soup(response) -> BeautifulSoup:
@@ -28,15 +33,27 @@ def text(element) -> str:
     return " ".join(element.get_text(" ").split())
 
 
-def reviewed(user, files=FULL_PLUGIN) -> Fetch:
+def filled_in(page) -> dict[str, str]:
+    """What the source form holds, without its empty fields."""
+    kind = page.select_one("input[name=kind][checked]")["value"]
+    return {"kind": kind} | {field["name"]: field["value"] for field in page.select("fieldset input") if field["value"]}
+
+
+def reviewed(user, files=FULL_PLUGIN, source=SOURCE, repository=None) -> Fetch:
     """A fetch that finished with a review of ``files``."""
-    fetch = Fetch.start(user.pk, SOURCE)
-    fetch.finish(FetchStatus.REVIEWED, commit=COMMIT, manifest=read(files).as_dict(), token="signed")  # noqa: S106
+    fetch = Fetch.start(user.pk, source)
+    fetch.finish(
+        FetchStatus.REVIEWED,
+        commit=getattr(source, "sha256", COMMIT),
+        manifest=read(files).as_dict(),
+        repository=repository and repository.as_dict(),
+        token="signed",  # noqa: S106
+    )
     return fetch
 
 
-def review_page(client, user, files=FULL_PLUGIN) -> BeautifulSoup:
-    return soup(client.get(reverse("plugins:review", args=[reviewed(user, files).id])))
+def review_page(client, user, files=FULL_PLUGIN, **kwargs) -> BeautifulSoup:
+    return soup(client.get(reverse("plugins:review", args=[reviewed(user, files, **kwargs).id])))
 
 
 @pytest.mark.parametrize("name", ["list", "install"])
@@ -48,7 +65,7 @@ class TestList:
     def test_offers_to_install_the_first_plugin(self, member_client):
         page = soup(member_client.get(LIST))
         empty = page.select_one(".empty-state")
-        assert text(empty) == "No plugins yet Install one from a git repository. Install plugin"
+        assert text(empty) == "No plugins yet Install one from a git repository or an archive. Install plugin"
         assert empty.select_one("a")["href"] == INSTALL
 
     def test_lists_only_the_persons_own_plugins(self, member_client, member_user, admin_user):
@@ -65,6 +82,31 @@ class TestSourceForm:
         assert "It installs for you only." in text(soup(member_client.get(INSTALL)))
         assert "It installs for you only." not in text(soup(admin_client.get(INSTALL)))
 
+    def test_says_whose_access_fetches_from_the_platform(self, member_client, admin_client, monkeypatch):
+        monkeypatch.setattr(codebase_settings, "GITLAB_URL", "https://git.example.com")
+        for client, access in ((member_client, "your access"), (admin_client, "DAIV’s access")):
+            url = soup(client.get(INSTALL)).select_one("input[name=url]")
+            help_line = url.find_next_sibling("p", class_="field-help")
+            assert text(help_line) == (
+                f"Repositories on git.example.com are fetched with {access}. Other hosts must be public."
+            )
+            assert help_line["id"] in url["aria-describedby"].split()
+
+    def test_an_archives_field_errors_start_no_fetch(self, member_client):
+        response = member_client.post(INSTALL, {"kind": "archive", "archive_url": "http://a.example/p", "sha256": "ab"})
+        assert response.status_code == 400
+        assert response.json() == {
+            "errors": {
+                "archive_url": "An archive URL starts with https://.",
+                "sha256": "A SHA-256 is 64 hexadecimal characters.",
+            }
+        }
+
+    def test_fills_in_a_refused_archive(self, member_client, member_user):
+        fetch = Fetch.refuse(member_user.pk, ARCHIVE, Reason.of(Code.DIGEST_MISMATCH))
+        page = soup(member_client.get(INSTALL, {"fetch": fetch.id}))
+        assert filled_in(page) == {"kind": "archive", "archive_url": ARCHIVE.url, "sha256": ARCHIVE.sha256}
+
     def test_its_refusal_can_take_focus_as_soon_as_it_shows(self, member_client):
         """Alpine shows an ``x-show`` element a frame late, when focus has already missed it."""
         notice = soup(member_client.get(INSTALL)).select_one("[data-testid=plugin-refusal-notice]")
@@ -74,7 +116,7 @@ class TestSourceForm:
 
     def test_its_fields_take_as_much_as_the_form_does(self, member_client):
         fields = soup(member_client.get(INSTALL)).select("fieldset input")
-        assert [field["maxlength"] for field in fields] == ["2048", "255", "1024"]
+        assert [field["maxlength"] for field in fields] == ["2048", "255", "1024", "2048", "255"]
 
     def test_a_field_error_and_a_refusal_answer_apart(self, member_client):
         response = member_client.post(INSTALL, {"url": "not a url"})
@@ -82,7 +124,7 @@ class TestSourceForm:
         assert response.json() == {"errors": {"url": "Enter an https, ssh or git@host:path URL."}}
         response = member_client.post(INSTALL, {"url": "ssh://git@example.com/p.git"})
         assert response.status_code == 400
-        assert response.json() == {"refusal": "Use an https git repository URL."}
+        assert response.json() == {"refusal": "Use a git repository URL, or an https archive with its SHA-256."}
 
     def test_starts_a_fetch_the_page_follows_to_its_review(self, member_client, git_server):
         git_server.repository().commit(plugin_json())
@@ -95,7 +137,7 @@ class TestSourceForm:
     def test_fills_in_a_refused_fetch(self, member_client, member_user):
         fetch = Fetch.refuse(member_user.pk, SOURCE, Reason.of(Code.REVIEW_EXPIRED))
         page = soup(member_client.get(INSTALL, {"fetch": fetch.id}))
-        assert {field["name"]: field["value"] for field in page.select("fieldset input")} == SOURCE.as_dict()
+        assert filled_in(page) == {"kind": "git"} | SOURCE.as_dict()
         assert "This review expired. Fetch the plugin again." in page.select_one("#plugin-refusal").string
 
     def test_a_fetch_nobody_knows_leaves_it_empty(self, member_client):
@@ -137,6 +179,26 @@ class TestReview:
         source = text(page.select_one("[aria-labelledby=plugin-source-title]"))
         for part in (SOURCE.url, "main", COMMIT, "plugins/x"):
             assert part in source
+
+    def test_names_the_repository_daiv_used_its_access_for(self, member_client, member_user):
+        line = "Repository: group/repo on GitLab"
+        assert text(review_page(member_client, member_user, repository=RECORDED).select_one(REPOSITORY)) == line
+        assert review_page(member_client, member_user).select_one(REPOSITORY) is None
+
+    def test_opens_a_review_from_before_repositories_were_recorded(self, member_client, member_user):
+        fetch = Fetch.start(member_user.pk, SOURCE)
+        fetch.finish(FetchStatus.REVIEWED, commit=COMMIT, manifest=read(FULL_PLUGIN).as_dict(), token="signed")  # noqa: S106
+        assert member_client.get(reverse("plugins:review", args=[fetch.id])).status_code == 200
+
+    def test_an_archive_shows_its_url_and_digest_and_sends_them_back(self, member_client, member_user):
+        page = review_page(member_client, member_user, source=ARCHIVE)
+        source = text(page.select_one("[aria-labelledby=plugin-source-title]"))
+        assert source == f"Source Archive URL {ARCHIVE.url} SHA-256 {ARCHIVE.sha256}"
+        form = page.select_one("main form[method=post][x-data]")
+        posted = {field["name"]: field["value"] for field in form.select("input")} | {"token": "altered"}
+        started = member_client.post(form["action"], posted).json()
+        page = soup(member_client.get(member_client.get(started["status_url"]).json()["url"]))
+        assert filled_in(page) == {"kind": "archive", "archive_url": ARCHIVE.url, "sha256": ARCHIVE.sha256}
 
     def test_lists_parts_by_kind_with_their_flags(self, member_client, member_user):
         adds = review_page(member_client, member_user).select_one("[aria-labelledby=plugin-adds-title]")
@@ -215,7 +277,7 @@ class TestInstall:
         state = member_client.get(started["status_url"]).json()
         assert state["status"] == "refused"
         page = soup(member_client.get(state["url"]))
-        assert {field["name"]: field["value"] for field in page.select("fieldset input")} == SOURCE.as_dict()
+        assert filled_in(page) == {"kind": "git"} | SOURCE.as_dict()
         assert "This review expired" in page.select_one("#plugin-refusal").string
         assert not Plugin.objects.exists()
 
@@ -239,6 +301,21 @@ class TestDetail:
             "By Ana",
         ):
             assert part in rail
+
+    def test_the_rail_shows_the_recorded_repository(self, member_client, member_user):
+        recorded = {f"repository_{key}": value for key, value in RECORDED.as_dict().items()}
+        with_access = install(member_user, plugin_json(name="a"), **recorded)
+        without = install(member_user, plugin_json(name="b"))
+        rail = soup(member_client.get(reverse("plugins:detail", args=[with_access.pk])))
+        assert text(rail.select_one(f".schedule-page__rail {REPOSITORY}")) == "Repository: group/repo on GitLab"
+        assert soup(member_client.get(reverse("plugins:detail", args=[without.pk]))).select_one(REPOSITORY) is None
+
+    def test_an_archive_shows_its_url_and_digest(self, member_client, member_user):
+        plugin = install(member_user, **ARCHIVE.as_dict())
+        rail = text(
+            soup(member_client.get(reverse("plugins:detail", args=[plugin.pk]))).select_one(".schedule-page__rail")
+        )
+        assert f"Archive URL {ARCHIVE.url} SHA-256 {ARCHIVE.sha256}" in rail
 
     def test_a_tab_shows_its_kind(self, member_client, member_user):
         plugin = install(member_user)

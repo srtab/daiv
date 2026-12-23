@@ -15,8 +15,11 @@ from plugins.conf import settings
 
 class Code(StrEnum):
     URL_CREDENTIALS = "url_credentials"
+    PLATFORM_URL_CREDENTIALS = "platform_url_credentials"
     UNSUPPORTED_SOURCE = "unsupported_source"
     NOT_FOUND = "not_found"
+    PLATFORM_ACCESS = "platform_access"
+    DIGEST_MISMATCH = "digest_mismatch"
     TOO_LARGE = "too_large"
     TIME_LIMIT = "time_limit"
     UNSAFE_FILES = "unsafe_files"
@@ -74,8 +77,11 @@ class Code(StrEnum):
 
 _TEXTS = {
     Code.URL_CREDENTIALS: _("Remove the user name and password."),
-    Code.UNSUPPORTED_SOURCE: _("Use an https git repository URL."),
+    Code.PLATFORM_URL_CREDENTIALS: _("Remove the user name and password. DAIV uses its own access to %(host)s."),
+    Code.UNSUPPORTED_SOURCE: _("Use a git repository URL, or an https archive with its SHA-256."),
     Code.NOT_FOUND: _("Not found. Check the URL, or ask for access to the repository."),
+    Code.PLATFORM_ACCESS: _("DAIV couldn’t fetch with its access to %(host)s; ask an admin."),
+    Code.DIGEST_MISMATCH: _("The archive’s SHA-256 doesn’t match the one you gave."),
     Code.TOO_LARGE: _("It’s larger than %(size)s or %(files)s files, the most a plugin may hold."),
     Code.TIME_LIMIT: ngettext_lazy(
         "The fetch took longer than %(seconds)d second. Try again, or ask an admin to raise the limit.",

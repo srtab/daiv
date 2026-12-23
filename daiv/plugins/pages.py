@@ -10,7 +10,8 @@ from plugins.manifest import Manifest, Part, PartKind
 
 if TYPE_CHECKING:
     from plugins.models import Plugin
-    from plugins.sources import GitSource
+    from plugins.platform import RecordedRepository
+    from plugins.sources import ArchiveSource, GitSource
 
 
 @dataclass(frozen=True)
@@ -36,13 +37,21 @@ class VersionPage:
     Args:
         manifest: The version's manifest.
         source: Where it came from.
-        commit: The commit it was fetched at.
+        commit: The commit it was fetched at, or the archive's SHA-256.
+        repository: The platform repository DAIV fetched it from with its own access.
     """
 
-    def __init__(self, manifest: Manifest, source: GitSource, commit: str) -> None:
+    def __init__(
+        self,
+        manifest: Manifest,
+        source: GitSource | ArchiveSource,
+        commit: str,
+        repository: RecordedRepository | None = None,
+    ) -> None:
         self.manifest = manifest
         self.source = source
         self.commit = commit
+        self.repository = repository
         self.label = manifest.label(commit)
         self.groups = [
             PartGroup(kind, parts) for kind in (PartKind.SKILL, PartKind.COMMAND) if (parts := manifest.of_kind(kind))
@@ -52,7 +61,7 @@ class VersionPage:
     def of(cls, plugin: Plugin) -> Self:
         """The page of ``plugin``'s active version."""
         version = plugin.active_version
-        return cls(version.manifest, plugin.source, version.commit)
+        return cls(version.manifest, plugin.source, version.commit, plugin.repository)
 
     @property
     def counts_line(self) -> str:

@@ -42,7 +42,8 @@
   const lostConnection = () => gettext("Couldn’t reach DAIV. Check your connection and fetch again.");
 
   document.addEventListener("alpine:init", () => {
-    Alpine.data("pluginSource", (refusal = "") => ({
+    Alpine.data("pluginSource", (kind, refusal = "") => ({
+      kind,
       fetching: false,
       seconds: 0,
       source: "",

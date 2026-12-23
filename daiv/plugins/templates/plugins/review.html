@@ -72,9 +72,9 @@
 <form method="post" action="{% url 'plugins:review' fetch_id %}" x-data="pluginReview()" @submit.prevent="install()">
     {% csrf_token %}
     <input type="hidden" name="token" value="{{ token }}">
-    <input type="hidden" name="url" value="{{ page.source.url }}">
-    <input type="hidden" name="ref" value="{{ page.source.ref }}">
-    <input type="hidden" name="subdirectory" value="{{ page.source.subdirectory }}">
+    {% for field in form %}
+    <input type="hidden" name="{{ field.html_name }}" value="{{ field.value|default:'' }}">
+    {% endfor %}
     <div class="notice notice--fail mt-6" tabindex="-1" x-ref="refusal" :hidden="!refusal" x-cloak>
         {% icon "exclamation-triangle" "notice__icon" %}
         <div class="min-w-0"><p class="notice__title" x-text="refusal"></p></div>

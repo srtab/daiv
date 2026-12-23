@@ -1,10 +1,27 @@
 {% load i18n icon_tags %}
 <ul class="schedule-about__list">
+    {% if page.source.sha256 %}
     <li class="schedule-about__item">
-        <span class="schedule-about__icon" aria-hidden="true">{% icon "repo" "h-4 w-4" %}</span>
+        <span class="schedule-about__icon" aria-hidden="true">{% icon "link" "h-4 w-4" %}</span>
+        <span class="schedule-about__text"><span class="sr-only">{% translate "Archive URL" %}</span>
+            <a href="{{ page.source.url }}" class="link font-mono break-all" target="_blank" rel="noopener noreferrer">{{ page.source.url }}</a></span>
+    </li>
+    <li class="schedule-about__item">
+        <span class="schedule-about__icon" aria-hidden="true">{% icon "code-bracket" "h-4 w-4" %}</span>
+        <span class="schedule-about__text">{% translate "SHA-256" %} <span class="font-mono break-all">{{ page.source.sha256 }}</span></span>
+    </li>
+    {% else %}
+    <li class="schedule-about__item">
+        <span class="schedule-about__icon" aria-hidden="true">{% icon "link" "h-4 w-4" %}</span>
         <span class="schedule-about__text"><span class="sr-only">{% translate "Repository URL" %}</span>
             <a href="{{ page.source.url }}" class="link font-mono break-all" target="_blank" rel="noopener noreferrer">{{ page.source.url }}</a></span>
     </li>
+    {% if page.repository %}
+    <li class="schedule-about__item">
+        <span class="schedule-about__icon" aria-hidden="true">{% icon "repo" "h-4 w-4" %}</span>
+        <span class="schedule-about__text break-words" data-testid="plugin-repository">{% blocktranslate trimmed with path=page.repository.path platform=page.repository.platform_label %}Repository: <span class="font-mono break-all">{{ path }}</span> on {{ platform }}{% endblocktranslate %}</span>
+    </li>
+    {% endif %}
     <li class="schedule-about__item">
         <span class="schedule-about__icon" aria-hidden="true">{% icon "branch" "h-4 w-4" %}</span>
         <span class="schedule-about__text"><span class="sr-only">{% translate "Branch, tag or commit" %}</span>
@@ -19,4 +36,5 @@
         <span class="schedule-about__text"><span class="sr-only">{% translate "Subdirectory" %}</span>
             {% if page.source.subdirectory %}<span class="font-mono break-all">{{ page.source.subdirectory }}</span>{% else %}{% translate "Repository root" %}{% endif %}</span>
     </li>
+    {% endif %}
 </ul>
