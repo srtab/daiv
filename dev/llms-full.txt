@@ -4148,7 +4148,7 @@ An email, Rocket.Chat or Telegram message about one session also links the merge
 
 DAIV writes an in-app entry for each run whose outcome notifies, and none for an all-clear run.
 
-`/dashboard/notifications/` has two tabs. The **Settings** link opens your [notification channels](#connect-a-channel).
+`/dashboard/notifications/` has two tabs. **Notification channels** opens [the channels page](#connect-a-channel).
 
 - **Needs you**, the default, lists what is waiting on you now: the same list as [Home's Needs you](https://docs.daivagent.com/dev/features/sessions/#home), without its limit of 8. An item leaves on its own once the session or schedule behind it moves on, wherever you act: answering on the merge request, a follow-up job from your editor and a retry all clear it.
 - **Updates** is your notification history, newest first, with unread notifications highlighted. **Unread** shows only those. **Mark all as read** clears them, and **Mark unread** on a read notification brings it back.
