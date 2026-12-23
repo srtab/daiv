@@ -11,6 +11,7 @@ from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from allauth.account.forms import LoginForm, RequestLoginCodeForm
+from allauth.account.models import EmailAddress
 
 from accounts.models import APIKey, Role, User
 from core.languages import LanguageSelect, is_shipped, language_choices, own_name
@@ -93,13 +94,7 @@ class ServiceAccountNameForm(forms.Form):
         return None
 
 
-class UserEmailForm(forms.ModelForm):
-    def clean_email(self):
-        """Lowercased: the unique constraint tells ``New@`` and ``new@`` apart, though either signs the user in."""
-        return self.cleaned_data["email"].lower()
-
-
-class UserCreateForm(UserEmailForm):
+class UserCreateForm(forms.ModelForm):
     class Meta:
         model = User
         fields = ["name", "email", "role"]
@@ -113,7 +108,7 @@ class UserCreateForm(UserEmailForm):
         return user
 
 
-class UserUpdateForm(UserEmailForm):
+class UserUpdateForm(forms.ModelForm):
     class Meta:
         model = User
         fields = ["name", "email", "role", "is_active"]
@@ -148,10 +143,8 @@ class UserUpdateForm(UserEmailForm):
     @transaction.atomic
     def save(self, commit=True):
         """Forget the replaced address too: a verified ``EmailAddress`` would keep getting codes that confirm access."""
-        from allauth.account.models import EmailAddress
-
         user = super().save(commit)
-        if commit and "email" in self.changed_data:
+        if commit:
             EmailAddress.objects.filter(user=user, email__iexact=self.initial["email"]).exclude(
                 email__iexact=user.email
             ).delete()

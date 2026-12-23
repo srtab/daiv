@@ -53,9 +53,14 @@ class AccountAdapter(DefaultAccountAdapter):
         an account an admin created has none of."""
         if user.is_authenticated:
             self._ensure_verified_email(user)
-        methods = super().get_reauthentication_methods(user)
-        self._drop_abandoned_request(methods)
-        return methods
+        return super().get_reauthentication_methods(user)
+
+    def is_reauthentication_required(self, *, app, **kwargs):
+        """Forget the request an earlier confirmation suspended: allauth would replay it, though the user cancelled."""
+        from allauth.account.internal.flows.reauthentication import STATE_SESSION_KEY
+
+        self.request.session.pop(STATE_SESSION_KEY, None)
+        return super().is_reauthentication_required(app=app, **kwargs)
 
     def _ensure_verified_email(self, user):
         """Trust ``user.email`` as sign-in by code already does, unless the git platform reported it unconfirmed. An
@@ -68,33 +73,20 @@ class AccountAdapter(DefaultAccountAdapter):
             EmailAddress.objects.get_or_create(
                 user=user,
                 email=email,
-                defaults={"verified": True, "primary": lambda: EmailAddress.objects.get_primary(user) is None},
+                defaults={"verified": True, "primary": EmailAddress.objects.get_primary(user) is None},
             )
 
-    def _drop_abandoned_request(self, methods):
-        """Forget a request an earlier confirmation suspended once another page asks for one: allauth would replay it,
-        though the user cancelled."""
-        from allauth.account.internal.flows.reauthentication import STATE_SESSION_KEY, is_reauthentication_method
-
-        if not any(is_reauthentication_method(self.request, method) for method in methods):
-            self.request.session.pop(STATE_SESSION_KEY, None)
-
     def send_mail(self, template_prefix, email, context):
-        """Write the email in its reader's language: ``context["user"]``'s, else that of the user with the address,
-        else the instance default."""
-        reader = context.get("user") or self._user_with_address(email)
+        """Write the email in its reader's language: ``context["user"]``'s, else that of the user confirming access
+        or signing in, else the instance default."""
+        from accounts.models import User
+
+        reader = context.get("user") or (
+            context["request"].user if context.get("reauthentication") else User.objects.by_email(email)
+        )
         language = reader.reader_language if reader is not None else site_settings.reader_language()
         with translation.override(language):
             super().send_mail(template_prefix, email, context)
-
-    def _user_with_address(self, email):
-        """The user whose account address is ``email``, else the one who verified it as another address."""
-        from accounts.models import User
-
-        if user := User.objects.by_email(email):
-            return user
-        address = EmailAddress.objects.filter(email__iexact=email, verified=True).select_related("user").first()
-        return address.user if address else None
 
     def send_notification_mail(self, template_prefix, user, context=None, email=None):
         """

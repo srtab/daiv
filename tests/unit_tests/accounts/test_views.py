@@ -23,7 +23,7 @@ from accounts.models import APIKey, Kind, Role, User
 from codebase.base import GitPlatform
 from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryAccess, ServiceAccountRepository
-from tests.unit_tests.conftest import choose_language
+from tests.unit_tests.conftest import choose_language, emailed_code, sign_in_by_code
 from tests.unit_tests.htmltree import TextByTestId
 from tests.unit_tests.sessions.conftest import make_run, subscribe
 from tests.unit_tests.translation_stub import catalog, shipped
@@ -57,6 +57,12 @@ def _create_passkey(user, name="My key"):
     return Authenticator.objects.create(
         user=user, type=Authenticator.Type.WEBAUTHN, data={"name": name, "credential": {}}
     )
+
+
+def _submit_form(client, page, form, **values):
+    """Post ``form`` of ``page`` as a browser would, with the hidden fields it renders."""
+    data = {field["name"]: field.get("value", "") for field in form.select("input[name]")}
+    return client.post(form.get("action") or page.request["PATH_INFO"], data | values, follow=True)
 
 
 def _nav(response, label):
@@ -585,10 +591,7 @@ class TestPasskeyLogin:
         if with_passkey:
             _create_passkey(member_user)
 
-        client = Client()
-        client.post(reverse("account_request_login_code"), {"email": member_user.email})
-        code = re.search(r"[A-Z0-9]{4}-[A-Z0-9]{4}", mail.outbox[-1].body).group()
-        response = client.post(reverse("account_confirm_login_code"), {"code": code})
+        response = sign_in_by_code(Client(), member_user.email)
 
         assert response.status_code == 302
         assert response.url == "/dashboard/"
@@ -600,31 +603,24 @@ class TestConfirmLoginCodePage:
         # While a code is pending, allauth redirects the login page back to this one.
         client = Client(enforce_csrf_checks=True)
 
-        def submit(page, form):
-            data = {field["name"]: field.get("value", "") for field in form.select("input[name]")}
-            return client.post(form.get("action") or page.request["PATH_INFO"], data, follow=True)
-
         login_page = client.get(reverse("account_login"))
         email_form = BeautifulSoup(login_page.content, "html.parser").select_one('form[data-login-method="email"]')
-        email_form.select_one("#email")["value"] = "typo@test.com"
-        confirm_page = submit(login_page, email_form)
+        confirm_page = _submit_form(client, login_page, email_form, email="typo@test.com")
         assert confirm_page.request["PATH_INFO"] == reverse("account_confirm_login_code")
 
         back = BeautifulSoup(confirm_page.content, "html.parser").find("button", string="Back to sign in")
         assert back is not None
-        landed = submit(confirm_page, back.find_parent("form"))
+        landed = _submit_form(client, confirm_page, back.find_parent("form"))
 
         assert landed.status_code == 200
         assert landed.request["PATH_INFO"] == reverse("account_login")
 
     def test_a_code_typed_in_lowercase_signs_in(self):
-        from allauth.account.models import EmailAddress
-
         user = User.objects.create_user(username="lower", email="lower@test.com", password="x")  # noqa: S106
         EmailAddress.objects.create(user=user, email=user.email, verified=True, primary=True)
         client = Client()
         client.post(reverse("account_request_login_code"), {"email": user.email})
-        code = re.search(r"\b[A-Z0-9]{4}-[A-Z0-9]{4}\b", mail.outbox[-1].body).group()
+        code = emailed_code()
 
         field = BeautifulSoup(client.get(reverse("account_confirm_login_code")).content, "html.parser").select_one(
             "input[name=code]"
@@ -733,31 +729,26 @@ class TestPasskeyReauthenticationByCode:
     @pytest.fixture
     def client_signed_in_by_code(self, passwordless_user):
         client = Client()
-        client.post(reverse("account_request_login_code"), {"email": passwordless_user.email})
-        client.post(reverse("account_confirm_login_code"), {"code": self._emailed_code()})
+        sign_in_by_code(client, passwordless_user.email)
         assert client.session["_auth_user_id"] == str(passwordless_user.pk)
         return client
 
-    def _emailed_code(self):
-        return re.search(r"\b[A-Z0-9]{4}-[A-Z0-9]{4}\b", mail.outbox[-1].body).group()
-
     def _submit(self, client, page, **values):
-        """Post the page's panel as a browser would, with the hidden fields it renders."""
         form = BeautifulSoup(page.content, "html.parser").select_one("form.panel")
-        data = {field["name"]: field.get("value", "") for field in form.select("input[name]")}
-        return client.post(form["action"], data | values, follow=True)
+        return _submit_form(client, page, form, **values)
 
     def _confirm_with_code(self, client, request_page):
         assert request_page.request["PATH_INFO"] == reverse("account_request_reauthentication_code")
         code_page = self._submit(client, request_page)
         assert code_page.request["PATH_INFO"] == reverse("account_confirm_reauthentication_code")
-        return self._submit(client, code_page, code=self._emailed_code())
+        return self._submit(client, code_page, code=emailed_code())
 
-    def test_adding_resumes_after_the_code(self, client_signed_in_by_code):
+    def test_adding_resumes_after_the_code(self, client_signed_in_by_code, passwordless_user):
         request_page = client_signed_in_by_code.get(reverse("mfa_add_webauthn"), follow=True)
 
         landed = self._confirm_with_code(client_signed_in_by_code, request_page)
 
+        assert mail.outbox[-1].to == [passwordless_user.email]
         assert landed.status_code == 200
         assert landed.request["PATH_INFO"] == reverse("mfa_add_webauthn")
         assert 'id="mfa_webauthn_add"' in landed.content.decode()
@@ -835,16 +826,6 @@ class TestPasskeyReauthenticationByCode:
         rows = EmailAddress.objects.filter(user=passwordless_user, verified=True).values_list("email", "primary")
         assert set(rows) == {(platform, True), (passwordless_user.email, False)}
 
-    def test_a_user_who_signed_in_without_a_code_can_confirm_with_one(self, passwordless_user):
-        client = Client()
-        client.force_login(passwordless_user)
-        request_page = client.get(reverse("mfa_add_webauthn"), follow=True)
-
-        landed = self._confirm_with_code(client, request_page)
-
-        assert mail.outbox[-1].to == [passwordless_user.email]
-        assert landed.request["PATH_INFO"] == reverse("mfa_add_webauthn")
-
     def test_an_address_the_platform_reported_unconfirmed_needs_a_sign_in_by_code(self, passwordless_user):
         address = EmailAddress.objects.create(user=passwordless_user, email=passwordless_user.email, primary=True)
         client = Client()
@@ -856,8 +837,7 @@ class TestPasskeyReauthenticationByCode:
         assert client.get(reverse("mfa_add_webauthn")).url == reverse("mfa_index")
 
         client = Client()
-        client.post(reverse("account_request_login_code"), {"email": passwordless_user.email})
-        client.post(reverse("account_confirm_login_code"), {"code": self._emailed_code()})
+        sign_in_by_code(client, passwordless_user.email)
         assert client.get(reverse("mfa_add_webauthn")).url.startswith(reverse("account_request_reauthentication_code"))
 
     def test_an_address_left_on_its_former_account_moves_to_the_users(self, passwordless_user, member_user):
@@ -877,7 +857,7 @@ class TestPasskeyReauthenticationByCode:
         client = Client()
 
         client.post(reverse(url), {field: passwordless_user.email})
-        client.post(reverse("account_confirm_login_code"), {"code": self._emailed_code()})
+        client.post(reverse("account_confirm_login_code"), {"code": emailed_code()})
 
         assert client.session["_auth_user_id"] == str(passwordless_user.pk)
 
@@ -1704,8 +1684,7 @@ class TestPreferencesSignIn:
         email_form = login_page.select_one('form[data-login-method="email"]')
         data = {field["name"]: field.get("value", "") for field in email_form.select("input[name]")}
         requested = client.post(email_form["action"], {**data, "email": member_user.email})
-        code = re.search(r"[A-Z0-9]{4}-[A-Z0-9]{4}", mail.outbox[-1].body).group()
-        confirmed = client.post(requested.url, {"code": code})
+        confirmed = client.post(requested.url, {"code": emailed_code()})
 
         assert data["next"] == reverse("preferences")
         assert requested.status_code == 302

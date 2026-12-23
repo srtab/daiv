@@ -73,6 +73,11 @@ class UserQuerySet(models.QuerySet["User"]):
 class UserManager(DjangoUserManager["User"]):
     use_in_migrations = True
 
+    @classmethod
+    def normalize_email(cls, email: str | None) -> str:
+        """Lowercased: the unique constraint tells ``New@`` and ``new@`` apart, though either signs the user in."""
+        return super().normalize_email(email).lower()
+
     def get_queryset(self) -> UserQuerySet:
         return UserQuerySet(self.model, using=self._db)
 

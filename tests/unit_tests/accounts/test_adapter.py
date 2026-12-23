@@ -1,5 +1,4 @@
 import logging
-import re
 from unittest.mock import Mock, patch
 
 from django.contrib.messages import get_messages
@@ -17,7 +16,7 @@ from pydantic import SecretStr
 from accounts.adapter import AccountAdapter, SocialAccountAdapter
 from accounts.models import Role, User
 from codebase.base import GitPlatform
-from tests.unit_tests.conftest import choose_language
+from tests.unit_tests.conftest import choose_language, sign_in_by_code
 from tests.unit_tests.translation_stub import catalog, shipped
 
 
@@ -311,7 +310,7 @@ def _refusals(caplog, account) -> list[logging.LogRecord]:
 
 @pytest.mark.django_db
 class TestAccountAdapterPreLogin:
-    """Every sign-in flow reaches ``pre_login``, which refuses a service account."""
+    """No flow signs a service account in: it gets no email code, and ``pre_login`` refuses the others."""
 
     def test_no_email_code_is_sent_for_a_service_account(self, client, service_account):
         EmailAddress.objects.create(user=service_account, email="rt@example.com", verified=True, primary=True)
@@ -340,13 +339,9 @@ class TestAccountAdapterPreLogin:
         assert "This account can't sign in." in [str(message) for message in get_messages(response.wsgi_request)]
 
     def test_a_person_still_signs_in_by_email_code(self, client, member_user, caplog):
-        from allauth.account.models import EmailAddress
-
         EmailAddress.objects.create(user=member_user, email=member_user.email, verified=True, primary=True)
-        client.post(reverse("account_request_login_code"), {"email": member_user.email})
-        code = re.search(r"[A-Z0-9]{4}-[A-Z0-9]{4}", mail.outbox[-1].body).group()
 
-        response = client.post(reverse("account_confirm_login_code"), {"code": code})
+        response = sign_in_by_code(client, member_user.email)
 
         assert client.session["_auth_user_id"] == str(member_user.pk)
         assert response.url == "/dashboard/"
@@ -377,9 +372,11 @@ class TestAccountAdapterLanguage:
 
     def test_a_code_for_a_second_address_is_in_its_owners_language(self, user_in_db):
         choose_language(user_in_db, "pt")
-        EmailAddress.objects.create(user=user_in_db, email="second@test.com", verified=True)
+        request = RequestFactory().get("/")
+        request.user = user_in_db
+        context = {"code": "123456", "reauthentication": True, "request": request}
 
-        message = self._login_code("second@test.com")
+        message = self._sent(lambda adapter: adapter.send_mail("account/email/login_code", "second@test.com", context))
 
         assert self.PT["Your sign-in code for DAIV is:"] in message.body
 

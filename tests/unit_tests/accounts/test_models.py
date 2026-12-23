@@ -188,7 +188,7 @@ class TestDefaultModelStreak:
 @pytest.mark.django_db
 class TestUserManager:
     def test_by_email_ignores_case_and_prefers_the_exact_address(self):
-        capitals = User.objects.create_user(username="capitals", email="Dev@test.com")
+        capitals = User.objects.create(username="capitals", email="Dev@test.com")
         assert User.objects.by_email("dev@TEST.com") == capitals
 
         lowercase = User.objects.create_user(username="lowercase", email="dev@test.com")

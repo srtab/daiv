@@ -2,6 +2,7 @@ import asyncio
 import io
 import json
 import os
+import re
 import socket
 import tarfile
 import threading
@@ -14,11 +15,13 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal
 from unittest.mock import DEFAULT, AsyncMock, Mock, patch
 
+from django.core import mail
 from django.core.cache import cache
 from django.db import NotSupportedError, connections
 from django.db.models.sql.compiler import SQLCompiler
 from django.db.models.sql.constants import LOUTER
 from django.test import Client
+from django.urls import reverse
 
 import httpx
 import pytest
@@ -761,6 +764,16 @@ def member_client(member_user):
     client = Client()
     client.force_login(member_user)
     return client
+
+
+def emailed_code():
+    """The one-time code in the last email sent."""
+    return re.search(r"\b[A-Z0-9]{4}-[A-Z0-9]{4}\b", mail.outbox[-1].body).group()
+
+
+def sign_in_by_code(client, email):
+    client.post(reverse("account_request_login_code"), {"email": email})
+    return client.post(reverse("account_confirm_login_code"), {"code": emailed_code()})
 
 
 def choose_language(user, code):
