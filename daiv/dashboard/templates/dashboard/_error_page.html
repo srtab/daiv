@@ -1,0 +1,26 @@
+{% load i18n %}
+{% comment %}
+The body of a public error page, with a way back.
+
+Context:
+    code (str) — the HTTP status shown above the heading.
+    heading (str), lede (str) — translated text.
+    show_blog (bool, optional) — also link to the blog.
+{% endcomment %}
+<section class="landing-page">
+    <div class="landing-container">
+        <p class="landing-eyebrow">{{ code }}</p>
+        <h1 class="landing-heading">{{ heading }}</h1>
+        <p class="landing-lede">{{ lede }}</p>
+
+        <div class="mt-12 flex flex-col gap-3 sm:flex-row sm:gap-4">
+            {% if user.is_authenticated %}
+            <a href="{% url 'dashboard' %}" class="landing-button landing-button--primary">{% translate "Back to the dashboard" %}</a>
+            {% else %}
+            <a href="{% url 'homepage' %}" class="landing-button landing-button--primary">{% translate "Back to the homepage" %}</a>
+            {% endif %}
+            <a href="{{ build_info.docs_url }}" rel="noopener noreferrer" class="landing-button landing-button--secondary">{% translate "Read the documentation" %}</a>
+            {% if show_blog %}<a href="{% url 'blog:index' %}" class="landing-button landing-button--secondary">{% translate "Read the blog" %}</a>{% endif %}
+        </div>
+    </div>
+</section>
