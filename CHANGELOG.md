@@ -89,6 +89,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix a server error when a user without a password adds, renames or removes a passkey: DAIV now asks them to confirm with an emailed code ([#2011](https://github.com/srtab/daiv/pull/2011))
 - Fix an email address an admin replaced still signing in to its old account, by email code or by a new GitLab or GitHub sign-in: only the address on a user's account now signs them in ([#2011](https://github.com/srtab/daiv/pull/2011))
 - Fix email sign-in sending no code to a user whose email an admin typed with capital letters ([#2011](https://github.com/srtab/daiv/pull/2011))
+- Fix the sandbox environment drawer closing while a save runs, showing the form of the environment opened before, and hiding why a save was rejected ([#2013](https://github.com/srtab/daiv/pull/2013))
+- Fix a user's page naming the rejected email address instead of the user's own, also when it asks whether to remove their passkeys ([#2013](https://github.com/srtab/daiv/pull/2013))
 - Fix being signed out 30 days after signing in even when you use DAIV every day: a session now lasts 30 days from your last visit ([#1955](https://github.com/srtab/daiv/pull/1955))
 - Fix a `SiteConfiguration not available` error in Sentry on each deploy that adds a site configuration field, and a changed jobs rate limit needing a restart ([#1948](https://github.com/srtab/daiv/pull/1948), [#1961](https://github.com/srtab/daiv/pull/1961))
 - Fix a DAIV restart leaving a running chat turn shown as running for about 30 minutes, and the web process waiting for open pages until Docker killed it ([#1947](https://github.com/srtab/daiv/pull/1947))
