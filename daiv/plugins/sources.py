@@ -20,6 +20,7 @@ import signal
 import subprocess  # noqa: S404
 import tempfile
 import time
+from abc import ABC, abstractmethod
 from contextlib import suppress
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -72,6 +73,15 @@ class PluginSource:
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+    def as_record(self) -> dict[str, Any]:
+        """What a plugin's row keeps of the source."""
+        return {**self.as_dict(), "url": self.bare_url}
+
+    @property
+    def bare_url(self) -> str:
+        """The URL without its query, which holds a credential when an archive's is signed."""
+        return self.url.partition("?")[0]
 
     @property
     def host(self) -> str:
@@ -242,8 +252,8 @@ class ArchiveSource(PluginSource):
 
     @property
     def label(self) -> str:
-        """The host and path; the query is left out, since a signed URL's holds a credential."""
-        return self.url.partition("?")[0].removeprefix("https://")
+        """The host and path."""
+        return self.bare_url.removeprefix("https://")
 
     @property
     def folder_name(self) -> str:
@@ -285,6 +295,7 @@ class FileTree:
     """The plugin folder's files and links by path, and what each link leads to."""
 
     MAX_HOPS = 40
+    MAX_LINK_BYTES = 4096
 
     def __init__(self) -> None:
         self.entries: dict[str, TreeEntry] = {}
@@ -461,6 +472,30 @@ class FetchWatch:
             self._next_cancel_check = now + self.CANCEL_POLL_SECONDS
 
 
+class SourceFetcher[S: PluginSource](ABC):
+    """Fetches one plugin from its source. Its time runs from its creation.
+
+    Args:
+        source: What to fetch.
+        cancelled: Whether the person cancelled the fetch, asked while it runs.
+    """
+
+    def __init__(self, source: S, *, cancelled: Callable[[], bool] = lambda: False) -> None:
+        self.source = source
+        self._watch = FetchWatch(cancelled)
+
+    def check(self) -> None:
+        """Raises :class:`PluginRefusedError` when the fetch must end, also while its files are read after ``fetch``."""
+        self._watch.check()
+
+    @abstractmethod
+    def fetch(self) -> FetchedPlugin:
+        """The source's files, under what identifies their version.
+
+        Raises :class:`PluginRefusedError` when the source is refused or the fetch is stopped.
+        """
+
+
 class _Git:
     """Git in one empty bare repository, watched: every process is killed with its helpers when ``watch`` ends the
     fetch or the work folder outgrows its bound.
@@ -492,9 +527,7 @@ class _Git:
         "transfer.bundleURI=false",
     )
 
-    def __init__(
-        self, work: Path, env: Mapping[str, str], watch: FetchWatch, scrub: Callable[[str], str] = scrub_userinfo
-    ) -> None:
+    def __init__(self, work: Path, env: Mapping[str, str], watch: FetchWatch, scrub: Callable[[str], str]) -> None:
         self.repository = work / "repository"
         self._stdin = work / "stdin"
         self._stderr = work / "stderr"
@@ -606,8 +639,8 @@ class _Git:
         return total
 
 
-class PluginFetcher:
-    """Fetches one plugin from a git repository. Its time runs from its creation.
+class PluginFetcher(SourceFetcher[GitSource]):
+    """Fetches one plugin from a git repository.
 
     Args:
         source: What to fetch.
@@ -619,7 +652,6 @@ class PluginFetcher:
     OVERHEAD_BYTES = 8 * 1024 * 1024
     # What a server that ignores the blob filter may send for a plugin in a subdirectory.
     UNFILTERED_BYTES = 100 * 1024 * 1024
-    MAX_LINK_BYTES = 4096
     REDIRECTED = re.compile(r"returned error: 30[1278]\b")
 
     def __init__(
@@ -629,13 +661,8 @@ class PluginFetcher:
         platform: PlatformAccess | None = None,
         cancelled: Callable[[], bool] = lambda: False,
     ) -> None:
-        self.source = source
+        super().__init__(source, cancelled=cancelled)
         self._platform = platform
-        self._watch = FetchWatch(cancelled)
-
-    def check(self) -> None:
-        """Raises :class:`PluginRefusedError` when the fetch must end, also while its files are read after ``fetch``."""
-        self._watch.check()
 
     def fetch(self) -> FetchedPlugin:
         """The source's commit and files. Leaves nothing on the worker's disk.
@@ -739,7 +766,7 @@ class PluginFetcher:
             )
         sizes = self._sizes(git, oids)
         links = sorted({entry.oid for entry in tree.entries.values() if entry.link})
-        if any(sizes[oid] > self.MAX_LINK_BYTES for oid in links):
+        if any(sizes[oid] > tree.MAX_LINK_BYTES for oid in links):
             raise PluginRefusedError(Code.UNSAFE_FILES)
         files = tree.resolve(self._contents(git, links, sizes), sizes)
         contents = self._contents(git, sorted({entry.oid for entry in files.values()}), sizes)

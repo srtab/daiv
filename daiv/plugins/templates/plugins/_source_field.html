@@ -1,19 +1,19 @@
 {% load i18n l10n %}
-{% comment %}One text field of the source form. Params: `field` and `wide` (whether it takes the whole row), and for the
-repository URL `platform_host`, which its help line names.{% endcomment %}
+{% comment %}One text field of the source form. Params: `field`, `wide` (whether it takes the whole row), `optional`, and
+`help_host` (the platform host its help line names; without one it has no help line).{% endcomment %}
 <div class="plugin-source__field{% if wide %} plugin-source__field--wide{% endif %}">
-    <label for="{{ field.id_for_label }}" class="field-label">{{ field.label }}{% if field.name == "ref" or field.name == "subdirectory" %} <span class="text-text-faint">· {% translate "optional" %}</span>{% endif %}</label>
+    <label for="{{ field.id_for_label }}" class="field-label">{{ field.label }}{% if optional %} <span class="text-text-faint">· {% translate "optional" %}</span>{% endif %}</label>
     <input type="text" id="{{ field.id_for_label }}" name="{{ field.html_name }}" value="{{ field.value|default:'' }}"
            maxlength="{{ field.field.max_length|unlocalize }}" placeholder="{{ field.field.widget.attrs.placeholder|default:'' }}"
            autocomplete="off" spellcheck="false" class="font-mono"
-           aria-describedby="{% if platform_host %}{{ field.id_for_label }}_help {% endif %}{{ field.id_for_label }}_error"
+           aria-describedby="{% if help_host %}{{ field.id_for_label }}_help {% endif %}{{ field.id_for_label }}_error"
            :aria-invalid="Boolean(errors.{{ field.name }})">
-    {% if platform_host %}
+    {% if help_host %}
     <p id="{{ field.id_for_label }}_help" class="field-help">
         {% if user.is_admin %}
-        {% blocktranslate trimmed %}Repositories on <span class="font-mono">{{ platform_host }}</span> are fetched with DAIV’s access. Other hosts must be public.{% endblocktranslate %}
+        {% blocktranslate trimmed with platform_host=help_host %}Repositories on <span class="font-mono">{{ platform_host }}</span> are fetched with DAIV’s access. Other hosts must be public.{% endblocktranslate %}
         {% else %}
-        {% blocktranslate trimmed %}Repositories on <span class="font-mono">{{ platform_host }}</span> are fetched with your access. Other hosts must be public.{% endblocktranslate %}
+        {% blocktranslate trimmed with platform_host=help_host %}Repositories on <span class="font-mono">{{ platform_host }}</span> are fetched with your access. Other hosts must be public.{% endblocktranslate %}
         {% endif %}
     </p>
     {% endif %}

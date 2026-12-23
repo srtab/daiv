@@ -32,9 +32,9 @@ class PluginManager(models.Manager["Plugin"]):
     def install(
         self, user: User, name: str, source: GitSource | ArchiveSource, repository: RecordedRepository | None
     ) -> Plugin:
-        """``user``'s new plugin, still without a version."""
+        """``user``'s new plugin, still without a version. It keeps no query of an archive's URL."""
         recorded = {f"repository_{key}": value for key, value in repository.as_dict().items()} if repository else {}
-        return self.create(user=user, name=name, **source.as_dict(), **recorded)
+        return self.create(user=user, name=name, **source.as_record(), **recorded)
 
 
 class Plugin(TimeStampedModel):

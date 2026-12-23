@@ -23,7 +23,7 @@ from plugins.manifest import Manifest, ManifestReader
 from plugins.models import Plugin, PluginVersion
 from plugins.platform import PlatformAccess, RecordedRepository
 from plugins.reasons import Code, PluginRefusedError, Reason
-from plugins.sources import ArchiveSource, GitSource, PluginFetcher, PluginSource
+from plugins.sources import ArchiveSource, GitSource, PluginFetcher, PluginSource, SourceFetcher
 from plugins.storage import PluginArchive
 
 if TYPE_CHECKING:
@@ -115,10 +115,21 @@ class Fetch:
         self._key = f"plugins:fetch:{user_id}:{fetch_id}"
 
     @classmethod
-    def start(cls, user_id: int, source: GitSource | ArchiveSource) -> Self:
+    def start(cls, user_id: int, source: GitSource | ArchiveSource, **data: Any) -> Self:
+        """A fetch for a worker to take, with the ``data`` it needs besides the source."""
         fetch = cls(user_id, secrets.token_urlsafe(16), source)
-        fetch._write(FetchStatus.RUNNING, settings.REVIEW_TTL)
+        fetch._write(FetchStatus.RUNNING, settings.REVIEW_TTL, **data)
         return fetch
+
+    @classmethod
+    def take(cls, user_id: int, fetch_id: str) -> tuple[Self, dict[str, Any]] | None:
+        """The fetch :meth:`start` left for the worker and its state, or ``None`` when it expired in the queue. They
+        aren't in the task's arguments, which the database keeps: an archive's URL may hold a credential."""
+        state = cls(user_id, fetch_id).read()
+        if state is None:
+            logger.warning("The plugin fetch %s expired before a worker took it", fetch_id)
+            return None
+        return cls(user_id, fetch_id, PluginSource.from_dict(state["source"])), state
 
     @classmethod
     def refuse(cls, user_id: int, source: GitSource | ArchiveSource, reason: Reason) -> Self:
@@ -173,7 +184,7 @@ class PluginService:
 
         self._check_limit()
         fetch = Fetch.start(self.user.pk, source)
-        review_plugin_task.enqueue(user_id=self.user.pk, fetch_id=fetch.id, source=source.as_dict())
+        review_plugin_task.enqueue(user_id=self.user.pk, fetch_id=fetch.id)
         return fetch
 
     def start_install(self, token: str) -> Fetch:
@@ -184,8 +195,8 @@ class PluginService:
         from plugins.tasks import install_plugin_task
 
         reviewed = ReviewToken.read(self.user.pk, token)
-        fetch = Fetch.start(self.user.pk, reviewed.source)
-        install_plugin_task.enqueue(user_id=self.user.pk, fetch_id=fetch.id, reviewed=reviewed.as_dict())
+        fetch = Fetch.start(self.user.pk, reviewed.source, reviewed=reviewed.as_dict())
+        install_plugin_task.enqueue(user_id=self.user.pk, fetch_id=fetch.id)
         return fetch
 
     def remove(self, plugin: Plugin) -> None:
@@ -268,7 +279,7 @@ class PluginService:
     def _read(
         self, source: GitSource | ArchiveSource, *, cancelled: Callable[[], bool] = lambda: False
     ) -> tuple[FetchedPlugin, PluginArchive, Manifest]:
-        fetcher: ArchiveFetcher | PluginFetcher
+        fetcher: SourceFetcher[Any]
         if isinstance(source, ArchiveSource):
             fetcher = ArchiveFetcher(source, cancelled=cancelled)
         else:

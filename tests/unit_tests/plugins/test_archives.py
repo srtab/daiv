@@ -12,6 +12,9 @@ import tarfile
 import tracemalloc
 import zipfile
 from compression import zstd
+from unittest.mock import patch
+
+from django.tasks.base import Task
 
 import pytest
 from plugins.archives import ArchiveFetcher, ArchiveReader
@@ -21,7 +24,7 @@ from plugins.services import FetchStatus, PluginService
 from plugins.sources import ArchiveSource
 
 from codebase.conf import settings as codebase_settings
-from tests.unit_tests.plugins.helpers import plugin_json, skill
+from tests.unit_tests.plugins.helpers import plugin_json, refused_code, skill
 
 PUBLIC = "93.184.215.14"
 URL = "https://files.example.com/repo.tar.gz"
@@ -68,12 +71,6 @@ def patched_zip(files=FILES, *, version=None, flags=None, name=None, size=None) 
     return bytes(data)
 
 
-def refused_code(call, *args) -> Code:
-    with pytest.raises(PluginRefusedError) as refused:
-        call(*args)
-    return refused.value.reason.code
-
-
 class TestReader:
     @pytest.mark.parametrize(
         "archive",
@@ -98,6 +95,28 @@ class TestReader:
         root, files = ArchiveReader(tar(entry("empty", tarfile.DIRTYPE), files=wrapped)).read()
         assert root == ""
         assert set(files) == set(wrapped)
+
+    @pytest.mark.parametrize(
+        ("path", "root"),
+        [
+            ("skills/a/SKILL.md", ""),
+            ("skills/commands/SKILL.md", ""),
+            ("commands/a.md", ""),
+            (".claude-plugin/plugin.json", ""),
+            ("skills/skills/a/SKILL.md", "skills"),
+            ("commands/.claude-plugin/plugin.json", "commands"),
+        ],
+    )
+    def test_a_folder_plugins_keep_at_their_root_is_not_the_root(self, path, root):
+        found, files = ArchiveReader(tar(files={path: b""})).read()
+        assert (found, set(files)) == (root, {path.removeprefix(f"{root}/") if root else path})
+
+    @pytest.mark.parametrize("padding", [b"", bytes(8)])
+    @pytest.mark.parametrize("cut", [1024, 1536])
+    def test_reads_every_stream_of_an_xz(self, cut, padding):
+        data = tar(files=FILES)
+        archive = lzma.compress(data[:cut]) + padding + lzma.compress(data[cut:]) + padding
+        assert {path: file.content for path, file in ArchiveReader(archive).read()[1].items()} == FILES
 
     def test_a_tar_of_a_folders_content_starts_its_paths_with_a_dot(self):
         dotted = tar(entry("./", tarfile.DIRTYPE), files={f"./{name}": content for name, content in FILES.items()})
@@ -157,6 +176,7 @@ class TestReader:
             gzip.compress(b"<p>" * 1000),
             gzip.compress(tar(files=FILES))[:-20],
             lzma.compress(tar(files=FILES))[:200],
+            lzma.compress(tar(files=FILES)) + b"trailing",
             zipped()[:-30],
             zipped(method=zipfile.ZIP_LZMA),
             zipped(method=zipfile.ZIP_BZIP2),
@@ -181,6 +201,10 @@ class TestReader:
     def test_stops_unpacking_a_small_file_that_grows_without_end(self, limits, module):
         limits(MAX_BYTES=1000, MAX_FILES=3)
         assert refused_code(ArchiveReader(module.compress(bytes(50_000_000))).read) == Code.TOO_LARGE
+
+    def test_the_streams_of_an_xz_share_one_limit(self, limits):
+        limits(MAX_BYTES=1000, MAX_FILES=3)
+        assert refused_code(ArchiveReader(lzma.compress(bytes(10_000)) * 2).read) == Code.TOO_LARGE
 
     def test_unpacks_no_more_of_a_zip_entry_than_it_declares(self):
         archive = patched_zip({"a": bytes(50_000_000)}, size=10)
@@ -279,9 +303,17 @@ class TestFetch:
         assert "s3cret" not in record.getMessage()
 
     def test_ends_the_download_at_the_size_cap(self, host, limits):
-        limits(MAX_BYTES=100)
-        host.respond(body=b"x" * 101)
+        limits(MAX_BYTES=100, MAX_FILES=1)
+        host.respond(body=b"x" * (ArchiveReader.max_bytes() + 1))
         assert refused_code(ArchiveFetcher(source(b"")).fetch) == Code.TOO_LARGE
+
+    def test_a_plain_tar_may_be_larger_than_its_files(self, host, limits):
+        size = sum(map(len, FILES.values()))
+        limits(MAX_BYTES=size, MAX_FILES=len(FILES))
+        data = tar(files=FILES)
+        assert len(data) > size
+        host.respond(body=data)
+        assert set(ArchiveFetcher(source(data)).fetch().files) == set(FILES)
 
     def test_a_cancel_ends_a_download_that_hangs(self, host):
         host.black_hole(PUBLIC)
@@ -304,6 +336,18 @@ class TestInstall:
         assert plugin.source == archive
         assert plugin.repository is None
         assert str(plugin.active_version) == archive.sha256[:12]
+
+    def test_a_signed_urls_query_is_used_but_reaches_no_row(self, host, member_user):
+        service = PluginService(member_user)
+        with patch.object(Task, "enqueue", autospec=True, side_effect=Task.enqueue) as enqueued:
+            host.respond(body=self.DATA)
+            reviewed = service.start_review(source(self.DATA, f"{URL}?sig=s1gned")).read()
+            host.respond(body=self.DATA)
+            assert service.start_install(reviewed["token"]).read()["status"] == FetchStatus.INSTALLED
+        assert all(b"?sig=s1gned" in connection.sent for connection in host.connections)
+        assert enqueued.call_count == 2
+        assert "s1gned" not in repr(enqueued.call_args_list)
+        assert Plugin.objects.get().source == source(self.DATA)
 
     def test_the_platforms_host_is_fetched_as_any_other(self, host, member_user, monkeypatch, fake_dns):
         monkeypatch.setattr(codebase_settings, "GITLAB_URL", "https://internal.example.com")

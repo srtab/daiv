@@ -14,6 +14,7 @@ import io
 import logging
 import lzma
 import posixpath
+import re
 import stat
 import tarfile
 import zipfile
@@ -26,36 +27,21 @@ from asgiref.sync import async_to_sync, sync_to_async
 from core.ssrf import PublicOnlyRouting
 from plugins.conf import settings
 from plugins.reasons import Code, PluginRefusedError
-from plugins.sources import FetchedPlugin, FetchWatch, FileTree, PluginFile, TreeEntry
+from plugins.sources import ArchiveSource, FetchedPlugin, FileTree, PluginFile, SourceFetcher, TreeEntry
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
 
     import httpx
-
-    from plugins.sources import ArchiveSource
 
 logger = logging.getLogger("daiv.plugins")
 
 
-class ArchiveFetcher:
-    """Fetches one plugin from an archive. Its time runs from its creation.
-
-    Args:
-        source: What to fetch.
-        cancelled: Whether the person cancelled the fetch, asked while it runs.
-    """
+class ArchiveFetcher(SourceFetcher[ArchiveSource]):
+    """Fetches one plugin from an archive."""
 
     POLL_SECONDS = 0.2
     MAX_REDIRECTS = 10
-
-    def __init__(self, source: ArchiveSource, *, cancelled: Callable[[], bool] = lambda: False) -> None:
-        self.source = source
-        self._watch = FetchWatch(cancelled)
-
-    def check(self) -> None:
-        """Raises :class:`PluginRefusedError` when the fetch must end, also while its files are read after ``fetch``."""
-        self._watch.check()
 
     def fetch(self) -> FetchedPlugin:
         """The archive's files, under its SHA-256.
@@ -112,7 +98,7 @@ class ArchiveFetcher:
         body = bytearray()
         async for chunk in response.aiter_raw():
             body += chunk
-            if len(body) > settings.MAX_BYTES:
+            if len(body) > ArchiveReader.max_bytes():
                 raise PluginRefusedError.too_large()
         return bytes(body)
 
@@ -129,11 +115,13 @@ class ArchiveReader:
         check: Raises when the fetch must end, asked at each entry.
     """
 
-    MAX_LINK_BYTES = 4096
     # A tar's headers and padding for one file, on top of its content.
     TAR_ENTRY_BYTES = 4096
     # An xz header can ask for a dictionary of 4 GiB.
     XZ_MEMORY_BYTES = 128 * 1024 * 1024
+    XZ_CHUNK_BYTES = 16 * 1024
+    XZ_PADDING = re.compile(rb"\0*")
+    PLUGIN_FOLDERS: ClassVar[frozenset[str]] = frozenset({".claude-plugin", "skills", "commands"})
     # zipfile unpacks any other method without a limit, whatever size the entry declares.
     ZIP_METHODS: ClassVar[frozenset[int]] = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
     BROKEN: ClassVar[tuple[type[Exception], ...]] = (
@@ -156,9 +144,14 @@ class ArchiveReader:
         self._folders: set[str] = set()
         self._total = 0
 
+    @classmethod
+    def max_bytes(cls) -> int:
+        """The most an archive within the caps may take, unpacked or not."""
+        return settings.MAX_BYTES + (settings.MAX_FILES + 1) * cls.TAR_ENTRY_BYTES
+
     def read(self) -> tuple[str, dict[str, PluginFile]]:
         """The plugin's root in the archive, empty for the archive's own, and its files by path under it: the root is
-        the archive's only directory when nothing else is at its top.
+        the archive's only directory when nothing else is at its top, unless that one is a folder of the plugin's.
 
         Raises :class:`PluginRefusedError` for anything but a tar or a zip, and for one holding an unsafe entry or too
         much.
@@ -183,7 +176,15 @@ class ArchiveReader:
     def _root(self) -> str:
         top = {path.partition("/")[0] for path in (*self._entries, *self._folders)}
         only = next(iter(top)) if len(top) == 1 else ""
-        return "" if only in self._entries else only
+        return "" if only in self._entries or self._is_plugin_folder(only) else only
+
+    def _is_plugin_folder(self, folder: str) -> bool:
+        """Whether ``folder`` is one a plugin keeps at its root, rather than a plugin's root that has its name."""
+        if folder not in self.PLUGIN_FOLDERS:
+            return False
+        inner = {path.split("/")[1] for path in self._entries if path.count("/") > 1}
+        # A skill may have the name of one of these folders too.
+        return all(f"{folder}/{name}/SKILL.md" in self._entries for name in inner & self.PLUGIN_FOLDERS)
 
     def _read_tar(self) -> None:
         with tarfile.open(fileobj=io.BytesIO(self._unpacked()), mode="r:", encoding="utf-8") as archive:
@@ -209,8 +210,10 @@ class ArchiveReader:
 
     def _read_zip(self) -> None:
         with zipfile.ZipFile(io.BytesIO(self._data)) as archive:
-            for info in self._zip_entries(archive):
+            for info in archive.infolist():
                 self._check()
+                if info.flag_bits & 0x1 or info.compress_type not in self.ZIP_METHODS:
+                    raise PluginRefusedError(Code.UNSUPPORTED_SOURCE)
                 mode = info.external_attr >> 16
                 path = self._path(info.filename.removesuffix("/"))
                 if info.is_dir():
@@ -227,15 +230,9 @@ class ArchiveReader:
                 else:
                     self._add(path, content, executable=bool(mode & 0o100))
 
-    def _zip_entries(self, archive: zipfile.ZipFile) -> Iterator[zipfile.ZipInfo]:
-        for info in archive.infolist():
-            if info.flag_bits & 0x1 or info.compress_type not in self.ZIP_METHODS:
-                raise PluginRefusedError(Code.UNSUPPORTED_SOURCE)
-            yield info
-
     def _unpacked(self) -> bytes:
         """The tar, decompressed up to what one within the caps can measure."""
-        limit = settings.MAX_BYTES + (settings.MAX_FILES + 1) * self.TAR_ENTRY_BYTES
+        limit = self.max_bytes()
         stream = io.BytesIO(self._data)
         if self._data.startswith(b"\x1f\x8b"):
             tar = gzip.GzipFile(fileobj=stream).read(limit + 1)
@@ -244,15 +241,30 @@ class ArchiveReader:
         elif self._data.startswith(b"\x28\xb5\x2f\xfd"):
             tar = zstd.ZstdFile(stream).read(limit + 1)
         elif self._data.startswith(b"\xfd7zXZ\x00"):
-            decompressor = lzma.LZMADecompressor(memlimit=self.XZ_MEMORY_BYTES)
-            tar = decompressor.decompress(self._data, limit + 1)
-            if len(tar) <= limit and not decompressor.eof:
-                raise PluginRefusedError(Code.UNSUPPORTED_SOURCE)
+            tar = self._unxz(limit)
         else:
             tar = self._data
         if len(tar) > limit:
             raise PluginRefusedError.too_large()
         return tar
+
+    def _unxz(self, limit: int) -> bytes:
+        """The content of every xz stream, up to one byte past ``limit``: ``LZMAFile`` takes no memory limit."""
+        tar = bytearray()
+        position = 0
+        while position < len(self._data) and len(tar) <= limit:
+            self._check()
+            stream = lzma.LZMADecompressor(lzma.FORMAT_XZ, memlimit=self.XZ_MEMORY_BYTES)
+            while not stream.eof and len(tar) <= limit:
+                chunk = self._data[position : position + self.XZ_CHUNK_BYTES] if stream.needs_input else b""
+                if stream.needs_input and not chunk:
+                    raise PluginRefusedError(Code.UNSUPPORTED_SOURCE)
+                position += len(chunk)
+                tar += stream.decompress(chunk, limit + 1 - len(tar))
+            position -= len(stream.unused_data)
+            if padding := self.XZ_PADDING.match(self._data, position):
+                position = padding.end()
+        return bytes(tar)
 
     @staticmethod
     def _path(name: str) -> str:
@@ -271,7 +283,7 @@ class ArchiveReader:
 
     def _link_target(self, target: str) -> bytes:
         content = target.encode(errors="surrogateescape")
-        if len(content) > self.MAX_LINK_BYTES:
+        if len(content) > FileTree.MAX_LINK_BYTES:
             raise PluginRefusedError(Code.UNSAFE_FILES)
         return content
 

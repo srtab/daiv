@@ -50,13 +50,15 @@ An archive is a tar file, compressed or not, or a zip file, at an https URL. You
 
 DAIV downloads the archive without credentials, from the connected platform's host too, so its URL must be public. It follows redirects to other public https URLs. It unpacks the archive only when its SHA-256 is the one you entered.
 
-When the archive holds a single directory and nothing beside it, that directory is the plugin's, as in the source archives GitLab and GitHub make. Otherwise the plugin is at the archive's root.
+The URL can be a signed one. DAIV uses its query, the part after `?`, to download the archive, and leaves it out of the plugin's page and of what it stores with the plugin.
+
+When the archive holds a single directory and nothing beside it, that directory is the plugin's, as in the source archives GitLab and GitHub make. Otherwise the plugin is at the archive's root, as it is when that directory is the plugin's own `skills`, `commands` or `.claude-plugin`.
 
 ## What the review shows
 
 The review reads the plugin at one commit, or one archive, and stores nothing until you select **Install**:
 
-- **Source** holds the repository URL, the branch, tag or commit you entered, the commit it named, the subdirectory, and the platform repository when DAIV used its own access. For an archive, it holds the URL and the SHA-256.
+- **Source** holds the repository URL, the branch, tag or commit you entered, the commit it named, the subdirectory, and the platform repository when DAIV used its own access. For an archive, it holds the URL without its query, and the SHA-256.
 - **What it adds** lists each skill and command with its full name, such as `/hookify:list`. **Hidden from the model** marks one that sets `disable-model-invocation: true`, and **Not in the / list** marks one that sets `user-invocable: false`.
 - The token line estimates what the names and descriptions of its skills and commands add to a request, at four characters per token. Parts hidden from the model do not count.
 - **Skipped** lists each part DAIV does not load, with its path and the reason.

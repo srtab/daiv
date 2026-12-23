@@ -19,7 +19,6 @@ from codebase.authorization import can_view, catalogued_repo_id
 from codebase.clients import RepoClient
 from codebase.clients.addresses import PlatformAddresses
 from codebase.clients.base import PLATFORM_ERRORS, is_not_found
-from codebase.exceptions import CloneCredentialUnavailableError
 from codebase.models import PlatformType
 from codebase.utils import is_git_auth_error_text
 from plugins.reasons import Code, PluginRefusedError
@@ -115,7 +114,7 @@ class PlatformAccess:
             if not is_git_auth_error_text(str(err)):
                 raise
             raise self._no_access(repository.slug, err) from err
-        except (CloneCredentialUnavailableError, RuntimeError, *PLATFORM_ERRORS) as err:
+        except (RuntimeError, *PLATFORM_ERRORS) as err:
             raise self._no_access(repository.slug, err) from err
 
     def _no_access(self, slug: str, err: Exception) -> PluginRefusedError:

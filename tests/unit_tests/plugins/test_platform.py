@@ -20,7 +20,7 @@ from codebase.models import RepositoryAccess
 from core.ssrf import PublicResolver
 from tests.unit_tests.plugins.fake_platform import TOKEN
 from tests.unit_tests.plugins.git_server import PLATFORM_HOST
-from tests.unit_tests.plugins.helpers import plugin_json, skill
+from tests.unit_tests.plugins.helpers import plugin_json, refused_code, skill
 
 pytestmark = pytest.mark.django_db
 
@@ -150,9 +150,7 @@ class TestRefusedAccess:
 
     def test_a_platform_that_does_not_answer_is_not_a_missing_repository(self, member_user, git_platform, private):
         git_platform.lookup_error = GitlabGetError("bad gateway", response_code=502)
-        with pytest.raises(PluginRefusedError) as refused:
-            PlatformAccess(member_user).repository(SLUG)
-        assert refused.value.reason.code == Code.PLATFORM_ACCESS
+        assert refused_code(PlatformAccess(member_user).repository, SLUG) == Code.PLATFORM_ACCESS
 
 
 class TestWithoutCredentials:
@@ -221,6 +219,4 @@ class TestUrls:
 
     @pytest.mark.parametrize("url", ["git@other.example.com:x/y.git", "ssh://git:pw@other.example.com/x/y.git"])
     def test_ssh_to_another_host_is_unsupported(self, git_platform, url):
-        with pytest.raises(PluginRefusedError) as refused:
-            GitSource.parse(url, platform=PlatformAddresses.connected())
-        assert refused.value.reason.code == Code.UNSUPPORTED_SOURCE
+        assert refused_code(GitSource.parse, url, platform=PlatformAddresses.connected()) == Code.UNSUPPORTED_SOURCE

@@ -193,7 +193,7 @@ class TestReview:
     def test_an_archive_shows_its_url_and_digest_and_sends_them_back(self, member_client, member_user):
         page = review_page(member_client, member_user, source=ARCHIVE)
         source = text(page.select_one("[aria-labelledby=plugin-source-title]"))
-        assert source == f"Source Archive URL {ARCHIVE.url} SHA-256 {ARCHIVE.sha256}"
+        assert source == f"Source Archive URL https://example.com/p.tar.gz SHA-256 {ARCHIVE.sha256}"
         form = page.select_one("main form[method=post][x-data]")
         posted = {field["name"]: field["value"] for field in form.select("input")} | {"token": "altered"}
         started = member_client.post(form["action"], posted).json()
@@ -311,11 +311,11 @@ class TestDetail:
         assert soup(member_client.get(reverse("plugins:detail", args=[without.pk]))).select_one(REPOSITORY) is None
 
     def test_an_archive_shows_its_url_and_digest(self, member_client, member_user):
-        plugin = install(member_user, **ARCHIVE.as_dict())
+        plugin = install(member_user, **ARCHIVE.as_record())
         rail = text(
             soup(member_client.get(reverse("plugins:detail", args=[plugin.pk]))).select_one(".schedule-page__rail")
         )
-        assert f"Archive URL {ARCHIVE.url} SHA-256 {ARCHIVE.sha256}" in rail
+        assert f"Archive URL https://example.com/p.tar.gz SHA-256 {ARCHIVE.sha256}" in rail
 
     def test_a_tab_shows_its_kind(self, member_client, member_user):
         plugin = install(member_user)

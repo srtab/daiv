@@ -47,14 +47,14 @@
     </div>
     <fieldset class="plugin-source" :disabled="fetching" x-show="kind === 'git'"{% if form.kind.value != "git" %} x-cloak{% endif %}>
         <legend class="sr-only">{% translate "Git repository" %}</legend>
-        {% include "plugins/_source_field.html" with field=form.url wide=True %}
-        {% include "plugins/_source_field.html" with field=form.ref platform_host="" %}
-        {% include "plugins/_source_field.html" with field=form.subdirectory platform_host="" %}
+        {% include "plugins/_source_field.html" with field=form.url wide=True help_host=platform_host %}
+        {% include "plugins/_source_field.html" with field=form.ref optional=True %}
+        {% include "plugins/_source_field.html" with field=form.subdirectory optional=True %}
     </fieldset>
     <fieldset class="plugin-source" :disabled="fetching" x-show="kind === 'archive'"{% if form.kind.value != "archive" %} x-cloak{% endif %}>
         <legend class="sr-only">{% translate "Archive" context "noun" %}</legend>
-        {% include "plugins/_source_field.html" with field=form.archive_url wide=True platform_host="" %}
-        {% include "plugins/_source_field.html" with field=form.sha256 wide=True platform_host="" %}
+        {% include "plugins/_source_field.html" with field=form.archive_url wide=True %}
+        {% include "plugins/_source_field.html" with field=form.sha256 wide=True %}
     </fieldset>
 
     <div class="notice notice--fail mt-5" tabindex="-1" x-ref="refusal" :hidden="!refusal" x-cloak data-testid="plugin-refusal-notice">

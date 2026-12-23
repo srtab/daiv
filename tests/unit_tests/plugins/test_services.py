@@ -15,6 +15,7 @@ from plugins.reasons import Code, PluginRefusedError
 from plugins.services import Fetch, FetchStatus, PluginService, ReviewToken
 from plugins.sources import FetchWatch, GitSource, PluginFetcher
 from plugins.storage import PluginArchive
+from plugins.tasks import install_plugin_task, review_plugin_task
 
 from tests.unit_tests.plugins.helpers import install, plugin_json, skill
 
@@ -211,6 +212,14 @@ class TestInstall:
         assert install_review(member_user, first)["status"] == FetchStatus.INSTALLED
         assert refused_code(install_review(member_user, second)) == Code.LIMIT_REACHED
         assert len(stored_archives()) == 1
+
+
+@pytest.mark.parametrize("task", [review_plugin_task, install_plugin_task])
+def test_a_fetch_that_expired_in_the_queue_is_left(member_user, git_server, caplog, task):
+    task.func(member_user.pk, "gone")
+    assert [record.levelno for record in caplog.records if record.name == "daiv.plugins"] == [logging.WARNING]
+    assert Fetch(member_user.pk, "gone").read() is None
+    assert git_server.requests == []
 
 
 class TestReviewToken:
