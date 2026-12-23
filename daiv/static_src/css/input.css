@@ -979,8 +979,8 @@ html {
 @layer components {
   /* The primary action: teal owns "clickable". */
   .btn-accent {
-    @apply inline-flex items-center justify-center rounded-xl px-5 py-2.5 text-[15px] font-semibold
-           bg-accent text-accent-ink transition duration-(--motion-fast) hover:bg-accent-bright active:scale-[0.98];
+    @apply inline-flex items-center justify-center rounded-xl border border-transparent px-5 py-2.5
+           text-[15px] font-semibold bg-accent text-accent-ink transition duration-(--motion-fast) hover:bg-accent-bright active:scale-[0.98];
   }
 
   /* A submit the server is still answering (`core/js/form-busy.js`). */
@@ -1029,8 +1029,8 @@ html {
   }
 
   .btn-danger {
-    @apply inline-flex items-center justify-center rounded-xl px-5 py-2.5 text-[15px] font-semibold
-           bg-status-fail text-ground transition duration-(--motion-fast) hover:brightness-110 active:scale-[0.98];
+    @apply inline-flex items-center justify-center rounded-xl border border-transparent px-5 py-2.5
+           text-[15px] font-semibold bg-status-fail text-ground transition duration-(--motion-fast) hover:brightness-110 active:scale-[0.98];
   }
 
   .btn-danger-outline {
@@ -1490,7 +1490,7 @@ html {
 
 @layer components {
   .prose-dark {
-    @apply text-sm leading-relaxed text-text;
+    @apply text-sm leading-relaxed wrap-anywhere text-text;
   }
 
   .prose-dark h1 {
@@ -1541,16 +1541,18 @@ html {
     @apply my-3 border-l-2 border-border pl-4 text-text-muted;
   }
 
+  /* A block box, so a wide table scrolls inside itself; its words stay whole to give it a width to scroll. */
   .prose-dark table {
-    @apply my-3 w-full text-left;
+    @apply my-3 block overflow-x-auto text-left;
+    overflow-wrap: normal;
   }
 
   .prose-dark th {
-    @apply border-b border-border pb-2 text-[13px] font-semibold text-text-strong;
+    @apply border-b border-border pr-4 pb-2 text-[13px] font-semibold text-text-strong;
   }
 
   .prose-dark td {
-    @apply border-b border-border py-2 text-[13px] text-text;
+    @apply border-b border-border py-2 pr-4 text-[13px] text-text;
   }
 
   .prose-dark hr {
@@ -2048,7 +2050,7 @@ html {
     }
   }
   .confirm-dialog__title {
-    @apply text-[15px] font-semibold text-text-strong;
+    @apply break-words text-[15px] font-semibold text-text-strong;
   }
   .confirm-dialog__body {
     @apply mt-2 text-[13px] text-text-muted;
@@ -3298,8 +3300,9 @@ html {
   }
   /* The mark carries the state colour; the row text only dims once done or brightens while active. */
   .chat-todo__icon {
-    @apply inline-block text-center;
+    @apply inline-flex items-center justify-center;
     flex: 0 0 12px;
+    height: 1lh;
     color: var(--color-text-faint);
   }
   .chat-todo--completed { color: var(--color-text-faint); }
@@ -4526,8 +4529,7 @@ html {
     font-size: var(--composer-font);
     color: var(--color-text);
     line-height: var(--composer-leading);
-    /* Sizes the box to what's in it, and the empty box to its *placeholder* — two lines
-       where that wraps on a phone, one everywhere it fits, never a dead row. */
+    /* Sizes the box to what's in it, and the empty box to its *placeholder*. */
     field-sizing: content;
     max-height: 14rem;
   }
@@ -4535,8 +4537,10 @@ html {
   /* Without it the box can't measure its own placeholder, so hold the previous two-line
      rest while it shows rather than clipping the wrapped half. */
   @supports not (field-sizing: content) {
-    .chat-composer__textarea:placeholder-shown {
-      min-height: 2lh;
+    @media (width >= 640px) {
+      .chat-composer__textarea:placeholder-shown {
+        min-height: 2lh;
+      }
     }
   }
 
@@ -4566,6 +4570,35 @@ html {
     min-width: 0;
     height: var(--composer-line);
     gap: 8px;
+  }
+
+  @media (width < 640px) {
+    .chat-composer {
+      display: grid;
+      grid-template: "text text" auto "tools buttons" auto / auto minmax(0, 1fr);
+      row-gap: 4px;
+    }
+
+    .chat-composer__textarea {
+      grid-area: text;
+    }
+
+    .chat-composer__textarea::placeholder {
+      overflow: hidden;
+      font-size: 15px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .chat-composer__tools {
+      grid-area: tools;
+    }
+
+    .chat-composer__buttons {
+      grid-area: buttons;
+      justify-self: end;
+      max-width: 100%;
+    }
   }
 
   /* Icon-only Send. Dropping the word is what buys the width the model label needs. */
@@ -4678,7 +4711,6 @@ html {
     color: var(--color-status-found);
   }
 
-  /* On a phone the text needs the width more than the effort level does. */
   @media (width < 480px) {
     .model-label__effort {
       display: none;
@@ -5959,6 +5991,18 @@ html {
     @apply font-mono text-[12px] text-text-faint;
   }
 
+  .provider-row__key {
+    @apply inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap;
+  }
+
+  .provider-row__chevron {
+    @apply shrink-0 transition-transform;
+  }
+
+  [aria-expanded="true"] > .provider-row__chevron {
+    @apply rotate-90;
+  }
+
   .provider-row__panel {
     @apply space-y-4 border-t border-border bg-ground px-3 py-3 rounded-b-xl;
   }
@@ -5972,7 +6016,7 @@ html {
   }
 
   .drag-handle {
-    @apply cursor-grab text-text-faint hover:text-text select-none;
+    @apply inline-flex shrink-0 cursor-grab text-text-faint hover:text-text select-none;
   }
 
   .drag-handle:active {
@@ -5982,7 +6026,7 @@ html {
   /* The :checked + sibling selector requires the input to be the immediate
      previous sibling of the .toggle-switch__track element. */
   .toggle-switch {
-    @apply relative inline-flex h-5 w-9 cursor-pointer items-center;
+    @apply relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center;
   }
 
   .toggle-switch__input {
@@ -6487,6 +6531,7 @@ html {
   .landing-link {
     @apply text-[14px] text-text-muted transition-colors duration-200 hover:text-text;
   }
+  .skip-link,
   .landing-signin {
     @apply rounded-lg border border-border bg-surface-2 px-3.5 py-1.5 text-[14px] font-medium
       text-text-muted transition-colors duration-200 hover:bg-surface-3 hover:text-text;
@@ -6980,6 +7025,8 @@ html {
     border-color: var(--edge-strong);
     animation: fade-up var(--motion-slow) var(--ease-enter) backwards;
   }
+  /* A focused field stops above the bar, which can wrap to two rows on a phone. */
+  main:has(.save-bar) { @apply scroll-pb-32 sm:scroll-pb-24; }
   .save-bar__status { @apply inline-flex items-center gap-2 text-[13px] text-text-muted; }
   .save-bar__dot { @apply h-2 w-2 rounded-full bg-accent; }
   .save-bar__actions { @apply ml-auto flex items-center gap-2; }

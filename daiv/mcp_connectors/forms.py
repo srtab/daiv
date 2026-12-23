@@ -247,7 +247,7 @@ class MCPServerHeaderForm(forms.Form):
         # so an empty box would read as "unset". The per-row ``value_stored`` initial flag
         # advertises that a value is kept — leave blank to preserve it.
         if self.initial.get("value_stored"):
-            self.fields["value"].widget.attrs["placeholder"] = _("🔒 keep existing")
+            self.fields["value"].widget.attrs["placeholder"] = _("Keep existing value")
 
     def has_changed(self):
         # A trailing blank row (user clicked "Add header" then left it empty) is

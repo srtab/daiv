@@ -1,0 +1,12 @@
+{% extends "dashboard/landing_base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "You can't open this page" %} — DAIV{% endblock %}
+
+{% block meta_robots %}<meta name="robots" content="noindex">{% endblock %}
+
+{% block main %}
+{% translate "You can't open this page" as heading %}
+{% translate "Your account doesn't have access to it. If you need it, ask an admin of this DAIV instance." as lede %}
+{% include "dashboard/_error_page.html" with code="403" %}
+{% endblock main %}

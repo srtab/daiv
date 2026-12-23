@@ -10,7 +10,12 @@ from anthropic.types.shared.enforced_spend_limit_reached_error import EnforcedSp
 from google.genai.errors import ClientError, ServerError
 from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError
 
-from automation.agent.provider_errors import classify_provider_error, provider_failure_of, tag_provider_failure
+from automation.agent.provider_errors import (
+    classify_provider_error,
+    is_model_call_error,
+    provider_failure_of,
+    tag_provider_failure,
+)
 from core.models import ProviderFailureKind
 from core.provider_failures import ProviderFailure
 
@@ -183,6 +188,19 @@ def gemini(cause: Exception) -> ChatGoogleGenerativeAIError:
 )
 def test_classify_provider_error(exc, expected):
     assert classify_provider_error(exc) == expected
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected"),
+    [
+        pytest.param(openai_status(422, {"error": {"message": "Budget exceeded"}}), True, id="openai-unclassified"),
+        pytest.param(anthropic_status(400, {"error": {"message": "bad request"}}), True, id="anthropic-unclassified"),
+        pytest.param(gemini(ValueError("boom")), True, id="google"),
+        pytest.param(TimeoutError("a tool timed out"), False, id="not-a-model-call"),
+    ],
+)
+def test_is_model_call_error(exc, expected):
+    assert is_model_call_error(exc) is expected
 
 
 def test_anthropic_spend_limit_row_uses_the_sdk_class():

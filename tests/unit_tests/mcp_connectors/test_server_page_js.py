@@ -15,7 +15,10 @@ from tests.unit_tests.test_template_comments import DAIV_DIR
 
 pytestmark = requires_node
 
-MCP_SERVER_PAGE_JS = DAIV_DIR / "mcp_connectors" / "static" / "mcp_connectors" / "js" / "mcp-server-page.js"
+SOURCES = [
+    str(DAIV_DIR / "core" / "static" / "core" / "js" / "unsaved-edits.js"),
+    str(DAIV_DIR / "mcp_connectors" / "static" / "mcp_connectors" / "js" / "mcp-server-page.js"),
+]
 
 HARNESS = """
 import { readFileSync } from "node:fs";
@@ -24,7 +27,7 @@ import vm from "node:vm";
 const payload = JSON.parse(readFileSync(0, "utf8"));
 const sandbox = { window: {} };
 vm.createContext(sandbox);
-vm.runInContext(readFileSync(payload.source, "utf8"), sandbox);
+for (const source of payload.sources) vm.runInContext(readFileSync(source, "utf8"), sandbox);
 process.stdout.write(JSON.stringify(sandbox.window[payload.fn](payload.kwargs)));
 """
 
@@ -32,7 +35,7 @@ NAMES = ["a", "b", "c"]
 
 
 def _run(fn: str, **kwargs):
-    return run_node(HARNESS, {"source": str(MCP_SERVER_PAGE_JS), "fn": fn, "kwargs": kwargs})
+    return run_node(HARNESS, {"sources": SOURCES, "fn": fn, "kwargs": kwargs})
 
 
 def test_all_on_and_keep_new_is_none():
@@ -84,7 +87,7 @@ import vm from "node:vm";
 const payload = JSON.parse(readFileSync(0, "utf8"));
 const sandbox = { window: {} };
 vm.createContext(sandbox);
-vm.runInContext(readFileSync(payload.source, "utf8"), sandbox);
+for (const source of payload.sources) vm.runInContext(readFileSync(source, "utf8"), sandbox);
 const page = sandbox.window.mcpServerPage(payload.init);
 for (const [key, value] of Object.entries(payload.set || {})) page[key] = value;
 process.stdout.write(JSON.stringify({
@@ -100,7 +103,7 @@ process.stdout.write(JSON.stringify({
 
 
 def _page(init, **set_):
-    return run_node(PAGE_HARNESS, {"source": str(MCP_SERVER_PAGE_JS), "init": init, "set": set_})
+    return run_node(PAGE_HARNESS, {"sources": SOURCES, "init": init, "set": set_})
 
 
 def test_page_posts_an_untouched_stored_filter_back():
@@ -172,7 +175,7 @@ const sandbox = {
   },
 };
 vm.createContext(sandbox);
-vm.runInContext(readFileSync(payload.source, "utf8"), sandbox);
+for (const source of payload.sources) vm.runInContext(readFileSync(source, "utf8"), sandbox);
 page = sandbox.window.mcpServerPage(payload.init);
 page.$refs = { form: {} };
 page.$nextTick = (callback) => queueMicrotask(callback);
@@ -208,7 +211,7 @@ def _act(action, init, response=None, **set_):
 
 
 def _steps(init, *steps, track=False):
-    payload = {"source": str(MCP_SERVER_PAGE_JS), "init": init, "steps": steps, "track": track}
+    payload = {"sources": SOURCES, "init": init, "steps": steps, "track": track}
     return run_node(ACTION_HARNESS, payload)
 
 
@@ -398,7 +401,7 @@ const sandbox = {
   },
 };
 vm.createContext(sandbox);
-vm.runInContext(readFileSync(payload.source, "utf8"), sandbox);
+for (const source of payload.sources) vm.runInContext(readFileSync(source, "utf8"), sandbox);
 page = sandbox.window.mcpServerPage(payload.init);
 page.$el = new EventTarget();
 page.$refs = {
@@ -432,7 +435,7 @@ process.stdout.write(JSON.stringify({ seen, submits, focused, loads }));
 
 def _status_steps(*steps, status="active", dirty=False):
     init = {"mode": "edit", "status": status, "dirty": dirty}
-    payload = {"source": str(MCP_SERVER_PAGE_JS), "init": init, "steps": steps}
+    payload = {"sources": SOURCES, "init": init, "steps": steps}
     return run_node(STATUS_HARNESS, payload)
 
 
@@ -496,7 +499,7 @@ import vm from "node:vm";
 const payload = JSON.parse(readFileSync(0, "utf8"));
 const sandbox = { window: {} };
 vm.createContext(sandbox);
-vm.runInContext(readFileSync(payload.source, "utf8"), sandbox);
+for (const source of payload.sources) vm.runInContext(readFileSync(source, "utf8"), sandbox);
 const page = sandbox.window.mcpServerPage(payload.init);
 const read = new Function("s", `with (s) { return (${payload.expr}); }`);
 process.stdout.write(JSON.stringify(payload.states.map((state) => read(Object.assign(page, state)))));
@@ -529,7 +532,7 @@ def _page_bindings(client, server):
 
 
 def _read(expr, init, *states):
-    return run_node(EXPR_HARNESS, {"source": str(MCP_SERVER_PAGE_JS), "init": init, "expr": expr, "states": states})
+    return run_node(EXPR_HARNESS, {"sources": SOURCES, "init": init, "expr": expr, "states": states})
 
 
 @pytest.mark.django_db

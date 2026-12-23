@@ -3,27 +3,32 @@
 <div data-row
      class="provider-row {% if not row.instance.is_enabled and is_saved %}provider-row--disabled{% endif %}"
      :class="{ 'provider-row--open': open }"
-     x-data="{ open: {{ open_default }}, advancedOpen: false }">
+     x-data="{ open: {{ open_default }}, advancedOpen: {% if row.errors.extra_headers or row.errors.max_output_tokens or row.errors.response_timeout_seconds or is_built_in and row.errors.display_name %}true{% else %}false{% endif %} }"
+     @invalid.capture="if (!open || !advancedOpen) { open = advancedOpen = true; setTimeout(() => $event.target.reportValidity(), 50) }">
 
   {% if is_saved %}{{ row.id }}{% endif %}
   {{ row.sort_order.as_hidden }}
 
   <div class="provider-row__summary">
-    <span class="drag-handle" aria-label="{% translate 'Reorder' %}" data-drag-handle>⋮⋮</span>
+    <span class="drag-handle" role="img" aria-label="{% translate 'Reorder' %}" title="{% translate 'Reorder' %}" data-drag-handle>{% icon "bars-3" "h-4 w-4" %}</span>
     <button type="button"
-            class="flex flex-1 items-center gap-3 text-left"
+            class="flex min-w-0 flex-1 items-center gap-3 text-left"
             :aria-expanded="open"
             @click="open = !open">
-      <span class="text-text-muted" x-text="open ? '▼' : '▸'"></span>
-      <span class="provider-row__name">{{ row.instance.display_name|default:_("New provider") }}</span>
-      <span class="provider-row__slug">
-        {{ row.instance.slug|default:'—' }}{% if not is_built_in and row.instance.provider_type %} · {{ row.instance.get_provider_type_display }}{% endif %}
+      {% icon "chevron-right" "provider-row__chevron h-3.5 w-3.5 text-text-muted" %}
+      <span class="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+        <span class="provider-row__name truncate">{{ row.instance.display_name|default:_("New provider") }}</span>
+        <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap sm:gap-x-3">
+          <span class="provider-row__slug max-w-full truncate">
+            {{ row.instance.slug|default:'—' }}{% if not is_built_in and row.instance.provider_type %}<span class="hidden sm:inline"> · {{ row.instance.get_provider_type_display }}</span>{% endif %}
+          </span>
+          {% if has_key %}
+          <span class="status-badge status-badge-success provider-row__key" aria-label="{% translate 'API key set' %}"><span class="status-dot status-dot-success"></span>{% translate 'key set' %}</span>
+          {% else %}
+          <span class="status-badge status-badge-failed provider-row__key" aria-label="{% translate 'API key missing' %}"><span class="status-dot status-dot-failed"></span>{% translate 'no key' %}</span>
+          {% endif %}
+        </span>
       </span>
-      {% if has_key %}
-      <span class="status-badge status-badge-success" aria-label="{% translate 'API key set' %}">● {% translate 'key set' %}</span>
-      {% else %}
-      <span class="status-badge status-badge-failed" aria-label="{% translate 'API key missing' %}">● {% translate 'no key' %}</span>
-      {% endif %}
     </button>
 
     <label class="toggle-switch" aria-label="{% translate 'Enabled' %}">
@@ -63,8 +68,8 @@
         <p class="field-help">{% translate "Empty = SDK default. Useful for Azure / proxies." %}</p>
       </div>
 
-      <button type="button" class="provider-row__advanced-toggle" @click="advancedOpen = !advancedOpen">
-        <span x-text="advancedOpen ? '▾' : '▸'"></span>
+      <button type="button" class="provider-row__advanced-toggle" :aria-expanded="advancedOpen" @click="advancedOpen = !advancedOpen">
+        {% icon "chevron-right" "provider-row__chevron h-3 w-3" %}
         {% translate "Advanced" %}
       </button>
       <div x-show="advancedOpen" x-cloak class="provider-row__advanced">
@@ -116,8 +121,8 @@
 
       {% include "configuration/provider_row/_api_key.html" with row=row %}
 
-      <button type="button" class="provider-row__advanced-toggle" @click="advancedOpen = !advancedOpen">
-        <span x-text="advancedOpen ? '▾' : '▸'"></span>
+      <button type="button" class="provider-row__advanced-toggle" :aria-expanded="advancedOpen" @click="advancedOpen = !advancedOpen">
+        {% icon "chevron-right" "provider-row__chevron h-3 w-3" %}
         {% translate "Advanced" %}
       </button>
       <div x-show="advancedOpen" x-cloak class="provider-row__advanced">

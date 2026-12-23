@@ -13,6 +13,7 @@ from django.utils.formats import date_format
 from django.utils.timesince import timesince
 
 import pytest
+from bs4 import BeautifulSoup
 from skills.models import GlobalSkill, SkillInvocation
 from skills.services import SkillPackage, SkillStorage
 
@@ -147,6 +148,28 @@ def test_delete_get_renders_full_page(client, admin_user, storage, build_skill_z
     assert b"app-breadcrumb" in resp.content
     assert b"demo" in resp.content
     assert b"<form" in resp.content
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("page", ["list", "detail"])
+def test_delete_asks_in_a_dialog_that_posts_to_the_delete_endpoint(client, admin_user, storage, build_skill_zip, page):
+    for name in ("demo", "other"):
+        data = build_skill_zip(skill_name=name)
+        storage.replace(SkillPackage.inspect(io.BytesIO(data)), uploaded_by=admin_user)
+    client.force_login(admin_user)
+
+    url = reverse("skills:list") if page == "list" else reverse("skills:detail", args=["demo"])
+    soup = BeautifulSoup(client.get(url).content, "html.parser")
+
+    delete_url = reverse("skills:delete", args=["demo"])
+    link = soup.select_one(f'a[href="{delete_url}"]')
+    assert "$refs.deleteDialog.showModal()" in link["@click.prevent"]
+    dialog = link.find_parent(attrs={"x-data": True}).select_one('dialog[x-ref="deleteDialog"]')
+    assert "recycle bin for 24 hours" in dialog.select_one(".confirm-dialog__body").get_text()
+    assert dialog.select_one("[autofocus]").get_text(strip=True) == "Cancel"
+    form = dialog.select_one('form[method="post"]')
+    assert form["action"] == delete_url
+    assert dialog.select_one(".confirm-dialog__button--danger")["form"] == form["id"]
 
 
 @pytest.mark.django_db

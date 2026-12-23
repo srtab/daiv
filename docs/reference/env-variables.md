@@ -426,7 +426,7 @@ These bound every LLM API call, whatever the provider: the main agent, subagents
 
 | Variable | Description | Default |
 |--------------------------------------|---------------------------------------------------------------------------------------|---------|
-| `DAIV_MODEL_REQUEST_TIMEOUT_SECONDS` | Per-request timeout for LLM API calls, in seconds. Minimum `1`. | `120` |
+| `DAIV_MODEL_REQUEST_TIMEOUT_SECONDS` | Per-request timeout for LLM API calls, in seconds. Minimum `1`. On OpenAI- and OpenRouter-typed providers, opening a streamed reply, retries included, has to fit in this time, or in 120 seconds if that is longer. An OpenAI-typed provider can override it with its own [response timeout](site-configuration.md#provider-fields). | `120` |
 | `DAIV_MODEL_MAX_RETRIES` | Retries for a failed LLM API call before the error propagates (`0` disables retries) | `2` |
 
 ### Jobs API
