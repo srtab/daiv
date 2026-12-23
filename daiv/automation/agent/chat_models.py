@@ -142,7 +142,7 @@ class ChatOpenRouter(ChatOpenAI):
         ``model_name``, a real mid-stream routing switch): first-wins still applies (the
         alternative concatenation resolves to no model at all) but it is logged, since otherwise
         nothing records it. ``finish_reason`` is exempt — ``tool_calls`` then ``stop`` is
-        legitimate, and nothing in DAIV reads it.
+        legitimate.
         """
         if not (info := chunk.generation_info):
             return
