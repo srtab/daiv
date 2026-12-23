@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 19:38+0000\n"
+"POT-Creation-Date: 2026-12-22 23:16+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -352,6 +352,12 @@ msgstr "Nos dias"
 msgid "Times are in the instance’s time zone, %(zone)s."
 msgstr "As horas estão no fuso horário da instância, %(zone)s."
 
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
 #, python-format
 msgid "This schedule can't run. It hasn't started a scheduled run since %(since)s."
 msgstr "Este agendamento não pode ser executado. Não iniciou nenhuma execução agendada desde %(since)s."
@@ -394,17 +400,55 @@ msgstr "Não será executado até o retomar."
 msgid "No runs to come."
 msgstr "Sem execuções previstas."
 
-msgid "Delete"
-msgstr "Eliminar"
+msgid "Outcome & notifications"
+msgstr "Resultado e notificações"
+
+msgid "What a run is for"
+msgstr "Para que serve uma execução"
+
+msgid "A run that finds nothing is a good run; what it finds is flagged for review."
+msgstr "Uma execução que não encontra nada é uma boa execução; o que encontrar é assinalado para revisão."
+
+msgid "A run is meant to change the code, usually by opening a merge request."
+msgstr "Uma execução destina-se a alterar o código, normalmente abrindo um merge request."
+
+msgid "A run writes a report and never flags findings."
+msgstr "Uma execução escreve um relatório e nunca assinala resultados."
+
+msgid "Subscribers"
+msgstr "Subscritores"
+
+#, python-format
+msgid "%(account)s's runs reach the subscribers on <a href=\"%(account_url)s\" class=\"link\">%(account)s's page</a>."
+msgstr "As execuções de %(account)s chegam aos subscritores na <a href=\"%(account_url)s\" class=\"link\">página de %(account)s</a>."
+
+msgid "Mute notifications"
+msgstr "Silenciar notificações"
+
+msgid "Prompt"
+msgstr "Prompt"
+
+msgid "Describe what the agent should do in each run…"
+msgstr "Descreva o que o agente deve fazer em cada execução…"
+
+msgid "Schedule"
+msgstr "Agendamento"
+
+#, python-format
+msgid "Delete %(name)s?"
+msgstr "Eliminar %(name)s?"
+
+msgid "DAIV starts no new runs, and a run in progress finishes. This can’t be undone."
+msgstr "O DAIV não inicia novas execuções e uma execução em curso termina. Isto não pode ser anulado."
+
+msgid "Delete schedule"
+msgstr "Eliminar agendamento"
 
 msgid "Duplicate"
 msgstr "Duplicar"
 
 msgid "Remove __LABEL__"
 msgstr "Remover __LABEL__"
-
-msgid "Subscribers"
-msgstr "Subscritores"
 
 msgid "Add subscriber"
 msgstr "Adicionar subscritor"
@@ -415,8 +459,11 @@ msgstr "Pesquisar utilizadores por nome, email ou nome de utilizador..."
 msgid "Could not load users."
 msgstr "Não foi possível carregar os utilizadores."
 
-msgid "Discard your current changes and apply this template?"
-msgstr "Descartar as suas alterações atuais e aplicar este modelo?"
+msgid "Schedules made from it don’t change. This can’t be undone."
+msgstr "Os agendamentos criados a partir dele não mudam. Isto não pode ser anulado."
+
+msgid "Delete template"
+msgstr "Eliminar modelo"
 
 msgid "Start from template"
 msgstr "Começar a partir de um modelo"
@@ -436,15 +483,42 @@ msgstr "Usar"
 msgid "No templates match your search."
 msgstr "Nenhum modelo corresponde à sua pesquisa."
 
+msgid "Replace your changes?"
+msgstr "Substituir as suas alterações?"
+
+msgid "This template replaces everything you’ve entered in the form."
+msgstr "Este modelo substitui tudo o que introduziu no formulário."
+
+msgid "Use template"
+msgstr "Usar modelo"
+
+#, python-format
+msgid "Edit %(name)s"
+msgstr "Editar %(name)s"
+
+msgid "Created by"
+msgstr "Criado por"
+
+msgid "You"
+msgstr "Eu"
+
+#, python-format
+msgid "Use %(name)s"
+msgstr "Usar %(name)s"
+
+#, python-format
+msgid "More actions for %(name)s"
+msgstr "Mais ações para %(name)s"
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "Picked in each schedule"
+msgstr "Escolhido em cada agendamento"
+
 #, python-format
 msgid "one run per repository · up to %(max)s"
 msgstr "uma execução por repositório · até %(max)s"
-
-msgid "Delete Schedule"
-msgstr "Eliminar Agendamento"
-
-msgid "Delete schedule"
-msgstr "Eliminar agendamento"
 
 msgid "This action cannot be undone."
 msgstr "Esta ação não pode ser anulada."
@@ -459,9 +533,6 @@ msgstr "%(count)s repositórios"
 
 msgid "This will permanently remove the schedule. Any currently running job will complete, but no new runs will be dispatched."
 msgstr "Isto remove o agendamento de forma permanente. Qualquer tarefa em curso será concluída, mas não serão lançadas novas execuções."
-
-msgid "Cancel"
-msgstr "Cancelar"
 
 msgid "New schedule"
 msgstr "Novo agendamento"
@@ -511,39 +582,8 @@ msgstr "Tarefa"
 msgid "Every run of this schedule, once you save"
 msgstr "Todas as execuções deste agendamento, depois de guardar"
 
-msgid "Prompt"
-msgstr "Prompt"
-
-msgid "Describe what the agent should do in each run…"
-msgstr "Descreva o que o agente deve fazer em cada execução…"
-
 msgid "The prompt runs once per repository, every time the schedule fires."
 msgstr "O prompt é executado uma vez por repositório, sempre que o agendamento dispara."
-
-msgid "Schedule"
-msgstr "Agendamento"
-
-msgid "Outcome & notifications"
-msgstr "Resultado e notificações"
-
-msgid "What a run is for"
-msgstr "Para que serve uma execução"
-
-msgid "A run that finds nothing is a good run; what it finds is flagged for review."
-msgstr "Uma execução que não encontra nada é uma boa execução; o que encontrar é assinalado para revisão."
-
-msgid "A run is meant to change the code, usually by opening a merge request."
-msgstr "Uma execução destina-se a alterar o código, normalmente abrindo um merge request."
-
-msgid "A run writes a report and never flags findings."
-msgstr "Uma execução escreve um relatório e nunca assinala resultados."
-
-#, python-format
-msgid "%(account)s's runs reach the subscribers on <a href=\"%(account_url)s\" class=\"link\">%(account)s's page</a>."
-msgstr "As execuções de %(account)s chegam aos subscritores na <a href=\"%(account_url)s\" class=\"link\">página de %(account)s</a>."
-
-msgid "Mute notifications"
-msgstr "Silenciar notificações"
 
 msgid "Unsaved changes"
 msgstr "Alterações por guardar"
@@ -593,12 +633,6 @@ msgstr "A partir do modelo “%(template)s”"
 msgid "Cannot resume this schedule. Its schedule settings may be invalid: fix them and save."
 msgstr "Não é possível retomar este agendamento. As suas definições podem ser inválidas: corrija-as e guarde."
 
-msgid "Delete Template"
-msgstr "Eliminar Modelo"
-
-msgid "Delete template"
-msgstr "Eliminar modelo"
-
 msgid "This action cannot be undone. Existing schedules are not affected."
 msgstr "Esta ação não pode ser anulada. Os agendamentos existentes não são afetados."
 
@@ -606,21 +640,11 @@ msgstr "Esta ação não pode ser anulada. Os agendamentos existentes não são 
 msgid "Delete template <strong>%(name)s</strong>?"
 msgstr "Eliminar o modelo <strong>%(name)s</strong>?"
 
-msgid "Edit Template"
-msgstr "Editar Modelo"
-
-msgid "New Template"
-msgstr "Novo Modelo"
-
-msgid "Edit template"
-msgstr "Editar modelo"
-
 msgid "New template"
 msgstr "Novo modelo"
 
-#, python-format
-msgid "Update \"%(name)s\"."
-msgstr "Atualize \"%(name)s\"."
+msgid "Name this template"
+msgstr "Dê um nome a este modelo"
 
 msgid "Create a reusable schedule blueprint."
 msgstr "Crie um modelo reutilizável de agendamento."
@@ -628,17 +652,14 @@ msgstr "Crie um modelo reutilizável de agendamento."
 msgid "Description"
 msgstr "Descrição"
 
-msgid "Shown in the picker."
-msgstr "Mostrada no seletor."
+msgid "Helps people choose a template. The agent doesn’t see it."
+msgstr "Ajuda a escolher um modelo. O agente não a vê."
+
+msgid "These repositories pre-fill each schedule. Leave empty to let people choose."
+msgstr "Estes repositórios preenchem previamente cada agendamento. Deixe vazio para cada pessoa escolher."
 
 msgid "Every schedule made from this template, once you save"
 msgstr "Todos os agendamentos criados a partir deste modelo, depois de guardar"
-
-#, python-format
-msgid "Up to %(max)s repository. Repositories selected here pre-fill the schedule picker. Leave empty to let users choose."
-msgid_plural "Up to %(max)s repositories. Repositories selected here pre-fill the schedule picker. Leave empty to let users choose."
-msgstr[0] "Até %(max)s repositório. Os repositórios selecionados aqui preenchem previamente o seletor do agendamento. Deixe vazio para permitir que os utilizadores escolham."
-msgstr[1] "Até %(max)s repositórios. Os repositórios selecionados aqui preenchem previamente o seletor do agendamento. Deixe vazio para permitir que os utilizadores escolham."
 
 msgid "Create template"
 msgstr "Criar modelo"
@@ -650,12 +671,10 @@ msgid "Reusable blueprints that any user can start a schedule from."
 msgstr "Modelos reutilizáveis a partir dos quais qualquer utilizador pode iniciar um agendamento."
 
 #, python-format
-msgid "Edit %(name)s"
-msgstr "Editar %(name)s"
-
-#, python-format
-msgid "Delete %(name)s"
-msgstr "Eliminar %(name)s"
+msgid "%(counter)s template"
+msgid_plural "%(counter)s templates"
+msgstr[0] "%(counter)s modelo"
+msgstr[1] "%(counter)s modelos"
 
 msgid "No templates yet. Create one to share with your team."
 msgstr "Ainda não há modelos. Crie um para partilhar com a sua equipa."
@@ -720,6 +739,37 @@ msgstr "Modelo '%(name)s' atualizado."
 #, python-format
 msgid "Template '%(name)s' deleted."
 msgstr "Modelo '%(name)s' eliminado."
+
+#~ msgid "Discard your current changes and apply this template?"
+#~ msgstr "Descartar as suas alterações atuais e aplicar este modelo?"
+
+#~ msgid "Delete Schedule"
+#~ msgstr "Eliminar Agendamento"
+
+#~ msgid "Delete Template"
+#~ msgstr "Eliminar Modelo"
+
+#~ msgid "Edit Template"
+#~ msgstr "Editar Modelo"
+
+#~ msgid "New Template"
+#~ msgstr "Novo Modelo"
+
+#~ msgid "Edit template"
+#~ msgstr "Editar modelo"
+
+#, python-format
+#~ msgid "Update \"%(name)s\"."
+#~ msgstr "Atualize \"%(name)s\"."
+
+#~ msgid "Shown in the picker."
+#~ msgstr "Mostrada no seletor."
+
+#, python-format
+#~ msgid "Up to %(max)s repository. Repositories selected here pre-fill the schedule picker. Leave empty to let users choose."
+#~ msgid_plural "Up to %(max)s repositories. Repositories selected here pre-fill the schedule picker. Leave empty to let users choose."
+#~ msgstr[0] "Até %(max)s repositório. Os repositórios selecionados aqui preenchem previamente o seletor do agendamento. Deixe vazio para permitir que os utilizadores escolham."
+#~ msgstr[1] "Até %(max)s repositórios. Os repositórios selecionados aqui preenchem previamente o seletor do agendamento. Deixe vazio para permitir que os utilizadores escolham."
 
 #~ msgid "Schedule deleted."
 #~ msgstr "Agendamento eliminado."
