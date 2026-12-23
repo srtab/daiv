@@ -1580,9 +1580,9 @@ class TestSpendExport:
 def test_a_signed_in_page_starts_with_a_skip_link_to_main(member_client):
     page = BeautifulSoup(member_client.get(reverse("dashboard")).content, "html.parser")
 
-    first = page.body.find(["a", "button"])
-    assert "skip-link" in first["class"]
-    assert page.find(id=first["href"].removeprefix("#")).name == "main"
+    first_link = page.body.find("a")
+    assert "skip-link" in first_link["class"]
+    assert page.find(id=first_link["href"].removeprefix("#")).name == "main"
 
 
 @pytest.mark.django_db
