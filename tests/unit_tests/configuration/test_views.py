@@ -120,7 +120,7 @@ class TestGetContent:
         response = client.get(url)
         assert b"Configuration" in response.content
         assert b"Agent" in response.content
-        assert b"Save configuration" in response.content
+        assert b"Save changes" in response.content
 
     def test_renders_agent_placeholders(self, client, admin_user, url):
         client.force_login(admin_user)
@@ -169,10 +169,13 @@ class TestSectionPicker:
         # Both lists render every group: a sheet holding a subset would strand the missing
         # sections at widths where the sidebar is hidden.
         client.force_login(admin_user)
-        content = client.get(url).content.decode()
-        for group in SiteConfiguration.get_field_groups():
-            target = reverse("site_configuration", kwargs={"group_key": group.key})
-            assert content.count(f'href="{target}"') == 2, f"{group.key} is missing from a section list"
+        page = BeautifulSoup(client.get(url).content, "html.parser")
+        targets = [
+            reverse("site_configuration", kwargs={"group_key": group.key})
+            for group in SiteConfiguration.get_field_groups()
+        ]
+        for section_list in ("aside[aria-label='Configuration sections']", ".popover\\:hidden .picker-popover"):
+            assert [link["href"] for link in page.select(f"{section_list} a")] == targets, section_list
 
     def test_the_two_lists_switch_on_the_surface_breakpoint(self, client, admin_user, url):
         # Not `lg`: that is 64rem, and it crosses `--breakpoint-popover`'s fixed 1100px once
@@ -297,6 +300,29 @@ class TestPostSave:
             assert f'type="hidden" name="providers-{idx}-sort_order"' in content, (
                 f"row {idx} missing sort_order hidden input"
             )
+
+    def test_openai_request_settings_show_on_openai_rows_only(self, client, admin_user, group_url):
+        client.force_login(admin_user)
+        response = client.get(group_url("providers"))
+        rows = {form.instance.slug: form for form in response.context["providers_formset"].forms}
+        content = response.content.decode()
+        for name in ("send_reasoning_effort", "max_output_tokens", "response_timeout_seconds"):
+            assert f'name="{rows["openai"][name].html_name}"' in content
+            assert f'name="{rows["anthropic"][name].html_name}"' not in content
+
+    @pytest.mark.parametrize(("value", "advanced_open"), [("0", "true"), ("64000", "false")])
+    def test_advanced_opens_on_an_error_inside_it(self, client, admin_user, group_url, value, advanced_open):
+        client.force_login(admin_user)
+        mgmt = _providers_mgmt()
+        idx = next(key.split("-")[1] for key, slug in mgmt.items() if key.endswith("-slug") and slug == "openai")
+        # The bad base URL keeps the row in error either way, so only the Advanced field decides.
+        mgmt |= {f"providers-{idx}-base_url": "not a url", f"providers-{idx}-max_output_tokens": value}
+
+        response = client.post(group_url("providers"), mgmt)
+
+        soup = BeautifulSoup(response.content, "html.parser")
+        row = soup.find(attrs={"name": f"providers-{idx}-max_output_tokens"}).find_parent(attrs={"data-row": True})
+        assert f"open: true, advancedOpen: {advanced_open}" in row["x-data"]
 
     def test_renders_when_an_api_key_cannot_be_decrypted(self, client, admin_user, group_url):
         provider = _enable_seed_provider("anthropic")
@@ -712,6 +738,24 @@ class TestAuthCredentialValidation:
         assert "auth_client_secret" in form.errors
 
 
+class TestUnsavedChanges:
+    def _page(self, response) -> BeautifulSoup:
+        return BeautifulSoup(response.content, "html.parser").find(attrs={"x-data": re.compile("^configPage")})
+
+    def test_a_loaded_section_has_none(self, admin_client, group_url):
+        assert self._page(admin_client.get(group_url("jobs")))["x-data"] == "configPage({ dirty: false })"
+
+    def test_a_rejected_save_still_has_them(self, admin_client, group_url):
+        response = admin_client.post(group_url("sandbox"), {"sandbox_browser_cpus": "0.1"})
+
+        page = self._page(response)
+        assert page["x-data"] == "configPage({ dirty: true })"
+        assert page.select_one(".save-bar a")["href"] == group_url("sandbox")
+
+    def test_the_section_loads_the_script_that_guards_them(self, admin_client, group_url):
+        assert "configuration/js/config-page.js" in admin_client.get(group_url("jobs")).content.decode()
+
+
 class TestReplaceStoredSecret:
     @pytest.fixture
     def stored_credentials(self, db):
@@ -736,7 +780,7 @@ class TestReplaceStoredSecret:
 
         form = soup.find("input", attrs={"name": "auth_client_secret"}).find_parent("form")
         default_button = next(b for b in form.find_all("button") if b.get("type", "submit") == "submit")
-        assert default_button.get_text(strip=True) == "Save configuration"
+        assert default_button.get_text(strip=True) == "Save changes"
 
     def test_replaces_client_id_and_secret_together(self, client, admin_user, group_url, stored_credentials):
         client.force_login(admin_user)

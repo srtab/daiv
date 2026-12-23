@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 19:38+0000\n"
+"POT-Creation-Date: 2026-12-23 00:24+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -155,8 +155,8 @@ msgstr "Objeto JSON `{nome do subagente: especificação do modelo, ou {\"model\
 msgid "model request timeout"
 msgstr "tempo limite dos pedidos ao modelo"
 
-msgid "Per-request timeout for LLM API calls, in seconds. Applies to every provider."
-msgstr "Tempo limite de cada pedido à API do LLM, em segundos. Aplica-se a todos os fornecedores."
+msgid "Per-request timeout for LLM API calls, in seconds. Applies to every provider without a response timeout of its own."
+msgstr "Tempo limite de cada pedido à API do LLM, em segundos. Aplica-se a todos os fornecedores sem um tempo limite de resposta próprio."
 
 msgid "model max retries"
 msgstr "máximo de novas tentativas do modelo"
@@ -533,6 +533,24 @@ msgstr "usar Responses API"
 msgid "Only honored for OpenAI-typed providers. Enable for servers that expose /v1/responses (real OpenAI, some hosted gateways). Disable for /v1/chat/completions-only servers (vLLM, llama.cpp, most LiteLLM setups)."
 msgstr "Apenas considerado para fornecedores do tipo OpenAI. Ative para servidores que expõem /v1/responses (OpenAI real, alguns gateways alojados). Desative para servidores apenas com /v1/chat/completions (vLLM, llama.cpp, a maioria das configurações LiteLLM)."
 
+msgid "send reasoning effort"
+msgstr "enviar esforço de raciocínio"
+
+msgid "Only honored for OpenAI-typed providers. Sends the thinking level as reasoning_effort for models DAIV does not know as OpenAI thinking models. Some servers reject the parameter."
+msgstr "Apenas considerado para fornecedores do tipo OpenAI. Envia o nível de raciocínio como reasoning_effort para modelos que o DAIV não reconhece como modelos de raciocínio da OpenAI. Alguns servidores rejeitam o parâmetro."
+
+msgid "maximum output tokens"
+msgstr "máximo de tokens de saída"
+
+msgid "Only honored for OpenAI-typed providers. Caps each reply, reasoning included. Leave empty to use the server's own limit. It must fit the provider's smallest model: some servers reject a cap above a model's output limit or context window."
+msgstr "Apenas considerado para fornecedores do tipo OpenAI. Limita cada resposta, incluindo o raciocínio. Deixe vazio para usar o limite do próprio servidor. Tem de caber no modelo mais pequeno do fornecedor: alguns servidores rejeitam um valor superior ao limite de saída ou à janela de contexto de um modelo."
+
+msgid "response timeout (seconds)"
+msgstr "tempo limite de resposta (segundos)"
+
+msgid "Only honored for OpenAI-typed providers. How long to wait for the server to start or continue a reply. Leave empty to use the model request timeout. A higher value also delays the fallback model when the server is down."
+msgstr "Apenas considerado para fornecedores do tipo OpenAI. Quanto tempo esperar que o servidor comece ou continue uma resposta. Deixe vazio para usar o tempo limite dos pedidos ao modelo. Um valor mais alto também atrasa o modelo de recurso quando o servidor está em baixo."
+
 msgid "verify TLS certificates"
 msgstr "verificar certificados TLS"
 
@@ -574,6 +592,13 @@ msgstr "O DAIV requer o daiv-sandbox 1.0 ou posterior, e o serviço de sandbox i
 
 msgid "Breadcrumb"
 msgstr "Navegação estrutural"
+
+#, python-format
+msgid "Delete %(name)s?"
+msgstr "Eliminar %(name)s?"
+
+msgid "Cancel"
+msgstr "Cancelar"
 
 msgid "Set by environment variable"
 msgstr "Definido por variável de ambiente"

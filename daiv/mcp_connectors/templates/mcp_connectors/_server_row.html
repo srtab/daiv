@@ -42,6 +42,7 @@
         {% if row.can_manage %}
         <div class="relative">
             <button type="button"
+                    x-ref="menuButton"
                     @click="open = !open"
                     :aria-expanded="open"
                     aria-label="{% blocktranslate with name=server.name %}More actions for {{ name }}{% endblocktranslate %}"
@@ -70,12 +71,14 @@
                     </button>
                 </form>
                 {% if not server.is_builtin %}
-                <a href="{% url 'mcp_connectors:delete' server.pk %}" class="card__menu-item card__menu-item--danger">
+                <a href="{% url 'mcp_connectors:delete' server.pk %}" class="card__menu-item card__menu-item--danger"
+                   @click.prevent="open = false; $refs.menuButton.focus(); $refs.deleteDialog.showModal()">
                     {% icon "trash" "h-4 w-4 shrink-0" %}
                     {% translate "Delete" %}
                 </a>
                 {% endif %}
             </div>
+            {% if not server.is_builtin %}{% include "mcp_connectors/_delete_dialog.html" %}{% endif %}
         </div>
         {% else %}
         <span class="card__menu-btn invisible" aria-hidden="true">{% icon "ellipsis-horizontal" "h-4 w-4" %}</span>

@@ -1,0 +1,16 @@
+{% load i18n %}
+{% comment %}
+Asks before a delete that posts to `action`. Context: `dialog_id`, `name`, `body`, `action`, `confirm_label`.
+Include it inside the trigger's `x-data` and open it with `$refs.deleteDialog.showModal()`.
+{% endcomment %}
+<dialog id="{{ dialog_id }}" x-ref="deleteDialog" class="confirm-dialog"
+        aria-labelledby="{{ dialog_id }}-title" aria-describedby="{{ dialog_id }}-body">
+    <h2 id="{{ dialog_id }}-title" class="confirm-dialog__title">{% blocktranslate %}Delete {{ name }}?{% endblocktranslate %}</h2>
+    <p id="{{ dialog_id }}-body" class="confirm-dialog__body">{{ body }}</p>
+    <form id="{{ dialog_id }}-form" method="post" action="{{ action }}">{% csrf_token %}</form>
+    <form method="dialog" class="confirm-dialog__actions">
+        <button type="submit" value="cancel" class="confirm-dialog__button" autofocus>{% translate "Cancel" %}</button>
+        <button type="submit" form="{{ dialog_id }}-form"
+                class="confirm-dialog__button confirm-dialog__button--danger">{{ confirm_label }}</button>
+    </form>
+</dialog>

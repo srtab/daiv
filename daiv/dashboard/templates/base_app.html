@@ -18,6 +18,7 @@
      @keydown.escape.window="mobileNavOpen = false"
      @keydown.window="$store.sidebar.onKey($event)"
      class="flex h-dvh bg-ground">
+  <a href="#main-content" class="skip-link">{% translate "Skip to content" %}</a>
   {% include "dashboard/_sidebar.html" %}
   {% include "dashboard/_session_archive_dialog.html" %}
 
@@ -72,7 +73,7 @@
     {# A page that needs a bar or a side column beside its scrolling <main> replaces the whole body. #}
     {% block app_body %}
     {# `relative` keeps `sr-only` and other absolute descendants inside the scroll box, or they grow the page a second scrollbar. #}
-    <main class="scrollbar-thin relative flex-1 overflow-y-auto overflow-x-hidden px-4 pt-6 {% block main_padding_bottom %}pb-10{% endblock %} sm:px-(--app-content-gutter) sm:pt-8">
+    <main id="main-content" class="scrollbar-thin relative flex-1 overflow-y-auto overflow-x-hidden px-4 pt-6 {% block main_padding_bottom %}pb-10{% endblock %} sm:px-(--app-content-gutter) sm:pt-8">
       {# container_width tier — allowed: max-w-3xl (narrow) | max-w-6xl (default) | max-w-screen-2xl (wide) | max-w-none (fluid) #}
       <div class="page-enter mx-auto {% block container_width %}max-w-6xl{% endblock %}">
         {% block breadcrumb %}{% endblock %}

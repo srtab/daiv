@@ -6,6 +6,7 @@ from tests.unit_tests.test_template_comments import DAIV_DIR
 pytestmark = requires_node
 
 SOURCES = [
+    DAIV_DIR / "core" / "static" / "core" / "js" / "unsaved-edits.js",
     DAIV_DIR / "mcp_connectors" / "static" / "mcp_connectors" / "js" / "mcp-selection.js",
     DAIV_DIR / "schedules" / "static" / "schedules" / "js" / "schedule-page.js",
 ]
@@ -96,17 +97,6 @@ await fire("change");
 process.stdout.write(JSON.stringify([edited, page.dirty, sandbox.window.__scheduleFormDirty]));
 """
     assert _run(body) == [True, False, False]
-
-
-def test_changes_before_the_first_touch_are_the_baseline():
-    body = """
-formState = "seeded by a picker";
-await fire("click");
-await fire("keydown");
-await fire("input");
-process.stdout.write(JSON.stringify(page.dirty));
-"""
-    assert _run(body) is False
 
 
 def test_a_re_rendered_form_stays_dirty_when_its_edits_are_undone():

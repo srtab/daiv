@@ -301,7 +301,10 @@ class SiteConfiguration(models.Model):
         blank=True,
         null=True,
         validators=[MinValueValidator(1)],
-        help_text=_("Per-request timeout for LLM API calls, in seconds. Applies to every provider."),
+        help_text=_(
+            "Per-request timeout for LLM API calls, in seconds. Applies to every provider without a response"
+            " timeout of its own."
+        ),
     )
     model_max_retries = models.PositiveIntegerField(
         _("model max retries"),
@@ -1131,6 +1134,36 @@ class Provider(models.Model):
             " /v1/chat/completions-only servers (vLLM, llama.cpp, most LiteLLM setups)."
         ),
     )
+    send_reasoning_effort = models.BooleanField(
+        _("send reasoning effort"),
+        default=False,
+        help_text=_(
+            "Only honored for OpenAI-typed providers. Sends the thinking level as reasoning_effort for models"
+            " DAIV does not know as OpenAI thinking models. Some servers reject the parameter."
+        ),
+    )
+    max_output_tokens = models.PositiveIntegerField(
+        _("maximum output tokens"),
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
+        help_text=_(
+            "Only honored for OpenAI-typed providers. Caps each reply, reasoning included. Leave empty to use"
+            " the server's own limit. It must fit the provider's smallest model: some servers reject a cap above a"
+            " model's output limit or context window."
+        ),
+    )
+    response_timeout_seconds = models.PositiveIntegerField(
+        _("response timeout (seconds)"),
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
+        help_text=_(
+            "Only honored for OpenAI-typed providers. How long to wait for the server to start or continue a"
+            " reply. Leave empty to use the model request timeout. A higher value also delays the fallback"
+            " model when the server is down."
+        ),
+    )
     verify_ssl = models.BooleanField(
         _("verify TLS certificates"),
         default=True,
@@ -1225,6 +1258,9 @@ class Provider(models.Model):
         failure_model: str = ""
         failing_since: datetime | None = None
         last_failed_at: datetime | None = None
+        send_reasoning_effort: bool = False
+        max_output_tokens: int | None = None
+        response_timeout_seconds: int | None = None
 
         def active_failure_kind(self, now: datetime) -> str:
             if not self.failure_kind or self.last_failed_at is None:
@@ -1264,6 +1300,9 @@ class Provider(models.Model):
                     failure_model=row.failure_model,
                     failing_since=row.failing_since,
                     last_failed_at=row.last_failed_at,
+                    send_reasoning_effort=row.send_reasoning_effort,
+                    max_output_tokens=row.max_output_tokens,
+                    response_timeout_seconds=row.response_timeout_seconds,
                 )
             )
         return out

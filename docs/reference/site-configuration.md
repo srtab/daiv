@@ -13,7 +13,10 @@ You need an account with the **admin** role. Members do not see Site Configurati
 1. Sign in as an admin.
 2. Open `/dashboard/configuration/`. DAIV redirects you to the first group, **General**, at `/dashboard/configuration/general/`.
 3. Select a group. Each group is a page at `/dashboard/configuration/<group_key>/`, and an unknown key returns a 404.
-4. Change the fields, then select **Save configuration**. DAIV shows "Configuration saved."
+4. Change the fields. A bar at the bottom of the page shows **Unsaved changes**.
+5. Select **Save changes**. DAIV shows "Configuration saved." To go back to the saved values instead, select **Discard**.
+
+If you open another page while you have unsaved changes, DAIV asks before it drops them.
 
 Saving a group writes only that group's fields. A saved change takes effect immediately for the next read: the save commits in a transaction and clears the read cache when it commits. An agent run reads its settings once, when it starts, so a change applies from the next run. The read cache keeps a value for 5 minutes, which matters only for changes made outside this page, such as a direct database edit: they can take that long to appear.
 
@@ -24,7 +27,7 @@ The configuration has the following groups, organized by category.
 | Group | Category | What it configures |
 |-------|----------|--------------------|
 | **General** | General | The time zone DAIV reads and shows times in, an IANA name such as `Europe/Berlin` (default `Europe/Lisbon`, variable `DAIV_TIME_ZONE`). A saved zone applies from the next page, task and run. Schedules keep their clock times in the new zone and their next runs move; see [Time zone](../features/scheduled-jobs.md#time-zone). The language of every reader who has not chosen one in **Preferences**, of the sign-in pages, and of what DAIV posts on GitLab and GitHub (default English, variable `DAIV_LANGUAGE`); see [Language](env-variables.md#language). |
-| **Agent** | AI tasks | Primary, fallback and `daiv-max` models; their thinking levels; the agent recursion limit; the per-request LLM timeout and retry count (applied to every provider and model-backed task); whether to suggest a context file (e.g. `AGENTS.md`) on new merge requests; whether to link sessions from merge requests; and **Subagent models**, the model and thinking level the general-purpose and explore subagents run on in every repository (see [Subagents](../features/subagents.md#subagent-model-precedence)). An entry already stored for a skill or subagent that only repositories define is listed there too, so it can be changed or cleared. A skill's model and thinking level, and those of the code-review detectors, are set on the skill's page in **Skills** (see [Agent skills](../customization/agent-skills.md#run-a-skill-on-another-model)). |
+| **Agent** | AI tasks | Primary, fallback and `daiv-max` models; their thinking levels; the agent recursion limit; the per-request LLM timeout and retry count (applied to every provider and model-backed task; an OpenAI-typed provider can set its own [response timeout](#provider-fields)); whether to suggest a context file (e.g. `AGENTS.md`) on new merge requests; whether to link sessions from merge requests; and **Subagent models**, the model and thinking level the general-purpose and explore subagents run on in every repository (see [Subagents](../features/subagents.md#subagent-model-precedence)). An entry already stored for a skill or subagent that only repositories define is listed there too, so it can be changed or cleared. A skill's model and thinking level, and those of the code-review detectors, are set on the skill's page in **Skills** (see [Agent skills](../customization/agent-skills.md#run-a-skill-on-another-model)). |
 | **Commit & PR Writer** | AI tasks | Primary and fallback models that generate commit messages and pull/merge request descriptions from diffs. |
 | **Titling** | AI tasks | Primary and fallback models that generate session and run titles from prompts. |
 | **Memory** | AI tasks | Capture learnings from finished runs, consolidate them into a per-repository memory document, and inject them into future runs. The models that extract observations from each finished run's transcript and rewrite the memory document, the consolidation thresholds (minimum pending observations, maximum pending age, minimum interval), and the caps on the memory document's lines and bytes. |
@@ -33,7 +36,7 @@ The configuration has the following groups, organized by category.
 | **Web Search** | Agent tools | Turn the web search tool on or off, pick DuckDuckGo, Tavily or SearXNG, set the maximum results, store the Tavily API key, and set the SearXNG search URL and timeout. See [Set up SearXNG](#set-up-searxng). |
 | **Web Fetch** | Agent tools | Turn the web fetch tool on or off, choose the model that processes fetched pages, set the cache TTL, timeout and maximum content size, and define per-domain auth headers. |
 | **Internal networks** | Agent tools | Internal networks, one per line in CIDR notation, that web fetch and personal MCP servers may reach besides public addresses. Every member can then reach them through those tools. See [Internal networks](env-variables.md#internal-networks). |
-| **Sandbox** | Runtime | Sandbox request timeout, the sandbox API key, and the [browser](../features/browser.md) switch with its memory and CPU limits. The page also shows what the sandbox service reports: a warning while it is older than daiv-sandbox 1.0, the **Sandbox runtime** and any clock warning (see [Sandbox service status](../features/sandbox.md#sandbox-service-status)). |
+| **Sandbox** | Runtime | Sandbox request timeout, the sandbox API key, and the [browser](../features/browser.md) switch with its memory limit, in MiB or GiB, and its CPU limit. The page also shows what the sandbox service reports: a warning while it is older than daiv-sandbox 1.0, the **Sandbox runtime** and any clock warning (see [Sandbox service status](../features/sandbox.md#sandbox-service-status)). |
 | **Jobs** | Runtime | Per-user rate limit for [Jobs API](../features/jobs-api.md) submissions (e.g. `20/hour`), how many repositories one shared session can hold (default `5`), and the [hand-off limit](env-variables.md#jobs-api): how many repositories one hand-off, job submission, schedule or schedule template can take (default `20`, from 1 to 100). |
 | **Pipeline Watch** | Runtime | Watch CI on merge requests DAIV publishes and try to fix failures, and how many fix attempts (at least 1) to spend on one merge request before handing back. |
 | **Rocket Chat** | Integrations | Offer Rocket.Chat as a notification channel, with the instance URL, the Rocket.Chat account's ID and auth token. |
@@ -83,6 +86,9 @@ DAIV creates four built-in providers the first time it runs: `anthropic`, `opena
 | **Extra headers (JSON)** | A JSON object of additional request headers, for example `{"X-Foo": "bar"}`. Header values must be strings. Headers the agent manages itself take precedence. |
 | **Enabled** | Whether models can use the provider. Enabling a provider needs an API key. |
 | **Use Responses API** | Applies to OpenAI-typed providers only. Turn it on for servers that expose `/v1/responses`, and leave it off for servers that offer only `/v1/chat/completions`, such as most vLLM, llama.cpp and LiteLLM setups. |
+| **Send reasoning effort** | Off by default. Applies to OpenAI-typed providers only. Sends the thinking level as `reasoning_effort` to models whose name DAIV does not know as an OpenAI thinking model. The ones it knows get the level with this off too. The level goes out as `low`, `medium`, `high` or `xhigh`, with `minimal` sent as `low`. Leave it off for a server that rejects the parameter. |
+| **Maximum output tokens** | Empty by default, which leaves the limit to the server. Applies to OpenAI-typed providers only. Caps each reply of every model on the provider, reasoning included. It goes out as `max_completion_tokens`, or as `max_output_tokens` with **Use Responses API** on. The cap must fit the smallest model on the provider, because some servers reject one above a model's output limit or context window. For a model whose output limit DAIV knows, such as `gpt-4.1`, it sends that limit when the cap is higher. |
+| **Response timeout (seconds)** | Empty by default, which uses the site-wide request timeout. Applies to OpenAI-typed providers only. Sets how long DAIV waits for the server to start a reply, and then for each next part of it. Opening a streamed reply, retries included, has to fit in this time, or in 120 seconds if that is longer. A higher value also means a longer wait before a fallback model takes over when the server is down. Web fetch keeps its own 60-second limit. |
 | **Verify TLS certificates** | On by default. Applies to OpenAI- and OpenRouter-typed providers only: for the others, DAIV warns that turning it off has no effect. |
 
 A model field anywhere in the configuration is rejected on save when its provider is disabled or has no API key, with a message that points you to the **Providers** group.
@@ -107,7 +113,7 @@ Add a provider to use models from a server other than the four built-in provider
 4. In **Provider type**, choose the wire protocol the server speaks.
 5. In **Base URL**, enter the endpoint's URL.
 6. In **API key**, enter the key.
-7. Select **Save configuration**.
+7. Select **Save changes**.
 8. Use `<slug>:<model-name>` wherever a model is specified, with `<slug>` replaced by the slug and `<model-name>` by a model the endpoint serves.
 
 !!! warning
@@ -126,7 +132,7 @@ By default, web search uses DuckDuckGo. To send the agent's searches to a SearXN
 1. In **Configuration** → **Web Search**, set **Web search engine** to **SearXNG**.
 2. Enter the endpoint in **SearXNG search URL**.
 3. Optionally, set **SearXNG request timeout**, from 1 to 120 seconds. The default is 15 seconds.
-4. Select **Save configuration**.
+4. Select **Save changes**.
 
 Leave the Tavily API key as it is: SearXNG does not use it. The existing maximum results and web search switch apply to SearXNG too. To configure it from the environment instead, set `DAIV_WEB_SEARCH_ENGINE`, `DAIV_WEB_SEARCH_SEARXNG_URL` and `DAIV_WEB_SEARCH_SEARXNG_TIMEOUT_SECONDS`; see [Web search](env-variables.md#web-search).
 
@@ -152,7 +158,7 @@ OAuth login lets users sign in with their Git platform account. You need an OAut
 3. Enter the **OAuth client ID** and the **Auth Client Secret**. Enter both: DAIV rejects a save that sets only one.
 4. On GitLab, set **GitLab URL** to the address your users' browsers open. If DAIV reaches GitLab at a different address, such as one inside a Docker network, set **GitLab server URL** to it. GitHub installs do not show these two fields.
 5. Optionally, turn on **Open social signup** to let anyone who authenticates through the Git platform create an account. When it is off, only users an admin created can sign in.
-6. Select **Save configuration**.
+6. Select **Save changes**.
 
 The `CODEBASE_CLIENT` setting decides which fields the group shows and which provider DAIV offers. DAIV creates no accounts through standard email signup, which is off.
 
@@ -165,7 +171,7 @@ You need a bot token from [@BotFather](https://t.me/botfather), and a `DAIV_EXTE
 
 1. In **Configuration** → **Telegram**, turn on the toggle next to the group title. It is the **Enable Telegram** setting, and DAIV hides the group's other fields while it is off.
 2. Enter the token in **Telegram Bot Token**.
-3. Select **Save configuration**.
+3. Select **Save changes**.
 
 DAIV checks a typed token with Telegram when you save. It rejects a token Telegram refuses, and saves a token it could not check because Telegram was unreachable, with a warning, so an outage does not block an unrelated edit. The group then shows the bot username. Users connect their account from the notification channels page; see [Notifications](../features/notifications.md).
 
