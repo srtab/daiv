@@ -82,10 +82,11 @@ document.addEventListener("alpine:init", () => {
         },
 
         openCreate() {
+            this.close();
+            this.$refs.trigger.focus({preventScroll: true});
             window.dispatchEvent(new CustomEvent("open-env-drawer", {
                 detail: {mode: "create", url: this.createUrl},
             }));
-            this.close();
         },
 
         onEnvCreated(env) {

@@ -1,0 +1,8 @@
+<div x-data="envDeleteDialog"
+     @confirm-env-delete.window="ask($event.detail.url)"
+     @env-deleted.window="onDeleted()"
+     @htmx:after-request="onResponse($event)">
+    <dialog x-ref="dialog" class="confirm-dialog" aria-labelledby="env-delete-title" aria-describedby="env-delete-body">
+        <div id="env-delete-content" x-ref="content"></div>
+    </dialog>
+</div>

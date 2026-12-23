@@ -91,10 +91,7 @@
                     <input type="text" x-model="row.name" placeholder="NAME"
                            class="flex-1 font-mono"
                            :class="rowError(i) ? 'border-status-fail' : ''">
-                    <input x-model="row.value"
-                           :type="row.is_secret ? 'password' : 'text'"
-                           :placeholder="row.has_existing_value ? '{% translate '🔒 keep existing'|escapejs %}' : '{% translate 'value'|escapejs %}'"
-                           class="flex-1">
+                    {% include "sandbox_envs/_stored_value_input.html" with item="row" type="row.is_secret ? 'password' : 'text'" %}
                     <label class="toggle-switch" :title="row.is_secret ? '{% translate "Secret"|escapejs %}' : '{% translate "Plain"|escapejs %}'">
                         <input type="checkbox" x-model="row.is_secret" class="toggle-switch__input">
                         <span class="toggle-switch__track"></span>
@@ -142,7 +139,7 @@
             <template x-for="(id, i) in ids" :key="id">
                 <span class="inline-flex items-center gap-1 rounded-md bg-surface-3 px-2 py-0.5 font-mono text-xs text-text">
                     <span x-text="id"></span>
-                    <button type="button" @click="removeAt(i)" class="text-text-muted hover:text-status-fail" aria-label="{% translate 'Remove' %}">×</button>
+                    <button type="button" @click="removeAt(i)" class="inline-flex text-text-muted hover:text-status-fail" aria-label="{% translate 'Remove' %}">{% icon "x-mark" "h-3 w-3" %}</button>
                 </span>
             </template>
         </div>
@@ -233,8 +230,7 @@
                            class="mt-2 font-mono text-xs text-text-faint">GET, HEAD, OPTIONS</p>
                         <div x-show="h.showCredential" x-cloak class="mt-2 flex items-center gap-2">
                             <input type="text" x-model="h.header" placeholder="Authorization" class="flex-1 font-mono">
-                            <input type="password" x-model="h.value" class="flex-1"
-                                   :placeholder="h.has_existing_value ? '{% translate '🔒 keep existing'|escapejs %}' : '{% translate 'value'|escapejs %}'">
+                            {% include "sandbox_envs/_stored_value_input.html" with item="h" type="'password'" %}
                         </div>
                         <p x-show="hostError(i)" x-cloak class="mt-1 text-xs text-status-fail" x-text="hostError(i)"></p>
                     </div>
@@ -282,9 +278,9 @@
               forceOpen: {% if is_default_form %}true{% else %}false{% endif %},
               hasErrors: {% if form.memory_value.errors or form.memory_unit.errors or form.cpus.errors %}true{% else %}false{% endif %},
           })">
-        <button type="button" @click="resourcesOpen = !resourcesOpen"
+        <button type="button" @click="resourcesOpen = !resourcesOpen" :aria-expanded="resourcesOpen"
                 class="inline-flex items-center gap-1 text-[13px] font-medium text-text transition-colors hover:text-text-strong">
-            <span x-text="resourcesOpen ? '▾' : '▸'"></span>
+            <span class="inline-flex transition-transform" :class="{ 'rotate-90': resourcesOpen }">{% icon "chevron-right" "h-3 w-3" %}</span>
             {% translate "Resources" %}
         </button>
         <p x-show="!resourcesOpen" x-cloak class="mt-1.5 text-sm text-text-faint">
@@ -363,14 +359,13 @@
 
     <div class="flex items-center gap-3 border-t border-border pt-5">
         <button type="submit" class="btn-accent">{% translate "Save" %}</button>
-        <button type="button" @click="$dispatch('close-env-drawer')" class="btn-secondary">{% translate "Cancel" %}</button>
+        <button type="button" @click="requestClose()" class="btn-secondary">{% translate "Cancel" %}</button>
         {% if show_delete %}
         <button type="button"
-                @click.prevent="$dispatch('open-env-drawer', {mode: 'delete', url: '{% url 'sandbox_envs:delete' object.id %}'})"
+                @click="$dispatch('confirm-env-delete', { url: '{% url 'sandbox_envs:delete' object.id %}' })"
                 class="btn-danger-outline ml-auto">
             {% translate "Delete" %}
         </button>
         {% endif %}
     </div>
-    {% include "sandbox_envs/_env_paste_overlay.html" %}
 </form>
