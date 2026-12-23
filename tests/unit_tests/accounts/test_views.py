@@ -894,6 +894,40 @@ class TestPasskeyReauthenticationByCode:
         self._confirm_with_code(client_signed_in_by_code, failed)
         assert not Authenticator.objects.filter(pk=passkey.pk).exists()
 
+    @pytest.mark.parametrize("known", [True, False], ids=["an account's", "no one's"])
+    @pytest.mark.parametrize(("url", "field"), [("account_login", "login"), ("account_request_login_code", "email")])
+    def test_a_sign_in_code_that_cannot_be_emailed_says_so_for_any_address(
+        self, passwordless_user, url, field, known, caplog
+    ):
+        client = Client()
+        address = passwordless_user.email if known else "nobody@test.com"
+        backend = "django.core.mail.backends.locmem.EmailBackend"
+
+        with (
+            patch(f"{backend}.open", side_effect=ConnectionRefusedError),
+            patch(f"{backend}.send_messages", side_effect=ConnectionRefusedError),
+            caplog.at_level(logging.ERROR, logger="accounts.views"),
+        ):
+            response = client.post(reverse(url), {field: address, "next": "/dashboard/sessions/"}, follow=True)
+
+        assert response.redirect_chain == [(f"{reverse('account_login')}?next=%2Fdashboard%2Fsessions%2F", 302)]
+        assert [str(message) for message in response.context["messages"]] == [
+            "DAIV couldn't send the code. Try again later, or ask an admin to check DAIV's email settings."
+        ]
+        assert [record.levelno for record in caplog.records if record.name == "accounts.views"] == [logging.ERROR]
+        sign_in_by_code(client, passwordless_user.email)
+        assert client.session["_auth_user_id"] == str(passwordless_user.pk)
+
+    def test_a_user_deactivated_after_the_code_was_sent_is_refused(self, passwordless_user):
+        client = Client()
+        client.post(reverse("account_request_login_code"), {"email": passwordless_user.email})
+        User.objects.filter(pk=passwordless_user.pk).update(is_active=False)
+
+        response = client.post(reverse("account_confirm_login_code"), {"code": emailed_code()})
+
+        assert response.url == reverse("account_login")
+        assert "_auth_user_id" not in client.session
+
     @pytest.mark.parametrize(("url", "field"), [("account_login", "login"), ("account_request_login_code", "email")])
     def test_a_deactivated_user_gets_no_code(self, passwordless_user, url, field):
         User.objects.filter(pk=passwordless_user.pk).update(is_active=False)

@@ -65,7 +65,7 @@ DAIV emails a one-time code that signs a user in without a password. Admin-creat
 2. Read the code in the email DAIV sends. The code expires after 5 minutes and accepts 3 attempts.
 3. Enter the code and select **Verify & sign in**.
 
-Without an SMTP server, set `EMAIL_BACKEND` to `django.core.mail.backends.console.EmailBackend` and read the code from the app's log with `docker compose logs app`. [Environment variables](../reference/env-variables.md#authentication) lists the email settings.
+Without an SMTP server, set `EMAIL_BACKEND` to `django.core.mail.backends.console.EmailBackend` and read the code from the app's log with `docker compose logs app`. [Environment variables](../reference/env-variables.md#authentication) lists the email settings. When DAIV can't send email, the sign-in page says so for any address, and the app's log holds the error.
 
 ### Sign in with GitHub or GitLab
 
@@ -174,7 +174,7 @@ Deactivate a user when you may want to restore their access later.
 2. Clear **Active**.
 3. Select **Save changes**.
 
-An inactive user cannot sign in, and their API keys and MCP tokens stop working at once, not at the next sync. DAIV keeps their history and the runs they own.
+An inactive user cannot sign in, and DAIV links no Git platform account to them. Their API keys and MCP tokens stop working at once, not at the next sync. DAIV keeps their history and the runs they own.
 
 ### Delete a user
 

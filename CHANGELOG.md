@@ -89,6 +89,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix a server error when a user without a password adds, renames or removes a passkey: DAIV now asks them to confirm with an emailed code, which needs working email ([#2011](https://github.com/srtab/daiv/pull/2011), [#2012](https://github.com/srtab/daiv/pull/2012))
 - Fix an email address an admin replaced still signing in to its old account, by email code or by a new GitLab or GitHub sign-in: only the address on a user's account now signs them in or confirms a passkey change ([#2011](https://github.com/srtab/daiv/pull/2011), [#2012](https://github.com/srtab/daiv/pull/2012))
 - Fix email sign-in sending no code to a user whose email an admin typed with capital letters ([#2011](https://github.com/srtab/daiv/pull/2011))
+- Fix a server error on the sign-in page when DAIV can't send email: the page now says so ([#2012](https://github.com/srtab/daiv/pull/2012))
+- Fix a server error when a deactivated user signs in, and their GitLab or GitHub account being linked to them anyway ([#2012](https://github.com/srtab/daiv/pull/2012))
 - Fix being signed out 30 days after signing in even when you use DAIV every day: a session now lasts 30 days from your last visit ([#1955](https://github.com/srtab/daiv/pull/1955))
 - Fix a `SiteConfiguration not available` error in Sentry on each deploy that adds a site configuration field, and a changed jobs rate limit needing a restart ([#1948](https://github.com/srtab/daiv/pull/1948), [#1961](https://github.com/srtab/daiv/pull/1961))
 - Fix a DAIV restart leaving a running chat turn shown as running for about 30 minutes, and the web process waiting for open pages until Docker killed it ([#1947](https://github.com/srtab/daiv/pull/1947))

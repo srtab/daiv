@@ -34,7 +34,7 @@ class AccountEmailRequestLoginCodeForm(RequestLoginCodeForm):
 
     def clean_email(self):
         email = super().clean_email()
-        self._user = User.objects.filter(is_active=True).by_email(email)
+        self.user = self._user = User.objects.filter(is_active=True).by_email(email)
         return email
 
 

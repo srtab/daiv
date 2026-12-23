@@ -6,9 +6,9 @@ from django.shortcuts import redirect
 from django.utils import translation
 from django.utils.translation import gettext as _
 
-from allauth.account.adapter import DefaultAccountAdapter
+from allauth.account.adapter import DefaultAccountAdapter, get_adapter
 from allauth.account.models import EmailAddress
-from allauth.core.exceptions import SignupClosedException
+from allauth.core.exceptions import ImmediateHttpResponse, SignupClosedException
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from allauth.socialaccount.models import SocialApp
 
@@ -47,6 +47,12 @@ class AccountAdapter(DefaultAccountAdapter):
             messages.error(request, _("This account can't sign in."))
             return redirect("account_login")
         return super().pre_login(request, user, **kwargs)
+
+    def respond_user_inactive(self, request, user):
+        """Return to the sign-in page: DAIV has none of allauth's page for a deactivated user."""
+        logger.warning("Refused sign-in for deactivated user pk=%s", user.pk)
+        messages.error(request, _("Your account is deactivated. Ask an admin to activate it."))
+        return redirect("account_login")
 
     def get_reauthentication_methods(self, user):
         """Offer everyone signed in a code emailed to their account's address, and to no other: allauth sends one to
@@ -101,6 +107,11 @@ class AccountAdapter(DefaultAccountAdapter):
 
 
 class SocialAccountAdapter(DefaultSocialAccountAdapter):
+    def pre_social_login(self, request, sociallogin):
+        """Refuse a deactivated user before allauth links the platform account to them."""
+        if not sociallogin.user.is_active:
+            raise ImmediateHttpResponse(get_adapter().respond_user_inactive(request, sociallogin.user))
+
     def authenticate_by_email(self, sociallogin):
         """Match only the address on a user's account. allauth prefers any verified ``EmailAddress``, which may be one
         an admin has since given to someone else."""

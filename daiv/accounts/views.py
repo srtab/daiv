@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
+from django.core.mail import mailers
 from django.db import IntegrityError, transaction
 from django.db.models import Count, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
@@ -42,6 +43,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+
+CODE_NOT_SENT = gettext_lazy(
+    "DAIV couldn't send the code. Try again later, or ask an admin to check DAIV's email settings."
+)
 
 PICKER_USERS_LIMIT = 10
 PICKER_USERS_MIN_QUERY = 2
@@ -480,6 +485,30 @@ class AddPasskeyView(AddWebAuthnView):
         return super().dispatch(request, *args, **kwargs)
 
 
+class SignInCodeMixin:
+    """Returns to the sign-in page, saying so, when the code can't be emailed."""
+
+    def form_valid(self, form):
+        try:
+            if form.user is None:
+                # Fails as sending would, or only an address with an account would show the error.
+                with mailers.default:
+                    pass
+            return super().form_valid(form)
+        except OSError:
+            logger.exception("Failed to email a sign-in code to user pk=%s", form.user and form.user.pk)
+            messages.error(self.request, CODE_NOT_SENT)
+            return redirect(self.passthrough_next_url(reverse("account_login")))
+
+
+class LoginView(SignInCodeMixin, account_views.LoginView):
+    pass
+
+
+class RequestLoginCodeView(SignInCodeMixin, account_views.RequestLoginCodeView):
+    pass
+
+
 class RequestReauthenticationCodeView(account_views.RequestReauthenticationCodeView):
     """allauth's page, which says so when the code can't be emailed."""
 
@@ -488,12 +517,7 @@ class RequestReauthenticationCodeView(account_views.RequestReauthenticationCodeV
             return super().form_valid(form)
         except OSError:
             logger.exception("Failed to email user pk=%s a code to confirm access", self.request.user.pk)
-            form.add_error(
-                None,
-                gettext(
-                    "DAIV couldn't send the code. Try again later, or ask an admin to check DAIV's email settings."
-                ),
-            )
+            form.add_error(None, CODE_NOT_SENT)
             return self.form_invalid(form)
 
 

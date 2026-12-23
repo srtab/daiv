@@ -10,6 +10,8 @@ from accounts.views import (
     AddPasskeyView,
     ConfirmLoginCodeView,
     ConfirmReauthenticationCodeView,
+    LoginView,
+    RequestLoginCodeView,
     RequestReauthenticationCodeView,
 )
 
@@ -25,9 +27,9 @@ urlpatterns = [
     # Stub so allauth's login view can reverse("account_signup") without error;
     # actual signup is disabled — visitors land back on the login page.
     path("signup/", RedirectView.as_view(pattern_name="account_login", permanent=False), name="account_signup"),
-    path("login/", account_views.login, name="account_login"),
+    path("login/", LoginView.as_view(), name="account_login"),
     path("logout/", account_views.logout, name="account_logout"),
-    path("login/code/", account_views.request_login_code, name="account_request_login_code"),
+    path("login/code/", RequestLoginCodeView.as_view(), name="account_request_login_code"),
     path("login/code/confirm/", ConfirmLoginCodeView.as_view(), name="account_confirm_login_code"),
     # Required by allauth's reauthentication middleware before managing passkeys: it sends a user
     # with a password to the first, and one with only a verified email to the code routes.

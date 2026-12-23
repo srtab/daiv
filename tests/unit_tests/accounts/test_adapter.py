@@ -338,6 +338,21 @@ class TestAccountAdapterPreLogin:
         assert len(_refusals(caplog, service_account)) == 1
         assert "This account can't sign in." in [str(message) for message in get_messages(response.wsgi_request)]
 
+    def test_a_deactivated_users_passkey_is_refused(self, client, member_user):
+        from allauth.mfa.models import Authenticator
+
+        passkey = Authenticator.objects.create(
+            user=member_user, type=Authenticator.Type.WEBAUTHN, data={"name": "Laptop", "credential": {}}
+        )
+        member_user.is_active = False
+        member_user.save(update_fields=["is_active"])
+
+        with patch("allauth.mfa.webauthn.forms.LoginWebAuthnForm.clean_credential", return_value=passkey):
+            response = client.post(reverse("mfa_login_webauthn"), {"credential": '{"id": "laptop"}'})
+
+        assert response.url == reverse("account_login")
+        assert "_auth_user_id" not in client.session
+
     def test_a_person_still_signs_in_by_email_code(self, client, member_user, caplog):
         EmailAddress.objects.create(user=member_user, email=member_user.email, verified=True, primary=True)
 
