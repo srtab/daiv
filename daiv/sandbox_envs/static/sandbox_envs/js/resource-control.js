@@ -17,10 +17,10 @@ const GIB = 1024 * 1024 * 1024;
 
 document.addEventListener("alpine:init", () => {
     Alpine.data("resourceControl", (initial = {}) => ({
-        memMode: initial.memMode || (initial.memValue ? "custom" : "default"),
+        memMode: initial.memMode,
         memValue: initial.memValue || "",
         memUnit: initial.memUnit || "MiB",
-        cpuMode: initial.cpuMode || (initial.cpuValue ? "custom" : "default"),
+        cpuMode: initial.cpuMode,
         cpuValue: initial.cpuValue || "",
         resourcesOpen: !!initial.forceOpen
                        || !!initial.memValue

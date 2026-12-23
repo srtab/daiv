@@ -23,7 +23,7 @@ const fields = {
   draft: { name: "", value: "", typed: true },
 };
 for (const f of Object.values(fields)) f.matches = () => !!f.typed;
-const control = { matches: () => false, focus: () => { out.focused = "described control"; } };
+const control = { querySelector: () => null, focus: () => { out.focused = "described control"; } };
 let errors = [];
 const form = {
   elements: Object.values(fields),
@@ -56,7 +56,10 @@ const sandbox = {
       drawer.onAfterRequest({ detail: { successful: false } });
     },
   },
-  drawerFocus: { whenShown: (el) => { out.shownFocus = el.name; }, topLayer: () => (nested ? {} : panel) },
+  drawerFocus: {
+    whenShown: (el) => { out.shownFocus = el.name; }, topLayer: () => (nested ? {} : panel),
+    shown: (el) => el.getClientRects().length > 0,
+  },
 };
 sandbox.window = sandbox;
 vm.createContext(sandbox);
@@ -74,11 +77,11 @@ drawer.$refs = {
   discardDialog: { showModal: () => { out.asked = true; modal = true; }, close: () => { modal = false; } },
 };
 drawer.openDrawer({ mode: "edit", url: "/edit/" });
-const settle = (verb) => drawer.onSettle({ detail: { requestConfig: { verb } } });
+const request = (verb) => ({ detail: { requestConfig: { verb } } });
+const settle = (verb) => drawer.onSettle(request(verb));
 
 const hiddenError = { getClientRects: () => [], scrollIntoView: () => { out.revealed = "hidden"; } };
 const cpuError = { id: "cpu_error", getClientRects: () => [{}], scrollIntoView: () => { out.revealed = "cpu"; } };
-const request = (verb) => ({ detail: { requestConfig: { verb } } });
 
 const act = {
   load: () => { pending = null; drawer.onAfterRequest({ detail: { successful: true } }); settle("get"); },

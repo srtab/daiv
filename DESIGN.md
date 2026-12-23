@@ -884,7 +884,7 @@ then `__body`, the part that scrolls.
 While the environment drawer saves, its form is `inert` and dimmed (`.results--loading`) and the drawer
 can't be closed. A rejected save scrolls to the first visible error and focuses the control whose
 `aria-describedby` names it, so a control written by hand carries what Django puts on its own widgets:
-`sandbox_envs/_invalid_attrs.html` on the control, `sandbox_envs/_field_error.html` for the message.
+`core/_invalid_attrs.html` on the control, `core/_field_error.html` for the message.
 
 ### Toast Messages
 

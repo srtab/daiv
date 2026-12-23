@@ -23,9 +23,7 @@
         </div>
         <div>
             {{ field }}
-            {% if field.errors %}
-            <p class="field-error" id="{{ field.auto_id }}_error">{{ field.errors.0 }}</p>
-            {% endif %}
+            {% include "core/_field_error.html" with field=field only %}
             <p class="field-help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>
         </div>
     </section>

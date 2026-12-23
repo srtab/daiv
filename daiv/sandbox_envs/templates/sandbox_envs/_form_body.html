@@ -18,7 +18,7 @@
             {% translate "Name" %} <span class="text-status-fail">*</span>
         </label>
         <div class="mt-2">{{ form.name }}</div>
-        {% include "sandbox_envs/_field_error.html" with field=form.name only %}
+        {% include "core/_field_error.html" with field=form.name only %}
     </div>
 
     <div>
@@ -26,7 +26,7 @@
             {% translate "Description" %}
         </label>
         <div class="mt-2">{{ form.description }}</div>
-        {% include "sandbox_envs/_field_error.html" with field=form.description only %}
+        {% include "core/_field_error.html" with field=form.description only %}
     </div>
 
     {% if form.scope.field.disabled %}
@@ -35,7 +35,7 @@
     <div>
         <label id="{{ form.scope.auto_id }}_label" class="field-label">{% translate "Scope" %}</label>
         <div class="segmented-nav mt-2" role="radiogroup" aria-labelledby="{{ form.scope.auto_id }}_label"
-             {% include "sandbox_envs/_invalid_attrs.html" with field=form.scope only %}
+             {% include "core/_invalid_attrs.html" with field=form.scope only %}
              x-data="{ scope: '{{ form.scope.value|default:'user'|escapejs }}' }">
             {% for value, label in form.scope.field.choices %}
             <label class="segmented-nav__item">
@@ -44,7 +44,7 @@
             </label>
             {% endfor %}
         </div>
-        {% include "sandbox_envs/_field_error.html" with field=form.scope only %}
+        {% include "core/_field_error.html" with field=form.scope only %}
     </div>
     {% endif %}
 
@@ -70,12 +70,12 @@
         {% if form.base_image.help_text %}
         <p id="{{ form.base_image.auto_id }}_helptext" class="field-help">{{ form.base_image.help_text }}</p>
         {% endif %}
-        {% include "sandbox_envs/_field_error.html" with field=form.base_image only %}
+        {% include "core/_field_error.html" with field=form.base_image only %}
     </div>
 
     <fieldset x-data="envVarsEditor({{ form.env_vars_json.value|default:form.env_vars_json.initial }})"
               @env-paste-apply.window="mergeImport($event.detail.entries, $event.detail.replace)"
-              {% include "sandbox_envs/_invalid_attrs.html" with field=form.env_vars_json describe_only=True only %}>
+              {% include "core/_invalid_attrs.html" with field=form.env_vars_json describe_only=True only %}>
         <div class="flex items-center justify-between gap-2">
             <legend class="text-[15px] font-medium text-text">
                 {% translate "Environment variables" %} <span class="font-mono tabular-nums text-text-faint" x-text="rows.length ? '(' + rows.length + ')' : ''"></span>
@@ -92,8 +92,8 @@
                 <div class="flex items-center gap-2">
                     <input type="text" x-model="row.name" placeholder="NAME"
                            class="flex-1 font-mono"
-                           :aria-invalid="rowError(i) ? 'true' : null"
-                           :aria-describedby="rowError(i) ? `env-var-${i}-error` : null"
+                           :aria-invalid="!!rowError(i)"
+                           :aria-describedby="`env-var-${i}-error`"
                            :class="rowError(i) ? 'border-status-fail' : ''">
                     {% include "sandbox_envs/_stored_value_input.html" with item="row" type="row.is_secret ? 'password' : 'text'" %}
                     <label class="toggle-switch" :title="row.is_secret ? '{% translate "Secret"|escapejs %}' : '{% translate "Plain"|escapejs %}'">
@@ -114,7 +114,7 @@
         </button>
 
         <input type="hidden" name="env_vars_json" :value="JSON.stringify(serialised)">
-        {% include "sandbox_envs/_field_error.html" with field=form.env_vars_json only %}
+        {% include "core/_field_error.html" with field=form.env_vars_json only %}
     </fieldset>
 
     <fieldset x-data='repoIdsEditor({{ form.repo_ids_json.value|default:form.repo_ids_json.initial }})'>
@@ -130,7 +130,7 @@
             <input type="text" x-model="draft"
                    @keydown.enter.prevent="addDraft()"
                    placeholder="owner/repo"
-                   {% include "sandbox_envs/_invalid_attrs.html" with field=form.repo_ids_json only %}
+                   {% include "core/_invalid_attrs.html" with field=form.repo_ids_json only %}
                    class="flex-1 font-mono">
             <button type="button" @click="addDraft()" class="btn-secondary text-sm">
                 + {% translate "Add" %}
@@ -148,7 +148,7 @@
         </div>
 
         <input type="hidden" name="repo_ids_json" :value="JSON.stringify(ids)">
-        {% include "sandbox_envs/_field_error.html" with field=form.repo_ids_json only %}
+        {% include "core/_field_error.html" with field=form.repo_ids_json only %}
     </fieldset>
 
     <div class="border-t border-border"></div>
@@ -164,7 +164,7 @@
                 {% if form.network_choice.field.disabled %}{% include "core/_env_lock_badge.html" %}{% endif %}
             </label>
             <div class="segmented-nav mt-2" role="radiogroup" aria-labelledby="{{ form.network_choice.auto_id }}_label"
-                 {% include "sandbox_envs/_invalid_attrs.html" with field=form.network_choice only %}>
+                 {% include "core/_invalid_attrs.html" with field=form.network_choice only %}>
                 <label class="segmented-nav__item"
                        {% if form.network_choice.field.disabled %}aria-disabled="true"{% endif %}>
                     <input type="radio" name="network_choice" value="on" x-model="network" class="sr-only"
@@ -178,13 +178,13 @@
                     {% translate "Off" context "switch" %}
                 </label>
             </div>
-            {% include "sandbox_envs/_field_error.html" with field=form.network_choice only %}
+            {% include "core/_field_error.html" with field=form.network_choice only %}
         </div>
 
         {# Network access (egress) — only meaningful when network is on #}
         <fieldset x-show="effectiveNetworkOn" x-cloak class="mt-5"
                   x-data="egressEditor({{ form.egress_json.value|default:form.egress_json.initial }})"
-                  {% include "sandbox_envs/_invalid_attrs.html" with field=form.egress_json describe_only=True only %}>
+                  {% include "core/_invalid_attrs.html" with field=form.egress_json describe_only=True only %}>
             <legend class="text-[15px] font-medium text-text">{% translate "Network access" %}</legend>
             <p class="mt-1 text-sm text-text-muted">
                 {% translate "Restricts which hosts the sandbox can reach. With Default set to deny, only the listed hosts are reachable — plus this environment's own git platform, which DAIV always allows for git operations. Leave the list empty to apply no egress policy; to block all outbound access, set Network to off." %}
@@ -217,8 +217,8 @@
                     <div class="mt-2 rounded-lg border border-border bg-surface-2 p-2">
                         <div class="flex items-center gap-2">
                             <input type="text" x-model="h.host" placeholder="github.com" class="flex-1 font-mono"
-                                   :aria-invalid="hostError(i) ? 'true' : null"
-                                   :aria-describedby="hostError(i) ? `egress-host-${i}-error` : null"
+                                   :aria-invalid="!!hostError(i)"
+                                   :aria-describedby="`egress-host-${i}-error`"
                                    :class="hostError(i) ? 'border-status-fail' : ''">
                             <select x-model="h.methodsMode" class="!w-32">
                                 <option value="all">{% translate "All methods" %}</option>
@@ -247,14 +247,14 @@
             </div>
 
             <input type="hidden" name="egress_json" :value="JSON.stringify(serialised)">
-            {% include "sandbox_envs/_field_error.html" with field=form.egress_json only %}
+            {% include "core/_field_error.html" with field=form.egress_json only %}
         </fieldset>
     </div>
 
     <div x-data="{ browser: '{{ form.browser_choice.value|default:'off'|escapejs }}' }">
         <label id="{{ form.browser_choice.auto_id }}_label" class="field-label">{% translate "Browser" %}</label>
         <div class="segmented-nav mt-2" role="radiogroup" aria-labelledby="{{ form.browser_choice.auto_id }}_label"
-             {% include "sandbox_envs/_invalid_attrs.html" with field=form.browser_choice only %}>
+             {% include "core/_invalid_attrs.html" with field=form.browser_choice only %}>
             <label class="segmented-nav__item">
                 <input type="radio" name="browser_choice" value="on" x-model="browser" class="sr-only">
                 {% translate "On" context "switch" %}
@@ -265,7 +265,7 @@
             </label>
         </div>
         <p class="field-help">{{ form.browser_choice.help_text }}</p>
-        {% include "sandbox_envs/_field_error.html" with field=form.browser_choice only %}
+        {% include "core/_field_error.html" with field=form.browser_choice only %}
         {% if not form.site_browser_enabled %}
         <p x-show="browser === 'on'" x-cloak class="mt-1 text-xs text-status-found">
             {% translate "The site's Browser setting is off, so this has no effect yet." %}
@@ -276,10 +276,10 @@
     <div class="border-t border-border"></div>
 
     <div x-data="resourceControl({
-              memMode: '{{ form.memory_mode.value|default:''|escapejs }}',
+              memMode: '{{ form.memory_mode.value|default:'default'|escapejs }}',
               memValue: '{{ form.memory_value.value|default:''|escapejs }}',
               memUnit: '{{ form.memory_unit.value|default:'MiB'|escapejs }}',
-              cpuMode: '{{ form.cpu_mode.value|default:''|escapejs }}',
+              cpuMode: '{{ form.cpu_mode.value|default:'default'|escapejs }}',
               cpuValue: '{{ form.cpus.value|default:''|escapejs }}',
               forceOpen: {% if is_default_form %}true{% else %}false{% endif %},
               hasErrors: {% if form.memory_value.errors or form.memory_unit.errors or form.cpus.errors %}true{% else %}false{% endif %},
@@ -317,7 +317,7 @@
                 </div>
                 <div x-show="memMode === 'custom'" x-cloak class="mt-2 flex items-center gap-2">
                     <input type="number" min="1" x-model="memValue" placeholder="1" class="!w-32"
-                           aria-labelledby="{{ form.memory_value.auto_id }}_label" {% include "sandbox_envs/_invalid_attrs.html" with field=form.memory_value only %}
+                           aria-labelledby="{{ form.memory_value.auto_id }}_label" {% include "core/_invalid_attrs.html" with field=form.memory_value only %}
                            {% if form.memory_value.field.disabled %}disabled{% endif %}>
                     <select x-model="memUnit" class="!w-28" {% if form.memory_unit.field.disabled %}disabled{% endif %}>
                         <option value="MiB">MiB</option>
@@ -326,7 +326,7 @@
                 </div>
                 <input type="hidden" name="memory_value" :value="memHiddenValue">
                 <input type="hidden" name="memory_unit" :value="memHiddenUnit">
-                {% include "sandbox_envs/_field_error.html" with field=form.memory_value only %}
+                {% include "core/_field_error.html" with field=form.memory_value only %}
             </div>
 
             {# CPUs #}
@@ -351,7 +351,7 @@
                 </div>
                 <div x-show="cpuMode === 'custom'" x-cloak class="mt-2">
                     <input type="number" min="0.25" step="0.25" x-model="cpuValue" placeholder="1.0" class="!w-32"
-                           aria-labelledby="{{ form.cpus.auto_id }}_label" {% include "sandbox_envs/_invalid_attrs.html" with field=form.cpus only %}
+                           aria-labelledby="{{ form.cpus.auto_id }}_label" {% include "core/_invalid_attrs.html" with field=form.cpus only %}
                            {% if form.cpus.field.disabled %}disabled{% endif %}>
                 </div>
                 {% if is_default_form or not global_default_summary.has_cpus %}
@@ -360,7 +360,7 @@
                     </p>
                 {% endif %}
                 <input type="hidden" name="cpus" :value="cpuHiddenValue">
-                {% include "sandbox_envs/_field_error.html" with field=form.cpus only %}
+                {% include "core/_field_error.html" with field=form.cpus only %}
             </div>
 
         </div>

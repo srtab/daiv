@@ -39,7 +39,9 @@
       if (!this.$refs.form) return;
       // A re-rendered rejected save holds edits the server never stored: it stays dirty.
       if (this.dirty) return;
-      const early = this._editedControls().map((control) => [control, control.value, control.checked]);
+      const early = [...this.$refs.form.elements]
+        .filter((control) => this._isTracked(control.name) && isEdited(control))
+        .map((control) => [control, control.value, control.checked]);
       if (early.length) setTimeout(() => this._keepEarlyEdits(early));
       const begin = () => {
         if (this._baseline === undefined) this._baseline = this._serialize();
@@ -52,10 +54,8 @@
       for (const type of ["input", "change", "click", "keyup"]) this.$el.addEventListener(type, check);
     },
 
-    _editedControls() {
-      return [...this.$refs.form.elements].filter(
-        (control) => control.name && !isBookkeeping(control.name) && !ignored.includes(control.name) && isEdited(control),
-      );
+    _isTracked(name) {
+      return name && !isBookkeeping(name) && !ignored.includes(name);
     },
 
     /** Alpine has written its own state over the controls it binds, so only the edits still there count. */
@@ -67,7 +67,7 @@
 
     _serialize() {
       const fields = [...new FormData(this.$refs.form)]
-        .filter(([name]) => !isBookkeeping(name) && !ignored.includes(name) && !this._editedEarly.has(name))
+        .filter(([name]) => this._isTracked(name) && !this._editedEarly.has(name))
         .map(([name, value]) => [name, normalize(name, value)]);
       return JSON.stringify(fields);
     },
@@ -76,7 +76,7 @@
       if (this._baseline === undefined) return;
       this.dirty =
         this._serialize() !== this._baseline ||
-        (this._editedEarly.size > 0 && this._editedControls().some(({ name }) => this._editedEarly.has(name)));
+        [...this.$refs.form.elements].some((control) => this._editedEarly.has(control.name) && isEdited(control));
     },
   });
 })();

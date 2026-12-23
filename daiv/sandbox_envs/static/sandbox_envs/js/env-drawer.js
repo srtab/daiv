@@ -14,7 +14,6 @@
 document.addEventListener("alpine:init", () => {
     const TYPED = "input:not([type='checkbox'], [type='radio'], [type='hidden'])";
     const FIRST_INPUT = "input:not([type='hidden'])";
-    const shown = (el) => el.getClientRects().length > 0;
 
     /** What the form holds, with the text typed in fields that are only submitted once added or named. */
     function formSnapshot(form) {
@@ -76,7 +75,7 @@ document.addEventListener("alpine:init", () => {
             const form = this._form();
             if (!this.open || !form) return;
             if (event.detail.requestConfig?.verb === "get") this._loaded = formSnapshot(form);
-            const error = [...form.querySelectorAll(".field-error, .notice--fail")].find(shown);
+            const error = [...form.querySelectorAll(".field-error, .notice--fail")].find(window.drawerFocus.shown);
             if (error) {
                 error.scrollIntoView({block: "center"});
                 this._controlFor(error, form)?.focus({preventScroll: true});
@@ -91,10 +90,10 @@ document.addEventListener("alpine:init", () => {
         _controlFor(error, form) {
             const described = error.id && form.querySelector(`[aria-describedby~="${error.id}"]`);
             if (!described) return form.querySelector(FIRST_INPUT);
-            if (!described.matches("fieldset, [role='radiogroup']")) return described;
             return described.querySelector("[aria-invalid='true']")
                 ?? described.querySelector("input[type='radio']:checked")
-                ?? described.querySelector(`${FIRST_INPUT}, button`);
+                ?? described.querySelector(`${FIRST_INPUT}, button`)
+                ?? described;
         },
 
         /** After a failed save the form is still there, so send it again rather than load a blank one over it. */
