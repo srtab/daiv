@@ -7,7 +7,10 @@ from tests.unit_tests.test_template_comments import DAIV_DIR
 
 pytestmark = requires_node
 
-CONFIG_PAGE_JS = DAIV_DIR / "configuration" / "static" / "configuration" / "js" / "config-page.js"
+SOURCES = [
+    str(DAIV_DIR / "core" / "static" / "core" / "js" / "unsaved-edits.js"),
+    str(DAIV_DIR / "configuration" / "static" / "configuration" / "js" / "config-page.js"),
+]
 
 HARNESS = """
 import { readFileSync } from "node:fs";
@@ -21,7 +24,7 @@ const target = () => {
     fire: (type, event = {}) => { for (const fn of listeners[type] ?? []) fn(event); },
   };
 };
-let fields = [["csrfmiddlewaretoken", "t"], ["rows-TOTAL_FORMS", "1"], ["name", "saved"]];
+let fields = [["name", "saved"]];
 let factory;
 const window = { ...target(), assigned: [], location: { assign: (url) => window.assigned.push(url) } };
 const secret = { value: "" };
@@ -32,7 +35,7 @@ const sandbox = {
   Alpine: { data: (name, fn) => { factory = fn; } },
 };
 vm.createContext(sandbox);
-vm.runInContext(readFileSync(payload.source, "utf8"), sandbox);
+for (const source of payload.sources) vm.runInContext(readFileSync(source, "utf8"), sandbox);
 document.fire("alpine:init");
 const page = factory(payload.config);
 const link = (href, extra = {}) => ({
@@ -45,15 +48,16 @@ let watcher;
 page.$watch = (key, fn) => { watcher = fn; };
 page.$nextTick = (fn) => fn();
 page.$refs = {
-  form: { ...target(), submit: () => { submitted += 1; }, contains: (el) => Boolean(el?.inForm) },
+  form: { submit: () => { submitted += 1; }, contains: (el) => Boolean(el?.inForm) },
   leaveDialog: { showModal: () => { asked += 1; } },
   discard: discardLink,
 };
+page.$el = target();
 page.init();
-document.fire("alpine:initialized");
 const edit = async (next) => {
+  page.$el.fire("focusin");
   fields = next;
-  page.$refs.form.fire("input");
+  page.$el.fire("input");
   await new Promise((resolve) => setTimeout(resolve));
   return page.dirty;
 };
@@ -75,25 +79,16 @@ const out = (value) => process.stdout.write(JSON.stringify(value));
 // __BODY__
 """
 
-EDITED = '[["csrfmiddlewaretoken", "t"], ["rows-TOTAL_FORMS", "1"], ["name", "edited"]]'
+EDITED = '[["name", "edited"]]'
 
 
 def _run(body: str, *, dirty: bool = False):
-    payload = {"source": str(CONFIG_PAGE_JS), "config": {"dirty": dirty}}
+    payload = {"sources": SOURCES, "config": {"dirty": dirty}}
     return run_node(HARNESS.replace("// __BODY__", body), payload)
 
 
 def test_an_edit_counts_as_unsaved_until_it_is_undone():
     assert _run(f"const saved = fields; out([await edit({EDITED}), await edit(saved)]);") == [True, False]
-
-
-def test_an_added_row_counts_as_unsaved_until_it_is_removed():
-    body = """
-const saved = fields;
-const added = await edit([saved[0], ["rows-TOTAL_FORMS", "2"], saved[2], ["rows-1-name", ""]]);
-out([added, await edit([saved[0], ["rows-TOTAL_FORMS", "2"], saved[2]])]);
-"""
-    assert _run(body) == [True, False]
 
 
 def test_nothing_is_asked_without_unsaved_changes():

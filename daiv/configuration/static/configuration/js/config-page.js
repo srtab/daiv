@@ -1,14 +1,8 @@
 /**
- * Alpine component: whether a configuration section's form has unsaved edits, and the question asked before a link
- * drops them. Closing or reloading the tab, and any other way out, gets the browser's own prompt.
- *
- * Dirty compares the form's values with those the page loaded with, so a picker that fills a hidden input, or a row
- * added, removed or reordered, counts as an edit, and undoing an edit clears it.
+ * Alpine component: whether a configuration section's form has unsaved edits (`unsaved-edits.js`), and the question
+ * asked before a link drops them. Closing or reloading the tab, and any other way out, gets the browser's own prompt.
  */
 (() => {
-  // An added row posts fields of its own, and removing it leaves the count raised.
-  const isTransient = (name) => name === "csrfmiddlewaretoken" || name.endsWith("-TOTAL_FORMS");
-
   const leavesPage = (link) =>
     ["http:", "https:"].includes(link.protocol) &&
     (!link.target || link.target === "_self") &&
@@ -17,15 +11,13 @@
 
   document.addEventListener("alpine:init", () => {
     Alpine.data("configPage", ({ dirty = false } = {}) => ({
-      dirty,
+      ...window.unsavedEdits({ dirty }),
       destination: "",
       // Lets one unload through: a save, a discard or a confirmed leave.
       _leaving: false,
-      _baseline: "",
 
       init() {
-        // A re-rendered rejected save holds edits the server never stored: it stays dirty.
-        if (!this.dirty) document.addEventListener("alpine:initialized", () => this._trackEdits(), { once: true });
+        this._trackEdits();
         this.$watch("dirty", (dirty) => {
           if (dirty) this.$nextTick(() => this._revealFocus());
         });
@@ -37,20 +29,6 @@
           if (this.dirty && !this._leaving) event.preventDefault();
           this._leaving = false;
         });
-      },
-
-      _trackEdits() {
-        this._baseline = this._serialize();
-        // After Alpine has applied what the event changed to the inputs it binds.
-        const check = () =>
-          setTimeout(() => {
-            this.dirty = this._serialize() !== this._baseline;
-          });
-        for (const type of ["input", "change", "click", "keyup"]) this.$refs.form.addEventListener(type, check);
-      },
-
-      _serialize() {
-        return JSON.stringify([...new FormData(this.$refs.form)].filter(([name]) => !isTransient(name)));
       },
 
       // The bar can rise over the field being typed in.
