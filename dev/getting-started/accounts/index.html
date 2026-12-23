@@ -2487,7 +2487,7 @@
 <p>DAIV checks again, before it saves a new account, that signup is open. A pending signup form cannot create a second user by replacing an email address that already exists.</p>
 <p>To turn on Git platform sign-in, <a href="#create-the-oauth-app">create the OAuth app</a>, then follow <a href="../../reference/site-configuration/#turn-on-oauth-login">Turn on OAuth login</a>.</p>
 <h3 id="sign-in-with-a-passkey">Sign in with a passkey</h3>
-<p>A passkey is Touch ID, Face ID, Windows Hello or a security key. After a user signs in, they add one in the sidebar, under <strong>Settings</strong> → <strong>Passkeys</strong>. On the login page they then select <strong>Sign in with a passkey</strong>. Email sign-in stays available, so a lost passkey does not lock the user out.</p>
+<p>A passkey is Touch ID, Face ID, Windows Hello or a security key. After a user signs in, they add one in the sidebar, under <strong>Settings</strong> → <strong>You</strong> → <strong>Passkeys</strong>. On the login page they then select <strong>Sign in with a passkey</strong>. Email sign-in stays available, so a lost passkey does not lock the user out.</p>
 <h3 id="create-the-oauth-app">Create the OAuth app</h3>
 <p>Create an OAuth app on your Git platform to get the client ID and client secret that DAIV needs for OAuth login. You need an account that can create the app on that platform, and the URL DAIV is served from (<code>DAIV_EXTERNAL_URL</code>), for example <code>https://daiv.example.com</code>.</p>
 <p>To create the app on GitHub:</p>
@@ -2539,7 +2539,7 @@
 </ol>
 <p><a href="../deployment/">Deployment</a> covers the first-run setup, including email.</p>
 <h2 id="manage-users">Manage users</h2>
-<p>Admins manage users under <strong>Admin</strong> → <strong>Users</strong>, at <code>/accounts/users/</code>. The list searches by name or email address and filters by role or to <a href="#service-accounts">service accounts</a>.</p>
+<p>Admins manage users under <strong>Admin</strong> → <strong>Users</strong>, at <code>/accounts/users/</code>. The list searches by name or email address and filters by role or to <a href="#service-accounts">service accounts</a>, with a count beside each filter. Each row shows the user's role and whether the account is <strong>Active</strong> or <strong>Inactive</strong>. Select a row to open the user.</p>
 <h3 id="create-a-user">Create a user</h3>
 <ol>
 <li>Under <strong>Admin</strong> → <strong>Users</strong>, select <strong>Create user</strong>.</li>
@@ -2570,8 +2570,8 @@
 </div>
 <ol>
 <li>Under <strong>Admin</strong> → <strong>Users</strong>, select the user.</li>
-<li>Select <strong>Delete user</strong>.</li>
-<li>On the confirmation page, select <strong>Delete user</strong>.</li>
+<li>Open the <strong>More actions</strong> menu and select <strong>Delete user</strong>.</li>
+<li>In the dialog, select <strong>Delete user</strong>.</li>
 </ol>
 <h2 id="service-accounts">Service accounts</h2>
 <p>A service account is a DAIV account for an integration rather than for a person. The integration calls DAIV with the service account's API keys, and the service account keeps working when the person who set it up leaves.</p>
@@ -2590,7 +2590,7 @@
 <li>When none is eligible, every active admin, marked <strong>As admin</strong>.</li>
 </ul>
 <p>They get the <a href="../../features/notifications/#what-produces-a-notification">notifications</a> of its runs and of the runs of the <a href="../../features/scheduled-jobs/#subscribers">schedules it owns</a>, a batch summary over the runs they hear, and the notices that DAIV <a href="../../features/sessions/#the-session-inbox">paused</a> one of its sessions or that the <a href="../../features/pipeline-watch/#notifications">CI watch</a> gave up on one of its merge requests. Every active admin gets the notice that one of its schedules <a href="../../features/scheduled-jobs/#when-a-schedule-cant-run">can't run</a>. Its sessions show in their <a href="../../features/sessions/#home">Needs you</a>, and its session's page tells an admin who heard it as an admin <strong>You got this as an admin.</strong> DAIV fixes who hears a run when the run ends: someone subscribed, promoted or given access later does not hear it, and someone unsubscribed or demoted later still gets its notifications. Only a <a href="#when-a-waiting-question-moves-to-the-admins">waiting question</a> changes hands afterwards, in <strong>Needs you</strong>.</p>
-<p>Only admins manage service accounts. Under <strong>Admin</strong> → <strong>Users</strong>, a service account's row shows a <strong>Service account</strong> pill in place of the role, and how many repositories it lists, how many API keys it can use and when it was created in place of an email. The <strong>Service account</strong> filter lists only service accounts, and the <strong>Member</strong> filter lists only people.</p>
+<p>Only admins manage service accounts. Under <strong>Admin</strong> → <strong>Users</strong>, a service account's row shows <strong>Service account</strong> in place of the role, and how many repositories it lists, how many API keys it can use and when it was created in place of an email. The <strong>Service account</strong> filter lists only service accounts, and the <strong>Member</strong> filter lists only people.</p>
 <h3 id="create-a-service-account">Create a service account</h3>
 <p>Each service account needs a name no other service account has. DAIV ignores letter case when it compares names, so <code>RT</code> and <code>rt</code> are the same name.</p>
 <ol>
@@ -2601,7 +2601,7 @@
 <p>DAIV opens the service account's page. Add the repositories it may work on there, then create an API key for the integration.</p>
 <h3 id="rename-a-service-account">Rename a service account</h3>
 <ol>
-<li>Under <strong>Admin</strong> → <strong>Users</strong>, select <strong>Manage</strong> on the service account's row.</li>
+<li>Under <strong>Admin</strong> → <strong>Users</strong>, open the menu on the service account's row and select <strong>Manage</strong>.</li>
 <li>In the title of its page, change the name.</li>
 <li>Press <strong>Enter</strong>, or leave the field.</li>
 </ol>
@@ -2646,7 +2646,7 @@
 <li>Copy the key into the integration.</li>
 </ol>
 <p>DAIV shows the whole key only once. Each row in <strong>API keys</strong> shows when the key expires. In its last 14 days, a key's row reads <strong>Expires in</strong> and the days left. Once a key expires, DAIV rejects it and marks its row <strong>Expired</strong>: create the next key before then.</p>
-<p>To revoke a key, select <strong>Revoke</strong> on its row and confirm. DAIV rejects the key at once and keeps it in the list, marked <strong>Revoked</strong>.</p>
+<p>To revoke a key, select <strong>Revoke</strong> on its row, then <strong>Revoke</strong> in the dialog. DAIV rejects the key at once and keeps it in the list, marked <strong>Revoked</strong>.</p>
 <h3 id="when-a-service-accounts-key-is-about-to-expire">When a service account's key is about to expire</h3>
 <p>Every 15 minutes, DAIV checks the keys of the active service accounts. Every active admin gets a <a href="../../features/notifications/#what-produces-a-notification">notification</a> when a key enters its last 14 days, and another when it expires. Each names the service account, the key and its expiry date, and opens the account's page at <strong>API keys</strong>. Each key alerts on its own: two keys that expire together send two notifications of each kind. A key that has already expired when DAIV first finds it sends only the second notification.</p>
 <p>While a key is in its last 14 days, every active admin's <a href="../../features/sessions/#home">Needs you</a> lists a <strong>Key expiring</strong> item for it, with the days left as the key's row counts them. Once the key expires, a <strong>Key expired</strong> item takes its place. The key's row is the only mark on the account's page: its header and its row under <strong>Admin</strong> → <strong>Users</strong> show nothing more.</p>
@@ -2690,7 +2690,7 @@
 </div>
 <ol>
 <li>On the service account's page, open the <strong>More actions</strong> menu and select <strong>Delete</strong>.</li>
-<li>On the confirmation page, select <strong>Delete service account</strong>.</li>
+<li>In the dialog, select <strong>Delete service account</strong>.</li>
 </ol>
 <h2 id="account-pages">Account pages</h2>
 <p>Every signed-in user, member or admin, has these pages. All but <strong>Home</strong> are under <strong>You</strong> in the sidebar's <strong>Settings</strong> menu, the cog beside your account.</p>
@@ -2730,7 +2730,7 @@
 </tr>
 </tbody>
 </table>
-<p>API keys authenticate calls to the <a href="../../features/jobs-api/">Jobs API</a> and the <a href="../../features/mcp-endpoint/">MCP endpoint</a>. A member sees only their own keys, and an admin sees every user's keys in the list.</p>
+<p>API keys authenticate calls to the <a href="../../features/jobs-api/">Jobs API</a> and the <a href="../../features/mcp-endpoint/">MCP endpoint</a>. The list shows your own keys, each with its state: <strong>Active</strong>, <strong>Expires in</strong> and the days left in its last 14 days, <strong>Expired</strong> or <strong>Revoked</strong>. A member sees only their own keys. An admin can select <strong>Everyone</strong> to list every user's keys with their owners, where <strong>Owner inactive</strong> marks a key DAIV rejects because its owner is deactivated, and <strong>Mine</strong> to go back.</p>
 <h3 id="choose-your-language">Choose your language</h3>
 <p>DAIV's pages are in English or Portuguese (Portugal), and each person chooses theirs. A text DAIV has no Portuguese for shows in English. Dates and numbers follow the same choice, so in Portuguese a date reads 20/12/2026 and a number 1.234,5.</p>
 <ol>
@@ -2786,7 +2786,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 20, 2026 12:42:21 UTC">December 20, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 23, 2026 00:04:19 UTC">December 23, 2026</span>
   </span>
 
     
