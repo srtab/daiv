@@ -107,6 +107,7 @@
             {% endif %}
             <div class="relative" x-data="{ open: false }">
                 <button type="button"
+                        x-ref="menuTrigger"
                         @click="open = !open"
                         :aria-expanded="open"
                         aria-label="{% translate 'More actions' %}"
@@ -121,8 +122,10 @@
                         {% icon "list-bullet" "h-4 w-4 shrink-0" %}
                         {% translate "View runs" %}
                     </a>
-                    {% include "schedules/_schedule_delete_action.html" with schedule=object %}
+                    {% url 'schedule_delete' object.pk as delete_url %}
+                    {% include "schedules/_delete_action.html" with url=delete_url %}
                 </div>
+                {% include "schedules/_schedule_delete_dialog.html" with schedule=object %}
             </div>
         </div>
         {% elif schedule_templates %}
@@ -156,95 +159,13 @@
                 <section aria-label="{% translate 'Task' %}">
                     {% include "schedules/_workspace_card.html" %}
 
-                    <div class="chat-composer mt-3">
-                        <div class="chat-composer__tools">
-                            {% translate "Every run of this schedule, once you save" as menu_subtitle %}
-                            {% include "mcp_connectors/_mcp_menu.html" with subtitle=menu_subtitle %}
-                        </div>
-                        <label for="id_prompt" class="sr-only">{% translate "Prompt" %}</label>
-                        <textarea name="prompt" id="id_prompt" rows="3" required
-                                  @keydown.meta.enter.prevent="$el.form?.requestSubmit()"
-                                  @keydown.ctrl.enter.prevent="$el.form?.requestSubmit()"
-                                  placeholder="{% translate 'Describe what the agent should do in each run…' %}"
-                                  class="chat-composer__textarea schedule-page__prompt scrollbar-thin">{{ form.prompt.value|default:'' }}</textarea>
-                        <div class="chat-composer__buttons">
-                            <span class="chat-composer__model">
-                                {% include "automation/_agent_picker.html" with picker=agent_picker variant="label" subtitle=menu_subtitle repos_expr="repos" %}
-                            </span>
-                        </div>
-                        {% comment %}Server-rendered `value` as well as `:value`: without Alpine an empty string would read as every server off.{% endcomment %}
-                        <input type="hidden" name="mcp_servers" value="{{ mcp_selected_json }}" :value="JSON.stringify(mcpSelected)">
-                    </div>
-                    <p class="field-help px-1">{% translate "The prompt runs once per repository, every time the schedule fires." %}</p>
-                    {% if form.prompt.errors or form.agent_model.errors or form.agent_thinking_level.errors or form.mcp_servers.errors %}
-                    <ul class="mt-2 space-y-1 px-1 text-[13px] text-status-fail">
-                        {% for error in form.prompt.errors %}<li>{{ error }}</li>{% endfor %}
-                        {% for error in form.agent_model.errors %}<li>{{ error }}</li>{% endfor %}
-                        {% for error in form.agent_thinking_level.errors %}<li>{{ error }}</li>{% endfor %}
-                        {% for error in form.mcp_servers.errors %}<li>{{ error }}</li>{% endfor %}
-                    </ul>
-                    {% endif %}
+                    {% translate "Every run of this schedule, once you save" as menu_subtitle %}
+                    {% include "schedules/_prompt_field.html" with subtitle=menu_subtitle repos_expr="repos" %}
                 </section>
 
-                <section class="panel schedule-card" aria-labelledby="schedule-card-title">
-                    <div class="schedule-card__head">
-                        <h2 id="schedule-card-title" class="schedule-card__title">{% translate "Schedule" %}</h2>
-                        {% include "schedules/_cadence_summary.html" %}
-                    </div>
-                    <div class="mt-4">
-                        {% include "schedules/_cadence_fields.html" with form=form with_run_at=True preview=True %}
-                    </div>
-                </section>
+                {% include "schedules/_schedule_card.html" with preview=True %}
 
-                <section class="panel schedule-card" aria-labelledby="schedule-outcome-title">
-                    <h2 id="schedule-outcome-title" class="schedule-card__title">{% translate "Outcome & notifications" %}</h2>
-                    <div class="mt-4" role="radiogroup" aria-labelledby="schedule-intent-label"
-                         x-data="{ intent: '{{ form.intent.value|default:'watch-find' }}' }">
-                        <span id="schedule-intent-label" class="field-label">{% translate "What a run is for" %}</span>
-                        <div class="segmented-nav mt-2">
-                            {% for value, label in form.intent.field.choices %}
-                            {% if value %}
-                            <label class="segmented-nav__item segmented-nav__item--icon">
-                                <input type="radio" name="{{ form.intent.html_name }}" value="{{ value }}" x-model="intent" class="sr-only"
-                                       {% if form.intent.value|default:"watch-find" == value %}checked{% endif %}>
-                                {% include "schedules/_intent_icon.html" with intent=value size="h-3.5 w-3.5" %}
-                                {{ label }}
-                            </label>
-                            {% endif %}
-                            {% endfor %}
-                        </div>
-                        <p class="field-help" x-show="intent === 'watch-find'">{% translate "A run that finds nothing is a good run; what it finds is flagged for review." %}</p>
-                        <p class="field-help" x-show="intent === 'do-change'" x-cloak>{% translate "A run is meant to change the code, usually by opening a merge request." %}</p>
-                        <p class="field-help" x-show="intent === 'report'" x-cloak>{% translate "A run writes a report and never flags findings." %}</p>
-                        {% for error in form.intent.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
-                    </div>
-
-                    <div class="schedule-card__divider">
-                        <div class="schedule-card__row">
-                            {% if object.user.is_service_account %}
-                            <div class="mt-6" data-testid="service-account-subscribers-note">
-                                <p class="field-label">{% translate "Subscribers" %}</p>
-                                {% url 'service_account_detail' object.user.pk as account_url %}
-                                <p class="field-help mt-1">
-                                    {% blocktranslate with account=object.user.name %}{{ account }}'s runs reach the subscribers on <a href="{{ account_url }}" class="link">{{ account }}'s page</a>.{% endblocktranslate %}
-                                </p>
-                                {% for error in form.subscribers.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
-                            </div>
-                            {% else %}
-                            {% include "schedules/_subscriber_picker.html" %}
-                            {% endif %}
-                            <label class="schedule-card__toggle">
-                                <span class="toggle-switch">
-                                    <input type="checkbox" name="muted" value="true" role="switch" class="toggle-switch__input"
-                                           {% if form.muted.value %}checked{% endif %}>
-                                    <span class="toggle-switch__track"></span>
-                                </span>
-                                <span>{% translate "Mute notifications" %}</span>
-                            </label>
-                        </div>
-                        {% for error in form.muted.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
-                    </div>
-                </section>
+                {% include "schedules/_outcome_card.html" %}
             </fieldset>
 
             {% if not is_fired %}

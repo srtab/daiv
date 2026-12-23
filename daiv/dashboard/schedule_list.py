@@ -29,7 +29,7 @@ from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionStatu
 from sessions.validators import MAX_REPOS_PER_BATCH
 
 from schedules.cadence import countdown
-from schedules.models import FAILING, FIRED_ONE_OFF, PAUSED, ScheduledJob
+from schedules.models import ACTIVE, FAILING, FINISHED, FIRED_ONE_OFF, PAUSED, ScheduledJob
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -156,6 +156,7 @@ class ScheduleCounts:
     active: int
     failing: int
     paused: int
+    finished: int
 
 
 class ScheduleBoard:
@@ -187,14 +188,16 @@ class ScheduleBoard:
         )
 
     def counts(self) -> ScheduleCounts:
-        """How many schedules are in each state, over all of them, not one page; running ones also count as active."""
+        """How many schedules are in each state, over all of them, not one page. Active, failing, paused and finished
+        add up to the total; running ones count again as what they otherwise are."""
         return ScheduleCounts(
             **ScheduledJob.objects.by_owner(self.user).aggregate(
                 total=Count("pk"),
                 running=Count("pk", filter=Q(self._running())),
-                active=Count("pk", filter=Q(is_enabled=True) & ~FAILING),
+                active=Count("pk", filter=ACTIVE),
                 failing=Count("pk", filter=FAILING),
                 paused=Count("pk", filter=PAUSED),
+                finished=Count("pk", filter=FINISHED),
             )
         )
 

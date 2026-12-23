@@ -1148,6 +1148,24 @@ class TestScheduleRunNowNext:
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("url_name", ["schedule_list", "schedule_detail"])
+def test_delete_asks_in_a_dialog_that_posts_to_the_delete_page(member_client, schedule, url_name):
+    ScheduledJob.objects.filter(pk=schedule.pk).update(name="Scan & fix")
+    delete_url = reverse("schedule_delete", args=[schedule.pk])
+    response = member_client.get(reverse(url_name, args=[schedule.pk] if url_name == "schedule_detail" else []))
+    page = BeautifulSoup(response.content, "html.parser")
+
+    dialog = page.select_one(f"dialog#delete-schedule-{schedule.pk}")
+
+    assert dialog.find_parent(class_="card__menu-panel") is None
+    assert dialog.h2.get_text() == "Delete Scan & fix?"
+    assert dialog.select_one("[autofocus]").get_text() == "Cancel"
+    form = page.find("form", id=dialog.select_one(".confirm-dialog__button--danger")["form"])
+    assert (form["method"], form["action"]) == ("post", delete_url)
+    assert page.select_one("a.card__menu-item--danger")["href"] == delete_url
+
+
+@pytest.mark.django_db
 def test_delete_page_links_back_to_the_detail_page(member_client, schedule):
     response = member_client.get(reverse("schedule_delete", args=[schedule.pk]))
 

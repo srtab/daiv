@@ -4497,8 +4497,7 @@ html {
     }
   }
 
-  .chat-composer:focus-within,
-  .run-prompt:focus-within {
+  .chat-composer:focus-within {
     border-color: var(--edge-accent);
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 18%, transparent);
   }
@@ -7031,15 +7030,6 @@ html {
   .save-bar__dot { @apply h-2 w-2 rounded-full bg-accent; }
   .save-bar__actions { @apply ml-auto flex items-center gap-2; }
   .save-bar__actions .btn-accent:disabled { @apply cursor-not-allowed opacity-50 hover:bg-accent active:scale-100; }
-
-  /* The run form's prompt card: its bare textarea hands the focus state to the card, as the chat composer does. */
-  .run-prompt {
-    @apply relative rounded-2xl border border-border bg-surface-2 transition-colors;
-  }
-  .run-prompt__input {
-    @apply block w-full resize-none border-0 bg-transparent px-5 pt-4 pb-3 text-[15px] text-text;
-    outline: none;
-  }
 }
 
 /* -- Accounts and sign-in ------------------------------------------------ */

@@ -1,0 +1,9 @@
+{% extends "schedules/_workspace_card.html" %}
+{% load i18n %}
+{# A template's repositories, which may be none. It stores no environment, so the card says where that is picked. #}
+
+{% block environment %}
+  <span class="text-sm text-text-muted">{% translate "Picked in each schedule" %}</span>
+{% endblock environment %}
+
+{% block environment_errors %}{% endblock %}
