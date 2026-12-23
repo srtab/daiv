@@ -11,6 +11,7 @@ from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 
 import pytest
+from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
 from allauth.socialaccount.models import SocialAccount
 from bs4 import BeautifulSoup
@@ -484,8 +485,6 @@ class TestPasskeyLogin:
     def test_email_code_login_succeeds_for_passkey_owner(self, member_user, with_passkey):
         # Owning a passkey must not block the other ways in: passkeys are an
         # alternative sign-in method here, not a second factor.
-        from allauth.account.models import EmailAddress
-
         EmailAddress.objects.create(user=member_user, email=member_user.email, verified=True, primary=True)
         if with_passkey:
             _create_passkey(member_user)
@@ -547,8 +546,6 @@ class TestSignInPagesInTheInstanceDefault:
         assert code_page.select_one(".empty-state__title").get_text(strip=True) == "Verifique o seu email"
 
     def test_a_wrong_code_reads_allauths_error_in_portuguese(self, portuguese_default):
-        from allauth.account.models import EmailAddress
-
         # Its own address: allauth takes 3 code requests per address a minute, and other tests use member@test.com.
         user = User.objects.create_user(username="wrong-code", email="wrong-code@test.com", password="x")  # noqa: S106
         EmailAddress.objects.create(user=user, email=user.email, verified=True, primary=True)
@@ -603,13 +600,10 @@ class TestPasskeyReauthenticationByCode:
     """A user without a password confirms access with an emailed code before managing passkeys."""
 
     @pytest.fixture
-    def passwordless_user(self, request):
-        # An address of its own per test: allauth takes 3 code requests per address a minute.
-        email = f"{abs(hash(request.node.name))}@test.com"
-        user = User.objects.create_user(username=email, email=email)
-        user.set_unusable_password()
-        user.save()
-        return user
+    def passwordless_user(self, settings):
+        # Every test in the process shares allauth's caps on code requests, per address and per IP.
+        settings.ACCOUNT_RATE_LIMITS = False
+        return User.objects.create_user(username="passwordless", email="passwordless@test.com")
 
     @pytest.fixture
     def client_signed_in_by_code(self, passwordless_user):
@@ -664,8 +658,6 @@ class TestPasskeyReauthenticationByCode:
         assert page.select_one(".field-error").get_text(strip=True) == "Incorrect code."
 
     def test_a_user_with_two_addresses_picks_where_the_code_goes(self, client_signed_in_by_code, passwordless_user):
-        from allauth.account.models import EmailAddress
-
         second = f"second-{passwordless_user.email}"
         EmailAddress.objects.create(user=passwordless_user, email=second, verified=True)
         request_page = client_signed_in_by_code.get(reverse("mfa_add_webauthn"), follow=True)
@@ -698,8 +690,6 @@ class TestPasskeyReauthenticationByCode:
             assert "safely ignore" in body
 
     def test_the_proven_address_joins_a_primary_one(self, client_signed_in_by_code, passwordless_user):
-        from allauth.account.models import EmailAddress
-
         platform = f"platform-{passwordless_user.email}"
         EmailAddress.objects.create(user=passwordless_user, email=platform, verified=True, primary=True)
 
@@ -709,8 +699,6 @@ class TestPasskeyReauthenticationByCode:
         assert set(rows) == {(platform, True), (passwordless_user.email, False)}
 
     def test_only_an_address_a_code_proved_is_trusted(self, passwordless_user):
-        from allauth.account.models import EmailAddress
-
         client = Client()
         client.force_login(passwordless_user)
 
@@ -720,8 +708,6 @@ class TestPasskeyReauthenticationByCode:
     def test_an_address_an_admin_replaced_is_no_longer_trusted(
         self, admin_client, client_signed_in_by_code, passwordless_user
     ):
-        from allauth.account.models import EmailAddress
-
         old = passwordless_user.email
         client_signed_in_by_code.get(reverse("mfa_add_webauthn"))
         assert EmailAddress.objects.filter(email=old, verified=True).exists()
@@ -1495,8 +1481,6 @@ class TestPreferencesView:
 @pytest.mark.django_db
 class TestPreferencesSignIn:
     def test_a_signed_out_visitor_signs_in_by_email_and_lands_back_on_preferences(self, member_user, settings):
-        from allauth.account.models import EmailAddress
-
         # Other tests in this process request codes for the same address, past allauth's 3 a minute.
         settings.ACCOUNT_RATE_LIMITS = False
         EmailAddress.objects.create(user=member_user, email=member_user.email, verified=True, primary=True)
