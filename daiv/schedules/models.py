@@ -244,7 +244,9 @@ class _SummaryMixin:
 
 FAILING = models.Q(failing_since__isnull=False) & (models.Q(is_enabled=True) | models.Q(frequency=Frequency.ONCE))
 FIRED_ONE_OFF = models.Q(frequency=Frequency.ONCE, run_count__gt=0)
+ACTIVE = models.Q(is_enabled=True) & ~FAILING & ~FIRED_ONE_OFF
 PAUSED = models.Q(is_enabled=False) & ~FAILING & ~FIRED_ONE_OFF
+FINISHED = FIRED_ONE_OFF & ~FAILING
 
 
 class ScheduledJobQuerySet(models.QuerySet["ScheduledJob"]):
@@ -725,6 +727,10 @@ class ScheduleTemplate(_SummaryMixin, _RepoListMixin, TimeStampedModel):
     def to_schedule_kwargs(self) -> dict:
         return {f: getattr(self, f) for f in self.SCHEDULE_FIELDS}
 
+    @property
+    def agent_model_display(self) -> str:
+        return display_model_name(str(self.agent_model), max_len=MODEL_NAME_MAX_LEN)
+
     @classmethod
     def picker_payload(cls) -> list[dict]:
         """The gallery drawer's JSON payload, most-used templates first."""
@@ -751,7 +757,7 @@ class ScheduleTemplate(_SummaryMixin, _RepoListMixin, TimeStampedModel):
             "frequency_display": self.get_frequency_display(),
             "frequency_summary": self.frequency_summary,
             "agent_model": self.agent_model,
-            "agent_model_display": display_model_name(str(self.agent_model), max_len=MODEL_NAME_MAX_LEN),
+            "agent_model_display": self.agent_model_display,
             "agent_thinking_level": self.agent_thinking_level,
             "agent_thinking_level_display": display_thinking_level(str(self.agent_thinking_level)),
         }

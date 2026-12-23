@@ -137,7 +137,7 @@ The sandbox service has its own settings; see [Deployment files](#deployment-fil
 
 ### Authentication
 
-DAIV uses [django-allauth](https://docs.allauth.org/) for web authentication. Users sign in with a Git platform account (GitHub or GitLab) or with a passwordless login code sent by email. Email signup is off. For how accounts are created, see [Accounts and roles](../getting-started/accounts.md#sign-in), and for [who becomes the first admin](../getting-started/accounts.md#the-first-admin), the section of that page.
+DAIV uses [django-allauth](https://docs.allauth.org/) for web authentication. Users sign in with a Git platform account (GitHub or GitLab) or with a passwordless sign-in code sent by email. Email signup is off. For how accounts are created, see [Accounts and roles](../getting-started/accounts.md#sign-in), and for [who becomes the first admin](../getting-started/accounts.md#the-first-admin), the section of that page.
 
 The OAuth variables below override the matching fields of the **Authentication** group of Site Configuration and lock them; the group also holds an **Enable OAuth login** toggle. To create the OAuth app that gives you the client ID and secret, see [Create the OAuth app](../getting-started/accounts.md#create-the-oauth-app).
 
@@ -155,6 +155,7 @@ The OAuth variables below override the matching fields of the **Authentication**
 | `EMAIL_HOST_USER` | SMTP authentication username | *(empty)* | `user@example.com` |
 | `EMAIL_HOST_PASSWORD` :material-lock: | SMTP authentication password | *(empty)* | |
 | `EMAIL_USE_TLS` | Use TLS for SMTP connection | `False` | `True` |
+| `EMAIL_TIMEOUT` | Seconds DAIV waits for the SMTP server to connect or answer before the email fails | `10` | `30` |
 | `DEFAULT_FROM_EMAIL` | Sender address for login-by-code emails | `noreply@daiv.dev` | `noreply@example.com` |
 
 OAuth login needs all three of the `DAIV_AUTH_LOGIN_ENABLED` toggle, a client ID and a client secret. If you set only one of the client ID and the secret, DAIV logs a warning and does not show the provider button on the login page. The `CODEBASE_CLIENT` setting decides which provider, GitHub or GitLab, DAIV offers.
@@ -426,7 +427,7 @@ These bound every LLM API call, whatever the provider: the main agent, subagents
 
 | Variable | Description | Default |
 |--------------------------------------|---------------------------------------------------------------------------------------|---------|
-| `DAIV_MODEL_REQUEST_TIMEOUT_SECONDS` | Per-request timeout for LLM API calls, in seconds. Minimum `1`. | `120` |
+| `DAIV_MODEL_REQUEST_TIMEOUT_SECONDS` | Per-request timeout for LLM API calls, in seconds. Minimum `1`. On OpenAI- and OpenRouter-typed providers, opening a streamed reply, retries included, has to fit in this time, or in 120 seconds if that is longer. An OpenAI-typed provider can override it with its own [response timeout](site-configuration.md#provider-fields). | `120` |
 | `DAIV_MODEL_MAX_RETRIES` | Retries for a failed LLM API call before the error propagates (`0` disables retries) | `2` |
 
 ### Jobs API

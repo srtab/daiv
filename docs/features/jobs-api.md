@@ -41,9 +41,9 @@ Replace `<username>` with the username of the key's owner. The command prints th
 !!! warning
     Revoking a key cannot be undone. The key stops authenticating immediately on every API surface, so any script or client that uses it fails until you give it another key.
 
-To stop a key from working, select **Revoke** next to it on the **API keys** page.
+To stop a key from working, open the menu on its row on the **API keys** page, select **Revoke**, then select **Revoke** in the dialog.
 
-Admins see every user's keys; other users see their own.
+The page lists your own keys. Admins can select **Everyone** to see every user's keys.
 
 ## Authenticate a request
 
@@ -471,7 +471,7 @@ Store `DAIV_URL` and `DAIV_API_KEY` as CI/CD variables in your GitLab project se
 
 ### Review every push to a merge request
 
-These CI jobs ask DAIV to run `/code-review` on the pipeline's merge request at every push, with the pipeline's [CI identity token](#ci-identity-tokens), so you store no DAIV key. Each review is posted on the merge request and covers only the commits since the previous one; see [Review reports](pull-request-assistant.md#review-reports). Replace `https://daiv.example.com` with DAIV's address.
+These CI jobs ask DAIV to run `/code-review` on the pipeline's merge request at every push, with the pipeline's [CI identity token](#ci-identity-tokens), so you store no DAIV key. Each review is posted on the merge request and covers the commits since the previous one; see [Review reports](pull-request-assistant.md#review-reports). Replace `https://daiv.example.com` with DAIV's address.
 
 In GitLab CI:
 

@@ -2,6 +2,11 @@
 {% load configuration_tags i18n icon_tags %}
 
 {% block group_content %}
+<div x-data="configPage({ dirty: {{ form.is_bound|yesno:'true,false' }} })">
+{% translate "Unsaved changes" as unsaved %}
+<div class="sr-only" role="status" x-text="dirty ? '{{ unsaved|escapejs }}' : ''"></div>
+
+<div class="space-y-8">
 {% for warning in group_warnings %}
 <div class="notice notice--found">
     {% icon "exclamation-triangle" "notice__icon" %}
@@ -19,7 +24,7 @@
 </div>
 {% endif %}
 
-<form method="post" autocomplete="off">
+<form method="post" autocomplete="off" x-ref="form">
     {% csrf_token %}
 
     {% with toggle_bf=form|get_field:active_group.toggle_field %}
@@ -29,7 +34,7 @@
             <div class="icon-tile icon-tile--sm">
                 {% icon active_group.icon "h-3.5 w-3.5 text-text-muted" %}
             </div>
-            <h2 class="text-base font-semibold text-text-strong">{{ active_group.title }}</h2>
+            <h2 class="schedule-card__title">{{ active_group.title }}</h2>
             {% if toggle_bf %}
             <div class="ml-auto flex items-center gap-2.5">
                 {% if toggle_bf.field.is_env_locked %}
@@ -95,9 +100,26 @@
     </section>
     {% endwith %}
 
-    <div class="mt-6 flex items-center gap-3">
-        <button type="submit" class="btn-accent">{% translate "Save configuration" %}</button>
-        <a href="{% url 'dashboard' %}" class="btn-secondary">{% translate "Cancel" %}</a>
+    <div class="save-bar" x-show="dirty" x-cloak>
+        <span class="save-bar__status"><span class="save-bar__dot"></span>{{ unsaved }}</span>
+        <div class="save-bar__actions">
+            <a href="{{ request.path }}" x-ref="discard" class="btn-secondary btn-sm">{% translate "Discard" %}</a>
+            <button type="submit" class="btn-accent btn-sm">{% translate "Save changes" %}</button>
+        </div>
     </div>
 </form>
+</div>
+
+<dialog x-ref="leaveDialog" class="confirm-dialog" aria-labelledby="leave-dialog-title" aria-describedby="leave-dialog-body">
+    <h2 id="leave-dialog-title" class="confirm-dialog__title">{% translate "Leave without saving?" %}</h2>
+    <p id="leave-dialog-body" class="confirm-dialog__body">
+        {% blocktranslate trimmed with section=active_group.title %}Your changes to {{ section }} will be lost.{% endblocktranslate %}
+    </p>
+    <form method="dialog" class="confirm-dialog__actions">
+        <button type="submit" value="cancel" class="confirm-dialog__button" autofocus>{% translate "Keep editing" %}</button>
+        <button type="button" class="confirm-dialog__button confirm-dialog__button--danger"
+                @click="$el.closest('dialog').close(); leave()">{% translate "Leave" %}</button>
+    </form>
+</dialog>
+</div>
 {% endblock group_content %}

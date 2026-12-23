@@ -1,0 +1,34 @@
+{% extends "account/reauthenticate_base.html" %}
+{% load i18n icon_tags %}
+
+{% block reauthentication_lede %}{% blocktranslate %}Enter the code DAIV sent to {{ email }}.{% endblocktranslate %}{% endblock %}
+
+{% block reauthentication_form %}
+<form method="post" action="{% url 'account_confirm_reauthentication_code' %}"
+      class="panel mt-8">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+    <div class="notice notice--fail mb-4">
+        {% icon "exclamation-circle" "notice__icon" %}
+        <div class="min-w-0">{{ form.non_field_errors }}</div>
+    </div>
+    {% endif %}
+    <div>
+        <label for="{{ form.code.auto_id }}" class="field-label mb-1.5">
+            {% translate "Code" %}
+        </label>
+        <input type="text" name="{{ form.code.html_name }}" id="{{ form.code.auto_id }}"
+               required autocomplete="one-time-code" inputmode="text" autocapitalize="characters"
+               class="w-full font-mono">
+        {% if form.code.errors %}
+        <p class="field-error">{{ form.code.errors }}</p>
+        {% endif %}
+    </div>
+    {{ redirect_field }}
+    <div class="mt-6 flex flex-wrap items-center gap-3">
+        <button type="submit" class="btn-accent">{% translate "Confirm" %}</button>
+        <a href="{{ cancel_url }}" class="btn-secondary">{% translate "Request a new code" %}</a>
+        <a href="{% url 'mfa_list_webauthn' %}" class="btn-secondary">{% translate "Cancel" %}</a>
+    </div>
+</form>
+{% endblock reauthentication_form %}

@@ -23,6 +23,7 @@ T = TypeVar("T", bound="APIKey")
 SERVICE_ACCOUNT_Q = models.Q(kind="service")
 PERSON_Q = models.Q(kind="person")
 ACTIVE_ADMIN_Q = models.Q(role="admin", is_active=True)
+CANT_RUN_Q = SERVICE_ACCOUNT_Q & models.Q(is_active=True, default_model_failing_since__isnull=False)
 EXPIRES_SOON_DAYS = 14
 
 
@@ -43,9 +44,39 @@ class UserQuerySet(models.QuerySet["User"]):
         holds = models.Q(username__icontains=query) | models.Q(email__icontains=query) | models.Q(name__icontains=query)
         return self.filter(holds, is_active=True).order_by("username")
 
+    def by_email(self, email: str) -> User | None:
+        """The user whose account address is ``email``, ignoring case: the only address that signs anyone in."""
+        email = email.lower()
+        # Compared again here: the database also equates look-alike letters, such as "ı" and "i".
+        matches = [user for user in self.filter(email__iexact=email) if user.email.lower() == email]
+        return min(matches, key=lambda user: user.email != email, default=None)
+
+    def role_counts(self) -> dict[str, int]:
+        """How many users each choice of the Users page's role filter lists, ``all`` included."""
+        return self.aggregate(
+            all=models.Count("pk"),
+            admin=models.Count("pk", filter=PERSON_Q & models.Q(role="admin")),
+            member=models.Count("pk", filter=PERSON_Q & models.Q(role="member")),
+            service=models.Count("pk", filter=SERVICE_ACCOUNT_Q),
+        )
+
+    def status_counts(self) -> dict[str, int]:
+        """How many users are in each state a row shows, as ``User.is_active`` and ``User.cant_run`` tell them."""
+        counts = self.aggregate(
+            total=models.Count("pk"),
+            inactive=models.Count("pk", filter=models.Q(is_active=False)),
+            cant_run=models.Count("pk", filter=CANT_RUN_Q),
+        )
+        return {**counts, "active": counts["total"] - counts["inactive"] - counts["cant_run"]}
+
 
 class UserManager(DjangoUserManager["User"]):
     use_in_migrations = True
+
+    @classmethod
+    def normalize_email(cls, email: str | None) -> str:
+        """Lowercased: the unique constraint tells ``New@`` and ``new@`` apart, though either signs the user in."""
+        return super().normalize_email(email).lower()
 
     def get_queryset(self) -> UserQuerySet:
         return UserQuerySet(self.model, using=self._db)
@@ -58,6 +89,9 @@ class UserManager(DjangoUserManager["User"]):
 
     def active_admins(self) -> UserQuerySet:
         return self.get_queryset().active_admins()
+
+    def by_email(self, email: str) -> User | None:
+        return self.get_queryset().by_email(email)
 
     def create_service_account(self, name: str) -> User:
         """A service account named ``name``, which no password signs in. Raises ``IntegrityError`` when another one

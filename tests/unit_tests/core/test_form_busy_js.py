@@ -35,7 +35,7 @@ const form = Object.assign(node("form", spec.attrs ?? {}), {
   method: spec.method ?? "post",
   target: spec.target ?? "",
 });
-const button = node("button");
+const button = Object.assign(node("button"), { formMethod: spec.formMethod ?? "" });
 
 let now = 0;
 let nextId = 1;
@@ -129,8 +129,9 @@ def test_a_repeat_submit_is_dropped_while_the_server_answers():
         ("submit", {"method": "get"}),
         ("submit", {"target": "_blank"}),
         ("submit", {"attrs": {"data-no-busy": ""}}),
+        ("submit", {"formMethod": "dialog"}),
     ],
-    ids=["handles-its-own-submit", "get", "opens-elsewhere", "opted-out"],
+    ids=["handles-its-own-submit", "get", "opens-elsewhere", "opted-out", "cancels-its-dialog"],
 )
 def test_forms_it_must_not_hold_are_left_alone(submit, form):
     state = drive([submit, {"advance": 300}, submit], **form)

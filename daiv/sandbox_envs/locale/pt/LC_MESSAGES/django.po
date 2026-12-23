@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 11:59+0000\n"
+"POT-Creation-Date: 2026-12-22 23:46+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -216,17 +216,24 @@ msgid "Only GLOBAL environments can be marked as default."
 msgstr "Apenas os ambientes GLOBAL podem ser marcados como predefinição."
 
 #, python-format
-msgid "Delete environment \"%(name)s\"?"
-msgstr "Eliminar o ambiente \"%(name)s\"?"
+msgid "%(name)s can't be deleted"
+msgstr "Não é possível eliminar %(name)s"
 
-msgid "This is the current global default. Promote another global environment as default before deleting."
-msgstr "Esta é a predefinição global atual. Promova outro ambiente global a predefinição antes de eliminar."
+#, python-format
+msgid "Delete %(name)s?"
+msgstr "Eliminar %(name)s?"
 
-msgid "Delete"
-msgstr "Eliminar"
+msgid "Its variables and credentials are deleted for good. Sessions that use it move to the global default, which replaces their sandboxes, and schedules that use it go back to Auto."
+msgstr "As variáveis e credenciais são eliminadas definitivamente. As sessões que o usam passam para a predefinição global, o que substitui as suas sandboxes, e os agendamentos que o usam voltam a Automático."
+
+msgid "Close"
+msgstr "Fechar"
 
 msgid "Cancel"
 msgstr "Cancelar"
+
+msgid "Delete"
+msgstr "Eliminar"
 
 msgid "New sandbox environment"
 msgstr "Novo ambiente sandbox"
@@ -234,14 +241,23 @@ msgstr "Novo ambiente sandbox"
 msgid "Create an environment without leaving this page."
 msgstr "Crie um ambiente sem sair desta página."
 
-msgid "Close"
-msgstr "Fechar"
-
 msgid "Something went wrong. Check the connection and try again."
 msgstr "Algo correu mal. Verifique a ligação e tente novamente."
 
 msgid "Retry"
 msgstr "Tentar novamente"
+
+msgid "Discard your changes?"
+msgstr "Descartar as suas alterações?"
+
+msgid "What you changed in this environment hasn't been saved."
+msgstr "O que alterou neste ambiente não foi guardado."
+
+msgid "Keep editing"
+msgstr "Continuar a editar"
+
+msgid "Discard"
+msgstr "Descartar"
 
 msgid "Paste .env contents"
 msgstr "Cole o conteúdo do .env"
@@ -291,6 +307,40 @@ msgstr "Nenhum ambiente corresponde"
 msgid "New environment"
 msgstr "Novo ambiente"
 
+#, python-format
+msgid "Edit %(name)s"
+msgstr "Editar %(name)s"
+
+msgid "Owner"
+msgstr "Proprietário"
+
+msgid "You"
+msgstr "Eu"
+
+msgctxt "environment"
+msgid "Default"
+msgstr "Predefinição"
+
+#, python-format
+msgid "%(counter)s repository"
+msgid_plural "%(counter)s repositories"
+msgstr[0] "%(counter)s repositório"
+msgstr[1] "%(counter)s repositórios"
+
+msgctxt "environment"
+msgid "When selected"
+msgstr "Quando selecionado"
+
+#, python-format
+msgid "More actions for %(name)s"
+msgstr "Mais ações para %(name)s"
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "Make default"
+msgstr "Definir como predefinição"
+
 msgid "Name"
 msgstr "Nome"
 
@@ -318,8 +368,8 @@ msgstr "Variáveis de ambiente"
 msgid "Paste .env"
 msgstr "Colar .env"
 
-msgid "🔒 keep existing"
-msgstr "🔒 manter existente"
+msgid "keep existing"
+msgstr "manter existente"
 
 msgid "value"
 msgstr "valor"
@@ -420,14 +470,11 @@ msgstr "Aplica-se o limite de CPUs do próprio serviço de sandbox (DAIV_SANDBOX
 msgid "Save"
 msgstr "Guardar"
 
-msgid "default"
-msgstr "predefinição"
-
-msgid "Edit"
-msgstr "Editar"
-
-msgid "Make default"
-msgstr "Definir como predefinição"
+#, python-format
+msgid "%(counter)s environment"
+msgid_plural "%(counter)s environments"
+msgstr[0] "%(counter)s ambiente"
+msgstr[1] "%(counter)s ambientes"
 
 msgid "No global environments yet."
 msgstr "Ainda não há ambientes globais."
@@ -435,8 +482,8 @@ msgstr "Ainda não há ambientes globais."
 msgid "No personal environments yet."
 msgstr "Ainda não há ambientes pessoais."
 
-msgid "Sandbox Environments"
-msgstr "Ambientes Sandbox"
+msgid "Sandbox environments"
+msgstr "Ambientes sandbox"
 
 msgid "Reusable sandbox configurations for agent runs."
 msgstr "Configurações de sandbox reutilizáveis para execuções do agente."
@@ -450,14 +497,8 @@ msgstr "Os meus ambientes"
 #~ msgid "Edit sandbox environment"
 #~ msgstr "Editar ambiente sandbox"
 
-#~ msgid "Delete sandbox environment"
-#~ msgstr "Eliminar ambiente sandbox"
-
 #~ msgid "Edit without leaving this page."
 #~ msgstr "Edite sem sair desta página."
-
-#~ msgid "Confirm deletion of this environment."
-#~ msgstr "Confirme a eliminação deste ambiente."
 
 #~ msgid "Import"
 #~ msgstr "Importar"

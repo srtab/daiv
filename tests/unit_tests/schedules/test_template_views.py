@@ -4,9 +4,14 @@ from datetime import time
 from django.urls import reverse
 
 import pytest
+from bs4 import BeautifulSoup
 
 from schedules.models import Frequency, ScheduledJob, ScheduleTemplate
 from tests.unit_tests.chat.chat_pages import create_session
+
+
+def _soup(response) -> BeautifulSoup:
+    return BeautifulSoup(response.content, "html.parser")
 
 
 @pytest.fixture
@@ -217,8 +222,6 @@ class TestScheduleTemplateFormConditionalClean:
 @pytest.mark.django_db
 class TestTemplateFormDayChips:
     def test_template_form_has_day_chips(self, admin_client, admin_user):
-        from bs4 import BeautifulSoup
-
         tpl = ScheduleTemplate.objects.create(
             name="Twice a week",
             prompt="p",
@@ -269,7 +272,75 @@ def test_the_template_picker_names_and_caps_at_the_hand_off_limit(admin_client, 
     page = " ".join(admin_client.get(reverse("schedule_template_create")).content.decode().split())
 
     assert "maxRepos: 3," in page and 'x-text="maxRepos">3<' in page
-    assert "Up to 3 repositories. Repositories selected here pre-fill the schedule picker." in page
+    assert "one run per repository · up to 3" in page
+
+
+def _fields(page) -> list[str]:
+    """The named fields of the page's main form, in document order, each once."""
+    form = page.select_one("form[x-ref=form]")
+    controls = page.select(f"[form={form['id']}][name], form[x-ref=form] [name]")
+    return list(dict.fromkeys(control["name"] for control in controls))
+
+
+@pytest.mark.django_db
+class TestTemplateForm:
+    def test_it_shows_the_schedule_pages_fields_in_the_same_order(self, admin_client, template):
+        edit = _soup(admin_client.get(reverse("schedule_template_update", args=[template.pk])))
+        schedule = _soup(admin_client.get(reverse("schedule_create")))
+
+        saved = [name for name in _fields(edit) if name in ScheduleTemplate.SCHEDULE_FIELDS]
+        assert saved == [name for name in _fields(schedule) if name in ScheduleTemplate.SCHEDULE_FIELDS]
+        assert set(saved) == set(ScheduleTemplate.SCHEDULE_FIELDS)
+        assert {"sandbox_environment", "mcp_servers", "subscribers", "run_at", "__repo_required_guard"}.isdisjoint(
+            _fields(edit)
+        )
+
+    def test_a_rejected_save_keeps_the_stored_name_around_the_form(self, admin_client, template):
+        response = admin_client.post(
+            reverse("schedule_template_update", args=[template.pk]), data={"name": "Renamed", "frequency": "daily"}
+        )
+        page = _soup(response)
+
+        assert page.select_one("#id_name")["value"] == "Renamed"
+        assert page.select_one(f"#delete-template-{template.pk} h2").get_text() == "Delete Nightly scan?"
+
+
+@pytest.mark.django_db
+class TestTemplateList:
+    def test_a_row_names_its_details_and_owner(self, admin_client, admin_user, template):
+        ScheduleTemplate.objects.filter(pk=template.pk).update(agent_model="openrouter:anthropic/claude-opus-4.6")
+
+        row = _soup(admin_client.get(reverse("schedule_template_list"))).select_one(".mcp-row")
+
+        assert row.select_one(".schedule-row__meta").get_text() == "Daily at 02:00 · owner/repo · claude-opus-4.6"
+        assert "You" in row.select_one(".mcp-row__owner").get_text()
+
+    def test_a_row_without_an_owner_leaves_the_slot_empty(self, admin_client, template):
+        ScheduleTemplate.objects.filter(pk=template.pk).update(created_by=None)
+
+        row = _soup(admin_client.get(reverse("schedule_template_list"))).select_one(".mcp-row")
+
+        assert row.select_one(".mcp-row__owner").get_text(strip=True) == ""
+
+    def test_a_row_uses_edits_and_deletes_the_template(self, admin_client, template):
+        row = _soup(admin_client.get(reverse("schedule_template_list"))).select_one(".mcp-row")
+        delete_url = reverse("schedule_template_delete", args=[template.pk])
+
+        assert row.select_one(".schedule-row__run")["href"] == f"{reverse('schedule_create')}?template={template.pk}"
+        edit, delete = row.select(".card__menu-item")
+        assert edit["href"] == reverse("schedule_template_update", args=[template.pk])
+        assert delete["href"] == f"{delete_url}?next={reverse('schedule_template_list')}"
+        assert row.select_one("dialog form[method=post]")["action"] == delete_url
+
+    def test_the_summary_counts_every_page(self, admin_client, admin_user):
+        ScheduleTemplate.objects.bulk_create(
+            ScheduleTemplate(name=f"T{i}", prompt="p", time=time(9, 0), created_by=admin_user) for i in range(26)
+        )
+
+        page = _soup(admin_client.get(reverse("schedule_template_list")))
+
+        assert page.select_one(".list-summary").get_text(strip=True) == "26 templates"
+        assert len(page.select(".mcp-row")) == 25
 
 
 @pytest.mark.django_db

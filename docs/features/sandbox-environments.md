@@ -8,7 +8,15 @@ A sandbox environment is a named, reusable [sandbox](sandbox.md) runtime: a base
 
 An environment is how you give the agent a toolchain image, outbound network access to install dependencies, or a secret such as an API token or a private registry credential. When no environment matches a run (none selected, none bound to the repository, and no global default), the run has no sandbox and the agent gets no `bash` tool.
 
-To manage environments, select **Settings** → **Sandbox environments** in the sidebar (`/dashboard/sandbox-envs/`). **Settings** is the cog beside your account at the bottom of the sidebar. **Global environments** lists the shared environments, and **My environments** lists yours.
+To manage environments, select **Settings** → **Sandbox environments** in the sidebar (`/dashboard/sandbox-envs/`). **Settings** is the cog beside your account at the bottom of the sidebar. **Global environments** lists the shared environments, and **My environments** lists yours. Each row shows the environment's name and base image, the repositories it claims, its owner, and when DAIV uses it:
+
+| State | When DAIV uses the environment |
+|-------|--------------------------------|
+| **Default** | It is the [global default](#global-default). |
+| A number of repositories | A run targets one of the repositories it claims. |
+| **When selected** | Someone selects it for a run. |
+
+You can act only on the environments you manage: select a row to change its environment, or open its **⋯** menu for every action.
 
 ## Scopes
 
@@ -33,7 +41,7 @@ To make an environment the global default, as an administrator:
     The default's settings flow into the effective runtime of every session that inherits from it, so making another environment the default replaces those sessions' sandboxes on their next turn, and anything installed in them or left uncommitted is lost.
 
 1. In **Global environments**, find the environment.
-2. Select **Make default**. The environment gets a **default** tag, and the previous default loses it.
+2. Open its **⋯** menu and select **Make default**. The environment's state becomes **Default**.
 
 You cannot delete the global default: DAIV shows `Set another global environment as default before deleting this one.` Make another environment the default first.
 
@@ -45,6 +53,8 @@ You need a base image for the environment, such as `python:3.14`. To let the age
 2. Select **New environment**. The **New sandbox environment** drawer opens.
 3. Fill in the fields in the table below, starting with **Name** and **Base image**.
 4. Select **Save**. The drawer closes, and the environment appears in its list.
+
+If a value isn't valid, the drawer stays open and moves to the first error. If you close the drawer with unsaved changes, DAIV asks before it discards them. The drawer can't be closed or edited while it saves.
 
 | Field | What to enter |
 |-------|---------------|
@@ -70,7 +80,7 @@ You need a base image for the environment, such as `python:3.14`. To let the age
 
 To change an environment:
 
-1. In **Sandbox environments**, select **Edit** next to the environment.
+1. In **Sandbox environments**, select the environment, or open its **⋯** menu and select **Edit**.
 2. Change the fields, as in [Create an environment](#create-an-environment).
 3. Select **Save**.
 
@@ -79,17 +89,17 @@ DAIV replaces a session's sandbox when the environment the turn resolves to diff
 ## Delete an environment
 
 !!! warning "Deleting cannot be undone"
-    Deleting an environment destroys its stored environment variables and credentials. Sessions that recorded it fall back to the global default, which replaces their sandboxes on their next turn.
+    Deleting an environment destroys its stored environment variables and credentials. Sessions that recorded it fall back to the global default, which replaces their sandboxes on their next turn, and schedules pinned to it go back to **Auto**.
 
-1. In **Sandbox environments**, select **Delete** next to the environment.
-2. Select **Delete** to confirm `Delete environment "<name>"?`.
+1. In **Sandbox environments**, open the environment's **⋯** menu and select **Delete**.
+2. Select **Delete** to confirm.
 
 ## Environment variables
 
 Each variable has a name and a value. A name is a shell identifier: letters, digits and underscores, not starting with a digit. An environment has at most 100 variables, and the encrypted values together may not exceed 32 KiB.
 
 - Select **+ Add variable** to add a row, or **Paste .env** to import lines such as `KEY=value`. DAIV skips comments and blank lines, and you choose whether to merge (names that already exist are kept) or to replace all current variables.
-- Set a row's toggle to **Secret** to hide its value. DAIV never shows a stored secret again: the dashboard shows the placeholder `🔒 keep existing`, and API and MCP responses show `******`. When you save, a secret keeps its stored value unless you type a new one.
+- Set a row's toggle to **Secret** to hide its value. DAIV never shows a stored secret again: the dashboard shows the placeholder `keep existing`, and API and MCP responses show `******`. When you save, a secret keeps its stored value unless you type a new one.
 
 !!! warning "The agent can read secret variables"
     **Secret** hides a value only in the dashboard and in API and MCP responses. In the sandbox it is an ordinary environment variable, which the agent and its commands can read (`printenv`) and leak into a file, a commit or a reply. To use a token for HTTP requests without exposing it, add it as a credential on an [allowed host](#allowed-hosts): the egress proxy adds it, and it never enters the sandbox.
@@ -123,7 +133,7 @@ With **Network** **On**, the policy must permit something. DAIV rejects a policy
 
 The proxy always inspects the TLS traffic of every reachable host, which is what lets it add credentials and enforce the method rules. You cannot turn that off.
 
-DAIV encrypts credential values with AES-256-GCM before it stores them, and never sends them back to the browser or in an API or MCP response. A saved credential shows the placeholder `🔒 keep existing`, and saving keeps it unless you type a new value. An environment has at most 100 allowed-host rules and 100 credentials, and the encrypted credentials together may not exceed 32 KiB. A credential header name must be a valid HTTP header name, and its value cannot contain a line break.
+DAIV encrypts credential values with AES-256-GCM before it stores them, and never sends them back to the browser or in an API or MCP response. A saved credential shows the placeholder `keep existing`, and saving keeps it unless you type a new value. An environment has at most 100 allowed-host rules and 100 credentials, and the encrypted credentials together may not exceed 32 KiB. A credential header name must be a valid HTTP header name, and its value cannot contain a line break.
 
 If DAIV cannot decrypt an environment's egress credentials at run time, or its egress configuration is invalid, the run starts with no network access.
 

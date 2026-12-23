@@ -1,7 +1,7 @@
 {% extends "base_app.html" %}
 {% load i18n icon_tags session_tags static %}
 
-{% block title %}{% translate "Agent Sessions" %} — DAIV{% endblock %}
+{% block title %}{% translate "Agent sessions" %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-6xl{% endblock %}
 
@@ -19,7 +19,7 @@
         <div class="page-header__title">
             <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Agent sessions" %}</h1>
             <p class="page-lede">
-                {% translate "Every agent thread across jobs, schedules, webhooks, and chat." %}
+                {% translate "Every session across jobs, schedules, webhooks, and chat." %}
             </p>
         </div>
         <a href="{% url 'session_new_chat' %}" class="btn-accent gap-2">

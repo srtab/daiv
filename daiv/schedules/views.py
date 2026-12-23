@@ -13,7 +13,7 @@ from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views import View
-from django.views.generic import CreateView, DeleteView, ListView, UpdateView
+from django.views.generic import CreateView, DeleteView, ListView
 from django.views.generic.base import ContextMixin
 
 from mcp_connectors.composer import ComposerServers
@@ -29,7 +29,7 @@ from sessions.validators import max_handoff_repositories
 from accounts.templatetags.avatar_tags import user_color_index, user_initials
 from automation.picker.context import AgentPicker
 from automation.picker.defaults import AgentDefault
-from core.mixins import AdminRequiredMixin, BreadcrumbMixin
+from core.mixins import AdminRequiredMixin, BreadcrumbMixin, StoredObjectUpdateView
 from core.utils import safe_next
 from schedules.cadence import cadence_preview, countdown_formats
 from schedules.forms import CadenceForm, ScheduledJobCreateForm, ScheduledJobUpdateForm, ScheduleTemplateForm
@@ -176,7 +176,12 @@ class ScheduleCreateView(
 
 
 class ScheduleUpdateView(
-    BreadcrumbMixin, _SchedulePageMixin, _ScheduleOwnerMixin, SuccessMessageMixin, LoginRequiredMixin, UpdateView
+    BreadcrumbMixin,
+    _SchedulePageMixin,
+    _ScheduleOwnerMixin,
+    SuccessMessageMixin,
+    LoginRequiredMixin,
+    StoredObjectUpdateView,
 ):
     model = ScheduledJob
     form_class = ScheduledJobUpdateForm
@@ -198,11 +203,6 @@ class ScheduleUpdateView(
         context = super().get_context_data(**kwargs)
         context["subscriber_initial_json"] = _subscriber_initial_json(self.object)
         return context
-
-    def form_invalid(self, form):
-        """The form wrote the rejected values onto ``self.object``: the page around it shows the stored ones."""
-        self.object = self.get_object()
-        return super().form_invalid(form)
 
     def get_success_url(self):
         return reverse("schedule_detail", args=[self.object.pk])
@@ -403,7 +403,7 @@ class ScheduleTemplateListView(BreadcrumbMixin, AdminRequiredMixin, ListView):
     ]
 
     def get_queryset(self):
-        return ScheduleTemplate.objects.only(*ScheduleTemplate.PICKER_FIELDS)
+        return ScheduleTemplate.objects.defer("prompt").select_related("created_by")
 
 
 class _TemplateFormMixin(ContextMixin):
@@ -442,7 +442,7 @@ class ScheduleTemplateCreateView(
 
 
 class ScheduleTemplateUpdateView(
-    BreadcrumbMixin, AdminRequiredMixin, _TemplateFormMixin, SuccessMessageMixin, UpdateView
+    BreadcrumbMixin, AdminRequiredMixin, _TemplateFormMixin, SuccessMessageMixin, StoredObjectUpdateView
 ):
     model = ScheduleTemplate
     form_class = ScheduleTemplateForm

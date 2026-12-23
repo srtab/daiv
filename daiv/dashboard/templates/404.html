@@ -6,21 +6,7 @@
 {% block meta_robots %}<meta name="robots" content="noindex">{% endblock %}
 
 {% block main %}
-<section class="landing-page">
-    <div class="landing-container">
-        <p class="landing-eyebrow">404</p>
-        <h1 class="landing-heading">{% translate "Page not found" %}</h1>
-        <p class="landing-lede">{% translate "Nothing lives at this address. The link that brought you here may be out of date, or the page may have moved." %}</p>
-
-        <div class="mt-12 flex flex-col gap-3 sm:flex-row sm:gap-4">
-            {% if user.is_authenticated %}
-            <a href="{% url 'dashboard' %}" class="landing-button landing-button--primary">{% translate "Back to the dashboard" %}</a>
-            {% else %}
-            <a href="{% url 'homepage' %}" class="landing-button landing-button--primary">{% translate "Back to the homepage" %}</a>
-            {% endif %}
-            <a href="{{ build_info.docs_url }}" rel="noopener noreferrer" class="landing-button landing-button--secondary">{% translate "Read the documentation" %}</a>
-            {% if blog_has_posts %}<a href="{% url 'blog:index' %}" class="landing-button landing-button--secondary">{% translate "Read the blog" %}</a>{% endif %}
-        </div>
-    </div>
-</section>
+{% translate "Page not found" as heading %}
+{% translate "Nothing lives at this address. The link that brought you here may be out of date, or the page may have moved." as lede %}
+{% include "dashboard/_error_page.html" with code="404" show_blog=blog_has_posts %}
 {% endblock main %}

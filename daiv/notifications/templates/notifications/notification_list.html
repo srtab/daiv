@@ -7,17 +7,18 @@
 
 {% block app_content %}
 <div class="page-header">
-  <h1 class="page-header__title text-2xl font-bold tracking-tight">{% translate "Notifications" %}</h1>
+  <h1 class="page-header__title text-2xl font-bold tracking-tight text-text-strong">{% translate "Notifications" %}</h1>
   <div class="page-header__actions">
     <form method="post" action="{% url 'notifications:mark_all_read' %}" x-show="$store.nav.unread > 0" x-cloak>
       {% csrf_token %}
-      <button class="text-xs text-text-muted hover:text-text-strong">{% translate "Mark all as read" %}</button>
+      <button class="btn-secondary btn-sm">{% translate "Mark all as read" %}</button>
     </form>
-    <a href="{% url 'user_channels' %}" class="text-xs text-text-muted hover:text-text-strong">{% translate "Settings" %}</a>
+    <a href="{% url 'user_channels' %}" class="btn-secondary btn-sm">{% translate "Notification channels" %}</a>
   </div>
 </div>
 
-<nav aria-label="{% translate 'Notifications' %}" data-testid="notification-tabs" class="segmented-nav mt-6">
+<div class="mt-6 flex flex-wrap items-center justify-between gap-3">
+<nav aria-label="{% translate 'Notifications' %}" data-testid="notification-tabs" class="segmented-nav">
   <a href="?tab=needs-you" class="segmented-nav__item" {% if tab == "needs-you" %}aria-current="page"{% endif %}>
     {% translate "Needs you" %}{% if needs_you_count %}<span class="segmented-nav__count">{{ needs_you_count }}</span>{% endif %}
   </a>
@@ -25,6 +26,14 @@
     {% translate "Updates" %}<span x-show="$store.nav.unread > 0" x-cloak class="status-dot ml-2 bg-text-muted" role="img" aria-label="{% translate 'Unread updates' %}"></span>
   </a>
 </nav>
+
+{% if tab == "updates" %}
+  <nav aria-label="{% translate 'Updates' %}" data-testid="updates-filter" class="segmented-nav segmented-nav--sm">
+    <a href="?tab=updates" class="segmented-nav__item" {% if not unread_only %}aria-current="page"{% endif %}>{% translate "All" context "notifications" %}</a>
+    <a href="?tab=updates&unread=1" class="segmented-nav__item" {% if unread_only %}aria-current="page"{% endif %}>{% translate "Unread" %}</a>
+  </nav>
+{% endif %}
+</div>
 
 {% if tab == "needs-you" %}
   <div class="mt-6">
@@ -39,12 +48,7 @@
     {% endif %}
   </div>
 {% else %}
-  <nav aria-label="{% translate 'Updates' %}" class="segmented-nav mt-4">
-    <a href="?tab=updates" class="segmented-nav__item" {% if not unread_only %}aria-current="page"{% endif %}>{% translate "All" context "notifications" %}</a>
-    <a href="?tab=updates&unread=1" class="segmented-nav__item" {% if unread_only %}aria-current="page"{% endif %}>{% translate "Unread" %}</a>
-  </nav>
-
-  <div class="mt-4 rounded-2xl border border-border bg-surface-2">
+  <div class="panel-list mt-6 overflow-hidden">
     {% for notification in notifications %}
       {% include "notifications/_notification_row.html" %}
     {% empty %}

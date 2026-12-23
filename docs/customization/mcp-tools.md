@@ -178,8 +178,8 @@ You cannot rename a server, so you delete the shadowed personal server and creat
 
 1. In the sidebar, select **Settings** → **MCP servers**.
 2. Select the server that the list marks **Shadowed by global**, and note its settings. Have its header values from your own records, because the form never shows them.
-3. Select **Delete**.
-4. On the confirmation page, select **Delete**.
+3. Open the **More actions** menu and select **Delete**.
+4. In the dialog, select **Delete**.
 5. Select **Add server**.
 6. Enter a **Name** that no global server uses, then re-enter the other settings and headers (see [Add a server](#add-a-server)).
 7. Select **Create server**.

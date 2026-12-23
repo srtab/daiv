@@ -44,20 +44,30 @@ A marker counts only when:
 
 Ignore every other marker. The next run number is the highest valid run plus one. The previous review is the newest valid comment among those with the highest run number. Its marker supplies the previous reviewed head.
 
+Now set the **start commit**, where this review's diff begins, and the subagents to run. Look for a `_Review unavailable for: <dimensions> (since <sha>)._` line under the previous review's heading.
+
+**The line is there: the previous review left a gap, and this review closes it.** Those dimensions were not reviewed for any commit after `<sha>`, including the commits up to the previous reviewed head.
+
+- Start commit: `<sha>` from that line, not the previous reviewed head. When the line gives no SHA, or it is not an ancestor of the current head, use the PR or MR base.
+- Current head equals the previous reviewed head: run only the subagents of the dimensions the line names.
+- There are new commits: run every applicable subagent, and those of the dimensions the line names.
+
+For example, the previous report says `_Review unavailable for: security (since 1a2b3c4)._` and its marker's head is `5d6e7f8`. If the current head is still `5d6e7f8`, the review is one `cr-security` task on the diff from `1a2b3c4` to `5d6e7f8`, and no other task. If the current head is `9a8b7c6`, every applicable subagent gets the diff from `1a2b3c4` to `9a8b7c6`, not from `5d6e7f8`.
+
+**The line is not there, or names `none`:**
+
 - With no valid previous review, review the full current change as run 1.
 - If comments cannot be read, review the full current change as run 1 and mention that previous reviews could not be checked.
 - If the current head equals the previous reviewed head, return `Already reviewed at <short-sha> — no new commits since review run N.` and stop without a marker.
-- Otherwise review only the changes since the previous reviewed head, restricted to paths in the current PR or MR.
-- If the previous head is missing, is not an ancestor of the current head, or cannot produce a trustworthy incremental diff, review the full current change and mention the fallback.
+- Otherwise the start commit is the previous reviewed head: review only the changes since it.
+
+In both cases, if the previous head is missing, is not an ancestor of the current head, or cannot produce a trustworthy incremental diff, review the full current change with every applicable subagent and mention the fallback. The start commit of a full review is the PR or MR base.
 
 ## 3. Prepare one canonical diff
 
 Create one canonical diff for the resolved scope before dispatching subagents. Write it to a unique file in the current run scratchpad and retain its line count. Pass the same immutable file to every subagent, apart from the slices described below. All subagents must review that same change.
 
-For platform reviews:
-
-- First review: use the full base-to-head PR or MR diff.
-- Re-review: use the previous reviewed head to current head range, restricted to paths in the current PR or MR.
+For platform reviews, the canonical diff runs from step 2's start commit to the current head, restricted to paths in the current PR or MR.
 
 For working-tree reviews, ensure the canonical diff contains staged changes, unstaged changes, and complete unified patches for untracked files.
 
@@ -78,7 +88,7 @@ Do not load a large full diff into the parent context. Build a concise applicabi
 
 ## 4. Select and dispatch subagents
 
-Select applicable subagents from the concise summary. Identify the kinds of files and changes involved, then run every plausibly relevant reviewer.
+Select applicable subagents from the concise summary, unless step 2 limited this review to the dimensions of a gap: then those are the only ones, whatever else the table matches. Identify the kinds of files and changes involved, then run every plausibly relevant reviewer.
 
 | Subagent | Dispatch when |
 |---|---|
@@ -89,9 +99,11 @@ Select applicable subagents from the concise summary. Identify the kinds of file
 | `cr-performance` | database access, collections, loops, network or file I/O, caching, serialization, async work, concurrency, or resource use may be affected |
 | `cr-custom-rules` | `.agents/review-rules.md`, `AGENTS.md`, or `.agents/AGENTS.md` exists locally or in the reviewed repository; provide each source as an accessible absolute path or inline content |
 
-Bias toward inclusion when applicability is uncertain. For documentation or asset-only changes, run only `cr-custom-rules` when rules exist; otherwise report that nothing applicable changed.
+Dispatch the subagent of a dimension with a gap whatever its condition says, unless it has nothing to read: no changed test file for `cr-tests`, or no rule source for `cr-custom-rules`.
 
-Dispatch applicable subagents in parallel when supported, with one task per `cr-*` subagent, except that a sliced diff gets one `cr-correctness` task and one `cr-structure` task per slice. Fall back to sequential dispatch if necessary.
+Bias toward inclusion when applicability is uncertain. For documentation or asset-only changes, run only `cr-custom-rules`, when rules exist, and the dimensions with a gap; when that leaves nothing to run, report that nothing applicable changed.
+
+Dispatch the selected subagents in parallel when supported, with one task per `cr-*` subagent, except that a sliced diff gets one `cr-correctness` task and one `cr-structure` task per slice. Fall back to sequential dispatch if necessary.
 
 Derive a concise statement of the change's intent from the user's explicit request or, when unavailable, the PR or MR title and description. Do not invent intent.
 
@@ -108,9 +120,15 @@ The line count is a completeness aid. Subagents may inspect a large diff in boun
 
 IMPORTANT: Do not restate the subagent output format. Never substitute a missing `cr-*` subagent with `general-purpose` or another agent type.
 
+A task failed when its result starts with `ERROR:` or is empty. Wait for every task of this first round to return, then dispatch each failed task once more, with the same prompt, in one second round. A slice's task is retried on its own. There is no third round: whatever the second returns, dispatch no more subagents and go to step 5.
+
+A result that starts with `INCOMPLETE:` is a usable report from a subagent that ran out of steps before it had read everything. It did not fail: keep its findings and do not dispatch its task again.
+
+A dimension is **unavailable** when it was dispatched and any of its tasks, slices included, still has no usable report after the second round, or has an `INCOMPLETE:` one. A subagent that was not dispatched because its condition did not hold, such as `cr-custom-rules` without a rule source, is not unavailable.
+
 ## 5. Aggregate the reports
 
-After agents complete, sumarize: `### Critical:` (must fix before merge), `### Important:` (should fix), `### Suggestion:` (nice to have), or `### Question:`.
+After the last round, summarize the usable reports, including the `INCOMPLETE:` ones and those of a sliced dimension's other tasks: `### Critical:` (must fix before merge), `### Important:` (should fix), `### Suggestion:` (nice to have), or `### Question:`.
 
 Aggregate by:
 
@@ -120,12 +138,13 @@ Aggregate by:
 - preserving a style-related finding when `cr-custom-rules` cites an explicit repository rule requiring it;
 - deduplicating the surviving findings with the same underlying issue, keeping every affected site the detectors named;
 - keeping the higher subagent-provided severity when duplicates disagree;
+- when this review closes a gap, dropping every finding a valid previous review already lists, even if it is still open: its diff overlaps theirs, and a repeat reads as a new finding;
 - keeping relevant questions separate from findings; questions do not require a confidence score or location, although they should include a location when one is applicable;
 - removing the internal `Confidence` field.
 
-Aggregate silently. Which subagents ran, which succeeded, what each returned, and how many findings survived are working notes, not report content: they appear in the message only as the `_Review unavailable for: <dimensions>._` line.
+Aggregate silently. Which subagents ran, which succeeded, what each returned, and how many findings survived are working notes, not report content: they appear in the message only as the `_Completes run <P> for: …_` and `_Review unavailable for: …_` lines.
 
-Keep a `cr-custom-rules` finding's `Rule:` citation. If one or more applicable subagents were unavailable, briefly name those dimensions in the final report. Unavailable means dispatched without a usable report; a subagent whose dispatch condition did not hold, such as `cr-custom-rules` without a rule source, is not applicable and is not named. If every applicable subagent was unavailable, explain that the review could not be completed and return no marker.
+Keep a `cr-custom-rules` finding's `Rule:` citation. Name every unavailable dimension in the final report, by its subagent's name without `cr-`, with this review's start commit after `since`: the next review reads that line to know what to cover again, so a dimension left out of it counts as covered. If no task returned a usable report, explain that the review could not be completed and return no marker, so the next review starts from the same previous review.
 
 ## 6. Return the report
 
@@ -135,7 +154,9 @@ For a platform review, the message begins with the marker — its first characte
 <!-- daiv:code-review run=N head=<full-sha> -->
 ## Code Review · run N
 
-_Review unavailable for: <dimensions>._ <!-- omit when all applicable subagents returned usable reports -->
+_Completes run <P> for: <dimensions>._ <!-- only when this review closes a gap: P is the previous review's run, and the dimensions are those of its gap that returned usable reports on the whole diff, none of them `INCOMPLETE:` -->
+
+_Review unavailable for: <dimensions> (since <short-sha of the start commit>)._ <!-- omit when no dimension is unavailable -->
 
 ### Critical Issues
 **1. <one-line title>** — [`path/to/file.py:42`](<blob-link>)
@@ -173,16 +194,16 @@ Report rules:
 - After the last section, add only what the template shows: the platform footer. Put any concern worth raising in a section entry; do not add closing prose, side notes, or a summary of checks that came back clean.
 - Include Recommended Actions only when Critical or Important findings exist.
 - When usable reports completed but no findings or questions survive aggregation, use `No findings — no reported issues met the review threshold.`
-- When no findings survive and some subagents were unavailable, use `No findings — none confirmed by the detectors that completed.` Keep the `No findings` prefix: Step 2 treats a comment without it as an invalid marker and re-reviews the whole change.
+- When no findings survive and some dimensions are unavailable, use `No findings — none confirmed by the detectors that completed.` Keep the `No findings` prefix: Step 2 treats a comment without it as an invalid marker and re-reviews the whole change.
 - Link new-side locations to the head blob when possible.
 - Link deleted-side locations to the platform diff when possible and label them `(deleted)`.
 - Otherwise use plain `path:line` references.
 - Use DAIV's actual account username from the runtime context.
-- In interactive mode, use `## Code Review`; omit the marker, run number, and footer.
+- In interactive mode, use `## Code Review`; omit the marker, run number, `Completes run` line, and footer.
 
 ## Non-negotiables
 
 - Return the report only as the final message.
 - Never create or post a discussion, review, comment, or note through a GitHub or GitLab tool.
-- Never restart the skill after a tool or detector failure; continue with the usable results.
+- Never restart the skill after a tool or detector failure, and never dispatch a detector outside step 4's two rounds; continue with the usable results.
 - In platform reviews, re-read your first line before returning. If it is not the marker, delete everything above it.

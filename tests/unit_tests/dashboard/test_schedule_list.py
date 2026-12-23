@@ -351,8 +351,21 @@ class TestOrderAndCounts:
 
     def test_counts(self, member_user, six_schedules):
         assert ScheduleBoard(member_user, now=NOW).counts() == ScheduleCounts(
-            total=6, running=1, active=3, failing=1, paused=1
+            total=6, running=1, active=3, failing=1, paused=1, finished=1
         )
+
+    def test_every_schedule_is_counted_in_one_state(self, member_user, six_schedules):
+        make_schedule(member_user, name="failed-one-off", frequency=Frequency.ONCE, run_count=1, failing_since=NOW)
+        make_schedule(member_user, name="fired-still-on", frequency=Frequency.ONCE, run_count=1)
+
+        counts = ScheduleBoard(member_user, now=NOW).counts()
+
+        assert counts.active + counts.failing + counts.paused + counts.finished == counts.total == 8
+
+    def test_the_summary_counts_finished_schedules(self, member_client, six_schedules):
+        page = member_client.get(reverse("schedule_list")).content.decode()
+
+        assert "1 finished" in page
 
     def test_failing_and_fired_win_over_running_in_state_and_order(self, member_user):
         fired = make_schedule(member_user, name="fired", frequency=Frequency.ONCE, is_enabled=False, run_count=1)

@@ -6,7 +6,7 @@
  * A native submit that never leaves the page (stopped, a 204, a download) fires no event, so its hold
  * lapses after HOLD_MS; a page restored from the back-forward cache is cleared at once. A form that
  * handles its own submit (`preventDefault`), opens elsewhere (`target`), or carries `data-no-busy` is
- * left alone.
+ * left alone, and so is a button whose `formmethod` posts nothing, such as a dialog's Cancel.
  *
  * An HTMX request from a form or button carries the same marks until its XHR ends, even when its swap
  * replaced the element, and a repeat of a non-GET request is dropped meanwhile.
@@ -39,7 +39,8 @@
 
   document.addEventListener("submit", (event) => {
     const form = event.target;
-    if (event.defaultPrevented || form.method !== "post" || form.hasAttribute("data-no-busy")) return;
+    const method = event.submitter?.formMethod || form.method;
+    if (event.defaultPrevented || method !== "post" || form.hasAttribute("data-no-busy")) return;
     if (form.target && form.target !== "_self") return;
     if (busy(form)) {
       event.preventDefault();

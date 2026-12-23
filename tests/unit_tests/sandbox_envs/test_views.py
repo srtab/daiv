@@ -213,7 +213,7 @@ def test_edit_htmx_fragment_shows_delete_button(client, user):
     client.force_login(user)
     resp = client.get(reverse("sandbox_envs:edit", args=[env.id]), HTTP_HX_REQUEST="true")
     assert resp.status_code == 200
-    assert b"'open-env-drawer'" in resp.content
+    assert b"'confirm-env-delete'" in resp.content
     assert reverse("sandbox_envs:delete", args=[env.id]).encode() in resp.content
 
 
@@ -334,6 +334,58 @@ def test_create_post_rejected_repo_ids_render_as_field_error(client, user, repo_
     assert "HX-Trigger" not in resp.headers
     assert message in resp.context["form"].errors["repo_ids_json"][0]
     assert not SandboxEnvironment.objects.filter(name="b").exists()
+
+
+@pytest.mark.parametrize(
+    ("fields", "error", "focusable"),
+    [
+        ({"cpu_mode": "custom"}, "id_env_cpus_error", "input[x-model=cpuValue]"),
+        ({"memory_mode": "custom"}, "id_env_memory_value_error", "input[x-model=memValue]"),
+        ({"network_choice": "on"}, "id_env_network_choice_error", "[role=radiogroup]"),
+        ({"docker_choice": "maybe"}, "id_env_docker_choice_error", "[role=radiogroup]"),
+        ({"repo_ids_json": '["bad"]'}, "id_env_repo_ids_json_error", "input[x-model=draft]"),
+        ({"base_image": ""}, "id_env_base_image_error", "input[name=base_image]"),
+    ],
+    ids=["cpus", "memory", "network", "docker", "repositories", "base-image"],
+)
+def test_a_rejected_field_ties_its_control_to_its_error(client, user, fields, error, focusable):
+    client.force_login(user)
+    submitted = {"name": "dev", "scope": "user", "base_image": "python:3.14"} | fields
+
+    page = client.post(reverse("sandbox_envs:create"), submitted, HTTP_HX_REQUEST="true")
+
+    soup = BeautifulSoup(page.content, "html.parser")
+    assert [message["id"] for message in soup.select(".field-error")] == [error]
+    (control,) = soup.select(f'[aria-describedby~="{error}"]')
+    assert control in soup.select(focusable)
+    assert control["aria-invalid"] == "true"
+
+
+def test_a_custom_resource_left_blank_stays_custom_when_the_save_is_rejected(client, user):
+    client.force_login(user)
+
+    page = client.post(
+        reverse("sandbox_envs:create"),
+        {"name": "dev", "scope": "user", "base_image": "python:3.14", "cpu_mode": "custom", "memory_mode": "default"},
+        HTTP_HX_REQUEST="true",
+    )
+
+    assert "cpuMode: 'custom'" in page.text
+    assert "memMode: 'default'" in page.text
+
+
+def test_a_resubmitted_form_replaces_the_errors_about_the_whole_form(client, user):
+    """htmx swaps only the form, so a message outside it would stay and pile up."""
+    SandboxEnvironment.objects.create(user=user, scope=Visibility.USER, name="taken", base_image="python:3.14")
+    client.force_login(user)
+
+    page = client.post(
+        reverse("sandbox_envs:create"),
+        {"name": "taken", "scope": "user", "base_image": "python:3.14"},
+        HTTP_HX_REQUEST="true",
+    )
+
+    assert BeautifulSoup(page.content, "html.parser").select_one(".notice--fail").find_parent("form")
 
 
 @pytest.mark.django_db
@@ -478,6 +530,78 @@ def test_delete_htmx_get_returns_delete_body_fragment(client, user):
     rendered = [t.name for t in resp.templates]
     assert "sandbox_envs/_delete_body.html" in rendered
     assert "base_app.html" not in rendered
+
+
+@pytest.mark.django_db
+def test_the_delete_question_offers_no_delete_for_the_global_default(client, admin):
+    env = SandboxEnvironment.objects.create(scope=Visibility.GLOBAL, name="Default", base_image="g", is_default=True)
+    client.force_login(admin)
+
+    resp = client.get(reverse("sandbox_envs:delete", args=[env.id]), HTTP_HX_REQUEST="true")
+
+    assert resp.context["delete_error"] == env.can_delete()[1]
+    assert not BeautifulSoup(resp.content, "html.parser").select("[hx-post]")
+
+
+def _list_rows(client) -> dict:
+    soup = BeautifulSoup(client.get(reverse("sandbox_envs:list")).content, "html.parser")
+    return {row.select_one(".schedule-row__name").get_text(strip=True): row for row in soup.select(".mcp-row")}
+
+
+def _menu(row) -> list[str]:
+    return [item.get_text(strip=True) for item in row.select("[role=menuitem]")]
+
+
+@pytest.fixture
+def listed_envs(db):
+    SandboxEnvironment.objects.filter(scope=Visibility.GLOBAL).delete()
+    SandboxEnvironment.objects.create(scope=Visibility.GLOBAL, name="Default", base_image="g", is_default=True)
+    SandboxEnvironment.objects.create(scope=Visibility.GLOBAL, name="Tools", base_image="g")
+
+
+@pytest.mark.django_db
+def test_a_member_gets_no_action_on_a_global_environment(client, user, listed_envs):
+    SandboxEnvironment.objects.create(scope=Visibility.USER, user=user, name="mine", base_image="x")
+    client.force_login(user)
+
+    rows = _list_rows(client)
+
+    assert not rows["Default"].select("a, button")
+    assert not rows["Tools"].select("a, button")
+    assert _menu(rows["mine"]) == ["Edit", "Delete"]
+
+
+@pytest.mark.django_db
+def test_an_admins_menu_leaves_out_what_the_default_refuses(client, admin, listed_envs):
+    client.force_login(admin)
+
+    rows = _list_rows(client)
+
+    assert _menu(rows["Default"]) == ["Edit"]
+    assert _menu(rows["Tools"]) == ["Edit", "Make default", "Delete"]
+
+
+@pytest.mark.django_db
+def test_a_row_says_when_its_environment_is_used(client, user, listed_envs):
+    SandboxEnvironment.objects.create(
+        scope=Visibility.USER, user=user, name="bound", base_image="x", repo_ids=["acme/a", "acme/b"]
+    )
+    client.force_login(user)
+
+    states = {name: row.select_one(".mcp-row__state").get_text(strip=True) for name, row in _list_rows(client).items()}
+
+    assert states == {"Default": "Default", "Tools": "When selected", "bound": "2 repositories"}
+
+
+@pytest.mark.django_db
+def test_the_drawers_field_ids_do_not_clash_with_the_page_under_it(client, user):
+    client.force_login(user)
+
+    soup = BeautifulSoup(client.get(reverse("sandbox_envs:create"), HTTP_HX_REQUEST="true").content, "html.parser")
+
+    assert soup.select_one("label[for=id_env_name]")
+    assert soup.select_one("#id_env_name")
+    assert not soup.select_one("#id_name")
 
 
 @pytest.mark.django_db
@@ -711,3 +835,11 @@ def test_a_portuguese_reader_reads_the_network_switch_as_a_switch(client, user):
 
     switch = BeautifulSoup(resp.content, "html.parser").select_one("input[name=network_choice][value=on]").parent
     assert switch.get_text(strip=True) == "Ligado"
+
+
+def test_the_drawer_locks_its_form_while_a_save_runs(client, user):
+    client.force_login(user)
+
+    soup = BeautifulSoup(client.get(reverse("sandbox_envs:list")).content, "html.parser")
+
+    assert soup.select_one("aside[aria-labelledby=env-drawer-title] [x-ref=body]")[":inert"] == "saving"

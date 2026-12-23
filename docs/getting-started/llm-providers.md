@@ -34,7 +34,7 @@ Set up a provider before DAIV's first start. You need an API key from the provid
 2. In DAIV's `.env` file, set the provider's variable to the key. Alternatively, mount a Docker secret named after the variable in lowercase.
 3. Start DAIV.
 
-A provider whose key was not set at the first start begins disabled. To set up a provider on a running install, open **Configuration** → **Providers**, set the provider's **API key**, turn on **Enabled**, and select **Save configuration**. Saving a key does not enable a disabled provider. [Providers](../reference/site-configuration.md#providers) describes the fields.
+A provider whose key was not set at the first start begins disabled. To set up a provider on a running install, open **Configuration** → **Providers**, set the provider's **API key**, turn on **Enabled**, and select **Save changes**. Saving a key does not enable a disabled provider. [Providers](../reference/site-configuration.md#providers) describes the fields.
 
 ## Model specs
 
@@ -88,6 +88,17 @@ Once the provider exists, reference its models with the slug as a prefix:
 ```
 
 Replace `<slug>` with the provider's slug and `<model-name>` with a model the endpoint serves. You can use this prefix anywhere a model is specified, including the `.daiv.yml` [model overrides](../customization/repository-config.md#model-overrides).
+
+### Request settings for a self-hosted thinking model
+
+These settings help with a model on an OpenAI-typed provider whose name DAIV does not know as an OpenAI thinking model:
+
+- **Temperature:** with a thinking level set, DAIV sends no `temperature`, so the server's own default applies. Without a thinking level, it sends `temperature: 0`. Set the temperature the model's authors recommend for thinking as the server's default.
+- **Thinking level:** DAIV sends it as `reasoning_effort` only when **Send reasoning effort** is on for the provider. Check first that the server accepts the parameter and the level you use, because a model can support only some levels.
+- **Reply length:** **Maximum output tokens** caps each reply, so a model that keeps generating stops at the cap. Reasoning counts toward it, so leave room for both the reasoning and the answer. When a reply of the agent is cut off, DAIV asks the model once for a shorter one. If that is cut off too, the agent stops and says so in its answer.
+- **Slow replies:** a busy server can take minutes to send the first token, and DAIV gives up after 120 seconds by default. **Response timeout (seconds)** makes DAIV wait longer for this provider only. When the server is really down, DAIV can also wait that much longer before it moves to a fallback model.
+
+The three fields are under **Advanced** on a saved provider. [Provider fields](../reference/site-configuration.md#provider-fields) describes them.
 
 ### Keep prompt caching on a self-hosted model
 
