@@ -2480,7 +2480,7 @@
 <li>Read the code in the email DAIV sends. The code expires after 5 minutes and accepts 3 attempts.</li>
 <li>Enter the code and select <strong>Verify &amp; sign in</strong>.</li>
 </ol>
-<p>Without an SMTP server, set <code>EMAIL_BACKEND</code> to <code>django.core.mail.backends.console.EmailBackend</code> and read the code from the app's log with <code>docker compose logs app</code>. <a href="../../reference/env-variables/#authentication">Environment variables</a> lists the email settings.</p>
+<p>Without an SMTP server, set <code>EMAIL_BACKEND</code> to <code>django.core.mail.backends.console.EmailBackend</code> and read the code from the app's log with <code>docker compose logs app</code>. <a href="../../reference/env-variables/#authentication">Environment variables</a> lists the email settings. When DAIV can't reach the mail server, the sign-in page says so for any address. When the server refuses the email, for example because it needs a username and password, the page asks for the code as usual, so that nobody can tell which addresses have an account. The app's log holds the error in both cases.</p>
 <h3 id="sign-in-with-github-or-gitlab">Sign in with GitHub or GitLab</h3>
 <p>DAIV offers the platform it is connected to, <strong>GitHub</strong> or <strong>GitLab</strong> including a self-managed GitLab, and never both at once. On the login page, select <strong>Continue with GitHub</strong> or <strong>Continue with GitLab</strong>.</p>
 <p>With <strong>Open social signup</strong> off, create each permitted user under <strong>Admin</strong> → <strong>Users</strong> with the email address their Git platform account confirms. For GitLab, DAIV checks the profile's <code>confirmed_at</code> to verify that this primary email address is confirmed before it looks up an existing account. Matching ignores case and keeps the existing user's role. If GitLab sends no confirmation or an invalid one, DAIV does not link the account by email. An account already linked to a platform user ID stays linked when the platform email changes.</p>
@@ -2489,6 +2489,7 @@
 <h3 id="sign-in-with-a-passkey">Sign in with a passkey</h3>
 <p>A passkey is Touch ID, Face ID, Windows Hello or a security key. After a user signs in, they add one in the sidebar, under <strong>Settings</strong> → <strong>You</strong> → <strong>Passkeys</strong>. On the login page they then select <strong>Sign in with a passkey</strong>. Email sign-in stays available, so a lost passkey does not lock the user out.</p>
 <p>Before a user adds, renames or removes a passkey, DAIV asks them to confirm who they are with an emailed code, with their password if they have one, or with a passkey they already have. A confirmation lasts 5 minutes. A user whose GitLab account has an unconfirmed email address must sign in with an email code once before they can manage passkeys.</p>
+<p>DAIV sends the code only to the email address on the user's DAIV account, never to a second address on their GitHub account or one an admin replaced. The code needs working email: when DAIV can't send it, the page says so and the app's log holds the error. A user with a password or a passkey can confirm with that instead.</p>
 <h3 id="create-the-oauth-app">Create the OAuth app</h3>
 <p>Create an OAuth app on your Git platform to get the client ID and client secret that DAIV needs for OAuth login. You need an account that can create the app on that platform, and the URL DAIV is served from (<code>DAIV_EXTERNAL_URL</code>), for example <code>https://daiv.example.com</code>.</p>
 <p>To create the app on GitHub:</p>
@@ -2554,7 +2555,7 @@
 <li>Change <strong>Name</strong>, <strong>Email</strong>, <strong>Role</strong> or <strong>Active</strong>. Change <strong>Role</strong> to promote a member to admin or demote an admin to member.</li>
 <li>Select <strong>Save changes</strong>.</li>
 </ol>
-<p>After you change <strong>Email</strong>, DAIV no longer accepts the old address for sign-in by email code, or to match a Git platform account that has not signed in before.</p>
+<p>After you change <strong>Email</strong>, DAIV no longer accepts the old address for sign-in by email code, to confirm access to passkeys, or to match a Git platform account that has not signed in before. A code DAIV already sent to the old address stops working.</p>
 <p>DAIV keeps at least one active admin. You cannot deactivate your own account, and you cannot demote or delete the last active admin: promote another user first.</p>
 <h3 id="deactivate-a-user">Deactivate a user</h3>
 <p>Deactivate a user when you may want to restore their access later.</p>
@@ -2563,7 +2564,7 @@
 <li>Clear <strong>Active</strong>.</li>
 <li>Select <strong>Save changes</strong>.</li>
 </ol>
-<p>An inactive user cannot sign in, and their API keys and MCP tokens stop working at once, not at the next sync. DAIV keeps their history and the runs they own.</p>
+<p>An inactive user cannot sign in, and DAIV links no Git platform account to them. Their API keys and MCP tokens stop working at once, not at the next sync. DAIV keeps their history and the runs they own.</p>
 <h3 id="delete-a-user">Delete a user</h3>
 <p>Delete a user only when you will never restore their access. Deactivating keeps their history and ownership of runs: see <a href="#deactivate-a-user">Deactivate a user</a>.</p>
 <div class="admonition warning">
@@ -2788,7 +2789,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 23, 2026 10:55:27 UTC">December 23, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 23, 2026 18:20:48 UTC">December 23, 2026</span>
   </span>
 
     
