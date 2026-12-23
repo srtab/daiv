@@ -1,0 +1,53 @@
+{% load i18n %}
+{# What a run is for and who hears about it. Params: `form`; `with_subscribers`, and then `object` and `subscriber_initial_json`. #}
+<section class="panel schedule-card" aria-labelledby="schedule-outcome-title">
+    <h2 id="schedule-outcome-title" class="schedule-card__title">{% translate "Outcome & notifications" %}</h2>
+    <div class="mt-4" role="radiogroup" aria-labelledby="schedule-intent-label"
+         x-data="{ intent: '{{ form.intent.value|default:'watch-find' }}' }">
+        <span id="schedule-intent-label" class="field-label">{% translate "What a run is for" %}</span>
+        <div class="segmented-nav mt-2">
+            {% for value, label in form.intent.field.choices %}
+            {% if value %}
+            <label class="segmented-nav__item segmented-nav__item--icon">
+                <input type="radio" name="{{ form.intent.html_name }}" value="{{ value }}" x-model="intent" class="sr-only"
+                       {% if form.intent.value|default:"watch-find" == value %}checked{% endif %}>
+                {% include "schedules/_intent_icon.html" with intent=value size="h-3.5 w-3.5" %}
+                {{ label }}
+            </label>
+            {% endif %}
+            {% endfor %}
+        </div>
+        <p class="field-help" x-show="intent === 'watch-find'">{% translate "A run that finds nothing is a good run; what it finds is flagged for review." %}</p>
+        <p class="field-help" x-show="intent === 'do-change'" x-cloak>{% translate "A run is meant to change the code, usually by opening a merge request." %}</p>
+        <p class="field-help" x-show="intent === 'report'" x-cloak>{% translate "A run writes a report and never flags findings." %}</p>
+        {% for error in form.intent.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+    </div>
+
+    <div class="schedule-card__divider">
+        <div class="schedule-card__row">
+            {% if with_subscribers %}
+            {% if object.user.is_service_account %}
+            <div class="mt-6" data-testid="service-account-subscribers-note">
+                <p class="field-label">{% translate "Subscribers" %}</p>
+                {% url 'service_account_detail' object.user.pk as account_url %}
+                <p class="field-help mt-1">
+                    {% blocktranslate with account=object.user.name %}{{ account }}'s runs reach the subscribers on <a href="{{ account_url }}" class="link">{{ account }}'s page</a>.{% endblocktranslate %}
+                </p>
+                {% for error in form.subscribers.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+            </div>
+            {% else %}
+            {% include "schedules/_subscriber_picker.html" %}
+            {% endif %}
+            {% endif %}
+            <label class="schedule-card__toggle">
+                <span class="toggle-switch">
+                    <input type="checkbox" name="muted" value="true" role="switch" class="toggle-switch__input"
+                           {% if form.muted.value %}checked{% endif %}>
+                    <span class="toggle-switch__track"></span>
+                </span>
+                <span>{% translate "Mute notifications" %}</span>
+            </label>
+        </div>
+        {% for error in form.muted.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+    </div>
+</section>

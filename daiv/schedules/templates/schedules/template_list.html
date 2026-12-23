@@ -1,7 +1,7 @@
 {% extends "base_app.html" %}
-{% load agent_tags i18n icon_tags %}
+{% load i18n icon_tags %}
 
-{% block title %}{% translate "Schedule Templates" %} — DAIV{% endblock %}
+{% block title %}{% translate "Schedule templates" %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-6xl{% endblock %}
 
@@ -20,31 +20,18 @@
 
 <div class="mt-8">
     {% if templates %}
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {% for template in templates %}
-        <div class="card">
-            <a href="{% url 'schedule_template_update' template.pk %}"
-               class="card__overlay-link"
-               aria-label="{% blocktranslate with name=template.name %}Edit {{ name }}{% endblocktranslate %}"></a>
-            <div class="flex items-start justify-between gap-3">
-                <span class="min-w-0 break-words text-[15px] font-medium text-text-strong">{{ template.name }}</span>
-                <a href="{% url 'schedule_template_delete' template.pk %}?next={% url 'schedule_template_list' %}"
-                   aria-label="{% blocktranslate with name=template.name %}Delete {{ name }}{% endblocktranslate %}"
-                   class="card__menu-btn relative z-10 -mr-2 -mt-2 shrink-0 hover:text-status-fail">
-                    {% icon "trash" "h-4 w-4" %}
-                </a>
-            </div>
-            <div class="mt-2 flex flex-wrap items-center gap-1.5">
-                <span class="meta-pill">{{ template.get_frequency_display }}</span>
-                {% agent_model_pill template.agent_model template.agent_thinking_level %}
-            </div>
-            {% if template.description %}
-            <p class="mt-3 line-clamp-3 text-sm text-text-muted">{{ template.description }}</p>
-            {% endif %}
-            <p class="card__footer">{{ template.repos_summary }}</p>
+    <section class="panel-list" aria-label="{% translate 'Schedule templates' %}">
+        <div class="list-summary">
+            <p class="label-caps text-text-muted">
+                {% blocktranslate count counter=paginator.count %}{{ counter }} template{% plural %}{{ counter }} templates{% endblocktranslate %}
+            </p>
         </div>
-        {% endfor %}
-    </div>
+        <div>
+            {% for template in templates %}
+            {% include "schedules/_template_row.html" %}
+            {% endfor %}
+        </div>
+    </section>
     {% include "core/_pagination.html" %}
     {% else %}
     <div class="empty-state">

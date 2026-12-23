@@ -1,0 +1,34 @@
+{% load i18n %}
+{% comment %}The composer box: the prompt and the model, with the MCP servers menu when `with_mcp`. Params: `form`; `agent_picker`;
+`subtitle`, what a change in its menus affects; `repos_expr`, for `_agent_picker.html`; `help`, the line under the box.{% endcomment %}
+<div class="chat-composer mt-3">
+    {% if with_mcp %}
+    <div class="chat-composer__tools">
+        {% include "mcp_connectors/_mcp_menu.html" %}
+    </div>
+    {% endif %}
+    <label for="id_prompt" class="sr-only">{% translate "Prompt" %}</label>
+    <textarea name="prompt" id="id_prompt" rows="3" required
+              @keydown.meta.enter.prevent="$el.form?.requestSubmit()"
+              @keydown.ctrl.enter.prevent="$el.form?.requestSubmit()"
+              placeholder="{% translate 'Describe what the agent should do in each run…' %}"
+              class="chat-composer__textarea schedule-page__prompt scrollbar-thin">{{ form.prompt.value|default:'' }}</textarea>
+    <div class="chat-composer__buttons">
+        <span class="chat-composer__model">
+            {% include "automation/_agent_picker.html" with picker=agent_picker variant="label" %}
+        </span>
+    </div>
+    {% if with_mcp %}
+    {% comment %}Server-rendered `value` as well as `:value`: without Alpine an empty string would read as every server off.{% endcomment %}
+    <input type="hidden" name="mcp_servers" value="{{ mcp_selected_json }}" :value="JSON.stringify(mcpSelected)">
+    {% endif %}
+</div>
+<p class="field-help px-1">{{ help }}</p>
+{% if form.prompt.errors or form.agent_model.errors or form.agent_thinking_level.errors or form.mcp_servers.errors %}
+<ul class="mt-2 space-y-1 px-1 text-[13px] text-status-fail">
+    {% for error in form.prompt.errors %}<li>{{ error }}</li>{% endfor %}
+    {% for error in form.agent_model.errors %}<li>{{ error }}</li>{% endfor %}
+    {% for error in form.agent_thinking_level.errors %}<li>{{ error }}</li>{% endfor %}
+    {% for error in form.mcp_servers.errors %}<li>{{ error }}</li>{% endfor %}
+</ul>
+{% endif %}
