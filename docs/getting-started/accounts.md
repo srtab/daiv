@@ -81,7 +81,7 @@ To turn on Git platform sign-in, [create the OAuth app](#create-the-oauth-app), 
 
 A passkey is Touch ID, Face ID, Windows Hello or a security key. After a user signs in, they add one in the sidebar, under **Settings** → **Passkeys**. On the login page they then select **Sign in with a passkey**. Email sign-in stays available, so a lost passkey does not lock the user out.
 
-Before a user adds, renames or removes a passkey, DAIV asks them to confirm who they are with an emailed code, with their password if they have one, or with a passkey they already have. A confirmation lasts 5 minutes.
+Before a user adds, renames or removes a passkey, DAIV asks them to confirm who they are with an emailed code, with their password if they have one, or with a passkey they already have. A confirmation lasts 5 minutes. A user whose GitLab account has an unconfirmed email address must sign in with an email code once before they can manage passkeys.
 
 ### Create the OAuth app
 

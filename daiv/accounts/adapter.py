@@ -6,7 +6,6 @@ from django.utils import translation
 from django.utils.translation import gettext as _
 
 from allauth.account.adapter import DefaultAccountAdapter
-from allauth.account.authentication import get_authentication_records
 from allauth.account.models import EmailAddress
 from allauth.core.exceptions import SignupClosedException
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
@@ -49,23 +48,20 @@ class AccountAdapter(DefaultAccountAdapter):
         return super().pre_login(request, user, **kwargs)
 
     def get_reauthentication_methods(self, user):
-        """Offer an emailed code to a user who signed in with one, whom allauth passes over without a verified
-        ``EmailAddress``: an account an admin created has none."""
-        self._record_email_proven_by_code(user)
+        """Offer an emailed code to everyone signed in: allauth sends one only to a verified ``EmailAddress``, which
+        an account an admin created has none of."""
+        if user.is_authenticated:
+            self._ensure_verified_email(user)
         return super().get_reauthentication_methods(user)
 
-    def _record_email_proven_by_code(self, user):
-        if any(
-            record["method"] == "code" and record["email"].lower() == user.email.lower()
-            for record in get_authentication_records(self.request, user)
-        ):
+    def _ensure_verified_email(self, user):
+        """Trust ``user.email`` as sign-in by code already does, unless the git platform reported it unconfirmed."""
+        email = user.email.lower()
+        if not EmailAddress.objects.filter(email=email, verified=True).exists():
             EmailAddress.objects.get_or_create(
-                email=user.email.lower(),
-                defaults={
-                    "user": user,
-                    "verified": True,
-                    "primary": lambda: EmailAddress.objects.get_primary(user) is None,
-                },
+                user=user,
+                email=email,
+                defaults={"verified": True, "primary": lambda: EmailAddress.objects.get_primary(user) is None},
             )
 
     def send_mail(self, template_prefix, email, context):

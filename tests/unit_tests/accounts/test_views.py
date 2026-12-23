@@ -689,7 +689,7 @@ class TestPasskeyReauthenticationByCode:
             assert "to complete sign-in" in body
             assert "safely ignore" in body
 
-    def test_the_proven_address_joins_a_primary_one(self, client_signed_in_by_code, passwordless_user):
+    def test_the_users_address_joins_a_primary_one(self, client_signed_in_by_code, passwordless_user):
         platform = f"platform-{passwordless_user.email}"
         EmailAddress.objects.create(user=passwordless_user, email=platform, verified=True, primary=True)
 
@@ -698,28 +698,55 @@ class TestPasskeyReauthenticationByCode:
         rows = EmailAddress.objects.filter(user=passwordless_user, verified=True).values_list("email", "primary")
         assert set(rows) == {(platform, True), (passwordless_user.email, False)}
 
-    def test_only_an_address_a_code_proved_is_trusted(self, passwordless_user):
+    def test_a_user_who_signed_in_without_a_code_can_confirm_with_one(self, passwordless_user):
+        client = Client()
+        client.force_login(passwordless_user)
+        request_page = client.get(reverse("mfa_add_webauthn"), follow=True)
+
+        landed = self._confirm_with_code(client, request_page)
+
+        assert mail.outbox[-1].to == [passwordless_user.email]
+        assert landed.request["PATH_INFO"] == reverse("mfa_add_webauthn")
+
+    def test_an_address_the_platform_reported_unconfirmed_needs_a_sign_in_by_code(self, passwordless_user):
+        address = EmailAddress.objects.create(user=passwordless_user, email=passwordless_user.email, primary=True)
+        client = Client()
+        client.force_login(passwordless_user)
+
+        client.get(reverse("account_request_reauthentication_code"))
+        address.refresh_from_db()
+        assert not address.verified
+        assert client.get(reverse("mfa_add_webauthn")).url == reverse("mfa_index")
+
+        client = Client()
+        client.post(reverse("account_request_login_code"), {"email": passwordless_user.email})
+        client.post(reverse("account_confirm_login_code"), {"code": self._emailed_code()})
+        assert client.get(reverse("mfa_add_webauthn")).url.startswith(reverse("account_request_reauthentication_code"))
+
+    def test_an_address_another_user_verified_is_not_taken_over(self, passwordless_user, member_user):
+        EmailAddress.objects.create(user=member_user, email=passwordless_user.email, verified=True)
         client = Client()
         client.force_login(passwordless_user)
 
         assert client.get(reverse("mfa_add_webauthn")).status_code == 403
-        assert not EmailAddress.objects.exists()
+        assert not EmailAddress.objects.filter(user=passwordless_user).exists()
 
-    def test_an_address_an_admin_replaced_is_no_longer_trusted(
+    def test_after_an_admin_changes_the_address_codes_go_only_to_the_new_one(
         self, admin_client, client_signed_in_by_code, passwordless_user
     ):
-        old = passwordless_user.email
+        old, new = passwordless_user.email, f"new-{passwordless_user.email}"
         client_signed_in_by_code.get(reverse("mfa_add_webauthn"))
         assert EmailAddress.objects.filter(email=old, verified=True).exists()
 
         admin_client.post(
             reverse("user_update", args=[passwordless_user.pk]),
-            {"name": "", "email": f"new-{old}", "role": Role.MEMBER, "is_active": "true"},
+            {"name": "", "email": new, "role": Role.MEMBER, "is_active": "true"},
         )
 
-        passwordless_user.refresh_from_db()
-        assert passwordless_user.email == f"new-{old}"
-        assert client_signed_in_by_code.get(reverse("mfa_add_webauthn")).status_code == 403
+        request_page = client_signed_in_by_code.get(reverse("mfa_add_webauthn"), follow=True)
+        self._submit(client_signed_in_by_code, request_page)
+        assert mail.outbox[-1].to == [new]
+        assert set(EmailAddress.objects.filter(user=passwordless_user).values_list("email", flat=True)) == {new}
         sent = len(mail.outbox)
         Client().post(reverse("account_request_login_code"), {"email": old})
         assert len(mail.outbox) == sent
