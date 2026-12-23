@@ -11,7 +11,6 @@ from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from allauth.account.forms import LoginForm, RequestLoginCodeForm
-from allauth.account.models import EmailAddress
 
 from accounts.models import APIKey, Role, User
 from core.languages import LanguageSelect, is_shipped, language_choices, own_name
@@ -142,12 +141,9 @@ class UserUpdateForm(forms.ModelForm):
 
     @transaction.atomic
     def save(self, commit=True):
-        """Forget the replaced address too: a verified ``EmailAddress`` would keep getting codes that confirm access."""
         user = super().save(commit)
         if commit:
-            EmailAddress.objects.filter(user=user, email__iexact=self.initial["email"]).exclude(
-                email__iexact=user.email
-            ).delete()
+            user.forget_other_addresses()
         return user
 
 

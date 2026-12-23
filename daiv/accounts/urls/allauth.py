@@ -6,6 +6,12 @@ from allauth.socialaccount import views as socialaccount_views
 from allauth.urls import build_provider_urlpatterns
 
 from accounts.socialaccount import oauth2_callback, oauth2_login
+from accounts.views import (
+    AddPasskeyView,
+    ConfirmLoginCodeView,
+    ConfirmReauthenticationCodeView,
+    RequestReauthenticationCodeView,
+)
 
 urlpatterns = [
     # Custom GitLab OAuth adapter must come before auto-discovered provider
@@ -22,18 +28,16 @@ urlpatterns = [
     path("login/", account_views.login, name="account_login"),
     path("logout/", account_views.logout, name="account_logout"),
     path("login/code/", account_views.request_login_code, name="account_request_login_code"),
-    path("login/code/confirm/", account_views.confirm_login_code, name="account_confirm_login_code"),
+    path("login/code/confirm/", ConfirmLoginCodeView.as_view(), name="account_confirm_login_code"),
     # Required by allauth's reauthentication middleware before managing passkeys: it sends a user
     # with a password to the first, and one with only a verified email to the code routes.
     path("reauthenticate/", account_views.reauthenticate, name="account_reauthenticate"),
     path(
-        "reauthenticate/code/",
-        account_views.request_reauthentication_code,
-        name="account_request_reauthentication_code",
+        "reauthenticate/code/", RequestReauthenticationCodeView.as_view(), name="account_request_reauthentication_code"
     ),
     path(
         "reauthenticate/code/confirm/",
-        account_views.confirm_reauthentication_code,
+        ConfirmReauthenticationCodeView.as_view(),
         name="account_confirm_reauthentication_code",
     ),
     # MFA / passkeys (WebAuthn). The whole of allauth.mfa.urls is mounted: adding
@@ -46,6 +50,7 @@ urlpatterns = [
         "mfa/",
         include([
             path("", RedirectView.as_view(pattern_name="mfa_list_webauthn", permanent=False), name="mfa_index"),
+            path("webauthn/add/", AddPasskeyView.as_view(), name="mfa_add_webauthn"),
             path("", include("allauth.mfa.urls")),
         ]),
     ),

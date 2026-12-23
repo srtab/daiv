@@ -14,15 +14,10 @@
     </div>
     {% endif %}
     {% with recipients=form.recipient.field.choices %}
-    {% if recipients|length == 1 %}
     <input type="hidden" name="{{ form.recipient.html_name }}" value="{{ recipients.0.0 }}">
     <p class="break-words text-[14px] text-text">
         {% blocktranslate trimmed with email=recipients.0.0 %}DAIV will send the code to <strong>{{ email }}</strong>.{% endblocktranslate %}
     </p>
-    {% else %}
-    <label for="{{ form.recipient.auto_id }}" class="field-label mb-1.5">{% translate "Send the code to" %}</label>
-    {{ form.recipient }}
-    {% endif %}
     {% endwith %}
     {{ redirect_field }}
     <div class="mt-6 flex items-center gap-3">

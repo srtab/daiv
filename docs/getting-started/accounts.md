@@ -83,6 +83,8 @@ A passkey is Touch ID, Face ID, Windows Hello or a security key. After a user si
 
 Before a user adds, renames or removes a passkey, DAIV asks them to confirm who they are with an emailed code, with their password if they have one, or with a passkey they already have. A confirmation lasts 5 minutes. A user whose GitLab account has an unconfirmed email address must sign in with an email code once before they can manage passkeys.
 
+DAIV sends the code only to the email address on the user's DAIV account, never to a second address on their GitHub account or one an admin replaced. The code needs working email: when DAIV can't send it, the page says so and the app's log holds the error. A user with a password or a passkey can confirm with that instead.
+
 ### Create the OAuth app
 
 Create an OAuth app on your Git platform to get the client ID and client secret that DAIV needs for OAuth login. You need an account that can create the app on that platform, and the URL DAIV is served from (`DAIV_EXTERNAL_URL`), for example `https://daiv.example.com`.
@@ -160,7 +162,7 @@ DAIV emails the user a welcome message with a sign-in link. The new account has 
 2. Change **Name**, **Email**, **Role** or **Active**. Change **Role** to promote a member to admin or demote an admin to member.
 3. Select **Save changes**.
 
-After you change **Email**, DAIV no longer accepts the old address for sign-in by email code, or to match a Git platform account that has not signed in before.
+After you change **Email**, DAIV no longer accepts the old address for sign-in by email code, to confirm access to passkeys, or to match a Git platform account that has not signed in before. A code DAIV already sent to the old address stops working.
 
 DAIV keeps at least one active admin. You cannot deactivate your own account, and you cannot demote or delete the last active admin: promote another user first.
 

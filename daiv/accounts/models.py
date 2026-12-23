@@ -142,6 +142,13 @@ class User(AbstractUser):
             self.email = None
         super().save(*args, **kwargs)
 
+    def forget_other_addresses(self) -> None:
+        """Drop every ``EmailAddress`` but this account's: allauth sends codes that confirm access to any verified
+        one, and lets no passkey be added while any is unverified."""
+        from allauth.account.models import EmailAddress
+
+        EmailAddress.objects.filter(user=self).exclude(email=(self.email or "").lower()).delete()
+
     def is_last_active_admin(self) -> bool:
         """Check if this user is the only active admin in the system."""
         if self.role != Role.ADMIN or not self.is_active:

@@ -14,6 +14,9 @@ from django.utils.translation import gettext, gettext_lazy, ngettext
 from django.views import View
 from django.views.generic import CreateView, DeleteView, FormView, TemplateView, UpdateView
 
+from allauth.account import views as account_views
+from allauth.account.views._authentication_by_code import BaseConfirmAuthenticationCodeView
+from allauth.mfa.webauthn.views import AddWebAuthnView
 from django_filters.views import FilterView
 
 from accounts.emails import send_welcome_email
@@ -465,3 +468,60 @@ class UserPasskeysResetView(AdminRequiredMixin, View):
         )
         messages.success(request, removed % {"count": len(authenticators), "email": user.email})
         return redirect("user_update", pk=user.pk)
+
+
+class AddPasskeyView(AddWebAuthnView):
+    """allauth's page, which refuses a user while any ``EmailAddress`` of theirs is unverified: only the one on their
+    account counts here."""
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated:
+            request.user.forget_other_addresses()
+        return super().dispatch(request, *args, **kwargs)
+
+
+class RequestReauthenticationCodeView(account_views.RequestReauthenticationCodeView):
+    """allauth's page, which says so when the code can't be emailed."""
+
+    def form_valid(self, form):
+        try:
+            return super().form_valid(form)
+        except OSError:
+            logger.exception("Failed to email user pk=%s a code to confirm access", self.request.user.pk)
+            form.add_error(
+                None,
+                gettext(
+                    "DAIV couldn't send the code. Try again later, or ask an admin to check DAIV's email settings."
+                ),
+            )
+            return self.form_invalid(form)
+
+
+class CurrentAddressCodeView(BaseConfirmAuthenticationCodeView):
+    """Drops a pending code once its address is no longer the account's; allauth would accept it until it expires.
+
+    A base listed after allauth's view, whose ``dispatch`` loads the code before calling this one.
+    """
+
+    request_url_name: str
+
+    def dispatch(self, request, *args, **kwargs):
+        user, sent_to = self._process.user, self._process.state.get("email", "")
+        if user and sent_to.lower() != (user.email or "").lower():
+            self._process.abort()
+            # Signed out, the message would tell whoever typed the address that an account had it.
+            if request.user.is_authenticated:
+                messages.error(
+                    request,
+                    gettext("Your account's email address changed, so that code no longer works. Get a new one."),
+                )
+            return redirect(self.passthrough_next_url(reverse(self.request_url_name)))
+        return super().dispatch(request, *args, **kwargs)
+
+
+class ConfirmLoginCodeView(account_views.ConfirmLoginCodeView, CurrentAddressCodeView):
+    request_url_name = "account_request_login_code"
+
+
+class ConfirmReauthenticationCodeView(account_views.ConfirmReauthenticationCodeView, CurrentAddressCodeView):
+    request_url_name = "account_request_reauthentication_code"

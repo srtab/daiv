@@ -69,6 +69,7 @@ def gitlab_oauth(settings):
         "name": "GitLab Member",
         "email": "existing@example.com",
         "confirmed_at": "2026-11-06T12:00:00Z",
+        "other_emails": [],
     }
 
     def backchannel(session, method, url, **kwargs):
@@ -82,7 +83,7 @@ def gitlab_oauth(settings):
         elif url == "https://api.github.com/user":
             payload = {**profile, "login": profile["username"]}
         elif url == "https://api.github.com/user/emails":
-            payload = [{"email": profile["email"], "primary": True, "verified": True}]
+            payload = [{"email": profile["email"], "primary": True, "verified": True}, *profile["other_emails"]]
         elif url.endswith("/api/v4/user"):
             payload = profile
         else:
@@ -295,3 +296,20 @@ def test_an_address_that_is_not_the_accounts_never_links_it(client, gitlab_oauth
 
     assert "_auth_user_id" not in client.session
     assert not SocialAccount.objects.filter(provider="gitlab", uid="42").exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("verified", [True, False])
+def test_a_github_signup_keeps_only_the_accounts_address(client, gitlab_oauth, precreated_user, verified):
+    profile, config = gitlab_oauth
+    config.auth_signup_open = True
+    profile["email"] = "octocat@example.com"
+    profile["other_emails"] = [{"email": "second@example.com", "primary": False, "verified": verified}]
+
+    with patch("accounts.adapter.codebase_settings.CLIENT", GitPlatform.GITHUB):
+        oauth_callback(client, "github")
+
+    user = User.objects.get(pk=client.session["_auth_user_id"])
+    assert user.email == "octocat@example.com"
+    rows = EmailAddress.objects.filter(user=user).values_list("email", "verified", "primary")
+    assert list(rows) == [("octocat@example.com", True, True)]

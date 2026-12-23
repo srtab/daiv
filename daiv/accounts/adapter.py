@@ -49,8 +49,8 @@ class AccountAdapter(DefaultAccountAdapter):
         return super().pre_login(request, user, **kwargs)
 
     def get_reauthentication_methods(self, user):
-        """Offer an emailed code to everyone signed in: allauth sends one only to a verified ``EmailAddress``, which
-        an account an admin created has none of."""
+        """Offer everyone signed in a code emailed to their account's address, and to no other: allauth sends one to
+        each verified ``EmailAddress``, and an account an admin created has none."""
         if user.is_authenticated:
             self._ensure_verified_email(user)
         return super().get_reauthentication_methods(user)
@@ -65,16 +65,13 @@ class AccountAdapter(DefaultAccountAdapter):
     def _ensure_verified_email(self, user):
         """Trust ``user.email`` as sign-in by code already does, unless the git platform reported it unconfirmed. An
         account that had the address before loses it."""
+        user.forget_other_addresses()
         email = user.email.lower()
         if EmailAddress.objects.filter(user=user, email=email).exists():
             return
         with transaction.atomic():
             EmailAddress.objects.filter(email=email, verified=True).delete()
-            EmailAddress.objects.get_or_create(
-                user=user,
-                email=email,
-                defaults={"verified": True, "primary": EmailAddress.objects.get_primary(user) is None},
-            )
+            EmailAddress.objects.get_or_create(user=user, email=email, defaults={"verified": True, "primary": True})
 
     def send_mail(self, template_prefix, email, context):
         """Write the email in its reader's language: ``context["user"]``'s, else that of the user confirming access
@@ -132,6 +129,7 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         if not self.is_open_for_signup(request, sociallogin):
             raise SignupClosedException()
         user = super().save_user(request, sociallogin, form)
+        user.forget_other_addresses()
         if not User.objects.filter(role=Role.ADMIN).exists():
             user.role = Role.ADMIN
             try:

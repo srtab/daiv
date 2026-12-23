@@ -309,9 +309,6 @@ msgstr "Confirme a sua identidade com um código enviado por email antes de alte
 msgid "DAIV will send the code to <strong>%(email)s</strong>."
 msgstr "O DAIV vai enviar o código para <strong>%(email)s</strong>."
 
-msgid "Send the code to"
-msgstr "Enviar o código para"
-
 msgid "Send code"
 msgstr "Enviar código"
 
@@ -970,6 +967,12 @@ msgid "Removed %(count)d passkey from '%(email)s'. The user has been notified."
 msgid_plural "Removed %(count)d passkeys from '%(email)s'. The user has been notified."
 msgstr[0] "Removida %(count)d chave de acesso de '%(email)s'. O utilizador foi notificado."
 msgstr[1] "Removidas %(count)d chaves de acesso de '%(email)s'. O utilizador foi notificado."
+
+msgid "DAIV couldn't send the code. Try again later, or ask an admin to check DAIV's email settings."
+msgstr "O DAIV não conseguiu enviar o código. Tente de novo mais tarde ou peça a um administrador para verificar as definições de email do DAIV."
+
+msgid "Your account's email address changed, so that code no longer works. Get a new one."
+msgstr "O endereço de email da sua conta mudou, por isso esse código já não funciona. Peça um novo."
 
 #~ msgid "User deleted."
 #~ msgstr "Utilizador eliminado."
