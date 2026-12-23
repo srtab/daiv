@@ -445,6 +445,20 @@ class TestUserUpdateView:
             assert User.objects.get(pk=member_user.pk).is_active is (is_active == "true")
             assert poked == {member_user.pk, admin_user.pk}
 
+    def test_deleting_and_removing_passkeys_each_ask_in_a_dialog(self, admin_client, member_user):
+        passkey = _create_passkey(member_user, name="O'Brien's <key>")
+
+        page = admin_client.get(reverse("user_update", args=[member_user.pk]))
+
+        dialogs = BeautifulSoup(page.content, "html.parser").select("main dialog.confirm-dialog")
+        assert {dialog.h2.get_text(): dialog.form["action"] for dialog in dialogs} == {
+            "Delete member@test.com?": reverse("user_delete", args=[member_user.pk]),
+            "Remove all passkeys for member@test.com?": reverse("user_passkeys_reset", args=[member_user.pk]),
+            "Remove passkey 'O'Brien's <key>' from member@test.com?": reverse(
+                "user_passkey_remove", args=[member_user.pk, passkey.pk]
+            ),
+        }
+
     def test_passkeys_in_context(self, admin_client, member_user):
         _create_passkey(member_user, name="alice-key")
         response = admin_client.get(reverse("user_update", kwargs={"pk": member_user.pk}))
@@ -669,6 +683,17 @@ class TestPasskeyManagementPages:
         content = response.content.decode()
         assert "alice-key" in content
         assert reverse("mfa_add_webauthn") in content
+
+    def test_removing_one_asks_in_a_dialog_and_links_the_page_that_asks_without_a_script(
+        self, member_client, member_user
+    ):
+        url = reverse("mfa_remove_webauthn", args=[_create_passkey(member_user, name="alice-key").pk])
+
+        soup = BeautifulSoup(member_client.get(reverse("mfa_list_webauthn")).content, "html.parser")
+
+        dialog = soup.select_one("main dialog.confirm-dialog")
+        assert (dialog.h2.get_text(), dialog.form["action"]) == ("Remove passkey 'alice-key'?", url)
+        assert soup.select_one(f"main a[href='{url}']") is not None
 
     def test_add_requires_login(self):
         response = Client().get(reverse("mfa_add_webauthn"))
@@ -1028,7 +1053,7 @@ class TestUserDeleteViewServiceAccount:
             "repository list with its subscribers. Its sessions stay without an owner. Its spend records stay, under "
             "its name."
         ) in text
-        assert "None" not in text[text.index("Delete service account") :]
+        assert "None" not in text[text.index("This action cannot be undone.") :]
         assert "Delete user" not in text
         page = reverse("service_account_detail", args=[service_account.pk])
         assert response.context["breadcrumbs"][1] == {"label": "RT", "url": page}

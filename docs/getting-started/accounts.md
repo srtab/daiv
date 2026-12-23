@@ -79,7 +79,7 @@ To turn on Git platform sign-in, [create the OAuth app](#create-the-oauth-app), 
 
 ### Sign in with a passkey
 
-A passkey is Touch ID, Face ID, Windows Hello or a security key. After a user signs in, they add one in the sidebar, under **Settings** → **Passkeys**. On the login page they then select **Sign in with a passkey**. Email sign-in stays available, so a lost passkey does not lock the user out.
+A passkey is Touch ID, Face ID, Windows Hello or a security key. After a user signs in, they add one in the sidebar, under **Settings** → **You** → **Passkeys**. On the login page they then select **Sign in with a passkey**. Email sign-in stays available, so a lost passkey does not lock the user out.
 
 ### Create the OAuth app
 
@@ -178,8 +178,8 @@ Delete a user only when you will never restore their access. Deactivating keeps 
     Deleting removes the user's account, their API keys and the data associated with them. Their [spend records](../features/spend.md) stay, under the name they had, so past totals do not change. You cannot delete your own account.
 
 1. Under **Admin** → **Users**, select the user.
-2. Select **Delete user**.
-3. On the confirmation page, select **Delete user**.
+2. Open the **More actions** menu and select **Delete user**.
+3. In the dialog, select **Delete user**.
 
 ## Service accounts
 
@@ -280,7 +280,7 @@ To create a key:
 
 DAIV shows the whole key only once. Each row in **API keys** shows when the key expires. In its last 14 days, a key's row reads **Expires in** and the days left. Once a key expires, DAIV rejects it and marks its row **Expired**: create the next key before then.
 
-To revoke a key, select **Revoke** on its row and confirm. DAIV rejects the key at once and keeps it in the list, marked **Revoked**.
+To revoke a key, select **Revoke** on its row, then **Revoke** in the dialog. DAIV rejects the key at once and keeps it in the list, marked **Revoked**.
 
 ### When a service account's key is about to expire
 
@@ -341,7 +341,7 @@ A service account's runs load every global MCP server and its own personal serve
     Deleting removes the service account, its API keys, its MCP servers, its schedules and its repository list with its subscribers. Its sessions stay without an owner, and its [spend records](../features/spend.md) stay under its name.
 
 1. On the service account's page, open the **More actions** menu and select **Delete**.
-2. On the confirmation page, select **Delete service account**.
+2. In the dialog, select **Delete service account**.
 
 ## Account pages
 

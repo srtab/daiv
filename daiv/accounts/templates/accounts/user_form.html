@@ -1,7 +1,7 @@
 {% extends "base_app.html" %}
 {% load i18n icon_tags static %}
 
-{% block title %}{% if object %}{% translate "Edit User" %}{% else %}{% translate "Create User" %}{% endif %} — DAIV{% endblock %}
+{% block title %}{% if object %}{% translate "Edit user" %}{% else %}{% translate "Create user" %}{% endif %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-3xl{% endblock %}
 
@@ -10,11 +10,32 @@
 {% endblock breadcrumb %}
 
 {% block app_content %}
-<div>
-    <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% if object %}{% translate "Edit user" %}{% else %}{% translate "Create user" %}{% endif %}</h1>
-    <p class="page-lede">
-        {% if object %}{% blocktranslate with email=object.email %}Update {{ email }}.{% endblocktranslate %}{% else %}{% translate "Add a new user to DAIV. They will receive a welcome email." %}{% endif %}
-    </p>
+<div class="page-header"{% if object %} x-data="{ open: false }"{% endif %}>
+    <div class="page-header__title">
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% if object %}{% translate "Edit user" %}{% else %}{% translate "Create user" %}{% endif %}</h1>
+        <p class="page-lede break-words">
+            {% if object %}{% blocktranslate with email=object.email %}Update {{ email }}.{% endblocktranslate %}{% else %}{% translate "Add a new user to DAIV. They will receive a welcome email." %}{% endif %}
+        </p>
+    </div>
+    {% if object %}
+    <div class="relative" @keydown.escape="open = false; $refs.menuToggle.focus()">
+        <button type="button" x-ref="menuToggle"
+                @click="open = !open"
+                :aria-expanded="open"
+                aria-label="{% translate 'More actions' %}"
+                class="card__menu-btn">
+            {% icon "ellipsis-horizontal" "h-4 w-4" %}
+        </button>
+        <div x-show="open" @click.outside="open = false" x-cloak data-surface class="card__menu-panel top-full">
+            <a href="{% url 'user_delete' object.pk %}" class="card__menu-item card__menu-item--danger" aria-haspopup="dialog"
+               @click.prevent="open = false; $refs.menuToggle.focus(); $refs.confirmDialog.showModal()">
+                {% icon "trash" "h-4 w-4 shrink-0" %}
+                {% translate "Delete user" %}
+            </a>
+        </div>
+    </div>
+    {% include "accounts/_delete_user_dialog.html" with account=object name=object.name|default:object.email %}
+    {% endif %}
 </div>
 
         {% if form.non_field_errors %}
@@ -88,20 +109,15 @@
                 <a href="{% url 'user_list' %}" class="btn-secondary">
                     {% translate "Cancel" %}
                 </a>
-                {% if object %}
-                <a href="{% url 'user_delete' object.pk %}" class="btn-danger-outline ml-auto">
-                    {% translate "Delete user" %}
-                </a>
-                {% endif %}
             </div>
         </form>
 
           {% if object %}
           <!-- Passkeys (edit only) -->
           <div class="panel mt-6">
-              <div class="flex items-center justify-between gap-4">
-                  <div>
-                      <h2 class="text-base font-semibold text-text-strong">{% translate "Passkeys" %}</h2>
+              <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+                  <div class="min-w-0 grow basis-64">
+                      <h2 class="schedule-card__title">{% translate "Passkeys" %}</h2>
                       <p class="mt-1 text-sm text-text-muted">
                           {% blocktranslate trimmed %}
                           Passkeys this user can sign in with. Removing one does not lock the user out —
@@ -109,26 +125,28 @@
                           {% endblocktranslate %}
                       </p>
                   </div>
+                  {% translate "They can still sign in with an email code. DAIV notifies them by email." as notified %}
                   {% if passkeys %}
-                  <form method="post" action="{% url 'user_passkeys_reset' object.pk %}" class="shrink-0">
-                      {% csrf_token %}
-                      <button type="submit"
-                              data-confirm="{% blocktranslate with email=object.email %}Remove all passkeys for '{{ email }}'? The user will be notified by email.{% endblocktranslate %}"
-                              onclick="return confirm(this.dataset.confirm)"
-                              class="btn-danger-outline">
+                  <div class="shrink-0" x-data>
+                      <button type="button" class="btn-danger-outline btn-sm" aria-haspopup="dialog"
+                              @click="$refs.confirmDialog.showModal()">
                           {% translate "Reset all" %}
                       </button>
-                  </form>
+                      {% url 'user_passkeys_reset' object.pk as reset_url %}
+                      {% blocktranslate asvar reset_title with email=object.email %}Remove all passkeys for {{ email }}?{% endblocktranslate %}
+                      {% translate "Remove all" as reset_label %}
+                      {% include "accounts/_confirm_dialog.html" with dialog_id="reset-passkeys" title=reset_title body=notified action=reset_url confirm_label=reset_label %}
+                  </div>
                   {% endif %}
               </div>
 
               {% if passkeys %}
               <div class="mt-4 divide-y divide-border overflow-hidden rounded-2xl border border-border">
                   {% for passkey in passkeys %}
-                  <div class="flex items-center justify-between px-5 py-3.5">
-                      <div class="min-w-0 flex-1">
-                          <span class="text-[15px] font-medium text-text-strong">{{ passkey }}</span>
-                          <div class="mt-1 flex items-center gap-3 text-sm text-text-muted">
+                  <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-5 py-3.5">
+                      <div class="min-w-0 grow basis-56">
+                          <span class="break-words text-[15px] font-medium text-text-strong">{{ passkey }}</span>
+                          <div class="mt-1 flex flex-wrap items-center gap-x-3 text-sm text-text-muted">
                               <span>{% blocktranslate with date=passkey.created_at|date:"DATE_FORMAT" %}Added {{ date }}{% endblocktranslate %}</span>
                               {% if passkey.last_used_at %}
                               <span>&middot;</span>
@@ -136,22 +154,26 @@
                               {% endif %}
                           </div>
                       </div>
-                      <form method="post" action="{% url 'user_passkey_remove' object.pk passkey.pk %}" class="shrink-0">
-                          {% csrf_token %}
-                          <button type="submit"
-                                  data-confirm="{% blocktranslate with email=object.email %}Remove passkey '{{ passkey }}' from '{{ email }}'? The user will be notified by email.{% endblocktranslate %}"
-                                  onclick="return confirm(this.dataset.confirm)"
-                                  class="btn-danger-outline btn-sm">
+                      <div class="shrink-0" x-data>
+                          <button type="button" class="btn-danger-outline btn-sm" aria-haspopup="dialog"
+                                  aria-label="{% blocktranslate %}Remove passkey {{ passkey }}{% endblocktranslate %}"
+                                  @click="$refs.confirmDialog.showModal()">
                               {% translate "Remove" %}
                           </button>
-                      </form>
+                          {% url 'user_passkey_remove' object.pk passkey.pk as remove_url %}
+                          {% blocktranslate asvar remove_title with email=object.email %}Remove passkey '{{ passkey }}' from {{ email }}?{% endblocktranslate %}
+                          {% translate "Remove" as remove_label %}
+                          {% with position=forloop.counter|stringformat:"d" %}
+                          {% include "accounts/_confirm_dialog.html" with dialog_id="remove-passkey-"|add:position title=remove_title body=notified action=remove_url confirm_label=remove_label %}
+                          {% endwith %}
+                      </div>
                   </div>
                   {% endfor %}
               </div>
               {% else %}
               <div class="empty-state empty-state--compact mt-4">
                   <p class="empty-state__title">{% translate "No passkeys." %}</p>
-                  <p class="empty-state__body">{% translate "The user can add one under Security &rarr; Passkeys." %}</p>
+                  <p class="empty-state__body">{% translate "The user can add one under Settings &rarr; You &rarr; Passkeys." %}</p>
               </div>
               {% endif %}
           </div>

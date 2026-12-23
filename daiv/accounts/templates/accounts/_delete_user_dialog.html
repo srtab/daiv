@@ -1,0 +1,14 @@
+{% load i18n %}
+{% comment %}
+Asks before deleting ``account``, a person or a service account. Takes ``name``, what the text calls it.
+{% endcomment %}
+{% url 'user_delete' account.pk as delete_url %}
+{% blocktranslate asvar dialog_title %}Delete {{ name }}?{% endblocktranslate %}
+{% if account.is_service_account %}
+{% blocktranslate asvar dialog_body %}This permanently removes {{ name }}, its API keys, its MCP servers, its schedules and its repository list with its subscribers. Its sessions stay without an owner. Its spend records stay, under its name.{% endblocktranslate %}
+{% translate "Delete service account" as delete_label %}
+{% else %}
+{% translate "This will permanently remove the user account, their API keys, and their other data. Their spend records stay, under their name." as dialog_body %}
+{% translate "Delete user" as delete_label %}
+{% endif %}
+{% include "accounts/_confirm_dialog.html" with dialog_id="delete-user" title=dialog_title body=dialog_body action=delete_url confirm_label=delete_label %}
