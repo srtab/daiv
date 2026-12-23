@@ -6981,7 +6981,7 @@ html {
     animation: fade-up var(--motion-slow) var(--ease-enter) backwards;
   }
   /* On the scroller: a focused field stops above the bar, which can wrap to two rows on a phone. */
-  .save-bar-room { @apply scroll-pb-32 sm:scroll-pb-24; }
+  .save-bar__room { @apply scroll-pb-32 sm:scroll-pb-24; }
   .save-bar__status { @apply inline-flex items-center gap-2 text-[13px] text-text-muted; }
   .save-bar__dot { @apply h-2 w-2 rounded-full bg-accent; }
   .save-bar__actions { @apply ml-auto flex items-center gap-2; }
