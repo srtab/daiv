@@ -1,0 +1,8 @@
+{% load i18n %}
+<div class="flex items-center gap-2">
+    <input type="number" name="{{ widget.name }}" value="{{ widget.number }}" min="1" step="1" placeholder="{{ widget.placeholder }}"
+           class="!w-32"{% for name, value in widget.attrs.items %}{% if value is not False %} {{ name }}{% if value is not True %}="{{ value|stringformat:'s' }}"{% endif %}{% endif %}{% endfor %}>
+    <select name="{{ widget.name }}_unit" aria-label="{% translate 'Unit' %}" class="!w-28"{% if widget.attrs.disabled %} disabled{% endif %}>
+        {% for unit in widget.units %}<option value="{{ unit }}"{% if unit == widget.unit %} selected{% endif %}>{{ unit }}</option>{% endfor %}
+    </select>
+</div>

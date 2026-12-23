@@ -7,7 +7,6 @@ from deepagents import create_deep_agent
 from langchain.agents.middleware import (
     AgentMiddleware,
     InterruptOnConfig,
-    ModelFallbackMiddleware,
     ModelRequest,
     TodoListMiddleware,
     dynamic_prompt,
@@ -48,13 +47,16 @@ from automation.agent.middlewares.git_platform import GitPlatformMiddleware
 from automation.agent.middlewares.logging import ToolCallLoggingMiddleware
 from automation.agent.middlewares.loop_breaker import LoopBreakerMiddleware
 from automation.agent.middlewares.memory import AgentsMemoryMiddleware, RepositoryMemoryMiddleware
+from automation.agent.middlewares.model_fallback import LoggedModelFallbackMiddleware
 from automation.agent.middlewares.prompt_cache import AnthropicPromptCachingMiddleware
 from automation.agent.middlewares.sandbox import BASH_TOOL_NAME, SandboxMiddleware
 from automation.agent.middlewares.skills import SkillModelMiddleware, SkillsMiddleware
 from automation.agent.middlewares.slash_commands import SlashCommandMiddleware
 from automation.agent.middlewares.step_budget import StepBudgetMiddleware
 from automation.agent.middlewares.summarization import build_summarization_middleware
+from automation.agent.middlewares.tool_args import ToolArgumentBoundsMiddleware
 from automation.agent.middlewares.tool_media import ToolImageNoticeMiddleware, ToolMediaMiddleware
+from automation.agent.middlewares.truncated_response import TruncatedResponseMiddleware
 from automation.agent.middlewares.web_fetch import WebFetchMiddleware
 from automation.agent.middlewares.web_search import WebSearchMiddleware
 from automation.agent.profile import register as _register_harness_profile
@@ -273,7 +275,9 @@ async def create_daiv_agent(
     # receive it.
     bind_mcp_tools(mcp_tools, backend)
 
-    subagent_models = ConfiguredModels("subagent", settings.subagent_models, chain=chain)
+    subagent_models = ConfiguredModels(
+        "subagent", settings.subagent_models, chain=chain, builds={(chain.names[0], chain.thinking_level): model}
+    )
     skill_models = ConfiguredModels("skill", settings.skill_models, chain=chain, builds=subagent_models.builds)
     code_review = skill_models.skill_choice(CODE_REVIEW_SKILL, await adeclared_skill_choice(CODE_REVIEW_SKILL))
     general_purpose_model = subagent_models.for_subagent(GENERAL_PURPOSE_NAME, EMPTY_CHOICE, model)
@@ -353,7 +357,7 @@ async def create_daiv_agent(
         # Takes the slot of deepagents' UnsupportedContentMiddleware, innermost, by name.
         ToolImageNoticeMiddleware(),
         *([DelegateJobsMiddleware(delegator=delegator)] if delegator is not None else []),
-        *([ModelFallbackMiddleware(fallback_models[0], *fallback_models[1:])] if fallback_models else []),
+        *([LoggedModelFallbackMiddleware(fallback_models[0], *fallback_models[1:])] if fallback_models else []),
         # Inside the fallback and outside the deferred tools and context meter, which act on the model serving the call.
         SkillModelMiddleware(skill_models, run_model=model),
         # Web search/fetch, git-platform, and MCP tools are all deferred behind tool_search; only the
@@ -369,7 +373,9 @@ async def create_daiv_agent(
         ContextUsageMiddleware(),
         AnthropicPromptCachingMiddleware(),
         ToolCallLoggingMiddleware(),
+        ToolArgumentBoundsMiddleware(),
         ensure_non_empty_response,
+        TruncatedResponseMiddleware(terminal="finalize"),
         GitMiddleware(
             workspace=workspace,
             settings=settings,

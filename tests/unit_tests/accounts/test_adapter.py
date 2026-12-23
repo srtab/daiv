@@ -378,7 +378,7 @@ class TestAccountAdapterLanguage:
 
         message = self._login_code("EXISTING@test.com")
 
-        assert message.subject.endswith(self.PT["Your DAIV Sign-In Code"])
+        assert message.subject.endswith(self.PT["Your DAIV sign-in code"])
         assert self.PT["Your sign-in code for DAIV is:"] in message.body
         assert '<html lang="pt">' in message.alternatives[0][0]
 

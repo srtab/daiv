@@ -1,0 +1,11 @@
+{% load i18n %}
+<div class="panel-list">
+    <div class="list-summary">
+        <p class="label-caps text-text-muted">
+            {% blocktranslate count counter=envs|length %}{{ counter }} environment{% plural %}{{ counter }} environments{% endblocktranslate %}
+        </p>
+    </div>
+    {% for env in envs %}
+    {% include "sandbox_envs/_env_row.html" %}
+    {% endfor %}
+</div>

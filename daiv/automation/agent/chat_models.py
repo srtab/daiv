@@ -78,7 +78,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterator
 
     import openai
-    from langchain_core.language_models import LanguageModelInput
+    from langchain_core.language_models import BaseChatModel, LanguageModelInput
     from langchain_core.outputs import ChatGenerationChunk, ChatResult
 
 logger = logging.getLogger("daiv.automation")
@@ -101,6 +101,14 @@ DETAILS_KEY = "reasoning_details"
 # Prefixed because a bare ``reasoning`` key already denotes the OpenAI-legacy
 # ``{"summary": [...]}`` shape that sessions.turns reads.
 FALLBACK_KEY = "openrouter_reasoning"
+
+
+def no_tool_calls_choice(model: BaseChatModel) -> dict[str, str] | str:
+    """The ``tool_choice`` that keeps ``model`` from calling a tool; ``ChatAnthropic`` reads ``"none"`` as a tool's
+    name."""
+    from langchain_anthropic import ChatAnthropic
+
+    return {"type": "none"} if isinstance(model, ChatAnthropic) else "none"
 
 
 class ChatOpenRouter(ChatOpenAI):
@@ -142,7 +150,7 @@ class ChatOpenRouter(ChatOpenAI):
         ``model_name``, a real mid-stream routing switch): first-wins still applies (the
         alternative concatenation resolves to no model at all) but it is logged, since otherwise
         nothing records it. ``finish_reason`` is exempt — ``tool_calls`` then ``stop`` is
-        legitimate, and nothing in DAIV reads it.
+        legitimate.
         """
         if not (info := chunk.generation_info):
             return

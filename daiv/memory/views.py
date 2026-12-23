@@ -83,6 +83,9 @@ class MemoryListView(LoginRequiredMixin, TemplateView):
         else:
             status = ""
 
+        documents = sum(row["has_document"] for row in repos)
+        ctx["summary"] = {"total": len(repos), "document": documents, "no_document": len(repos) - documents}
+
         page_obj = Paginator(repos, MEMORY_LIST_PAGE_SIZE).get_page(self.request.GET.get("page"))
 
         ctx["page_obj"] = page_obj

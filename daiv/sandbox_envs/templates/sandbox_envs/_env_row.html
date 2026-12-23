@@ -1,0 +1,99 @@
+{% load i18n icon_tags %}
+{% url 'sandbox_envs:edit' env.id as edit_url %}
+<div class="schedule-row mcp-row"
+     x-data="menuButton"
+     @keydown.escape="onEscape($event)"
+     :class="{ 'schedule-row--raised': open }">
+    {% if can_manage %}
+    <a id="env-link-{{ env.id }}"
+       href="{{ edit_url }}"
+       @click.prevent="$dispatch('open-env-drawer', { mode: 'edit', url: '{{ edit_url }}' })"
+       class="schedule-row__link"
+       aria-label="{% blocktranslate with name=env.name %}Edit {{ name }}{% endblocktranslate %}"></a>
+    {% endif %}
+
+    <div class="schedule-row__main">
+        <span class="schedule-row__tile mcp-row__tile">{% icon "sandbox" "h-4 w-4" %}</span>
+        <div class="min-w-0">
+            <p class="schedule-row__name">{{ env.name }}</p>
+            <p class="schedule-row__meta">{{ env.base_image }}</p>
+            {% include "sandbox_envs/_repo_id_chips.html" with repo_ids=env.repo_ids %}
+        </div>
+    </div>
+
+    <div class="schedule-row__status">
+        <div class="mcp-row__owner">
+            {% if env.scope == "global" %}
+            <span class="avatar avatar--md shrink-0 bg-surface-3 text-text-muted" aria-hidden="true">G</span>
+            <span class="truncate">{% translate "Global" %}</span>
+            {% else %}
+            {% translate "Owner" as owner_title %}
+            {% include "accounts/_avatar.html" with user=request.user label=owner_title %}
+            <span class="truncate">{% translate "You" %}</span>
+            {% endif %}
+        </div>
+        <div class="mcp-row__state">
+            {% if env.is_default %}
+            <span class="status-dot status-dot-success"></span>
+            <span class="truncate">{% translate "Default" context "environment" %}</span>
+            {% elif env.repo_ids %}
+            <span class="status-dot status-dot-success"></span>
+            <span class="truncate">{% blocktranslate count counter=env.repo_ids|length %}{{ counter }} repository{% plural %}{{ counter }} repositories{% endblocktranslate %}</span>
+            {% else %}
+            <span class="status-dot status-dot-pending"></span>
+            <span class="truncate">{% translate "When selected" context "environment" %}</span>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="schedule-row__actions">
+        {% if can_manage %}
+        <div class="relative" @click.outside="close()">
+            <button type="button"
+                    id="env-menu-{{ env.id }}"
+                    x-ref="trigger"
+                    @click="toggle()"
+                    @keydown.arrow-down.prevent="show(0)"
+                    @keydown.arrow-up.prevent="show(-1)"
+                    aria-haspopup="menu"
+                    :aria-expanded="open"
+                    aria-label="{% blocktranslate with name=env.name %}More actions for {{ name }}{% endblocktranslate %}"
+                    class="card__menu-btn">
+                {% icon "ellipsis-horizontal" "h-4 w-4" %}
+            </button>
+            <div x-ref="menu" role="menu" aria-labelledby="env-menu-{{ env.id }}"
+                 x-show="open" x-cloak data-surface
+                 @keydown="onMenuKey($event)"
+                 class="card__menu-panel top-full">
+                <a href="{{ edit_url }}" role="menuitem" tabindex="-1"
+                   @click.prevent="close(true); $dispatch('open-env-drawer', { mode: 'edit', url: '{{ edit_url }}' })"
+                   class="card__menu-item">
+                    {% icon "pencil" "h-4 w-4 shrink-0" %}
+                    {% translate "Edit" %}
+                </a>
+                {% if env.scope == "global" and not env.is_default %}
+                <button type="button" role="menuitem" tabindex="-1"
+                        @click="close(true)"
+                        hx-post="{% url 'sandbox_envs:set_default' env.id %}"
+                        hx-target="#global-envs"
+                        hx-swap="outerHTML"
+                        class="card__menu-item">
+                    {% icon "check-circle" "h-4 w-4 shrink-0" %}
+                    {% translate "Make default" %}
+                </button>
+                {% endif %}
+                {% if not env.is_default %}
+                <button type="button" role="menuitem" tabindex="-1"
+                        @click="close(true); $dispatch('confirm-env-delete', { url: '{% url 'sandbox_envs:delete' env.id %}' })"
+                        class="card__menu-item card__menu-item--danger">
+                    {% icon "trash" "h-4 w-4 shrink-0" %}
+                    {% translate "Delete" %}
+                </button>
+                {% endif %}
+            </div>
+        </div>
+        {% else %}
+        <span class="card__menu-btn invisible" aria-hidden="true">{% icon "ellipsis-horizontal" "h-4 w-4" %}</span>
+        {% endif %}
+    </div>
+</div>

@@ -7,7 +7,8 @@ Anatomy, top to bottom inside the sticky dock:
 - **Progress drawer** — tucked behind the composer's top edge, naming the step the run is on;
   it opens upwards in place into todos and files changed (``_progress_drawer.html``).
 - **Composer** — one row: the MCP servers trigger (a plug and a count), the textarea, then the
-  context ring, the model as plain text, and an icon-only Send / Stop. A viewer who can't continue the session
+  context ring, the model as plain text, and an icon-only Send / Stop. On a phone the textarea takes
+  a row of its own above the rest. A viewer who can't continue the session
   gets the read-only bar in its place (``read_only_reason``).
 
 A new chat's repositories and environment are set in the Workspace card above the dock
@@ -33,7 +34,7 @@ box (``_command_menu.html``).
   <button type="button"
           class="chat-jump"
           x-show="showJumpToLatest"
-          @click="scrollToBottom({force: true})">↓ {% translate "Jump to latest" %}</button>
+          @click="scrollToBottom({force: true})">{% icon "arrow-up" "mr-1 h-3 w-3 rotate-180 align-[-0.125em]" %}{% translate "Jump to latest" %}</button>
 
   <div x-show="!archived"{% if archived %} x-cloak{% endif %}>
     {% if runs_as_you %}

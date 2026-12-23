@@ -345,6 +345,15 @@ def test_autocomplete_announces_via_its_own_surface_group_slot():
     assert "surfaceGroup.join(() => { this.slashDismissed = true; })" in js
 
 
+@pytest.mark.django_db
+def test_the_skip_link_lands_on_the_session_pages_own_main(member_client, member_user):
+    """The session page replaces the shell's body block, `<main>` included."""
+    page = BeautifulSoup(render_thread(member_client, create_session(member_user)), "html.parser")
+
+    target = page.select_one("a.skip-link")["href"].removeprefix("#")
+    assert [main.get("id") for main in page.select("main")] == [target]
+
+
 TODOS_WRAPPER = re.compile(r"\.chat-todos \{([^}]*)\}")
 
 

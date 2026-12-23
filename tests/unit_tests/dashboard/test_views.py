@@ -1577,6 +1577,15 @@ class TestSpendExport:
 
 
 @pytest.mark.django_db
+def test_a_signed_in_page_starts_with_a_skip_link_to_main(member_client):
+    page = BeautifulSoup(member_client.get(reverse("dashboard")).content, "html.parser")
+
+    first_link = page.body.find("a")
+    assert "skip-link" in first_link["class"]
+    assert page.find(id=first_link["href"].removeprefix("#")).name == "main"
+
+
+@pytest.mark.django_db
 class TestErrorPages:
     def test_an_unknown_address_gets_the_landing_404_page(self):
         response = Client().get("/this-does-not-exist")
@@ -1593,6 +1602,18 @@ class TestErrorPages:
 
         assert response.status_code == 404
         assert BeautifulSoup(response.content, "html.parser").select_one("main").find("a", href=reverse("dashboard"))
+
+    def test_a_member_opening_an_admin_page_gets_the_403_page_with_a_way_back(self, member_client, settings):
+        settings.DEBUG = False
+
+        response = member_client.get(reverse("user_list"))
+
+        assert response.status_code == 403
+        assert "403.html" in [t.name for t in response.templates]
+        page = BeautifulSoup(response.content, "html.parser")
+        assert page.select_one('meta[name="robots"]')["content"] == "noindex"
+        assert page.select_one("main").find("a", href=reverse("dashboard"))
+        assert {link.url for link in landing.SOCIAL_LINKS} <= {a["href"] for a in page.select("footer a")}
 
     def test_a_database_error_reading_the_user_renders_the_page_signed_out(self, member_client):
         with patch("django.contrib.auth.get_user", side_effect=OperationalError):
@@ -1795,13 +1816,13 @@ class TestScheduleListViewGalleryWiring:
     def test_empty_state_shows_template_cta_when_templates_exist(self, member_client, tpl):
         response = member_client.get(reverse("schedule_list"))
         body = response.content.decode()
-        assert "No scheduled jobs yet" in body
+        assert "No schedules yet" in body
         assert "Start from template" in body
 
     def test_empty_state_without_templates_keeps_only_create_button(self, member_client):
         response = member_client.get(reverse("schedule_list"))
         body = response.content.decode()
-        assert "No scheduled jobs yet" in body
+        assert "No schedules yet" in body
         assert "Start from template" not in body
 
     def test_gallery_apply_url_matches_prefill_contract(self, member_client, tpl):
@@ -2100,9 +2121,18 @@ class TestServiceAccountDetailView:
             "[x-data^=serviceAccountPage] dialog[x-ref=deactivateDialog] .confirm-dialog__button--danger"
         )
         assert danger["@click"] == "$el.closest('dialog').close(); setActive(false)"
-        revoke = soup.select_one("form[action*='/revoke'] button[type=submit]")
-        assert revoke["onclick"] == "return confirm(this.dataset.confirm)"
-        assert revoke["data-confirm"].endswith("? This cannot be undone.")
+        revoke = soup.select_one("[data-testid=api-key-row] dialog.confirm-dialog")
+        assert revoke.h2.get_text() == "Revoke key 'RT production'?"
+        assert revoke.form["action"] == reverse(
+            "service_account_api_key_revoke", args=[service_account.pk, APIKey.objects.get().pk]
+        )
+
+    def test_delete_asks_on_the_page_and_posts_to_the_delete_page(self, admin_client, service_account):
+        soup = BeautifulSoup(_service_account_page(admin_client, service_account).content, "html.parser")
+
+        delete = soup.select_one("dialog#delete-user")
+        assert delete.form["action"] == reverse("user_delete", args=[service_account.pk])
+        assert delete.h2.get_text() == "Delete RT?"
 
     def test_every_name_copy_follows_a_rename(self, admin_client, service_account):
         response = _service_account_page(admin_client, service_account)
@@ -2113,7 +2143,7 @@ class TestServiceAccountDetailView:
             "RT",
             "$el.textContent = $event.detail.name",
         )
-        assert len(soup.select("[x-data^=serviceAccountPage] span[x-text='saved']")) == 16
+        assert len(soup.select("[x-data^=serviceAccountPage] span[x-text='saved']")) == 18
         assert soup.select_one("[x-data^=serviceAccountPage] #id_key_name")[":placeholder"] == "keyPlaceholder"
 
     def test_shows_no_role_or_email_field(self, admin_client, service_account):

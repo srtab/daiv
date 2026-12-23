@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from django.utils import timezone
 from django.utils.translation import gettext as _
@@ -10,7 +10,6 @@ from mcp_connectors.listing import ServerList
 from mcp_connectors.models import MCPServer
 from sessions.models import Session
 
-from accounts.managers import EXPIRES_SOON_DAYS
 from accounts.models import APIKey
 from accounts.subscribers import RepositorySubscribers
 from automation.agent.model_spec import canonical_model_spec
@@ -24,15 +23,13 @@ if TYPE_CHECKING:
 
     from mcp_connectors.listing import ServerRow
 
-    from accounts.models import User
-
-KeyState = Literal["revoked", "expired", "expiring", "dated", "never"]
+    from accounts.models import KeyExpiry, User
 
 
 @dataclass(frozen=True)
 class KeyRow:
     key: APIKey
-    state: KeyState
+    state: KeyExpiry
     days_left: int | None
 
     @property
@@ -104,22 +101,9 @@ class ServiceAccountPage:
 
     def key_rows(self) -> list[KeyRow]:
         keys = APIKey.objects.filter(user=self.account).order_by("revoked", "-created")
-        return [self._key_row(key) for key in keys]
-
-    def _key_row(self, key: APIKey) -> KeyRow:
-        days_left = key.days_until_expiry(self.now)
-        state: KeyState
-        if key.revoked:
-            state = "revoked"
-        elif days_left is None:
-            state = "never"
-        elif days_left <= 0:
-            state = "expired"
-        elif days_left <= EXPIRES_SOON_DAYS:
-            state = "expiring"
-        else:
-            state = "dated"
-        return KeyRow(key=key, state=state, days_left=days_left)
+        return [
+            KeyRow(key=key, state=key.expiry_state(self.now), days_left=key.days_until_expiry(self.now)) for key in keys
+        ]
 
     def server_rows(self) -> list[ServerRow]:
         servers = MCPServer.objects.user_servers(self.account).select_related("user")  # ty: ignore[missing-attribute]

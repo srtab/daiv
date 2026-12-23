@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 19:41+0000\n"
+"POT-Creation-Date: 2026-12-23 09:18+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -356,11 +356,11 @@ msgstr "Sessão sem título"
 msgid "DAIV"
 msgstr "DAIV"
 
-msgid "Page not found"
-msgstr "Página não encontrada"
+msgid "You can't open this page"
+msgstr "Não pode abrir esta página"
 
-msgid "Nothing lives at this address. The link that brought you here may be out of date, or the page may have moved."
-msgstr "Não existe nada neste endereço. A ligação que o trouxe aqui pode estar desatualizada, ou a página pode ter mudado de sítio."
+msgid "Your account doesn't have access to it. If you need it, ask an admin of this DAIV instance."
+msgstr "A sua conta não tem acesso a ela. Se precisar, peça a um administrador desta instância do DAIV."
 
 msgid "Back to the dashboard"
 msgstr "Voltar ao painel"
@@ -370,6 +370,12 @@ msgstr "Voltar à página inicial"
 
 msgid "Read the documentation"
 msgstr "Ler a documentação"
+
+msgid "Page not found"
+msgstr "Página não encontrada"
+
+msgid "Nothing lives at this address. The link that brought you here may be out of date, or the page may have moved."
+msgstr "Não existe nada neste endereço. A ligação que o trouxe aqui pode estar desatualizada, ou a página pode ter mudado de sítio."
 
 msgid "Read the blog"
 msgstr "Ler o blogue"
@@ -382,6 +388,9 @@ msgstr "Algo correu mal"
 
 msgid "DAIV hit an error it could not recover from. Try again in a moment."
 msgstr "O DAIV encontrou um erro do qual não conseguiu recuperar. Tente novamente dentro de momentos."
+
+msgid "Skip to content"
+msgstr "Saltar para o conteúdo"
 
 msgid "Navigation"
 msgstr "Navegação"
@@ -1016,9 +1025,6 @@ msgstr "Os custos são estimativas a partir dos preços de tabela, exceto quando
 msgid "How DAIV counts spend"
 msgstr "Como o DAIV contabiliza os gastos"
 
-msgid "Skip to content"
-msgstr "Saltar para o conteúdo"
-
 msgid "Main navigation"
 msgstr "Navegação principal"
 
@@ -1052,9 +1058,6 @@ msgstr "Licença"
 msgid "Privacy"
 msgstr "Privacidade"
 
-msgid "Scheduled Jobs"
-msgstr "Tarefas Agendadas"
-
 msgid "Automate agent runs on repositories with recurring schedules."
 msgstr "Automatize execuções do agente em repositórios com agendamentos recorrentes."
 
@@ -1086,6 +1089,10 @@ msgstr "%(count)s não podem executar"
 msgid "%(count)s paused"
 msgstr "%(count)s em pausa"
 
+#, python-format
+msgid "%(count)s finished"
+msgstr "%(count)s terminados"
+
 msgid "Last 14 runs:"
 msgstr "Últimas 14 execuções:"
 
@@ -1101,8 +1108,8 @@ msgstr "Requer atenção ou a executar"
 msgid "No run"
 msgstr "Sem execução"
 
-msgid "No scheduled jobs yet. Create one to automate agent runs."
-msgstr "Ainda não há tarefas agendadas. Crie uma para automatizar execuções do agente."
+msgid "No schedules yet. Create one to automate agent runs."
+msgstr "Ainda não há agendamentos. Crie um para automatizar execuções do agente."
 
 msgid "Start from template"
 msgstr "Começar a partir de um modelo"

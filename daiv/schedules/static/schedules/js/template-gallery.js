@@ -2,16 +2,17 @@
  * Alpine component: side-drawer gallery for picking a schedule template.
  *
  * Templates are JSON-serialized server-side into `#schedule-templates-data`;
- * this component reads that on init, filters by query, and warns before
- * navigating away if the host form has unsaved edits (window.__scheduleFormDirty).
+ * this component reads that on init, filters by query, and asks in `replaceDialog`
+ * before a template replaces a host form with unsaved edits (window.__scheduleFormDirty).
  *
  * Usage:
- *   <div x-data="templateGallery({ confirmMessage: '...' })" @open-template-gallery.window="open = true">
+ *   <div x-data="templateGallery" @open-template-gallery.window="open = true">
  */
 document.addEventListener("alpine:init", () => {
-    Alpine.data("templateGallery", ({ confirmMessage = "" } = {}) => ({
+    Alpine.data("templateGallery", () => ({
         open: false,
         query: "",
+        replacementUrl: "",
         templates: JSON.parse(document.getElementById("schedule-templates-data").textContent),
 
         get filtered() {
@@ -28,11 +29,17 @@ document.addEventListener("alpine:init", () => {
             this.query = "";
         },
 
+        // Escape in the dialog reaches the window too, and closes only the dialog.
+        onEscape() {
+            if (this.open && !this.$refs.replaceDialog.open) this.close();
+        },
+
         confirmApply(ev) {
             if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button === 1) return;
-            if (window.__scheduleFormDirty && !window.confirm(confirmMessage)) {
-                ev.preventDefault();
-            }
+            if (!window.__scheduleFormDirty) return;
+            ev.preventDefault();
+            this.replacementUrl = ev.currentTarget.href;
+            this.$refs.replaceDialog.showModal();
         },
     }));
 });

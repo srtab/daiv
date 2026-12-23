@@ -84,7 +84,7 @@ When the zone changes, schedules keep their clock times and DAIV moves their nex
 
 ## Manage schedules
 
-The **Scheduled Jobs** page lists your schedules, one row each. Above the rows, a line counts them and says how many are running, active, can't run and paused; a running schedule also counts as active.
+The **Schedules** page lists your schedules, one row each. Above the rows, a line counts them and says how many are running, active, can't run, paused and finished. A finished schedule is a one-off that has run. A running schedule also counts under its other state, usually active.
 
 Each row shows, from left to right:
 
@@ -146,7 +146,7 @@ The bars show only sessions you can open, so a batch an admin started on your sc
     Deleting a schedule removes it permanently and cannot be undone. A run that is already running completes, but DAIV starts no new runs. The sessions the schedule produced remain, but its subscribers lose access to them.
 
 1. In the schedule's menu (**⋯**), on its row or at the top of its page, select **Delete**.
-2. On the confirmation page, select **Delete schedule**.
+2. In the dialog that asks you to confirm, select **Delete schedule**.
 
 ## When a schedule can't run
 
@@ -205,8 +205,8 @@ A schedule template is a reusable starting point for a schedule. It carries the 
 You need at least one template; an admin creates them. Then:
 
 1. Open the template gallery from the **Schedules** page, with **From template** or, on an empty list, **Start from template**. On the create page, use **Browse templates** at the top.
-2. Search for a template. Each card shows its name, frequency, default repositories and description, and you can expand it for the full detail.
-3. Select **Use** on the template you want. If the create page has unsaved changes, DAIV asks `Discard your current changes and apply this template?` so you do not lose work.
+2. Search for a template. Each card shows its name, model, frequency, default repositories and description.
+3. Select **Use** on the template you want. If the create page has unsaved changes, DAIV asks before it replaces them: select **Use template** to go on, or **Cancel** to keep them.
 4. Adjust the pre-filled fields, then select **Create schedule**.
 
 ### Create a schedule template
@@ -215,12 +215,15 @@ Creating templates needs the admin role.
 
 1. In the sidebar, select **Settings** → **Schedule templates**.
 2. Select **New template**.
-3. Fill in the **Name** and an optional **Description**, then the same settings as a schedule. Repositories are optional and take up to the [hand-off limit](../reference/env-variables.md#jobs-api): leave them empty to let people choose when they create the schedule.
+3. Fill in the name at the top and an optional **Description**, then the same cards as on [the schedule page](#the-schedule-page). The sandbox environment, MCP servers and subscribers are picked in each schedule, so a template has none. Repositories are optional and take up to the [hand-off limit](../reference/env-variables.md#jobs-api): leave them empty to let people choose when they create the schedule.
 4. Select **Create template**.
+
+**Schedule templates** lists the templates, one row each, with its frequency, repositories, model and who created it. Select a row to edit the template, or **Use** to start a schedule from it.
 
 ### Delete a schedule template
 
 !!! warning
     Deleting a template removes it from the gallery and cannot be undone. Schedules made from it are unchanged.
 
-Open the template and select **Delete template**, then confirm with **Delete template**.
+1. In the template's menu (**⋯**), on its row in **Settings** → **Schedule templates** or at the top of its page, select **Delete**.
+2. In the dialog that asks you to confirm, select **Delete template**.

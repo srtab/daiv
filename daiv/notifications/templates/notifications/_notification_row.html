@@ -15,7 +15,7 @@
         <div class="flex items-start justify-between gap-3">
           <p class="truncate text-sm font-medium text-text-strong">{{ notification.subject }}</p>
           {% if not notification.read_at %}
-            <span class="mt-1.5 h-2 w-2 flex-shrink-0 rounded-full bg-accent" aria-label="{% translate 'Unread' %}"></span>
+            <span class="status-dot mt-1.5 bg-text-muted" role="img" aria-label="{% translate 'Unread' %}"></span>
           {% endif %}
         </div>
         <p class="mt-0.5 line-clamp-2 text-xs text-text-muted">{{ notification.body }}</p>

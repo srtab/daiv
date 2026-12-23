@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump direct, dev and transitive dependencies to their latest versions, including `croniter` 8, `langchain` 1.7, `langsmith` 0.18, `mcp` 2.4, `uvicorn` 0.58 and `ag-ui-langgraph` 0.2; `httpx` stays on 0.28 until `pytest-httpx` supports 0.29 ([#1997](https://github.com/srtab/daiv/pull/1997))
 - **Breaking:** Require daiv-sandbox 1.0 or later: **Configuration → Sandbox** warns while the sandbox service reports an older version, though runs still start, and shows the sandbox's runtime and any clock warning ([#1966](https://github.com/srtab/daiv/pull/1966))
 - **Breaking:** Let only accounts with write access to a repository trigger DAIV by labelling an issue or mentioning DAIV, unless its `allowed_usernames` lists them, and no longer start a run when a labelled GitHub issue is reopened ([#1916](https://github.com/srtab/daiv/pull/1916))
+- Leave the temperature to the server, instead of sending `0`, when a thinking level is set and DAIV doesn't know the model on an OpenAI-typed provider as an OpenAI thinking model ([#1999](https://github.com/srtab/daiv/pull/1999))
 - Keep a run that posted its result as a comment on a ticket, issue or merge request, or as a message, out of notifications and **Needs you**, unless it found issues ([#1983](https://github.com/srtab/daiv/pull/1983))
 - Start a session from the sidebar's first row or with `n`, open each list's page from its heading and a schedule from its name, and find your notification channels, API keys and passkeys under **Settings** ([#1974](https://github.com/srtab/daiv/pull/1974))
 - Pick a model from a short list that starts with the default and the models you used last, or search every provider's at once, with thinking levels named instead of shown as dots ([#1982](https://github.com/srtab/daiv/pull/1982))
@@ -49,6 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Let admins send the thinking level as `reasoning_effort` to self-hosted and other OpenAI-compatible models, with **Send reasoning effort** on the provider (off by default) ([#1999](https://github.com/srtab/daiv/pull/1999))
+- Let admins cap the length of each reply from an OpenAI-typed provider, with **Maximum output tokens** (empty by default) ([#1999](https://github.com/srtab/daiv/pull/1999))
+- Let admins wait longer than the site-wide timeout for a slow OpenAI-typed provider, with **Response timeout (seconds)** (empty by default) ([#1999](https://github.com/srtab/daiv/pull/1999))
 - Let each person choose English or Portuguese (Portugal) for DAIV's pages, emails and notifications in **Settings** → **Preferences**, and let admins set the language of everyone else, of the sign-in pages and of what DAIV posts on GitLab and GitHub in **Configuration** → **General** or with `DAIV_LANGUAGE` (default `en`) ([#1991](https://github.com/srtab/daiv/pull/1991), [#1992](https://github.com/srtab/daiv/pull/1992), [#1993](https://github.com/srtab/daiv/pull/1993), [#1994](https://github.com/srtab/daiv/pull/1994))
 - Let admins set the time zone DAIV reads and shows times in, in **Configuration** → **General** or with `DAIV_TIME_ZONE` (default `Europe/Lisbon`) ([#1985](https://github.com/srtab/daiv/pull/1985))
 - Let admins set how many repositories a hand-off, a job submission or a schedule takes, from 1 to 100 (default `20`), in **Configuration** → **Jobs** or with `DAIV_JOBS_MAX_HANDOFF_REPOSITORIES` ([#1984](https://github.com/srtab/daiv/pull/1984))
@@ -69,7 +73,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** Fix members reaching DAIV's internal network through personal MCP servers: a server whose host does not resolve, or resolves to a non-public address, is refused when it is saved, tested or loaded into a run ([#1914](https://github.com/srtab/daiv/pull/1914))
 - **Breaking:** Fix `web_fetch` reaching internal services through names, numeric addresses or redirects that lead to them: it now refuses every internal host, a host the worker can't resolve and a response over 10 MiB ([#1914](https://github.com/srtab/daiv/pull/1914))
+- Fix one failed `/code-review` detector ending in an empty or missing result: a detector now falls back to the main agent's model first, stops after 200 steps with a report of what it found, which leaves its dimension for the next review to complete, and says why when it has none ([#2000](https://github.com/srtab/daiv/pull/2000))
+- Fix a failing run hiding why its first model failed, by logging the error of each model DAIV gives up on ([#2000](https://github.com/srtab/daiv/pull/2000))
+- Fix a run failing when a model puts a number over 64 bits in a tool call ([#2000](https://github.com/srtab/daiv/pull/2000))
+- Fix a run ending as if it were done, or running a half-written tool call, when a model's reply hits its output token limit: DAIV now asks once for a shorter reply, then stops and says so ([#1999](https://github.com/srtab/daiv/pull/1999))
 - Fix `/code-review` running failed detectors again and again, and answering "Already reviewed" when the last report left a dimension out: a detector now gets one retry, and the next review completes that dimension ([#1998](https://github.com/srtab/daiv/pull/1998))
+- Fix streamed replies from OpenAI- and OpenRouter-typed providers being cut after 120 seconds without data when the site-wide model request timeout is longer ([#1999](https://github.com/srtab/daiv/pull/1999))
 - Fix `Enter` in the model picker's search selecting a model that does not exist ([#1982](https://github.com/srtab/daiv/pull/1982))
 - Fix a run failing because a fallback model's provider is switched off or has no API key, even when the run's own model works ([#1982](https://github.com/srtab/daiv/pull/1982))
 - Fix a job that never ran, because its merge request was merged or closed first, showing as **Failed** in **Needs you**, in **Your week** and in a notification ([#1974](https://github.com/srtab/daiv/pull/1974))

@@ -137,7 +137,7 @@ The sandbox service has its own settings; see [Deployment files](#deployment-fil
 
 ### Authentication
 
-DAIV uses [django-allauth](https://docs.allauth.org/) for web authentication. Users sign in with a Git platform account (GitHub or GitLab) or with a passwordless login code sent by email. Email signup is off. For how accounts are created, see [Accounts and roles](../getting-started/accounts.md#sign-in), and for [who becomes the first admin](../getting-started/accounts.md#the-first-admin), the section of that page.
+DAIV uses [django-allauth](https://docs.allauth.org/) for web authentication. Users sign in with a Git platform account (GitHub or GitLab) or with a passwordless sign-in code sent by email. Email signup is off. For how accounts are created, see [Accounts and roles](../getting-started/accounts.md#sign-in), and for [who becomes the first admin](../getting-started/accounts.md#the-first-admin), the section of that page.
 
 The OAuth variables below override the matching fields of the **Authentication** group of Site Configuration and lock them; the group also holds an **Enable OAuth login** toggle. To create the OAuth app that gives you the client ID and secret, see [Create the OAuth app](../getting-started/accounts.md#create-the-oauth-app).
 
@@ -426,7 +426,7 @@ These bound every LLM API call, whatever the provider: the main agent, subagents
 
 | Variable | Description | Default |
 |--------------------------------------|---------------------------------------------------------------------------------------|---------|
-| `DAIV_MODEL_REQUEST_TIMEOUT_SECONDS` | Per-request timeout for LLM API calls, in seconds. Minimum `1`. | `120` |
+| `DAIV_MODEL_REQUEST_TIMEOUT_SECONDS` | Per-request timeout for LLM API calls, in seconds. Minimum `1`. On OpenAI- and OpenRouter-typed providers, opening a streamed reply, retries included, has to fit in this time, or in 120 seconds if that is longer. An OpenAI-typed provider can override it with its own [response timeout](site-configuration.md#provider-fields). | `120` |
 | `DAIV_MODEL_MAX_RETRIES` | Retries for a failed LLM API call before the error propagates (`0` disables retries) | `2` |
 
 ### Jobs API

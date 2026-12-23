@@ -1,24 +1,22 @@
-{% load i18n icon_tags %}
-<div class="space-y-4">
+{% load i18n %}
+<h2 id="env-delete-title" class="confirm-dialog__title">
     {% if delete_error %}
-    <div class="notice notice--fail">
-        {% icon "exclamation-triangle" "notice__icon" %}
-        <p>{{ delete_error }}</p>
-    </div>
+    {% blocktranslate with name=object.name %}{{ name }} can't be deleted{% endblocktranslate %}
+    {% else %}
+    {% blocktranslate with name=object.name %}Delete {{ name }}?{% endblocktranslate %}
     {% endif %}
-    <p class="text-text-strong">
-        {% blocktranslate with name=object.name %}Delete environment "{{ name }}"?{% endblocktranslate %}
-    </p>
-    {% if object.is_global_default %}
-    <p class="text-sm text-status-fail">
-        {% translate "This is the current global default. Promote another global environment as default before deleting." %}
-    </p>
+</h2>
+<p id="env-delete-body" class="confirm-dialog__body">
+    {% if delete_error %}
+    {{ delete_error }}
+    {% else %}
+    {% translate "Its variables and credentials are deleted for good. Sessions that use it move to the global default, which replaces their sandboxes, and schedules that use it go back to Auto." %}
     {% endif %}
-    <form hx-post="{% url 'sandbox_envs:delete' object.id %}" hx-target="this" hx-swap="outerHTML">
-        {% csrf_token %}
-        <div class="flex items-center gap-3">
-            <button type="submit" class="btn-danger">{% translate "Delete" %}</button>
-            <button type="button" @click="$dispatch('close-env-drawer')" class="btn-secondary">{% translate "Cancel" %}</button>
-        </div>
-    </form>
-</div>
+</p>
+<form method="dialog" class="confirm-dialog__actions">
+    <button type="submit" value="cancel" class="confirm-dialog__button" autofocus>{% if delete_error %}{% translate "Close" %}{% else %}{% translate "Cancel" %}{% endif %}</button>
+    {% if not delete_error %}
+    <button type="button" class="confirm-dialog__button confirm-dialog__button--danger"
+            hx-post="{% url 'sandbox_envs:delete' object.id %}" hx-target="#env-delete-content" hx-swap="innerHTML">{% translate "Delete" %}</button>
+    {% endif %}
+</form>
