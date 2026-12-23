@@ -91,10 +91,16 @@
                     <input type="text" x-model="row.name" placeholder="NAME"
                            class="flex-1 font-mono"
                            :class="rowError(i) ? 'border-status-fail' : ''">
-                    <input x-model="row.value"
-                           :type="row.is_secret ? 'password' : 'text'"
-                           :placeholder="row.has_existing_value ? '{% translate '🔒 keep existing'|escapejs %}' : '{% translate 'value'|escapejs %}'"
-                           class="flex-1">
+                    <div class="relative min-w-0 flex-1">
+                        <span x-show="row.has_existing_value && !row.value" x-cloak class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-text-faint">
+                            {% icon "lock-closed" "h-3.5 w-3.5" %}
+                        </span>
+                        <input x-model="row.value"
+                               :type="row.is_secret ? 'password' : 'text'"
+                               :placeholder="row.has_existing_value ? '{% translate 'keep existing'|escapejs %}' : '{% translate 'value'|escapejs %}'"
+                               :class="{ '!pl-9': row.has_existing_value && !row.value }"
+                               class="w-full">
+                    </div>
                     <label class="toggle-switch" :title="row.is_secret ? '{% translate "Secret"|escapejs %}' : '{% translate "Plain"|escapejs %}'">
                         <input type="checkbox" x-model="row.is_secret" class="toggle-switch__input">
                         <span class="toggle-switch__track"></span>
@@ -142,7 +148,7 @@
             <template x-for="(id, i) in ids" :key="id">
                 <span class="inline-flex items-center gap-1 rounded-md bg-surface-3 px-2 py-0.5 font-mono text-xs text-text">
                     <span x-text="id"></span>
-                    <button type="button" @click="removeAt(i)" class="text-text-muted hover:text-status-fail" aria-label="{% translate 'Remove' %}">×</button>
+                    <button type="button" @click="removeAt(i)" class="inline-flex text-text-muted hover:text-status-fail" aria-label="{% translate 'Remove' %}">{% icon "x-mark" "h-3 w-3" %}</button>
                 </span>
             </template>
         </div>
@@ -233,8 +239,15 @@
                            class="mt-2 font-mono text-xs text-text-faint">GET, HEAD, OPTIONS</p>
                         <div x-show="h.showCredential" x-cloak class="mt-2 flex items-center gap-2">
                             <input type="text" x-model="h.header" placeholder="Authorization" class="flex-1 font-mono">
-                            <input type="password" x-model="h.value" class="flex-1"
-                                   :placeholder="h.has_existing_value ? '{% translate '🔒 keep existing'|escapejs %}' : '{% translate 'value'|escapejs %}'">
+                            <div class="relative min-w-0 flex-1">
+                                <span x-show="h.has_existing_value && !h.value" x-cloak class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-text-faint">
+                                    {% icon "lock-closed" "h-3.5 w-3.5" %}
+                                </span>
+                                <input type="password" x-model="h.value"
+                                       :placeholder="h.has_existing_value ? '{% translate 'keep existing'|escapejs %}' : '{% translate 'value'|escapejs %}'"
+                                       :class="{ '!pl-9': h.has_existing_value && !h.value }"
+                                       class="w-full">
+                            </div>
                         </div>
                         <p x-show="hostError(i)" x-cloak class="mt-1 text-xs text-status-fail" x-text="hostError(i)"></p>
                     </div>
@@ -282,9 +295,9 @@
               forceOpen: {% if is_default_form %}true{% else %}false{% endif %},
               hasErrors: {% if form.memory_value.errors or form.memory_unit.errors or form.cpus.errors %}true{% else %}false{% endif %},
           })">
-        <button type="button" @click="resourcesOpen = !resourcesOpen"
+        <button type="button" @click="resourcesOpen = !resourcesOpen" :aria-expanded="resourcesOpen"
                 class="inline-flex items-center gap-1 text-[13px] font-medium text-text transition-colors hover:text-text-strong">
-            <span x-text="resourcesOpen ? '▾' : '▸'"></span>
+            <span class="inline-flex transition-transform" :class="{ 'rotate-90': resourcesOpen }">{% icon "chevron-right" "h-3 w-3" %}</span>
             {% translate "Resources" %}
         </button>
         <p x-show="!resourcesOpen" x-cloak class="mt-1.5 text-sm text-text-faint">
