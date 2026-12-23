@@ -73,6 +73,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** Fix members reaching DAIV's internal network through personal MCP servers: a server whose host does not resolve, or resolves to a non-public address, is refused when it is saved, tested or loaded into a run ([#1914](https://github.com/srtab/daiv/pull/1914))
 - **Breaking:** Fix `web_fetch` reaching internal services through names, numeric addresses or redirects that lead to them: it now refuses every internal host, a host the worker can't resolve and a response over 10 MiB ([#1914](https://github.com/srtab/daiv/pull/1914))
+- Fix one failed `/code-review` detector ending in an empty or missing result: a detector now falls back to the main agent's model first, stops after 200 steps with a report of what it found, which leaves its dimension for the next review to complete, and says why when it has none ([#2000](https://github.com/srtab/daiv/pull/2000))
+- Fix a failing run hiding why its first model failed, by logging the error of each model DAIV gives up on ([#2000](https://github.com/srtab/daiv/pull/2000))
+- Fix a run failing when a model puts a number over 64 bits in a tool call ([#2000](https://github.com/srtab/daiv/pull/2000))
 - Fix a run ending as if it were done, or running a half-written tool call, when a model's reply hits its output token limit: DAIV now asks once for a shorter reply, then stops and says so ([#1999](https://github.com/srtab/daiv/pull/1999))
 - Fix `/code-review` running failed detectors again and again, and answering "Already reviewed" when the last report left a dimension out: a detector now gets one retry, and the next review completes that dimension ([#1998](https://github.com/srtab/daiv/pull/1998))
 - Fix streamed replies from OpenAI- and OpenRouter-typed providers being cut after 120 seconds without data when the site-wide model request timeout is longer ([#1999](https://github.com/srtab/daiv/pull/1999))

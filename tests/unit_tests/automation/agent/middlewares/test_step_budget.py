@@ -12,7 +12,7 @@ from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.errors import GraphRecursionError
 
-from automation.agent.middlewares.step_budget import StepBudgetMiddleware
+from automation.agent.middlewares.step_budget import INCOMPLETE_REPORT_NOTICE, StepBudgetMiddleware
 from automation.agent.synthetic import is_synthetic
 
 
@@ -42,7 +42,7 @@ def _middleware(baseline: int | None = 0, steps_per_turn: int = 2, setup_steps: 
     middleware = StepBudgetMiddleware(warn_remaining_turns=20, finalize_remaining_turns=8)
     middleware.steps_per_turn = steps_per_turn
     middleware.setup_steps = setup_steps
-    middleware._baseline_step = baseline
+    middleware._budgets[""].baseline_step = baseline
     return middleware
 
 
@@ -159,7 +159,7 @@ class TestStepBudgetMiddleware:
             assert middleware._budget_reminder() is None  # consumed 450 → 50 remaining, still quiet
         with _patched_config(recursion_limit=500, step=937):
             assert middleware._budget_reminder() is not None  # consumed 470 → 30 remaining → warn
-        assert middleware._baseline_step == 467  # never re-anchored
+        assert middleware._budgets[""].baseline_step == 467  # never re-anchored
 
     def test_step_below_baseline_fails_safe_to_full_budget(self):
         # Defensive: if langgraph_step is ever observed below the captured baseline (the per-run
@@ -168,7 +168,7 @@ class TestStepBudgetMiddleware:
         middleware = _middleware(baseline=500)
         with _patched_config(recursion_limit=500, step=470):  # raw consumed would be -30
             assert middleware._budget_reminder() is None
-        assert middleware._baseline_step == 500
+        assert middleware._budgets[""].baseline_step == 500
 
     async def test_wrap_model_call_sends_and_saves_the_reminder(self):
         seen_requests = []
@@ -187,6 +187,43 @@ class TestStepBudgetMiddleware:
         assert is_synthetic(sent)
         assert response.result[1].content == "ok"
         assert len(request.messages) == 1
+
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            ("### Critical: x", f"{INCOMPLETE_REPORT_NOTICE}\n\n### Critical: x"),
+            (
+                [{"type": "thinking", "thinking": "hmm", "signature": "s"}, {"type": "text", "text": "One finding"}],
+                f"{INCOMPLETE_REPORT_NOTICE}\n\nOne finding",
+            ),
+            (
+                "ERROR: stopped at the step limit before finishing.",
+                "ERROR: stopped at the step limit before finishing.",
+            ),
+            ("", ""),
+        ],
+    )
+    async def test_the_final_report_is_marked_incomplete_unless_it_already_reads_as_a_failure(self, content, expected):
+        async def handler(request: ModelRequest) -> ModelResponse:
+            return ModelResponse(result=[AIMessage(content=content)])
+
+        middleware = _middleware()
+        middleware.final_report = True
+        with _patched_config(recursion_limit=500, step=498):
+            response = await middleware.awrap_model_call(_request(), handler)
+
+        assert response.result[-1].text == expected
+
+    async def test_a_report_before_the_last_call_is_not_marked(self):
+        async def handler(request: ModelRequest) -> ModelResponse:
+            return ModelResponse(result=[AIMessage(content="One finding")])
+
+        middleware = _middleware()
+        middleware.final_report = True
+        with _patched_config(recursion_limit=500, step=490):
+            response = await middleware.awrap_model_call(_request(), handler)
+
+        assert response.result[-1].text == "One finding"
 
     async def test_wrap_model_call_passes_request_through_far_from_limit(self):
         seen_requests = []
