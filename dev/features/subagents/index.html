@@ -1052,6 +1052,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#code-review-detector-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Code-review detector limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#related-pages" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1763,6 +1774,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#code-review-detector-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Code-review detector limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#related-pages" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1992,8 +2014,11 @@
 <li>For a code-review detector only, the model and thinking level of the <code>code-review</code> skill.</li>
 <li>The main agent's model and thinking level.</li>
 </ol>
-<p>The detectors inherit the <code>code-review</code> skill's model and level, so setting them on the skill moves every detector. No other subagent inherits a skill's model or level. A thinking level set at any step beats the run's, <code>daiv-max</code>'s included, and a model that the user picks for the run does not override an entry. A configured model falls back to the main agent's fallback models, which keep the site's fallback thinking level.</p>
-<p>When an entry names a provider that is unknown, disabled or missing its API key, the subagent runs on its file's <code>model</code> (for a detector, then the <code>code-review</code> skill's model), else on the main agent's model, so it is never left out of the run. DAIV logs the failure at ERROR. When a call on the configured model fails, for example because the provider does not know the model name, the main agent's fallback models serve it, as for any other model.</p>
+<p>The detectors inherit the <code>code-review</code> skill's model and level, so setting them on the skill moves every detector. No other subagent inherits a skill's model or level. A thinking level set at any step beats the run's, <code>daiv-max</code>'s included, and a model that the user picks for the run does not override an entry. A configured model falls back to the main agent's fallback models, which keep the site's fallback thinking level. A detector that runs on another model or level than the main agent's tries the main agent's model first.</p>
+<p>When an entry names a provider that is unknown, disabled or missing its API key, the subagent runs on its file's <code>model</code> (for a detector, then the <code>code-review</code> skill's model), else on the main agent's model, so it is never left out of the run. DAIV logs the failure at ERROR. When a call on the configured model fails, for example because the provider does not know the model name, the main agent's fallback models serve it, as for any other model. DAIV logs each model that failed a call, with its error, at ERROR before it tries the next one.</p>
+<h2 id="code-review-detector-limits">Code-review detector limits</h2>
+<p>A code-review detector stops after 200 steps, about 100 rounds of tool calls, or after the <a href="../../reference/env-variables/">agent recursion limit</a> if that is lower. DAIV tells it when it gets close, and its last reply cannot call tools, so it reports what it has found so far, or that it did not finish when it has found nothing. Either way the review names that kind of problem as one it could not fully check, and the next review <a href="../pull-request-assistant/#review-reports">covers it again</a>.</p>
+<p>A detector that fails, or that ends without writing a report, does not stop the review. The review names the kind of problem it could not check for, and the log has the error.</p>
 <h2 id="related-pages">Related pages</h2>
 <ul>
 <li><a href="../../reference/agent-architecture/">Agent tools</a>: the tools the main agent has, and when each is on</li>
@@ -2022,7 +2047,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 13, 2026 20:23:11 UTC">November 13, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 22, 2026 19:11:32 UTC">December 22, 2026</span>
   </span>
 
     

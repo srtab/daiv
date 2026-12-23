@@ -121,9 +121,15 @@ A subagent's model and its thinking level each come from the first of these that
 1. For a code-review detector only, the model and thinking level of the `code-review` skill.
 1. The main agent's model and thinking level.
 
-The detectors inherit the `code-review` skill's model and level, so setting them on the skill moves every detector. No other subagent inherits a skill's model or level. A thinking level set at any step beats the run's, `daiv-max`'s included, and a model that the user picks for the run does not override an entry. A configured model falls back to the main agent's fallback models, which keep the site's fallback thinking level.
+The detectors inherit the `code-review` skill's model and level, so setting them on the skill moves every detector. No other subagent inherits a skill's model or level. A thinking level set at any step beats the run's, `daiv-max`'s included, and a model that the user picks for the run does not override an entry. A configured model falls back to the main agent's fallback models, which keep the site's fallback thinking level. A detector that runs on another model or level than the main agent's tries the main agent's model first.
 
-When an entry names a provider that is unknown, disabled or missing its API key, the subagent runs on its file's `model` (for a detector, then the `code-review` skill's model), else on the main agent's model, so it is never left out of the run. DAIV logs the failure at ERROR. When a call on the configured model fails, for example because the provider does not know the model name, the main agent's fallback models serve it, as for any other model.
+When an entry names a provider that is unknown, disabled or missing its API key, the subagent runs on its file's `model` (for a detector, then the `code-review` skill's model), else on the main agent's model, so it is never left out of the run. DAIV logs the failure at ERROR. When a call on the configured model fails, for example because the provider does not know the model name, the main agent's fallback models serve it, as for any other model. DAIV logs each model that failed a call, with its error, at ERROR before it tries the next one.
+
+## Code-review detector limits
+
+A code-review detector stops after 200 steps, about 100 rounds of tool calls, or after the [agent recursion limit](https://docs.daivagent.com/dev/reference/env-variables/index.md) if that is lower. DAIV tells it when it gets close, and its last reply cannot call tools, so it reports what it has found so far, or that it did not finish when it has found nothing. Either way the review names that kind of problem as one it could not fully check, and the next review [covers it again](https://docs.daivagent.com/dev/features/pull-request-assistant/#review-reports).
+
+A detector that fails, or that ends without writing a report, does not stop the review. The review names the kind of problem it could not check for, and the log has the error.
 
 ## Related pages
 
