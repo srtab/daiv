@@ -298,6 +298,29 @@ class TestPostSave:
                 f"row {idx} missing sort_order hidden input"
             )
 
+    def test_openai_request_settings_show_on_openai_rows_only(self, client, admin_user, group_url):
+        client.force_login(admin_user)
+        response = client.get(group_url("providers"))
+        rows = {form.instance.slug: form for form in response.context["providers_formset"].forms}
+        content = response.content.decode()
+        for name in ("send_reasoning_effort", "max_output_tokens", "response_timeout_seconds"):
+            assert f'name="{rows["openai"][name].html_name}"' in content
+            assert f'name="{rows["anthropic"][name].html_name}"' not in content
+
+    @pytest.mark.parametrize(("value", "advanced_open"), [("0", "true"), ("64000", "false")])
+    def test_advanced_opens_on_an_error_inside_it(self, client, admin_user, group_url, value, advanced_open):
+        client.force_login(admin_user)
+        mgmt = _providers_mgmt()
+        idx = next(key.split("-")[1] for key, slug in mgmt.items() if key.endswith("-slug") and slug == "openai")
+        # The bad base URL keeps the row in error either way, so only the Advanced field decides.
+        mgmt |= {f"providers-{idx}-base_url": "not a url", f"providers-{idx}-max_output_tokens": value}
+
+        response = client.post(group_url("providers"), mgmt)
+
+        soup = BeautifulSoup(response.content, "html.parser")
+        row = soup.find(attrs={"name": f"providers-{idx}-max_output_tokens"}).find_parent(attrs={"data-row": True})
+        assert f"open: true, advancedOpen: {advanced_open}" in row["x-data"]
+
     def test_renders_when_an_api_key_cannot_be_decrypted(self, client, admin_user, group_url):
         provider = _enable_seed_provider("anthropic")
         Provider.objects.filter(pk=provider.pk).update(_api_key_encrypted="not-a-fernet-token")

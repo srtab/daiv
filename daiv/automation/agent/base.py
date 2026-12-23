@@ -24,11 +24,15 @@ if TYPE_CHECKING:
 
     import openai
     from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_openai import ChatOpenAI
 
     from core.models import Provider
 
 
 CLAUDE_MAX_TOKENS = 16_384
+
+# langchain-openai's own default, which cuts a stream whatever the request timeout is.
+_STREAM_CHUNK_TIMEOUT_DEFAULT = 120
 
 
 class _ClaudeModel(NamedTuple):
@@ -147,9 +151,18 @@ def _apply_anthropic_thinking(kw: dict, thinking_level: ThinkingLevel | None, mo
         kw["thinking"] = {"type": "enabled", "budget_tokens": budget}
 
 
-def _apply_openai_reasoning(kw: dict, thinking_level: ThinkingLevel | None, model_name: str) -> None:
-    if thinking_level and model_name.startswith(OPENAI_THINKING_MODELS):
+def _apply_openai_reasoning(
+    kw: dict, thinking_level: ThinkingLevel | None, model_name: str, *, send_reasoning_effort: bool
+) -> None:
+    if not thinking_level:
+        return
+    known_model = model_name.startswith(OPENAI_THINKING_MODELS)
+    if known_model:
         kw["temperature"] = 1
+    else:
+        # A thinking model on a compatible server has its own recommended temperature, often not 0.
+        kw.pop("temperature", None)
+    if known_model or send_reasoning_effort:
         kw["reasoning_effort"] = _EFFORT_BY_LEVEL[thinking_level]
 
 
@@ -278,6 +291,9 @@ def _apply_request_timeout_and_retries(kw: dict, provider_type: ProviderType) ->
     A caller's own ``timeout`` / ``max_retries`` win, but an explicit ``None`` counts as unset so
     no caller can reintroduce the unbounded default. A caller's numeric timeout is shaped like the
     default, so it cannot opt an OpenAI-family model back into the process-wide client.
+
+    A longer timeout raises langchain-openai's stream limit with it. A shorter one leaves that limit alone: opening a
+    stream, retries included, has to fit in it, so lowering it would leave no time for a retry.
     """
     if kw.get("max_retries") is None:
         kw["max_retries"] = site_settings.model_max_retries
@@ -286,6 +302,16 @@ def _apply_request_timeout_and_retries(kw: dict, provider_type: ProviderType) ->
         timeout = site_settings.model_request_timeout_seconds
     if isinstance(timeout, int | float):
         kw["timeout"] = _resolve_request_timeout(provider_type, timeout)
+        if provider_type in HTTPX_CLIENT_PROVIDER_TYPES and timeout > _STREAM_CHUNK_TIMEOUT_DEFAULT:
+            kw.setdefault("stream_chunk_timeout", timeout)
+
+
+def _lower_cap_to_model_limit(chat_model: ChatOpenAI) -> None:
+    """OpenAI rejects a request whose cap is above the model's own output limit, and the provider's cap goes to every
+    model on it. A model langchain has no profile for keeps the cap as set."""
+    limit = (chat_model.profile or {}).get("max_output_tokens")
+    if limit and chat_model.max_tokens:
+        chat_model.max_tokens = min(chat_model.max_tokens, limit)
 
 
 def get_model(*, model: str, thinking_level: ThinkingLevel | None = None, **kwargs) -> BaseChatModel:
@@ -312,7 +338,10 @@ def get_model(*, model: str, thinking_level: ThinkingLevel | None = None, **kwar
             # base-URL default). init_chat_model can't return a subclass, so instantiate
             # directly.
             return ChatOpenRouter(**model_kwargs)
-        return init_chat_model(**model_kwargs)
+        chat_model = init_chat_model(**model_kwargs)
+        if resolved.row.provider_type == ProviderType.OPENAI:
+            _lower_cap_to_model_limit(chat_model)
+        return chat_model
     except Exception:
         _close_insecure_http_clients(model_kwargs)
         raise
@@ -355,7 +384,13 @@ def get_model_kwargs(*, resolved: ResolvedProvider, thinking_level: ThinkingLeve
         # langchain-openai only defaults this on for OpenAI's own URL and client; without it a
         # streamed call to vLLM and most compatible servers returns no token usage at all.
         kw["stream_usage"] = True
-        _apply_openai_reasoning(kw, thinking_level, resolved.model_name)
+        if row.max_output_tokens:
+            kw.setdefault("max_tokens", row.max_output_tokens)
+        if row.response_timeout_seconds and kw.get("timeout") is None:
+            kw["timeout"] = row.response_timeout_seconds
+        _apply_openai_reasoning(
+            kw, thinking_level, resolved.model_name, send_reasoning_effort=row.send_reasoning_effort
+        )
 
     elif row.provider_type == ProviderType.OPENROUTER:
         # OpenRouter is OpenAI-compatible over the wire, but constructed directly as a

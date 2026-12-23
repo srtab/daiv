@@ -28,6 +28,7 @@ from automation.agent.middlewares.file_system import READ_ONLY_PERMISSIONS, DAIV
 from automation.agent.middlewares.git_platform import GitPlatformMiddleware
 from automation.agent.middlewares.loop_breaker import LoopBreakerMiddleware
 from automation.agent.middlewares.sandbox import SandboxMiddleware
+from automation.agent.middlewares.truncated_response import TruncatedResponseMiddleware
 from automation.agent.middlewares.web_fetch import WebFetchMiddleware
 from automation.agent.middlewares.web_search import WebSearchMiddleware
 from automation.agent.questions import ASK_USER_QUESTION_TOOL_NAME
@@ -227,6 +228,11 @@ class TestGeneralPurposeMiddleware:
         breakers = [m for m in middleware if isinstance(m, LoopBreakerMiddleware)]
         assert len(breakers) == 1
         assert breakers[0].terminal == "error"
+
+    def test_detector_stack_ends_a_cut_off_reply_with_error_terminal(self, mock_model, mock_backend):
+        middleware = _build_detector_middleware(mock_model, mock_backend)
+        [truncated] = [m for m in middleware if isinstance(m, TruncatedResponseMiddleware)]
+        assert truncated.terminal == "error"
 
     def test_detector_stack_uses_daiv_filesystem_middleware(self, mock_model, mock_backend):
         """The grep output-mode label lives on DAIV's filesystem subclass, so wiring the plain
