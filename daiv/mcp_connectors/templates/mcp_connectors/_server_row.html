@@ -68,7 +68,7 @@
                 </form>
                 {% if not server.is_builtin %}
                 <a href="{% url 'mcp_connectors:delete' server.pk %}" class="card__menu-item card__menu-item--danger"
-                   @click.prevent="open = false; $refs.menuButton.focus(); $refs.deleteDialog.showModal()">
+                   @click.prevent="open = false; $refs.menuButton.focus(); $refs.confirmDialog.showModal()">
                     {% icon "trash" "h-4 w-4 shrink-0" %}
                     {% translate "Delete" %}
                 </a>

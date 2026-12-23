@@ -604,8 +604,8 @@ that runs a script follows the session page's Archive (`sessions/_session_topbar
 Cancel takes the initial focus, so `Enter` never confirms by accident. The dialog and its backdrop
 fade in (see [Motion](#motion)).
 
-A delete that posts to an endpoint includes `core/_delete_dialog.html`, which joins the danger button to
-its own POST form; `skills/_delete_dialog.html` is an example.
+A delete includes `core/_delete_dialog.html`, the same dialog asking "Delete *name*?";
+`skills/_delete_dialog.html` is an example.
 
 ### Page Header
 

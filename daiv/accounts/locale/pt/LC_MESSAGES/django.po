@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 09:16+0000\n"
+"POT-Creation-Date: 2026-12-23 09:43+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -316,10 +316,6 @@ msgstr "Mais ações para %(name)s"
 
 msgid "Revoke"
 msgstr "Revogar"
-
-#, python-format
-msgid "Delete %(name)s?"
-msgstr "Eliminar %(name)s?"
 
 #, python-format
 msgid "This permanently removes %(name)s, its API keys, its MCP servers, its schedules and its repository list with its subscribers. Its sessions stay without an owner. Its spend records stay, under its name."
@@ -942,6 +938,7 @@ msgid "Removed %(count)d passkey from '%(email)s'. The user has been notified."
 msgid_plural "Removed %(count)d passkeys from '%(email)s'. The user has been notified."
 msgstr[0] "Removida %(count)d chave de acesso de '%(email)s'. O utilizador foi notificado."
 msgstr[1] "Removidas %(count)d chaves de acesso de '%(email)s'. O utilizador foi notificado."
+
 
 #~ msgid "User deleted."
 #~ msgstr "Utilizador eliminado."

@@ -1,6 +1,6 @@
 {% load i18n %}
 {% comment %}
-Asks before deleting a custom skill. Context: `name`. `core/_delete_dialog.html` says how to open it.
+Asks before deleting a custom skill. Context: `name`. `core/_confirm_dialog.html` says how to open it.
 {% endcomment %}
 {% url 'skills:delete' name as action %}
 {% translate "The skill is moved to a recycle bin for 24 hours before being permanently removed." as body %}
