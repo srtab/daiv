@@ -223,14 +223,15 @@ async def test_row_to_override_builds_egress():
 
 @pytest.mark.asyncio
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("browser_enabled", [True, False])
-async def test_row_to_override_carries_the_browser_field(browser_enabled):
+@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("field", ["browser", "docker"])
+async def test_row_to_override_carries_the_switches(field, enabled):
     from sandbox_envs.services import row_to_override
 
     env = await SandboxEnvironment.objects.acreate(
-        scope=Visibility.GLOBAL, name="b", base_image="node:22", browser_enabled=browser_enabled
+        scope=Visibility.GLOBAL, name="b", base_image="node:22", **{f"{field}_enabled": enabled}
     )
-    assert row_to_override(env).browser is browser_enabled
+    assert getattr(row_to_override(env), field) is enabled
 
 
 @pytest.mark.asyncio
@@ -301,6 +302,7 @@ def test_row_to_override_fails_closed_to_none_no_db():
         memory_bytes=None,
         cpus=None,
         browser_enabled=False,
+        docker_enabled=False,
     )
     override = row_to_override(env)
     # The except branch (dangling inject → from_stored raises) must have been taken.

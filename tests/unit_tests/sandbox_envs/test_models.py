@@ -572,22 +572,24 @@ def test_summary_marks_net_when_egress_policy_present():
 
 
 @pytest.mark.django_db
-def test_browser_is_off_by_default(user):
+@pytest.mark.parametrize("switch", ["browser", "docker"])
+def test_a_switch_is_off_by_default(user, switch):
     env = SandboxEnvironment.objects.create(scope=Visibility.USER, user=user, name="dev", base_image="alpine:3.20")
-    assert env.browser_enabled is False
-    assert "browser" not in env.summary
-    assert "browser" not in env.short_summary
+    assert getattr(env, f"{switch}_enabled") is False
+    assert switch not in env.summary
+    assert switch not in env.short_summary
 
 
 @pytest.mark.django_db
-def test_summaries_name_the_browser_when_it_is_on(user):
+@pytest.mark.parametrize("switch", ["browser", "docker"])
+def test_summaries_name_a_switch_when_it_is_on(user, switch):
     env = SandboxEnvironment.objects.create(
         scope=Visibility.USER,
         user=user,
         name="dev",
         base_image="node:22",
         egress_policy={"default": "allow", "intercept": "all", "rules": []},
-        browser_enabled=True,
+        **{f"{switch}_enabled": True},
     )
-    assert env.summary == "node:22 · net · browser"
-    assert env.short_summary == "node:22 · net · browser"
+    assert env.summary == f"node:22 · net · {switch}"
+    assert env.short_summary == f"node:22 · net · {switch}"

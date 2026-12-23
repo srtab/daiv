@@ -253,22 +253,21 @@
     </div>
 
     <div x-data="{ browser: '{{ form.browser_choice.value|default:'off'|escapejs }}' }">
-        <label class="field-label">{% translate "Browser" %}</label>
-        <div class="segmented-nav mt-2">
-            <label class="segmented-nav__item">
-                <input type="radio" name="browser_choice" value="on" x-model="browser" class="sr-only">
-                {% translate "On" context "switch" %}
-            </label>
-            <label class="segmented-nav__item">
-                <input type="radio" name="browser_choice" value="off" x-model="browser" class="sr-only">
-                {% translate "Off" context "switch" %}
-            </label>
-        </div>
+        {% include "core/_segmented_field.html" with field=form.browser_choice model="browser" label=_("Browser") %}
         <p class="field-help">{{ form.browser_choice.help_text }}</p>
-        {% if form.browser_choice.errors %}<p class="field-error">{{ form.browser_choice.errors.0 }}</p>{% endif %}
         {% if not form.site_browser_enabled %}
         <p x-show="browser === 'on'" x-cloak class="mt-1 text-xs text-status-found">
             {% translate "The site's Browser setting is off, so this has no effect yet." %}
+        </p>
+        {% endif %}
+    </div>
+
+    <div x-data="{ docker: '{{ form.docker_choice.value|default:'off'|escapejs }}' }">
+        {% include "core/_segmented_field.html" with field=form.docker_choice model="docker" label=_("Docker") %}
+        <p class="field-help">{{ form.docker_choice.help_text }}</p>
+        {% if docker_unsupported %}
+        <p x-show="docker === 'on'" x-cloak class="mt-1 text-xs text-status-found">
+            {% translate "The sandbox service does not support Docker, so this has no effect yet." %}
         </p>
         {% endif %}
     </div>

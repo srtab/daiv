@@ -1,0 +1,14 @@
+{% load i18n %}
+<div>
+  <span class="field-label">{% translate "Docker in sandboxes" %}</span>
+  <div class="mt-2">
+    <p class="text-[12px] text-text-strong">{% if sandbox_status.docker %}{% translate "Supported" %}{% else %}{% translate "Not supported" %}{% endif %}</p>
+  </div>
+  <p class="field-help">
+    {% if sandbox_status.docker %}
+      {% translate "Reported by the sandbox service, not set here. Runs get a Docker engine in the sandbox environments that turn Docker on." %}
+    {% else %}
+      {% translate "Reported by the sandbox service, not set here. Sandbox environments that turn Docker on run without it." %}
+    {% endif %}
+  </p>
+</div>

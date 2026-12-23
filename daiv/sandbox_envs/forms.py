@@ -61,6 +61,16 @@ class SandboxEnvironmentForm(forms.ModelForm):
             "on. It reaches services the agent starts in the sandbox, and only the hosts Network allows."
         ),
     )
+    docker_choice = forms.ChoiceField(
+        required=False,
+        choices=_SWITCH_CHOICES,
+        initial="off",
+        help_text=_(
+            "Gives each sandbox a Docker engine of its own, so the agent can run containers, build images and use "
+            "Compose. The base image must include the docker CLI, and images are pulled only from the hosts Network "
+            "allows."
+        ),
+    )
     memory_mode = forms.ChoiceField(
         required=False, choices=[("default", "default"), ("custom", "custom")], initial="default"
     )
@@ -92,6 +102,7 @@ class SandboxEnvironmentForm(forms.ModelForm):
         if instance.pk is not None:
             self.initial.setdefault("network_choice", "on" if instance.is_networked else "off")
             self.initial.setdefault("browser_choice", "on" if instance.browser_enabled else "off")
+            self.initial.setdefault("docker_choice", "on" if instance.docker_enabled else "off")
             if instance.memory_bytes:
                 if instance.memory_bytes % GIB == 0:
                     self.initial.setdefault("memory_value", instance.memory_bytes // GIB)
@@ -349,6 +360,7 @@ class SandboxEnvironmentForm(forms.ModelForm):
         instance.egress_policy = self.cleaned_data.get("egress_policy")
         instance.egress_secrets = egress_secrets
         instance.browser_enabled = self.cleaned_data.get("browser_choice") == "on"
+        instance.docker_enabled = self.cleaned_data.get("docker_choice") == "on"
         if commit:
             instance.full_clean()
             instance.save()

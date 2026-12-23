@@ -8,6 +8,7 @@ from bs4 import BeautifulSoup
 from sandbox_envs.models import SandboxEnvironment, Visibility
 
 from accounts.models import Role, User
+from core.sandbox.capabilities import SandboxStatus
 from tests.unit_tests.conftest import choose_language
 from tests.unit_tests.test_picker_popovers import CONTAINER as POPOVER_CONTAINER
 from tests.unit_tests.translation_stub import ON_MEANINGS, catalog
@@ -622,9 +623,9 @@ def test_the_browser_radio_notes_when_the_site_switch_is_off(client, user):
 
     content = client.get(reverse("sandbox_envs:edit", args=[env.id]), HTTP_HX_REQUEST="true").content.decode()
 
-    assert 'name="browser_choice"' in content
     assert SITE_OFF_NOTE in content
-    assert 'name="browser_choice" value="on" x-model="browser" class="sr-only" disabled' not in content
+    on = BeautifulSoup(content, "html.parser").find("input", attrs={"name": "browser_choice", "value": "on"})
+    assert not on.has_attr("disabled")
 
 
 @pytest.mark.django_db
@@ -637,6 +638,25 @@ def test_the_browser_radio_has_no_note_when_the_site_switch_is_on(client, user, 
 
     assert 'name="browser_choice"' in content
     assert SITE_OFF_NOTE not in content
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("status", "noted"),
+    [
+        pytest.param(SandboxStatus(docker=False), True, id="unsupported"),
+        pytest.param(SandboxStatus(docker=True), False, id="supported"),
+        pytest.param(None, False, id="unreachable"),
+    ],
+)
+def test_the_docker_radio_notes_when_the_service_does_not_support_it(client, user, sandbox_probe, status, noted):
+    sandbox_probe.return_value = status
+    client.force_login(user)
+
+    content = client.get(reverse("sandbox_envs:create"), HTTP_HX_REQUEST="true").content.decode()
+
+    assert 'name="docker_choice"' in content
+    assert ("The sandbox service does not support Docker, so this has no effect yet." in content) is noted
 
 
 SERVICE_CPUS_NOTE = "The sandbox service's own CPU limit applies (DAIV_SANDBOX_DEFAULT_CPUS)."

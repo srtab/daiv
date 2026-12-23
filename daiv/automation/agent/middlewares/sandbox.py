@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from enum import Enum
-from typing import TYPE_CHECKING, Annotated, NotRequired, cast
+from typing import TYPE_CHECKING, Annotated, NotRequired
 
 import httpx
 from langchain.agents.middleware import AgentMiddleware, AgentState, ModelRequest, ModelResponse
@@ -54,14 +54,14 @@ Session behavior:
   <bad-example>cd /workspace/repo/tests && pytest</bad-example>
 
 Result format:
-- On success, returns a JSON object `{"commands": [...]}`.
+- On success, returns a JSON object `{{"commands": [...]}}`.
   - `commands` is a list of per-command result objects including at least `command`, `output`, and `exit_code`.
 - You MUST inspect each command's `exit_code` and treat non-zero values or tracebacks in `output` as failures, not as successful verification.
 - On infrastructure failure, the tool may return a plain string starting with `error:` instead of JSON. Treat that as a tool failure, not as a test result.
 
 Intended use:
 - Terminal operations: running tests, builds, linters/formatters, package managers, and git inspection.
-- Docker is often unavailable; do not use it unless explicitly requested by the user (and never build/push/run containers or images).
+{docker_use}
 
 Do NOT use bash for file operations when dedicated tools exist:
 - File listing: use `ls` tool (not shell ls)
@@ -93,7 +93,7 @@ Safety boundaries:
 - Writes must stay strictly within the workspace; do not touch parent directories or $HOME, and do not follow symlinks that exit the workspace.
 - Avoid high-impact or system-level actions.
 - No DB schema changes/migrations/seeds.
-- No Docker image/container build/push/run actions.
+{docker_boundary}
 """  # noqa: E501
 
 
@@ -110,9 +110,22 @@ def _command_timeout(requested: int | None, default: int, maximum: int) -> int:
     return min(requested, maximum) if requested > 0 else maximum
 
 
-def _bash_tool_description(default_timeout: int, max_timeout: int) -> str:
+def _bash_tool_description(default_timeout: int, max_timeout: int, *, docker: bool) -> str:
+    if docker:
+        docker_use = (
+            "- Docker: this sandbox has its own engine, so you may build images and run containers when the task or "
+            "its verification needs them (see the Docker section of the system prompt)."
+        )
+        docker_boundary = "- Never push a Docker image."
+    else:
+        docker_use = (
+            "- Docker is often unavailable; do not use it unless explicitly requested by the user (and never "
+            "build/push/run containers or images)."
+        )
+        docker_boundary = "- No Docker image/container build/push/run actions."
+    description = BASH_TOOL_DESCRIPTION.format(docker_use=docker_use, docker_boundary=docker_boundary)
     return (
-        f"{BASH_TOOL_DESCRIPTION}\n"
+        f"{description}\n"
         "Timeouts:\n"
         f"- A command times out after {default_timeout} seconds. Pass `timeout` (in seconds, at most {max_timeout}) "
         "for a command you expect to take longer, such as a full test suite or a build. A larger `timeout`, or 0, "
@@ -142,9 +155,37 @@ _NO_NETWORK_LINE = (
 )
 
 
-def sandbox_system_prompt(*, networked: bool) -> str:
-    """The bash and scratchpad sections of the system prompt; *networked* is the run's sandbox network setting."""
+def _docker_section(*, networked: bool) -> str:
+    network = (
+        "- Pulls, builds and containers reach only the hosts the sandbox may reach. A pull that is refused because "
+        "of the network policy keeps failing: say so instead of retrying.\n"
+        "- Containers and build steps already trust the certificate authority of the sandbox's network proxy, so add "
+        "no certificate to a command, an image or a Dockerfile. HTTPS still fails certificate checks in clients with "
+        "built-in roots or pinned certificates, and in the steps of a builder from `docker buildx create`.\n"
+        if networked
+        else "- The sandbox has no general network access, so no image can be pulled: only images already in the "
+        "engine, or built from them, are usable.\n"
+    )
+    return f"""\
+## Docker
+
+This sandbox has a Docker engine of its own. Use it through `{BASH_TOOL_NAME}` when the work needs containers, such as a database the tests expect or a Dockerfile you changed.
+
+- The image provides the `docker` CLI, and its Compose plugin only if it was installed. When `docker` is missing, say so and go on without it.
+- The first Docker command waits about 10 seconds for the engine to start.
+- Bind mounts work only from paths under `/workspace`; the engine sees no other path of the sandbox.
+- Containers run as root unless told otherwise, and you cannot edit or delete the files root writes to a bind mount. When a container writes to one, run it as your user: `docker run --user "$(id -u):$(id -g)"`, or `user:` in Compose.
+- Published TCP ports open on the sandbox's `localhost` (`-p 5432:5432` is reached at `localhost:5432`). UDP ports and the ports of `--network host` containers do not.
+{network}- Start long-running containers with `docker run -d`. A command that times out leaves the containers it started running, so stop them yourself, and remove the ones you no longer need.
+
+"""  # noqa: E501
+
+
+def sandbox_system_prompt(*, networked: bool, docker: bool = False) -> str:
+    """The bash, Docker and scratchpad sections of the system prompt; *networked* is the run's sandbox network setting,
+    and *docker* whether its sandbox has a Docker engine."""
     network = "" if networked else _NO_NETWORK_LINE
+    docker_section = _docker_section(networked=networked) if docker else ""
     return f"""\
 ## Bash tool
 
@@ -168,7 +209,7 @@ Git repository layout:
 
 Git: use it only to inspect (status/diff/log/show), and to merge a branch in when asked, as the Git context section describes. Never commit, push, cherry-pick, rebase, reset, stash, switch branches (`git switch`, `git checkout`), change git config or discard all working-tree changes, even if the user asks. Restore a single file with `git restore <path>`.
 
-## Scratchpad (`/workspace/tmp`)
+{docker_section}## Scratchpad (`/workspace/tmp`)
 `/workspace/tmp` is an ephemeral per-run scratchpad shared between your file tools and bash. Use it for temporary scripts, generated data, fetched inputs, and intermediate step outputs. Files under `/workspace/tmp` are NEVER committed and are discarded when the run ends. Anything that must reach the merge/pull request must be written under the repository working directory (`/workspace/repo`) instead, never `/workspace/tmp`."""  # noqa: E501
 
 
@@ -385,8 +426,9 @@ class SandboxMiddleware(AgentMiddleware):
         """Build a bash tool that runs commands through the workspace's shell."""
 
         default_timeout, max_timeout = _bash_timeout_limits()
+        description = _bash_tool_description(default_timeout, max_timeout, docker=self._session.spec.docker)
 
-        @tool(BASH_TOOL_NAME, description=_bash_tool_description(default_timeout, max_timeout))
+        @tool(BASH_TOOL_NAME, description=description)
         async def bash_tool(
             command: Annotated[str, "The command to execute."],
             runtime: ToolRuntime[RuntimeCtx],
@@ -436,6 +478,6 @@ class SandboxMiddleware(AgentMiddleware):
         Returns:
             The model response from the handler.
         """
-        sandbox = cast("RuntimeCtx", request.runtime.context).sandbox
-        prompt = sandbox_system_prompt(networked=sandbox is not None and sandbox.egress is not None)
+        spec = self._session.spec
+        prompt = sandbox_system_prompt(networked=spec.egress is not None, docker=spec.docker)
         return await handler(request.override(system_prompt=request.system_prompt + "\n\n" + prompt))

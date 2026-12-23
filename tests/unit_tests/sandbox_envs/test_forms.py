@@ -927,25 +927,28 @@ def test_off_forces_null_policy_even_with_hosts(make_form_data):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("switch", ["browser", "docker"])
 @pytest.mark.parametrize(("choice", "enabled"), [("on", True), ("off", False), ("", False)])
-def test_form_browser_choice_saves_browser_enabled_and_nothing_else(user, make_form_data, choice, enabled):
-    form = SandboxEnvironmentForm(data=make_form_data(browser_choice=choice), user=user, is_admin=False)
+def test_form_switch_saves_its_field_and_nothing_else(user, make_form_data, switch, choice, enabled):
+    form = SandboxEnvironmentForm(data=make_form_data(**{f"{switch}_choice": choice}), user=user, is_admin=False)
     assert form.is_valid(), form.errors
 
     env = form.save()
 
-    assert env.browser_enabled is enabled
+    saved = {"browser": env.browser_enabled, "docker": env.docker_enabled}
+    assert saved == {"browser": False, "docker": False} | {switch: enabled}
     assert env.egress_policy is None
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("switch", ["browser", "docker"])
 @pytest.mark.parametrize("enabled", [True, False])
-def test_form_prefills_browser_from_instance(user, enabled):
+def test_form_prefills_a_switch_from_instance(user, switch, enabled):
     env = SandboxEnvironment.objects.create(
-        scope=Visibility.USER, user=user, name="dev", base_image="alpine", browser_enabled=enabled
+        scope=Visibility.USER, user=user, name="dev", base_image="alpine", **{f"{switch}_enabled": enabled}
     )
 
     form = SandboxEnvironmentForm(instance=env, user=user, is_admin=False)
 
-    assert form.initial["browser_choice"] == ("on" if enabled else "off")
-    assert form.fields["browser_choice"].disabled is False
+    assert form.initial[f"{switch}_choice"] == ("on" if enabled else "off")
+    assert form.fields[f"{switch}_choice"].disabled is False

@@ -23,7 +23,8 @@ class SandboxEnvOverride:
     cpus: float | None
     env_vars: dict[str, str]
     egress: EgressConfigRequest | None = None
-    browser: bool | None = None
+    browser: bool = False
+    docker: bool = False
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,7 @@ class SandboxSpec:
     env_vars: dict[str, str]
     egress: EgressConfigRequest | None = None
     browser: bool = False
+    docker: bool = False
 
     @property
     def enabled(self) -> bool:
@@ -45,22 +47,22 @@ class SandboxSpec:
     def fingerprint(self) -> str:
         """A stable digest of what a sandbox container is built from.
 
-        Covers the base image, memory, CPUs, env vars and the egress policy. Egress secrets are left
+        Covers the base image, memory, CPUs, env vars, the egress policy and Docker. Egress secrets are left
         out: a warm session gets their current values through ``update_egress``. ``browser`` is left out too,
         because turning the browser on or off must never replace a sandbox. Keyed on
         ``SECRET_KEY`` so a checkpoint never holds a plain hash of env var values, which may be secrets.
         """
-        payload = json.dumps(
-            {
-                "base_image": self.base_image,
-                "memory_bytes": self.memory_bytes,
-                "cpus": self.cpus,
-                "env_vars": self.env_vars,
-                "egress": self.egress.policy.model_dump(mode="json") if self.egress is not None else None,
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        )
+        built_from = {
+            "base_image": self.base_image,
+            "memory_bytes": self.memory_bytes,
+            "cpus": self.cpus,
+            "env_vars": self.env_vars,
+            "egress": self.egress.policy.model_dump(mode="json") if self.egress is not None else None,
+        }
+        if self.docker:
+            # Only when on: a new key in every digest would replace every session's warm sandbox.
+            built_from["docker"] = True
+        payload = json.dumps(built_from, sort_keys=True, separators=(",", ":"))
         return salted_hmac("sandbox_envs.spec.SandboxSpec.fingerprint", payload, algorithm="sha256").hexdigest()
 
 
@@ -72,7 +74,7 @@ def merge_sandbox_spec(*, per_run: SandboxEnvOverride | None, global_default: Sa
     wins; otherwise the field's runtime default applies.
 
     ``env_vars`` are unioned with per-run keys shadowing GLOBAL keys.
-    ``egress`` and ``browser`` are taken from the effective env as-is (see inline comment).
+    ``egress``, ``browser`` and ``docker`` are taken from the effective env as-is (see inline comment).
     """
 
     def pick(field: str, runtime_default):
@@ -86,17 +88,15 @@ def merge_sandbox_spec(*, per_run: SandboxEnvOverride | None, global_default: Sa
                 return v
         return runtime_default
 
+    effective = per_run if per_run is not None else global_default
     return SandboxSpec(
         base_image=pick("base_image", None),
         memory_bytes=pick("memory_bytes", None),
         cpus=pick("cpus", None),
         env_vars={**(global_default.env_vars if global_default else {}), **(per_run.env_vars if per_run else {})},
-        # Network and browser are explicit per env (no inherit): a per-run env with either Off must NOT inherit
+        # Network, browser and Docker are explicit per env (no inherit): a per-run env with one Off must NOT inherit
         # the global default's, so these are not pick().
-        egress=(
-            per_run.egress if per_run is not None else (global_default.egress if global_default is not None else None)
-        ),
-        browser=bool(
-            per_run.browser if per_run is not None else (global_default.browser if global_default is not None else None)
-        ),
+        egress=effective.egress if effective is not None else None,
+        browser=effective is not None and effective.browser,
+        docker=effective is not None and effective.docker,
     )

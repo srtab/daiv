@@ -56,6 +56,7 @@ def row_to_override(env: SandboxEnvironment) -> SandboxEnvOverride:
         },
         egress=egress,
         browser=env.browser_enabled,
+        docker=env.docker_enabled,
     )
 
 

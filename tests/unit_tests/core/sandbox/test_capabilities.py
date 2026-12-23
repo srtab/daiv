@@ -48,13 +48,16 @@ def _levels(caplog) -> list[int]:
 
 async def test_aget_caches_the_answer_across_calls():
     client = _client(
-        SandboxCapabilities(browser=True), node=SandboxNodeStatus(runtime="runsc", clock_warning="clocksource is hpet")
+        SandboxCapabilities(browser=True, docker=True),
+        node=SandboxNodeStatus(runtime="runsc", clock_warning="clocksource is hpet"),
     )
 
     first = await SandboxCapabilityProbe().aget(client)
     second = await SandboxCapabilityProbe().aget(client)
 
-    expected = SandboxStatus(browser=True, version="v1.0.0", runtime="runsc", clock_warning="clocksource is hpet")
+    expected = SandboxStatus(
+        browser=True, docker=True, version="v1.0.0", runtime="runsc", clock_warning="clocksource is hpet"
+    )
     assert first == expected
     assert second == expected
     client.get_capabilities.assert_awaited_once()
