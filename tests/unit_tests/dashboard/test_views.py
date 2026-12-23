@@ -1795,13 +1795,13 @@ class TestScheduleListViewGalleryWiring:
     def test_empty_state_shows_template_cta_when_templates_exist(self, member_client, tpl):
         response = member_client.get(reverse("schedule_list"))
         body = response.content.decode()
-        assert "No scheduled jobs yet" in body
+        assert "No schedules yet" in body
         assert "Start from template" in body
 
     def test_empty_state_without_templates_keeps_only_create_button(self, member_client):
         response = member_client.get(reverse("schedule_list"))
         body = response.content.decode()
-        assert "No scheduled jobs yet" in body
+        assert "No schedules yet" in body
         assert "Start from template" not in body
 
     def test_gallery_apply_url_matches_prefill_contract(self, member_client, tpl):
