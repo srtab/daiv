@@ -94,8 +94,7 @@ class _NetworkListField(forms.CharField):
         return "\n".join(networks) or None
 
 
-MIB = 1024**2
-_MEMORY_UNITS = {"MiB": MIB, "GiB": 1024**3, "bytes": 1}
+_MEMORY_UNITS = {"MiB": 1024**2, "GiB": 1024**3, "bytes": 1}
 
 
 class _MemoryAmount(NamedTuple):
@@ -140,15 +139,11 @@ class _MemoryInput(forms.Widget):
             return None
         return _MemoryAmount(data[name].strip(), data.get(f"{name}_unit", "bytes"))
 
-    def value_omitted_from_data(self, data: Mapping[str, Any], files: Any, name: str) -> bool:
-        return name not in data
-
 
 class _MemoryField(forms.IntegerField):
     """Bytes, typed as a whole number of MiB or GiB."""
 
     widget = _MemoryInput
-    minimum_bytes = 256 * MIB
 
     def to_python(self, value: Any) -> int | None:
         if not isinstance(value, _MemoryAmount):
@@ -158,13 +153,6 @@ class _MemoryField(forms.IntegerField):
         if value.unit not in _MEMORY_UNITS:
             raise forms.ValidationError(_("Choose MiB or GiB."), code="invalid_unit")
         return number * _MEMORY_UNITS[value.unit]
-
-    def validate(self, value: int | None) -> None:
-        super().validate(value)
-        if value is not None and value < self.minimum_bytes:
-            raise forms.ValidationError(
-                _("Enter at least %(minimum)s MiB."), code="min_value", params={"minimum": self.minimum_bytes // MIB}
-            )
 
 
 class _TimeZoneInput(forms.TextInput):
@@ -351,6 +339,9 @@ class SiteConfigurationForm(forms.ModelForm):
             "sandbox_browser_memory_bytes": _(
                 "Memory limit of each run's browser, separate from the environment's. At least 256 MiB."
             )
+        }
+        error_messages: ClassVar[dict[str, dict[str, StrOrPromise]]] = {
+            "sandbox_browser_memory_bytes": {"min_value": _("Enter at least 256 MiB.")}
         }
         widgets: ClassVar[dict[str, type[forms.Widget]]] = {"time_zone": _TimeZoneInput, "language": LanguageSelect}
 

@@ -26,10 +26,6 @@ msgid "Choose MiB or GiB."
 msgstr "Escolha MiB ou GiB."
 
 #, python-format
-msgid "Enter at least %(minimum)s MiB."
-msgstr "Introduza pelo menos %(minimum)s MiB."
-
-#, python-format
 msgid "Unsupported model: %(m)s."
 msgstr "Modelo não suportado: %(m)s."
 
@@ -43,6 +39,9 @@ msgstr "O fornecedor '%(s)s' não tem chave API. Defina-a na secção Fornecedor
 
 msgid "Memory limit of each run's browser, separate from the environment's. At least 256 MiB."
 msgstr "Limite de memória do navegador de cada execução, independente do limite do ambiente. Pelo menos 256 MiB."
+
+msgid "Enter at least 256 MiB."
+msgstr "Introduza pelo menos 256 MiB."
 
 msgid "Locked by environment variable"
 msgstr "Bloqueado por variável de ambiente"

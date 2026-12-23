@@ -732,16 +732,9 @@ class TestSiteConfigurationNumericWidgets:
 @pytest.mark.django_db
 class TestSandboxBrowserFields:
     def _form(self, **data):
-        group = SiteConfiguration.get_group_by_key("sandbox")
-        return SiteConfigurationForm(
-            instance=SiteConfiguration.objects.get_instance(),
-            group=group,
-            env_locked_fields=set(),
-            field_defaults={},
-            data={"sandbox_timeout": "600", **data},
-        )
+        return self._sandbox_form(data={"sandbox_timeout": "600", **data})
 
-    def _unbound_form(self, **kwargs):
+    def _sandbox_form(self, **kwargs):
         return SiteConfigurationForm(
             instance=SiteConfiguration.objects.get_instance(),
             group=SiteConfiguration.get_group_by_key("sandbox"),
@@ -794,7 +787,7 @@ class TestSandboxBrowserFields:
         instance.sandbox_browser_memory_bytes = stored
         instance.save()
 
-        shown = self._rendered(self._unbound_form())
+        shown = self._rendered(self._sandbox_form())
         form = self._form(sandbox_browser_cpus="2", **shown)
 
         assert shown == {"sandbox_browser_memory_bytes": number, "sandbox_browser_memory_bytes_unit": unit}
@@ -804,7 +797,7 @@ class TestSandboxBrowserFields:
         assert SiteConfiguration.objects.get(pk=instance.pk).sandbox_browser_memory_bytes == stored
 
     def test_an_unset_browser_memory_shows_its_default_as_a_placeholder(self):
-        form = self._unbound_form(field_defaults={"sandbox_browser_memory_bytes": str(2**30)})
+        form = self._sandbox_form(field_defaults={"sandbox_browser_memory_bytes": str(2**30)})
         soup = BeautifulSoup(str(form["sandbox_browser_memory_bytes"]), "html.parser")
 
         assert (soup.input["value"], soup.input["placeholder"]) == ("", "1")
@@ -824,7 +817,7 @@ class TestSandboxBrowserFields:
 
     def test_an_environment_variable_locks_the_browser_memory_and_its_unit(self, monkeypatch):
         monkeypatch.setenv("DAIV_SANDBOX_BROWSER_MEMORY_BYTES", str(2**31))
-        form = self._unbound_form(env_locked_fields={"sandbox_browser_memory_bytes"})
+        form = self._sandbox_form(env_locked_fields={"sandbox_browser_memory_bytes"})
         soup = BeautifulSoup(str(form["sandbox_browser_memory_bytes"]), "html.parser")
 
         assert self._rendered(form) == {"sandbox_browser_memory_bytes": "2", "sandbox_browser_memory_bytes_unit": "GiB"}

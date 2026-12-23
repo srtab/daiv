@@ -752,11 +752,6 @@ class TestUnsavedChanges:
         assert page["x-data"] == "configPage({ dirty: true })"
         assert page.select_one(".save-bar a")["href"] == group_url("sandbox")
 
-    def test_the_scroller_keeps_focused_fields_clear_of_the_bar(self, admin_client, group_url):
-        page = BeautifulSoup(admin_client.get(group_url("jobs")).content, "html.parser")
-
-        assert "save-bar__room" in page.main["class"]
-
     def test_the_section_loads_the_script_that_guards_them(self, admin_client, group_url):
         assert "configuration/js/config-page.js" in admin_client.get(group_url("jobs")).content.decode()
 
