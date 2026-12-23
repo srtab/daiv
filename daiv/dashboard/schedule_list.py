@@ -29,7 +29,7 @@ from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionStatu
 from sessions.validators import MAX_REPOS_PER_BATCH
 
 from schedules.cadence import countdown
-from schedules.models import FAILING, FIRED_ONE_OFF, PAUSED, ScheduledJob
+from schedules.models import ACTIVE, FAILING, FINISHED, FIRED_ONE_OFF, PAUSED, ScheduledJob
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -194,10 +194,10 @@ class ScheduleBoard:
             **ScheduledJob.objects.by_owner(self.user).aggregate(
                 total=Count("pk"),
                 running=Count("pk", filter=Q(self._running())),
-                active=Count("pk", filter=Q(is_enabled=True) & ~FAILING & ~FIRED_ONE_OFF),
+                active=Count("pk", filter=ACTIVE),
                 failing=Count("pk", filter=FAILING),
                 paused=Count("pk", filter=PAUSED),
-                finished=Count("pk", filter=FIRED_ONE_OFF & ~FAILING),
+                finished=Count("pk", filter=FINISHED),
             )
         )
 

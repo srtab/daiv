@@ -244,7 +244,9 @@ class _SummaryMixin:
 
 FAILING = models.Q(failing_since__isnull=False) & (models.Q(is_enabled=True) | models.Q(frequency=Frequency.ONCE))
 FIRED_ONE_OFF = models.Q(frequency=Frequency.ONCE, run_count__gt=0)
+ACTIVE = models.Q(is_enabled=True) & ~FAILING & ~FIRED_ONE_OFF
 PAUSED = models.Q(is_enabled=False) & ~FAILING & ~FIRED_ONE_OFF
+FINISHED = FIRED_ONE_OFF & ~FAILING
 
 
 class ScheduledJobQuerySet(models.QuerySet["ScheduledJob"]):

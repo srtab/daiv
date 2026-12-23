@@ -159,13 +159,12 @@
                     {% include "schedules/_workspace_card.html" %}
 
                     {% translate "Every run of this schedule, once you save" as menu_subtitle %}
-                    {% translate "The prompt runs once per repository, every time the schedule fires." as prompt_help %}
-                    {% include "schedules/_prompt_field.html" with with_mcp=True subtitle=menu_subtitle repos_expr="repos" help=prompt_help %}
+                    {% include "schedules/_prompt_field.html" with subtitle=menu_subtitle repos_expr="repos" %}
                 </section>
 
-                {% include "schedules/_schedule_card.html" with with_run_at=True preview=True %}
+                {% include "schedules/_schedule_card.html" with preview=True %}
 
-                {% include "schedules/_outcome_card.html" with with_subscribers=True %}
+                {% include "schedules/_outcome_card.html" %}
             </fieldset>
 
             {% if not is_fired %}

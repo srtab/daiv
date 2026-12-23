@@ -87,11 +87,10 @@
             </section>
 
             <section aria-label="{% translate 'Task' %}">
-                {% include "schedules/_template_workspace_card.html" with repos_required=False %}
+                {% include "schedules/_template_workspace_card.html" %}
                 <p class="field-help px-1">{% translate "These repositories pre-fill each schedule. Leave empty to let people choose." %}</p>
                 {% translate "Every schedule made from this template, once you save" as menu_subtitle %}
-                {% translate "The prompt runs once per repository, every time the schedule fires." as prompt_help %}
-                {% include "schedules/_prompt_field.html" with subtitle=menu_subtitle help=prompt_help %}
+                {% include "schedules/_prompt_field.html" with subtitle=menu_subtitle %}
             </section>
 
             {% include "schedules/_schedule_card.html" %}
