@@ -379,7 +379,7 @@
         <button type="button" @click="$dispatch('close-env-drawer')" class="btn-secondary">{% translate "Cancel" %}</button>
         {% if show_delete %}
         <button type="button"
-                @click.prevent="$dispatch('open-env-drawer', {mode: 'delete', url: '{% url 'sandbox_envs:delete' object.id %}'})"
+                @click="$dispatch('confirm-env-delete', { url: '{% url 'sandbox_envs:delete' object.id %}' })"
                 class="btn-danger-outline ml-auto">
             {% translate "Delete" %}
         </button>

@@ -1,7 +1,7 @@
 {% extends "base_app.html" %}
 {% load i18n %}
 
-{% block title %}{% translate "Sandbox Environments" %} — DAIV{% endblock %}
+{% block title %}{% translate "Sandbox environments" %} — DAIV{% endblock %}
 
 {% block head_extra %}
 {% include "sandbox_envs/_scripts.html" %}
@@ -12,38 +12,42 @@
 {% block app_content %}
 <div class="page-header">
     <div class="page-header__title">
-        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Sandbox Environments" %}</h1>
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Sandbox environments" %}</h1>
         <p class="page-lede">
             {% translate "Reusable sandbox configurations for agent runs." %}
         </p>
     </div>
     <a href="{% url 'sandbox_envs:create' %}"
        @click.prevent="window.dispatchEvent(new CustomEvent('open-env-drawer', {detail: {mode: 'create', url: '{% url 'sandbox_envs:create' %}'}}))"
+       data-env-create
        class="btn-accent">{% translate "New environment" %}</a>
 </div>
 
 <section class="mt-8">
-    <h2 class="text-lg font-semibold text-text-strong">{% translate "Global environments" %}</h2>
+    <h2 class="schedule-card__title">{% translate "Global environments" %}</h2>
     {% include "sandbox_envs/_global_envs.html" %}
 </section>
 
 <section class="mt-8">
-    <h2 class="text-lg font-semibold text-text-strong">{% translate "My environments" %}</h2>
+    <h2 class="schedule-card__title">{% translate "My environments" %}</h2>
     {% include "sandbox_envs/_user_envs.html" %}
 </section>
 {% include "sandbox_envs/_env_drawer.html" %}
+{% include "sandbox_envs/_env_delete_dialog.html" %}
 
-<div x-data x-init="
-    const p = new URLSearchParams(location.search).get('open');
-    if (!p) return;
-    const [mode, id] = p.split(':');
-    const base = '{% url 'sandbox_envs:list' %}';
-    if (mode === 'create') {
-        window.dispatchEvent(new CustomEvent('open-env-drawer', {detail: {mode: 'create', url: base + 'create/'}}));
-    } else if ((mode === 'edit' || mode === 'delete') && id) {
-        const url = base + encodeURIComponent(id) + '/' + (mode === 'edit' ? 'edit/' : 'delete/');
-        window.dispatchEvent(new CustomEvent('open-env-drawer', {detail: {mode, url}}));
-    }
-    window.history.replaceState({}, '', base);
-"></div>
+<script>
+    // Deferred scripts have run by then, so the drawer is listening and htmx, which loads after Alpine, exists.
+    document.addEventListener("DOMContentLoaded", () => {
+        const target = new URLSearchParams(location.search).get("open");
+        if (!target) return;
+        const base = "{% url 'sandbox_envs:list' %}";
+        const [mode, id] = target.split(":");
+        const open = (name, detail) => window.dispatchEvent(new CustomEvent(name, {detail}));
+        window.history.replaceState({}, "", base);
+        if (mode === "create") open("open-env-drawer", {mode, url: `${base}create/`});
+        else if (!id) return;
+        else if (mode === "edit") open("open-env-drawer", {mode, url: `${base}${encodeURIComponent(id)}/edit/`});
+        else if (mode === "delete") open("confirm-env-delete", {url: `${base}${encodeURIComponent(id)}/delete/`});
+    });
+</script>
 {% endblock app_content %}

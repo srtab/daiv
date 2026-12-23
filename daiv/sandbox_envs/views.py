@@ -64,8 +64,9 @@ class EnvFormView(LoginRequiredMixin, View):
         return bool(instance and instance.is_global_default)
 
     def _make_form(self, *, instance, data=None):
+        # The drawer opens over other forms, such as a schedule's, that already hold `id_name`.
         return SandboxEnvironmentForm(
-            data, instance=instance, user=self.request.user, is_admin=self.request.user.is_admin
+            data, instance=instance, user=self.request.user, is_admin=self.request.user.is_admin, auto_id="id_env_%s"
         )
 
     @cached_property
@@ -119,7 +120,8 @@ class EnvDeleteView(LoginRequiredMixin, View):
         env = self.get_object()
         if not is_htmx(request):
             return _redirect_with_open("delete", env_id=env.id)
-        return render(request, "sandbox_envs/_delete_body.html", {"object": env})
+        _, blocked = env.can_delete()
+        return render(request, "sandbox_envs/_delete_body.html", {"object": env, "delete_error": blocked})
 
     def post(self, request, **_kw):
         env = self.get_object()

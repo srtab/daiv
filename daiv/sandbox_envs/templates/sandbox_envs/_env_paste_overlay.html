@@ -1,5 +1,6 @@
 {% load i18n icon_tags %}
 <div x-data="envPasteOverlay()"
+     data-env-paste
      @open-env-paste.window="onOpen()"
      @keydown.escape.window="if (open) close()"
      x-show="open"
@@ -16,12 +17,13 @@
            x-transition:leave="transition duration-(--motion-fast) ease-(--ease-exit)"
            x-transition:leave-start="translate-x-0"
            x-transition:leave-end="translate-x-full"
-           role="dialog" aria-modal="true"
+           role="dialog" aria-modal="true" aria-labelledby="env-paste-title"
+           tabindex="-1"
            class="drawer-panel max-w-lg">
 
         <header class="drawer-panel__head">
             <div>
-                <h2 class="drawer-panel__title">{% translate "Paste .env contents" %}</h2>
+                <h2 id="env-paste-title" class="drawer-panel__title">{% translate "Paste .env contents" %}</h2>
                 <p class="drawer-panel__lede">{% translate "Lines like KEY=value are imported. Comments (#) and blank lines are skipped." %}</p>
             </div>
             <button type="button" @click="close()" aria-label="{% translate 'Close' %}"
@@ -31,7 +33,8 @@
         </header>
 
         <div class="drawer-panel__body">
-            <textarea x-model="text" @input="onInput()" rows="14"
+            <textarea x-ref="text" x-model="text" @input="onInput()" rows="14"
+                      aria-labelledby="env-paste-title"
                       placeholder='API_KEY=sk-...&#10;DEBUG="true"&#10;# {% translate "this line is ignored" %}'
                       class="block w-full font-mono text-sm"></textarea>
 

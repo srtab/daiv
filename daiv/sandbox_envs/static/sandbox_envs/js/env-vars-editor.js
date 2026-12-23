@@ -91,16 +91,22 @@ document.addEventListener("alpine:init", () => {
         text: "",
         mode: "merge",
         parsed: {entries: [], invalidLines: []},
+        _opener: null,
 
         onOpen() {
+            this._opener = document.activeElement;
             this.open = true;
             this.text = "";
             this.parsed = {entries: [], invalidLines: []};
+            this.$nextTick(() => window.drawerFocus.whenShown(this.$refs.text));
         },
 
         onInput() { this.parsed = parseDotenv(this.text); },
 
-        close() { this.open = false; },
+        close() {
+            this.open = false;
+            this._opener?.focus({preventScroll: true});
+        },
 
         importNow() {
             if (!this.parsed.entries.length) return;

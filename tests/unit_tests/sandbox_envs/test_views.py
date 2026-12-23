@@ -212,7 +212,7 @@ def test_edit_htmx_fragment_shows_delete_button(client, user):
     client.force_login(user)
     resp = client.get(reverse("sandbox_envs:edit", args=[env.id]), HTTP_HX_REQUEST="true")
     assert resp.status_code == 200
-    assert b"'open-env-drawer'" in resp.content
+    assert b"'confirm-env-delete'" in resp.content
     assert reverse("sandbox_envs:delete", args=[env.id]).encode() in resp.content
 
 
@@ -477,6 +477,78 @@ def test_delete_htmx_get_returns_delete_body_fragment(client, user):
     rendered = [t.name for t in resp.templates]
     assert "sandbox_envs/_delete_body.html" in rendered
     assert "base_app.html" not in rendered
+
+
+@pytest.mark.django_db
+def test_the_delete_question_offers_no_delete_for_the_global_default(client, admin):
+    env = SandboxEnvironment.objects.create(scope=Visibility.GLOBAL, name="Default", base_image="g", is_default=True)
+    client.force_login(admin)
+
+    resp = client.get(reverse("sandbox_envs:delete", args=[env.id]), HTTP_HX_REQUEST="true")
+
+    assert resp.context["delete_error"] == env.can_delete()[1]
+    assert not BeautifulSoup(resp.content, "html.parser").select("[hx-post]")
+
+
+def _list_rows(client) -> dict:
+    soup = BeautifulSoup(client.get(reverse("sandbox_envs:list")).content, "html.parser")
+    return {row.select_one(".schedule-row__name").get_text(strip=True): row for row in soup.select(".mcp-row")}
+
+
+def _menu(row) -> list[str]:
+    return [item.get_text(strip=True) for item in row.select("[role=menuitem]")]
+
+
+@pytest.fixture
+def listed_envs(db):
+    SandboxEnvironment.objects.filter(scope=Visibility.GLOBAL).delete()
+    SandboxEnvironment.objects.create(scope=Visibility.GLOBAL, name="Default", base_image="g", is_default=True)
+    SandboxEnvironment.objects.create(scope=Visibility.GLOBAL, name="Tools", base_image="g")
+
+
+@pytest.mark.django_db
+def test_a_member_gets_no_action_on_a_global_environment(client, user, listed_envs):
+    SandboxEnvironment.objects.create(scope=Visibility.USER, user=user, name="mine", base_image="x")
+    client.force_login(user)
+
+    rows = _list_rows(client)
+
+    assert not rows["Default"].select("a, button")
+    assert not rows["Tools"].select("a, button")
+    assert _menu(rows["mine"]) == ["Edit", "Delete"]
+
+
+@pytest.mark.django_db
+def test_an_admins_menu_leaves_out_what_the_default_refuses(client, admin, listed_envs):
+    client.force_login(admin)
+
+    rows = _list_rows(client)
+
+    assert _menu(rows["Default"]) == ["Edit"]
+    assert _menu(rows["Tools"]) == ["Edit", "Make default", "Delete"]
+
+
+@pytest.mark.django_db
+def test_a_row_says_when_its_environment_is_used(client, user, listed_envs):
+    SandboxEnvironment.objects.create(
+        scope=Visibility.USER, user=user, name="bound", base_image="x", repo_ids=["acme/a", "acme/b"]
+    )
+    client.force_login(user)
+
+    states = {name: row.select_one(".mcp-row__state").get_text(strip=True) for name, row in _list_rows(client).items()}
+
+    assert states == {"Default": "Default", "Tools": "When selected", "bound": "2 repositories"}
+
+
+@pytest.mark.django_db
+def test_the_drawers_field_ids_do_not_clash_with_the_page_under_it(client, user):
+    client.force_login(user)
+
+    soup = BeautifulSoup(client.get(reverse("sandbox_envs:create"), HTTP_HX_REQUEST="true").content, "html.parser")
+
+    assert soup.select_one("label[for=id_env_name]")
+    assert soup.select_one("#id_env_name")
+    assert not soup.select_one("#id_name")
 
 
 @pytest.mark.django_db
