@@ -1577,6 +1577,15 @@ class TestSpendExport:
 
 
 @pytest.mark.django_db
+def test_a_signed_in_page_starts_with_a_skip_link_to_main(member_client):
+    page = BeautifulSoup(member_client.get(reverse("dashboard")).content, "html.parser")
+
+    first = page.body.find(["a", "button"])
+    assert "skip-link" in first["class"]
+    assert page.find(id=first["href"].removeprefix("#")).name == "main"
+
+
+@pytest.mark.django_db
 class TestErrorPages:
     def test_an_unknown_address_gets_the_landing_404_page(self):
         response = Client().get("/this-does-not-exist")
@@ -1593,6 +1602,17 @@ class TestErrorPages:
 
         assert response.status_code == 404
         assert BeautifulSoup(response.content, "html.parser").select_one("main").find("a", href=reverse("dashboard"))
+
+    def test_a_member_opening_an_admin_page_gets_the_403_page_with_a_way_back(self, member_client, settings):
+        settings.DEBUG = False
+
+        response = member_client.get(reverse("user_list"))
+
+        assert response.status_code == 403
+        assert "403.html" in [t.name for t in response.templates]
+        page = BeautifulSoup(response.content, "html.parser")
+        assert page.select_one('meta[name="robots"]')["content"] == "noindex"
+        assert page.select_one("main").find("a", href=reverse("dashboard"))
 
     def test_a_database_error_reading_the_user_renders_the_page_signed_out(self, member_client):
         with patch("django.contrib.auth.get_user", side_effect=OperationalError):
