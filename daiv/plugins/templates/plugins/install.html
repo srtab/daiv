@@ -1,0 +1,67 @@
+{% extends "base_app.html" %}
+{% load i18n icon_tags l10n static %}
+
+{% block title %}{% translate "Install plugin" %} — DAIV{% endblock %}
+
+{% block container_width %}max-w-3xl{% endblock %}
+
+{% block alpine_plugins %}
+<script defer src="{% static 'plugins/js/plugin-install.js' %}"></script>
+{% endblock alpine_plugins %}
+
+{% block breadcrumb %}
+{% include "core/_breadcrumb.html" %}
+{% endblock breadcrumb %}
+
+{% block app_content %}
+<div class="page-header">
+    <div class="page-header__title">
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Install plugin" %}</h1>
+        <p class="page-lede">
+            {% if user.is_admin %}
+            {% translate "Paste where it lives. DAIV fetches it and shows you what it adds before anything installs." %}
+            {% else %}
+            {% translate "Paste where it lives. DAIV fetches it and shows you what it adds before anything installs. It installs for you only." %}
+            {% endif %}
+        </p>
+    </div>
+</div>
+
+{{ refusal|json_script:"plugin-refusal" }}
+<form method="post" action="{% url 'plugins:install' %}" novalidate
+      class="panel schedule-card mt-8" aria-labelledby="plugin-source-title"
+      x-data="pluginSource(JSON.parse(document.getElementById('plugin-refusal').textContent))"
+      @submit.prevent="start()">
+    {% csrf_token %}
+    <h2 id="plugin-source-title" class="schedule-card__title">{% translate "Source" %}</h2>
+    <fieldset class="plugin-source" :disabled="fetching">
+        <legend class="sr-only">{% translate "Source" %}</legend>
+        {% for field in form %}
+        <div class="plugin-source__field{% if field.name == 'url' %} plugin-source__field--wide{% endif %}">
+            <label for="{{ field.id_for_label }}" class="field-label">{{ field.label }}{% if not field.field.required %} <span class="text-text-faint">· {% translate "optional" %}</span>{% endif %}</label>
+            <input type="text" id="{{ field.id_for_label }}" name="{{ field.html_name }}" value="{{ field.value|default:'' }}"
+                   maxlength="{{ field.field.max_length|unlocalize }}" placeholder="{{ field.field.widget.attrs.placeholder }}"
+                   autocomplete="off" spellcheck="false" class="font-mono"
+                   aria-describedby="{{ field.id_for_label }}_error"
+                   :aria-invalid="Boolean(errors.{{ field.name }})">
+            <p id="{{ field.id_for_label }}_error" class="field-error" x-show="errors.{{ field.name }}" x-text="errors.{{ field.name }}" x-cloak></p>
+        </div>
+        {% endfor %}
+    </fieldset>
+
+    <div class="notice notice--fail mt-5" tabindex="-1" x-ref="refusal" :hidden="!refusal" x-cloak data-testid="plugin-refusal-notice">
+        {% icon "exclamation-triangle" "notice__icon" %}
+        <div class="min-w-0"><p class="notice__title break-words" x-text="refusal"></p></div>
+    </div>
+
+    <div class="mt-5 flex items-center gap-3">
+        <button type="submit" class="btn-accent" x-ref="submit" :disabled="fetching" :data-busy="fetching">
+            <span x-show="!fetching">{% translate "Fetch plugin" %}</span>
+            <span x-show="fetching" x-cloak>{% translate "Fetching…" %}</span>
+        </button>
+        <button type="button" class="link text-sm" x-show="fetching" x-cloak @click="cancel()">{% translate "Cancel" %}</button>
+    </div>
+    <p class="plugin-progress" x-show="fetching" x-text="progress" x-cloak data-testid="plugin-progress"></p>
+    <p class="sr-only" aria-live="polite" x-text="announcement"></p>
+</form>
+{% endblock app_content %}

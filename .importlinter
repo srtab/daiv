@@ -14,6 +14,7 @@ root_packages =
     mcp_connectors
     memory
     notifications
+    plugins
     sandbox_envs
     schedules
     sessions
@@ -39,6 +40,7 @@ forbidden_modules =
     mcp_connectors
     memory
     notifications
+    plugins
     sandbox_envs
     schedules
     sessions
@@ -64,6 +66,7 @@ forbidden_modules =
     mcp_connectors
     memory
     notifications
+    plugins
     schedules
     sessions
     skills
@@ -87,6 +90,7 @@ forbidden_modules =
     mcp_connectors
     memory
     notifications
+    plugins
     sandbox_envs
     schedules
     sessions
@@ -110,6 +114,7 @@ forbidden_modules =
     mcp_connectors
     memory
     notifications
+    plugins
     schedules
     sessions
     skills
@@ -121,6 +126,28 @@ allow_indirect_imports = True
 name = skills sits below slash commands and the agent
 type = forbidden
 source_modules = skills
+forbidden_modules =
+    automation
+    blog
+    chat
+    configuration
+    dashboard
+    jobs
+    mcp_api
+    mcp_connectors
+    memory
+    notifications
+    plugins
+    schedules
+    sessions
+    slash_commands
+    webhooks
+allow_indirect_imports = True
+
+[importlinter:contract:plugins]
+name = plugins sits between skills and slash commands
+type = forbidden
+source_modules = plugins
 forbidden_modules =
     automation
     blog

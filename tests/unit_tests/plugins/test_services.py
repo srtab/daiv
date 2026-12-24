@@ -1,0 +1,253 @@
+from __future__ import annotations
+
+import logging
+from datetime import timedelta
+from unittest.mock import patch
+
+from django.core.cache import cache
+from django.core.files.storage import default_storage
+from django.utils import timezone
+
+import pytest
+from plugins.conf import settings
+from plugins.models import Plugin, PluginVersion
+from plugins.reasons import Code, PluginRefusedError
+from plugins.services import Fetch, FetchStatus, PluginService, ReviewToken
+from plugins.sources import GitSource, PluginFetcher, _Watch
+from plugins.storage import PluginArchive
+
+from tests.unit_tests.plugins.helpers import install, plugin_json, skill
+
+pytestmark = pytest.mark.django_db
+
+FILES = plugin_json(version="1.0") | {"skills/a/SKILL.md": skill()}
+
+
+@pytest.fixture
+def repository(git_server):
+    repository = git_server.repository()
+    repository.commit(FILES)
+    return repository
+
+
+@pytest.fixture
+def source(git_server, repository):
+    return GitSource.parse(git_server.url())
+
+
+def review(user, source) -> dict:
+    return PluginService(user).start_review(source).read()
+
+
+def install_review(user, reviewed: dict) -> dict:
+    return PluginService(user).start_install(reviewed["token"]).read()
+
+
+def refused_code(state: dict) -> str:
+    assert state["status"] == FetchStatus.REFUSED
+    return state["reason"]["code"]
+
+
+def stored_archives() -> list[str]:
+    return default_storage.listdir("plugins")[1] if default_storage.exists("plugins") else []
+
+
+def assert_nothing_stored() -> None:
+    assert not Plugin.objects.exists()
+    assert not PluginVersion.objects.exists()
+    assert stored_archives() == []
+
+
+class TestReview:
+    def test_leaves_what_it_found_for_the_page_and_stores_nothing(self, member_user, source, work_root):
+        state = review(member_user, source)
+        assert state["status"] == FetchStatus.REVIEWED
+        assert state["manifest"]["name"] == "hookify"
+        assert state["commit"] == ReviewToken.read(member_user.pk, state["token"]).commit
+        assert_nothing_stored()
+        assert list(work_root.iterdir()) == []
+
+    def test_refuses_a_name_the_person_holds(self, member_user, admin_user, source):
+        install(member_user)
+        assert refused_code(review(member_user, source)) == Code.NAME_TAKEN
+        assert review(admin_user, source)["status"] == FetchStatus.REVIEWED
+
+    def test_refuses_at_the_limit_before_fetching(self, member_user, source, git_server, limits):
+        limits(MAX_PER_PERSON=2)
+        install(member_user, plugin_json(name="a"))
+        install(member_user, plugin_json(name="b"))
+        with pytest.raises(PluginRefusedError) as refused:
+            PluginService(member_user).start_review(source)
+        assert str(refused.value.reason) == "You have 2 plugins, the most allowed. Remove one first."
+        assert git_server.requests == []
+
+    @pytest.mark.parametrize(("default", "refused"), [({}, True), ({"default": "x"}, False)])
+    def test_refuses_an_option_only_the_person_could_fill(self, member_user, source, repository, default, refused):
+        option = {"type": "string", "title": "API key", "description": "d", "required": True} | default
+        repository.commit(plugin_json(userConfig={"key": option}))
+        state = review(member_user, source)
+        assert (state["status"] == FetchStatus.REFUSED) is refused
+        if refused:
+            assert state["reason"] == {"code": Code.OPTION_VALUES, "params": {"option": "API key"}}
+
+    def test_is_kept_only_briefly_until_its_page_reads_it(self, member_user, source):
+        fetch = Fetch.start(member_user.pk, source)
+        with patch("plugins.services.cache.set", wraps=cache.set) as kept:
+            PluginService(member_user).run_review(fetch)
+        assert kept.call_args.args[2] == Fetch.PAGE_SECONDS
+        with patch("plugins.services.cache.touch") as kept:
+            fetch.read()
+        assert kept.call_args.args[1] == settings.REVIEW_TTL
+
+    def test_a_cancelled_fetch_ends(self, member_user, source, git_server):
+        git_server.stall = True
+        fetch = Fetch.start(member_user.pk, source)
+        fetch.cancel()
+        PluginService(member_user).run_review(fetch)
+        assert refused_code(fetch.read()) == Code.CANCELLED
+
+    @pytest.mark.parametrize("code", [Code.TIME_LIMIT, Code.CANCELLED, Code.INTERRUPTED])
+    def test_what_ends_a_fetch_also_ends_the_reading_of_its_files(
+        self, member_user, source, monkeypatch, worker_shutdown, code
+    ):
+        fetch = Fetch.start(member_user.pk, source)
+        fetch_files = PluginFetcher.fetch
+
+        def fetch_then_stop(fetcher):
+            fetched = fetch_files(fetcher)
+            match code:
+                case Code.TIME_LIMIT:
+                    fetcher._watch._deadline = 0
+                case Code.CANCELLED:
+                    fetch.cancel()
+                case Code.INTERRUPTED:
+                    worker_shutdown.request()
+            return fetched
+
+        monkeypatch.setattr(_Watch, "CANCEL_POLL_SECONDS", 0)
+        monkeypatch.setattr(PluginFetcher, "fetch", fetch_then_stop)
+        PluginService(member_user).run_review(fetch)
+        assert refused_code(fetch.read()) == code
+
+    def test_an_unexpected_error_ends_the_fetch_for_its_page(self, member_user, source, caplog):
+        with patch("plugins.services.ManifestReader.read", side_effect=RuntimeError):
+            state = review(member_user, source)
+        assert refused_code(state) == Code.INTERRUPTED
+        assert [record.levelno for record in caplog.records if record.name == "daiv.plugins"] == [logging.ERROR]
+
+    def test_another_persons_fetch_is_unknown(self, member_user, admin_user, source):
+        fetch = PluginService(member_user).start_review(source)
+        assert Fetch(admin_user.pk, fetch.id).read() is None
+
+
+class TestInstall:
+    def test_stores_the_reviewed_version(self, member_user, source):
+        reviewed = review(member_user, source)
+        state = install_review(member_user, reviewed)
+        plugin = Plugin.objects.get()
+        version = plugin.active_version
+        assert state == {"status": FetchStatus.INSTALLED, "source": source.as_dict(), "plugin_id": plugin.pk}
+        assert (plugin.user, plugin.name, plugin.source) == (member_user, "hookify", source)
+        assert version.commit == reviewed["commit"]
+        assert version.manifest_data == reviewed["manifest"]
+        assert version.manifest.digest == version.manifest_digest
+        assert stored_archives() == [version.archive_digest]
+        content = default_storage.open(PluginArchive.key(version.archive_digest)).read()
+        assert PluginArchive(content).digest == version.archive_digest
+
+    def test_two_people_share_one_archive(self, member_user, admin_user, source):
+        for user in (member_user, admin_user):
+            install_review(user, review(user, source))
+        assert Plugin.objects.count() == PluginVersion.objects.count() == 2
+        assert len(stored_archives()) == 1
+
+    def test_installs_the_reviewed_commit_of_a_branch_that_moved(self, member_user, source, repository):
+        reviewed = review(member_user, source)
+        repository.commit(plugin_json(version="2.0"))
+        install_review(member_user, reviewed)
+        assert Plugin.objects.get().active_version.manifest.version == "1.0"
+
+    def test_refuses_when_the_reviewed_commit_is_gone(self, member_user, source, repository, git_server):
+        reviewed = review(member_user, source)
+        repository.replace_history(plugin_json(version="2.0"))
+        assert refused_code(install_review(member_user, reviewed)) == Code.REVIEW_EXPIRED
+        assert_nothing_stored()
+
+    @pytest.mark.parametrize("code", [Code.TIME_LIMIT, Code.INTERRUPTED])
+    def test_says_why_the_second_fetch_ended(self, member_user, source, code):
+        reviewed = review(member_user, source)
+        with patch.object(PluginFetcher, "fetch", side_effect=PluginRefusedError(code, seconds=120)):
+            assert refused_code(install_review(member_user, reviewed)) == code
+        assert_nothing_stored()
+
+    def test_keeps_its_outcome_for_a_page_that_was_away(self, member_user, source):
+        token = ReviewToken.read(member_user.pk, review(member_user, source)["token"])
+        fetch = Fetch.start(member_user.pk, source)
+        with patch("plugins.services.cache.set", wraps=cache.set) as kept:
+            PluginService(member_user).run_install(fetch, token)
+        assert kept.call_args.args[2] == settings.REVIEW_TTL
+        assert fetch.read()["status"] == FetchStatus.INSTALLED
+
+    @pytest.mark.parametrize("digest", ["plugins.services.PluginArchive.build", "plugins.services.ManifestReader.read"])
+    def test_refuses_other_content_than_the_review_showed(self, member_user, source, digest):
+        reviewed = review(member_user, source)
+        with patch(digest) as changed:
+            changed.return_value.digest = "0" * 96
+            assert refused_code(install_review(member_user, reviewed)) == Code.REVIEW_EXPIRED
+        assert_nothing_stored()
+
+    def test_refuses_the_second_of_two_reviews_of_one_name(self, member_user, source):
+        first, second = review(member_user, source), review(member_user, source)
+        assert install_review(member_user, first)["status"] == FetchStatus.INSTALLED
+        assert refused_code(install_review(member_user, second)) == Code.NAME_TAKEN
+        assert Plugin.objects.count() == 1
+
+    def test_refuses_the_second_of_two_reviews_at_the_limit(self, member_user, source, git_server, limits):
+        limits(MAX_PER_PERSON=2)
+        install(member_user, plugin_json(name="held"))
+        git_server.repository("other").commit(plugin_json(name="other"))
+        first = review(member_user, source)
+        second = review(member_user, GitSource.parse(git_server.url("other")))
+        assert install_review(member_user, first)["status"] == FetchStatus.INSTALLED
+        assert refused_code(install_review(member_user, second)) == Code.LIMIT_REACHED
+        assert len(stored_archives()) == 1
+
+
+class TestReviewToken:
+    @pytest.fixture
+    def token(self, member_user, source):
+        return review(member_user, source)["token"]
+
+    def assert_expired(self, user, token):
+        with pytest.raises(PluginRefusedError) as refused:
+            PluginService(user).start_install(token)
+        assert str(refused.value.reason) == "This review expired. Fetch the plugin again."
+        assert_nothing_stored()
+
+    def test_is_refused_after_its_time(self, member_user, token):
+        later = (timezone.now() + timedelta(seconds=3601)).timestamp()
+        with patch("django.core.signing.time.time", return_value=later):
+            self.assert_expired(member_user, token)
+
+    def test_is_refused_when_altered(self, member_user, token):
+        self.assert_expired(member_user, f"x{token}")
+        self.assert_expired(member_user, "")
+
+    def test_is_refused_from_another_person(self, admin_user, token):
+        self.assert_expired(admin_user, token)
+
+
+def test_removing_deletes_the_records_and_frees_the_name(member_user, source):
+    install_review(member_user, review(member_user, source))
+    PluginService(member_user).remove(Plugin.objects.get())
+    assert not Plugin.objects.exists()
+    assert not PluginVersion.objects.exists()
+    assert install_review(member_user, review(member_user, source))["status"] == FetchStatus.INSTALLED
+
+
+def test_no_log_holds_a_url_credential(member_client, caplog):
+    caplog.set_level(logging.DEBUG)
+    response = member_client.post("/dashboard/plugins/install/", {"url": "https://someone:hunter2@example.com/p.git"})
+    assert response.json() == {"refusal": "Remove the user name and password."}
+    assert "someone" not in caplog.text
+    assert "hunter2" not in caplog.text

@@ -1,0 +1,192 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import TYPE_CHECKING, Any
+
+from django.template.defaultfilters import filesizeformat
+from django.utils.formats import number_format
+from django.utils.translation import gettext_lazy as _
+from django.utils.translation import ngettext_lazy
+
+from plugins.conf import settings
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+
+class Code(StrEnum):
+    URL_CREDENTIALS = "url_credentials"
+    UNSUPPORTED_SOURCE = "unsupported_source"
+    NOT_FOUND = "not_found"
+    TOO_LARGE = "too_large"
+    TIME_LIMIT = "time_limit"
+    UNSAFE_FILES = "unsafe_files"
+    INVALID_MANIFEST = "invalid_manifest"
+    NAME_TAKEN = "name_taken"
+    LIMIT_REACHED = "limit_reached"
+    REVIEW_EXPIRED = "review_expired"
+    OPTION_VALUES = "option_values"
+    INTERRUPTED = "interrupted"
+    CANCELLED = "cancelled"
+
+    NO_PLUGIN = "no_plugin"
+    NO_PLUGIN_AT = "no_plugin_at"
+    NOT_UTF8 = "not_utf8"
+    NOT_JSON = "not_json"
+    NOT_OBJECT = "not_object"
+    FIELD_MISSING = "field_missing"
+    FIELD_STRING = "field_string"
+    FIELD_BOOLEAN = "field_boolean"
+    FIELD_NUMBER = "field_number"
+    FIELD_OBJECT = "field_object"
+    FIELD_LIST = "field_list"
+    FIELD_STRINGS = "field_strings"
+    FIELD_PATH = "field_path"
+    FIELD_VALUE = "field_value"
+    FIELD_URL = "field_url"
+    FIELD_UNKNOWN = "field_unknown"
+    PATH_PREFIX = "path_prefix"
+    PATH_MISSING = "path_missing"
+    PATH_NOT_DIRECTORY = "path_not_directory"
+    PATH_NOT_MARKDOWN = "path_not_markdown"
+    PATH_NOT_JSON = "path_not_json"
+    COMMAND_SOURCE = "command_source"
+    OPTION_KEY = "option_key"
+    BAD_NAME = "bad_name"
+    NAME_LENGTH = "name_length"
+    FRONTMATTER_YAML = "frontmatter_yaml"
+    FRONTMATTER_TYPE = "frontmatter_type"
+    FRONTMATTER_SIZE = "frontmatter_size"
+    NAME_CLASH = "name_clash"
+    MCP_NO_TYPE = "mcp_no_type"
+
+    HOOKS = "hooks"
+    MCP_TRANSPORT = "mcp_transport"
+    MCP_SERVERS = "mcp_servers"
+    AGENTS = "agents"
+    LSP_SERVERS = "lsp_servers"
+    OUTPUT_STYLES = "output_styles"
+    THEMES = "themes"
+    MONITORS = "monitors"
+    WORKFLOWS = "workflows"
+    CHANNELS = "channels"
+    BIN = "bin"
+
+
+_TEXTS = {
+    Code.URL_CREDENTIALS: _("Remove the user name and password."),
+    Code.UNSUPPORTED_SOURCE: _("Use an https git repository URL."),
+    Code.NOT_FOUND: _("Not found. Check the URL, or ask for access to the repository."),
+    Code.TOO_LARGE: _("It’s larger than %(size)s or %(files)s files, the most a plugin may hold."),
+    Code.TIME_LIMIT: ngettext_lazy(
+        "The fetch took longer than %(seconds)d second. Try again, or ask an admin to raise the limit.",
+        "The fetch took longer than %(seconds)d seconds. Try again, or ask an admin to raise the limit.",
+        "seconds",
+    ),
+    Code.UNSAFE_FILES: _("It holds a link, a special file, or a path that leads outside the plugin’s folder."),
+    Code.INVALID_MANIFEST: _("Its plugin.json isn’t valid: %(problem)s."),
+    Code.NAME_TAKEN: _("You already have a plugin named %(name)s."),
+    Code.LIMIT_REACHED: ngettext_lazy(
+        "You have %(max)d plugin, the most allowed. Remove it first.",
+        "You have %(max)d plugins, the most allowed. Remove one first.",
+        "max",
+    ),
+    Code.REVIEW_EXPIRED: _("This review expired. Fetch the plugin again."),
+    Code.OPTION_VALUES: _("It needs a value for “%(option)s”, and DAIV can’t collect option values yet."),
+    Code.INTERRUPTED: _("DAIV couldn’t finish the fetch. Fetch the plugin again."),
+    Code.CANCELLED: _("The fetch was cancelled."),
+    Code.NO_PLUGIN: _("no plugin found in the repository"),
+    Code.NO_PLUGIN_AT: _("no plugin found at %(path)s"),
+    Code.NOT_UTF8: _("it isn’t UTF-8 text"),
+    Code.NOT_JSON: _("it isn’t valid JSON"),
+    Code.NOT_OBJECT: _("it must hold a JSON object"),
+    Code.FIELD_MISSING: _("“%(field)s” is missing"),
+    Code.FIELD_STRING: _("“%(field)s” must be a string"),
+    Code.FIELD_BOOLEAN: _("“%(field)s” must be true or false"),
+    Code.FIELD_NUMBER: _("“%(field)s” must be a number"),
+    Code.FIELD_OBJECT: _("“%(field)s” must be an object"),
+    Code.FIELD_LIST: _("“%(field)s” must be a list"),
+    Code.FIELD_STRINGS: _("“%(field)s” must be a list of strings"),
+    Code.FIELD_PATH: _("“%(field)s” must be a path or a list of paths"),
+    Code.FIELD_VALUE: _("“%(field)s” has a value Claude Code doesn’t accept"),
+    Code.FIELD_URL: _("“%(field)s” must be a URL"),
+    Code.FIELD_UNKNOWN: _("“%(field)s” isn’t a field Claude Code knows"),
+    Code.PATH_PREFIX: _("the path %(path)s in “%(field)s” must start with ./"),
+    Code.PATH_MISSING: _("the path %(path)s in “%(field)s” doesn’t exist"),
+    Code.PATH_NOT_DIRECTORY: _("the path %(path)s in “%(field)s” isn’t a directory"),
+    Code.PATH_NOT_MARKDOWN: _("the path %(path)s in “%(field)s” isn’t a .md file"),
+    Code.PATH_NOT_JSON: _("the path %(path)s in “%(field)s” isn’t a .json file"),
+    Code.COMMAND_SOURCE: _("“%(field)s” must set either source or content"),
+    Code.OPTION_KEY: _("the option key “%(key)s” may hold only letters, digits and underscores"),
+    Code.BAD_NAME: _("the name “%(name)s” holds a space or a character that Claude Code doesn’t allow"),
+    Code.NAME_LENGTH: ngettext_lazy(
+        "the name is longer than %(max)d character", "the name is longer than %(max)d characters", "max"
+    ),
+    Code.FRONTMATTER_YAML: _("Its frontmatter isn’t valid YAML"),
+    Code.FRONTMATTER_TYPE: _("Its frontmatter isn’t a list of fields"),
+    Code.FRONTMATTER_SIZE: _("Its frontmatter is larger than %(size)s"),
+    Code.NAME_CLASH: _("Another part is already named %(name)s"),
+    Code.MCP_NO_TYPE: _("It has a URL but no type"),
+    Code.HOOKS: _("DAIV doesn’t run hooks"),
+    Code.MCP_TRANSPORT: _("Only HTTP and SSE MCP servers are supported"),
+    Code.MCP_SERVERS: _("DAIV doesn’t load MCP servers from plugins yet"),
+    Code.AGENTS: _("DAIV doesn’t load agents yet"),
+    Code.LSP_SERVERS: _("DAIV doesn’t support LSP servers"),
+    Code.OUTPUT_STYLES: _("DAIV doesn’t support output styles"),
+    Code.THEMES: _("DAIV doesn’t support themes"),
+    Code.MONITORS: _("DAIV doesn’t support monitors"),
+    Code.WORKFLOWS: _("DAIV doesn’t support workflows"),
+    Code.CHANNELS: _("DAIV doesn’t support channels"),
+    Code.BIN: _("DAIV doesn’t support bin/"),
+}
+
+
+@dataclass(frozen=True)
+class Reason:
+    """Why DAIV refused a plugin or skips one of its parts: a code and its parameters, which a worker writes and a
+    page turns into text in its reader's language."""
+
+    code: Code
+    params: Mapping[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def of(cls, code: Code, **params: Any) -> Reason:
+        return cls(code, params)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> Reason:
+        return cls(Code(data["code"]), data.get("params", {}))
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"code": self.code.value, "params": dict(self.params)}
+
+    def __str__(self) -> str:
+        params = self.params
+        match self.code:
+            case Code.TOO_LARGE:
+                params = {
+                    "size": filesizeformat(params["size"]),
+                    "files": number_format(params["files"], force_grouping=True),
+                }
+            case Code.FRONTMATTER_SIZE:
+                params = {"size": filesizeformat(params["size"])}
+            case Code.INVALID_MANIFEST:
+                params = {"problem": str(Reason.from_dict(params["problem"]))}
+        return _TEXTS[self.code] % params
+
+
+class PluginRefusedError(Exception):
+    """DAIV refuses to fetch or install a plugin, for a reason its installer can read."""
+
+    def __init__(self, code: Code, **params: Any) -> None:
+        self.reason = Reason.of(code, **params)
+        super().__init__(code.value)
+
+    @classmethod
+    def too_large(cls) -> PluginRefusedError:
+        return cls(Code.TOO_LARGE, size=settings.MAX_BYTES, files=settings.MAX_FILES)
+
+    @classmethod
+    def invalid_manifest(cls, code: Code, **params: Any) -> PluginRefusedError:
+        return cls(Code.INVALID_MANIFEST, problem=Reason.of(code, **params).as_dict())

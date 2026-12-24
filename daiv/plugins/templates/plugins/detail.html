@@ -1,0 +1,110 @@
+{% extends "base_app.html" %}
+{% load i18n icon_tags %}
+
+{% block title %}{{ plugin.name }} — DAIV{% endblock %}
+
+{% block container_width %}max-w-6xl{% endblock %}
+
+{% block breadcrumb %}
+{% include "core/_breadcrumb.html" %}
+{% endblock breadcrumb %}
+
+{% block app_content %}
+{% with manifest=page.manifest %}
+<div class="page-header schedule-head" x-data="{ open: false }">
+    <div class="page-header__title">
+        <div class="schedule-head__identity">
+            <span class="schedule-head__tile">{% icon "cube" "h-5 w-5" %}</span>
+            <div class="min-w-0 grow">
+                <h1 class="min-w-0 break-words text-2xl font-bold tracking-tight text-text-strong">{{ plugin.name }}</h1>
+                <p class="schedule-head__meta">{% translate "Personal" %} · {{ page.label }}{% if page.groups %} · {{ page.counts_line }}{% endif %}</p>
+            </div>
+        </div>
+    </div>
+    <div class="page-header__actions">
+        <div class="relative">
+            <button type="button"
+                    @click="open = !open"
+                    :aria-expanded="open"
+                    aria-label="{% translate 'More actions' %}"
+                    class="card__menu-btn">
+                {% icon "ellipsis-horizontal" "h-4 w-4" %}
+            </button>
+            <div x-show="open" @click.outside="open = false" x-cloak data-surface class="card__menu-panel top-full">
+                <button type="button" class="card__menu-item card__menu-item--danger"
+                        @click="open = false; $refs.removeDialog.showModal()">
+                    {% icon "trash" "h-4 w-4 shrink-0" %}
+                    {% translate "Remove" %}
+                </button>
+            </div>
+        </div>
+    </div>
+    {% include "plugins/_remove_dialog.html" %}
+</div>
+
+<div class="schedule-page">
+    <div class="schedule-page__form">
+        <div class="schedule-page__fields">
+            {% if current_group %}
+            <section class="panel schedule-card" aria-labelledby="plugin-adds-title">
+                <div class="schedule-card__head">
+                    <h2 id="plugin-adds-title" class="schedule-card__title">{% translate "What it adds" %}</h2>
+                    <nav class="segmented-nav" aria-label="{% translate 'What it adds' %}">
+                        {% for group in page.groups %}
+                        <a href="?parts={{ group.kind }}" class="segmented-nav__item"{% if group.kind == current_group.kind %} aria-current="page"{% endif %}>{{ group.title }}<span class="segmented-nav__count">{{ group.parts|length }}</span></a>
+                        {% endfor %}
+                    </nav>
+                </div>
+                {% include "plugins/_plugin_parts.html" with group=current_group %}
+                {% include "plugins/_tokens_line.html" %}
+            </section>
+            {% else %}
+            <div class="notice">
+                {% icon "light-bulb" "notice__icon" %}
+                <p>{% blocktranslate with name=plugin.name %}Nothing in {{ name }} loads in DAIV. Every part is skipped.{% endblocktranslate %}</p>
+            </div>
+            {% endif %}
+            {% include "plugins/_plugin_skipped.html" %}
+        </div>
+    </div>
+
+    <div class="schedule-page__rail">
+        <section class="panel schedule-about" aria-labelledby="plugin-source-title">
+            <h2 id="plugin-source-title" class="label-caps text-text-faint">{% translate "Source" %}</h2>
+            {% include "plugins/_plugin_source.html" %}
+        </section>
+        <section class="panel schedule-about" aria-labelledby="plugin-about-title">
+            <h2 id="plugin-about-title" class="label-caps text-text-faint">{% translate "About" %}</h2>
+            <ul class="schedule-about__list">
+                <li class="schedule-about__item">
+                    <span class="schedule-about__icon" aria-hidden="true">{% icon "calendar" "h-4 w-4" %}</span>
+                    <span class="schedule-about__text">{% with installed=plugin.created|date:"DATE_FORMAT" %}{% blocktranslate %}Installed by you on {{ installed }}{% endblocktranslate %}{% endwith %}</span>
+                </li>
+                <li class="schedule-about__item">
+                    <span class="schedule-about__icon" aria-hidden="true">{% icon "lock-closed" "h-4 w-4" %}</span>
+                    <span class="schedule-about__text">{% translate "Loads only in runs you start." %}</span>
+                </li>
+                {% if manifest.description %}
+                <li class="schedule-about__item">
+                    <span class="schedule-about__icon" aria-hidden="true">{% icon "document-text" "h-4 w-4" %}</span>
+                    <span class="schedule-about__text break-words">{{ manifest.description }}</span>
+                </li>
+                {% endif %}
+                {% if manifest.author %}
+                <li class="schedule-about__item">
+                    <span class="schedule-about__icon" aria-hidden="true">{% icon "users" "h-4 w-4" %}</span>
+                    <span class="schedule-about__text break-words">{% blocktranslate with author=manifest.author %}By {{ author }}{% endblocktranslate %}</span>
+                </li>
+                {% endif %}
+                {% if manifest.homepage %}
+                <li class="schedule-about__item">
+                    <span class="schedule-about__icon" aria-hidden="true">{% icon "link" "h-4 w-4" %}</span>
+                    <span class="schedule-about__text">{% include "plugins/_plugin_homepage.html" %}</span>
+                </li>
+                {% endif %}
+            </ul>
+        </section>
+    </div>
+</div>
+{% endwith %}
+{% endblock app_content %}

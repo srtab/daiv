@@ -97,6 +97,7 @@ plugins:
         - customization/repository-config.md
         - customization/agent-skills.md
         - customization/mcp-tools.md
+        - customization/plugins.md
         Reference:
         - reference/env-variables.md
         - reference/site-configuration.md
@@ -173,6 +174,7 @@ nav:
     - Repository configuration: customization/repository-config.md
     - Agent skills: customization/agent-skills.md
     - MCP tools: customization/mcp-tools.md
+    - Plugins: customization/plugins.md
   - Reference:
     - Environment variables: reference/env-variables.md
     - Site configuration: reference/site-configuration.md

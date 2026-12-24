@@ -1,0 +1,618 @@
+"""Fetches a plugin's files from a git repository without running anything the repository or the worker names.
+
+Git runs in an empty bare repository, with no config, hook or credential of the worker's, and connects only to the
+address ``PublicResolver`` vetted. A fetch has two phases: the commit and its trees, then the plugin folder's files,
+once their count and kinds are checked. Files are read from git's objects, never from a checkout.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import logging
+import os
+import posixpath
+import re
+import selectors
+import shutil
+import signal
+import subprocess  # noqa: S404
+import tempfile
+import time
+from contextlib import suppress
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
+from typing import TYPE_CHECKING, Self
+from urllib.parse import quote, urlsplit
+
+from codebase.clients.base import GIT_INHERITED_ENV, GIT_NO_PROMPT_ENV
+from core import worker_shutdown
+from core.ssrf import BlockedAddressError, PublicResolver
+from plugins.conf import settings
+from plugins.reasons import Code, PluginRefusedError
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping
+
+logger = logging.getLogger("daiv.plugins")
+
+_URL_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*://[^\s]+", re.IGNORECASE)
+_SCP_URL = re.compile(r"^[^\s@:/]+@[^\s@:/]+:[^\s]+")
+_HOST = re.compile(r"[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?)*")
+_NUMERIC_LABEL = re.compile(r"(0x[0-9a-f]*|[0-9]+)")
+_CONTROL = re.compile(r"[\x00-\x20\x7f]")
+# What ``git check-ref-format`` refuses in a ref, plus the refspec characters ``+`` (leading) and ``:``.
+_REF_REFUSED = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]|\.\.|@\{|//|^[+/]|[/.]$|\.lock$")
+_COMMIT = re.compile(r"[0-9a-f]{40}")
+
+
+@dataclass(frozen=True)
+class GitSource:
+    """Where a plugin lives: an https repository URL without credentials, a ref (empty for the default branch) and a
+    subdirectory (empty for the repository's root)."""
+
+    url: str
+    ref: str = ""
+    subdirectory: str = ""
+
+    @staticmethod
+    def is_url(text: str) -> bool:
+        return bool(_URL_SCHEME.fullmatch(text) or _SCP_URL.fullmatch(text))
+
+    @classmethod
+    def parse(cls, url: str, ref: str = "", subdirectory: str = "") -> Self:
+        """The source a person typed, its URL rebuilt from checked ASCII parts.
+
+        Raises :class:`PluginRefusedError` for a source DAIV must not hand to git.
+        """
+        return cls(
+            url=cls._parse_url(url.strip()),
+            ref=cls._parse_ref(ref.strip()),
+            subdirectory=cls._parse_subdirectory(subdirectory.strip()),
+        )
+
+    @classmethod
+    def _parse_url(cls, text: str) -> str:
+        try:
+            parts = urlsplit(text)
+            port = parts.port
+        except ValueError:
+            raise PluginRefusedError(Code.UNSUPPORTED_SOURCE) from None
+        if parts.scheme != "https" or not parts.hostname or _CONTROL.search(text):
+            raise PluginRefusedError(Code.UNSUPPORTED_SOURCE)
+        if "@" in parts.netloc:
+            raise PluginRefusedError(Code.URL_CREDENTIALS)
+        if parts.query or parts.fragment:
+            raise PluginRefusedError(Code.UNSUPPORTED_SOURCE)
+        host = cls._ascii_host(parts.hostname)
+        netloc = host if port in (None, 443) else f"{host}:{port}"
+        path = quote(parts.path.rstrip("/"), safe="/%:@!$&'()*+,;=~")
+        return f"https://{netloc}{path}"
+
+    @staticmethod
+    def _ascii_host(host: str) -> str:
+        if ":" in host:
+            try:
+                return f"[{ipaddress.IPv6Address(host)}]"
+            except ValueError:
+                raise PluginRefusedError(Code.UNSUPPORTED_SOURCE) from None
+        # A trailing dot would make curl miss the pinned address, which is keyed by host name.
+        host = host.rstrip(".").lower()
+        with suppress(UnicodeError):
+            host = host.encode("idna").decode("ascii").lower()
+        if not _HOST.fullmatch(host):
+            raise PluginRefusedError(Code.UNSUPPORTED_SOURCE)
+        if _NUMERIC_LABEL.fullmatch(host.rpartition(".")[2]):
+            # curl and the resolver may read short, octal or hexadecimal IPv4 forms differently.
+            try:
+                ipaddress.IPv4Address(host)
+            except ValueError:
+                raise PluginRefusedError(Code.UNSUPPORTED_SOURCE) from None
+        return host
+
+    @staticmethod
+    def _parse_ref(ref: str) -> str:
+        if ref.startswith("-"):
+            raise PluginRefusedError(Code.UNSUPPORTED_SOURCE)
+        if _REF_REFUSED.search(ref):
+            raise PluginRefusedError(Code.NOT_FOUND)
+        return ref.lower() if _COMMIT.fullmatch(ref.lower()) else ref
+
+    @staticmethod
+    def _parse_subdirectory(path: str) -> str:
+        parts = [part for part in path.split("/") if part not in ("", ".")]
+        if ".." in parts or any(char < " " or char == "\x7f" for char in path):
+            raise PluginRefusedError(Code.UNSUPPORTED_SOURCE)
+        return "/".join(parts)
+
+    @property
+    def host(self) -> str:
+        return (urlsplit(self.url).hostname or "").strip("[]")
+
+    @property
+    def port(self) -> int:
+        return urlsplit(self.url).port or 443
+
+    @property
+    def repository(self) -> str:
+        """The host and path, as pages and logs name the source: ``github.com/owner/repo``."""
+        return self.url.removeprefix("https://").removesuffix(".git")
+
+    @property
+    def label(self) -> str:
+        return f"{self.repository}/{self.subdirectory}" if self.subdirectory else self.repository
+
+    @property
+    def folder_name(self) -> str:
+        """The plugin folder's name: the subdirectory's, or else the repository's."""
+        return posixpath.basename(self.label)
+
+    @property
+    def dot_git_url(self) -> str:
+        """The URL with ``.git`` added; empty when it ends in it already, or has no path, where it would name another
+        host."""
+        path = urlsplit(self.url).path
+        return f"{self.url}.git" if path and not path.endswith(".git") else ""
+
+    def at(self, commit: str) -> GitSource:
+        return replace(self, ref=commit)
+
+    def as_dict(self) -> dict[str, str]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class PluginFile:
+    content: bytes
+    executable: bool = False
+
+
+@dataclass(frozen=True)
+class FetchedPlugin:
+    commit: str
+    files: Mapping[str, PluginFile]
+    """The plugin folder's files, by their path under it."""
+
+
+@dataclass(frozen=True)
+class _Entry:
+    oid: str
+    executable: bool = False
+    link: bool = False
+
+
+class _Tree:
+    """The plugin folder as git records it: every file and link by path, and what each link leads to."""
+
+    MAX_HOPS = 40
+
+    def __init__(self, listing: bytes) -> None:
+        self.entries: dict[str, _Entry] = {}
+        self._children: dict[str, set[str]] = {"": set()}
+        for record in listing.split(b"\0"):
+            if record:
+                self._add(record)
+
+    def _add(self, record: bytes) -> None:
+        meta, _, raw_path = record.partition(b"\t")
+        mode, _, oid = meta.decode("ascii").split(" ")
+        try:
+            path = raw_path.decode("utf-8")
+        except UnicodeDecodeError:
+            raise PluginRefusedError(Code.UNSAFE_FILES) from None
+        parts = path.split("/")
+        if any(part in ("", ".", "..") or part.lower() == ".git" for part in parts) or path in self.entries:
+            raise PluginRefusedError(Code.UNSAFE_FILES)
+        if mode == "120000":
+            entry = _Entry(oid, link=True)
+        elif mode.startswith("100"):
+            entry = _Entry(oid, executable=bool(int(mode, 8) & 0o100))
+        else:
+            raise PluginRefusedError(Code.UNSAFE_FILES)
+        parent = ""
+        for part in parts[:-1]:
+            child = posixpath.join(parent, part)
+            if child in self.entries:
+                raise PluginRefusedError(Code.UNSAFE_FILES)
+            self._children[parent].add(part)
+            self._children.setdefault(child, set())
+            parent = child
+        if path in self._children:
+            raise PluginRefusedError(Code.UNSAFE_FILES)
+        self._children[parent].add(parts[-1])
+        self.entries[path] = entry
+
+    def resolve(self, targets: Mapping[str, bytes], sizes: Mapping[str, int]) -> dict[str, _Entry]:
+        """Every file by path, with each link replaced by what it leads to. ``targets`` holds the links' text and
+        ``sizes`` the files' bytes, both by object id; the plugin's caps count every copy a link makes."""
+        files: dict[str, _Entry] = {}
+        total = 0
+        pending: list[tuple[str, str, frozenset[str]]] = [("", "", frozenset())]
+        while pending:
+            path, real, inside = pending.pop()
+            if real in self._children:
+                if real in inside:
+                    raise PluginRefusedError(Code.UNSAFE_FILES)
+                for name in self._children[real]:
+                    child = posixpath.join(real, name)
+                    if child in self.entries and self.entries[child].link:
+                        child = self._follow(child, targets)
+                    pending.append((posixpath.join(path, name), child, inside | {real}))
+            else:
+                files[path] = self.entries[real]
+                total += sizes[files[path].oid]
+            if len(files) > settings.MAX_FILES or total > settings.MAX_BYTES:
+                raise PluginRefusedError.too_large()
+        return files
+
+    def _follow(self, link: str, targets: Mapping[str, bytes]) -> str:
+        """The file or directory ``link`` leads to, through any link on the way."""
+        hops = 0
+        *real, name = link.split("/")
+        pending = [name]
+        while pending:
+            part = pending.pop()
+            if part in ("", "."):
+                continue
+            if part == "..":
+                if not real:
+                    raise PluginRefusedError(Code.UNSAFE_FILES)
+                real.pop()
+                continue
+            path = "/".join([*real, part])
+            entry = self.entries.get(path)
+            if entry is not None and entry.link:
+                hops += 1
+                try:
+                    target = targets[entry.oid].decode("utf-8")
+                except UnicodeDecodeError:
+                    raise PluginRefusedError(Code.UNSAFE_FILES) from None
+                if hops > self.MAX_HOPS or target.startswith("/"):
+                    raise PluginRefusedError(Code.UNSAFE_FILES)
+                pending += target.split("/")[::-1]
+            elif path in self._children or (entry is not None and not pending):
+                real.append(part)
+            else:
+                raise PluginRefusedError(Code.UNSAFE_FILES)
+        return "/".join(real)
+
+
+class _GitError(Exception):
+    """A git command failed; the message is the end of what it printed."""
+
+
+class _Watch:
+    """What ends a fetch early: its deadline, which runs from here, the person's cancel or the worker's shutdown."""
+
+    CANCEL_POLL_SECONDS = 0.5
+
+    def __init__(self, cancelled: Callable[[], bool]) -> None:
+        self._deadline = time.monotonic() + settings.FETCH_TIMEOUT_SECONDS
+        self._cancelled = cancelled
+        self._next_cancel_check = 0.0
+
+    def check(self) -> None:
+        now = time.monotonic()
+        if worker_shutdown.requested():
+            raise PluginRefusedError(Code.INTERRUPTED)
+        if now > self._deadline:
+            raise PluginRefusedError(Code.TIME_LIMIT, seconds=settings.FETCH_TIMEOUT_SECONDS)
+        if now >= self._next_cancel_check:
+            if self._cancelled():
+                raise PluginRefusedError(Code.CANCELLED)
+            self._next_cancel_check = now + self.CANCEL_POLL_SECONDS
+
+
+class _Git:
+    """Git in one empty bare repository, watched: every process is killed with its helpers when ``watch`` ends the
+    fetch or the work folder outgrows its bound.
+
+    Args:
+        work: The empty folder git works in.
+        env: The only environment git gets.
+        watch: What ends the fetch early.
+    """
+
+    POLL_SECONDS = 0.1
+    # A hostile pack can hold a small delta that expands to gigabytes in git's memory.
+    MEMORY_LIMIT_KIB = 2 * 1024 * 1024
+    MAX_OUTPUT_BYTES = 32 * 1024 * 1024
+    CONFIG = (
+        "core.hooksPath=/dev/null",
+        "core.fsmonitor=false",
+        "core.bigFileThreshold=1m",
+        "credential.helper=",
+        "fetch.fsckObjects=false",
+        "fetch.negotiationAlgorithm=noop",
+        "fetch.recurseSubmodules=false",
+        "fetch.unpackLimit=1",
+        "gc.auto=0",
+        "http.followRedirects=false",
+        "maintenance.auto=false",
+        "pack.threads=1",
+        "transfer.bundleURI=false",
+    )
+
+    def __init__(self, work: Path, env: Mapping[str, str], watch: _Watch) -> None:
+        self.repository = work / "repository"
+        self._stdin = work / "stdin"
+        self._stderr = work / "stderr"
+        self._work = work
+        self._env = dict(env)
+        self._fetch_watch = watch
+
+    def run(
+        self,
+        *args: str,
+        config: Iterable[str] = (),
+        stdin: bytes = b"",
+        max_bytes: int = MAX_OUTPUT_BYTES,
+        max_records: int | None = None,
+        max_folder: int | None = None,
+    ) -> bytes:
+        """What ``git args`` prints.
+
+        Raises :class:`_GitError` when it fails, and :class:`PluginRefusedError` when the watch ends it.
+
+        Args:
+            config: ``key=value`` pairs for this command only.
+            stdin: What the command reads.
+            max_bytes: The most it may print.
+            max_records: The most NUL-ended records it may print.
+            max_folder: The most bytes the work folder may hold while it runs.
+        """
+        flags = [flag for pair in (*self.CONFIG, *config) for flag in ("-c", pair)]
+        command = ["git", f"--git-dir={self.repository}", *flags, *args]
+        self._stdin.write_bytes(stdin)
+        with (
+            self._stdin.open("rb") as source,
+            self._stderr.open("wb") as errors,
+            subprocess.Popen(  # noqa: S603
+                ["/bin/sh", "-c", 'ulimit -v "$1" && shift && exec "$@"', "sh", str(self.MEMORY_LIMIT_KIB), *command],
+                cwd=self._work,
+                env=self._env,
+                stdin=source,
+                stdout=subprocess.PIPE,
+                stderr=errors,
+                start_new_session=True,
+            ) as process,
+        ):
+            try:
+                output = self._watch(process, max_bytes, max_records, max_folder)
+            finally:
+                # Also after a clean exit: a helper git left behind would outlive the work folder.
+                with suppress(ProcessLookupError, PermissionError):
+                    os.killpg(process.pid, signal.SIGKILL)
+        if process.returncode != 0:
+            message = " ".join(self._stderr.read_bytes()[-2000:].decode(errors="replace").split())
+            if process.returncode in (126, 127):
+                raise RuntimeError(f"Could not run git: {message}")
+            if "out of memory" in message.lower():
+                raise PluginRefusedError.too_large()
+            raise _GitError(message)
+        return output
+
+    def _watch(
+        self, process: subprocess.Popen[bytes], max_bytes: int, max_records: int | None, max_folder: int | None
+    ) -> bytes:
+        output = bytearray()
+        records = 0
+        next_check = 0.0
+        stdout = process.stdout
+        assert stdout is not None
+        with selectors.DefaultSelector() as selector:
+            selector.register(stdout, selectors.EVENT_READ)
+            while selector.get_map() or not self._exited(process):
+                now = time.monotonic()
+                if now >= next_check:
+                    self._check(max_folder)
+                    next_check = now + self.POLL_SECONDS
+                if not selector.get_map():
+                    time.sleep(0.01)
+                    continue
+                if not selector.select(self.POLL_SECONDS):
+                    continue
+                chunk = os.read(stdout.fileno(), 65536)
+                if not chunk:
+                    selector.unregister(stdout)
+                    continue
+                output += chunk
+                records += chunk.count(b"\0")
+                if len(output) > max_bytes or (max_records is not None and records > max_records):
+                    raise PluginRefusedError.too_large()
+        self._check(max_folder)
+        return bytes(output)
+
+    @staticmethod
+    def _exited(process: subprocess.Popen[bytes]) -> bool:
+        """Whether ``process`` ended, leaving it unreaped so its group id stays its own until the group is killed."""
+        return os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+
+    def _check(self, max_folder: int | None) -> None:
+        self._fetch_watch.check()
+        if max_folder is not None and self.folder_bytes() > max_folder:
+            raise PluginRefusedError.too_large()
+
+    def folder_bytes(self) -> int:
+        total = 0
+        for folder, _, names in self._work.walk():
+            for name in names:
+                with suppress(FileNotFoundError):
+                    total += (folder / name).lstat().st_size
+        return total
+
+
+class PluginFetcher:
+    """Fetches one plugin source; the only way plugin files enter DAIV. Its time runs from its creation.
+
+    Args:
+        source: What to fetch.
+        cancelled: Whether the person cancelled the fetch, asked while it runs.
+    """
+
+    REMOTE = "source"
+    # Trees, indexes and git's own files, on top of the plugin's.
+    OVERHEAD_BYTES = 8 * 1024 * 1024
+    # What a server that ignores the blob filter may send for a plugin in a subdirectory.
+    UNFILTERED_BYTES = 100 * 1024 * 1024
+    MAX_LINK_BYTES = 4096
+    REDIRECTED = re.compile(r"returned error: 30[1278]\b")
+
+    def __init__(self, source: GitSource, *, cancelled: Callable[[], bool] = lambda: False) -> None:
+        self.source = source
+        self._watch = _Watch(cancelled)
+
+    def check(self) -> None:
+        """Raises :class:`PluginRefusedError` when the fetch must end, also while its files are read after ``fetch``."""
+        self._watch.check()
+
+    def fetch(self) -> FetchedPlugin:
+        """The source's commit and files. Leaves nothing on the worker's disk.
+
+        Raises :class:`PluginRefusedError` when the source is refused or the fetch is stopped.
+        """
+        addresses = self._vetted_addresses()
+        work = Path(tempfile.mkdtemp(prefix="daiv-plugin-"))
+        try:
+            git = _Git(work, self._env(work), self._watch)
+            return self._fetch(git, addresses)
+        except _GitError as err:
+            logger.warning("Git could not fetch the plugin source %s: %s", self.source.label, err)
+            raise PluginRefusedError(Code.NOT_FOUND) from None
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    def _vetted_addresses(self) -> list[str]:
+        try:
+            return PublicResolver.resolve(self.source.host, timeout=settings.FETCH_TIMEOUT_SECONDS)
+        except BlockedAddressError as err:
+            logger.warning("Refused to connect to the plugin source %s: %s", self.source.label, err)
+            raise PluginRefusedError(Code.NOT_FOUND) from None
+
+    def _env(self, work: Path) -> dict[str, str]:
+        home = work / "home"
+        home.mkdir()
+        return {
+            **{name: os.environ[name] for name in GIT_INHERITED_ENV if name in os.environ},
+            **GIT_NO_PROMPT_ENV,
+            # After the inherited ones, which name the worker's own home and git config.
+            "HOME": str(home),
+            "LC_ALL": "C",
+            "GIT_ALLOW_PROTOCOL": "https",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_SYSTEM": os.devnull,
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_NO_LAZY_FETCH": "1",
+        }
+
+    def _remote_config(self, url: str, addresses: list[str]) -> list[str]:
+        config = [
+            f"remote.{self.REMOTE}.url={url}",
+            f"remote.{self.REMOTE}.promisor=true",
+            f"remote.{self.REMOTE}.partialclonefilter=blob:none",
+        ]
+        if addresses != [self.source.host]:
+            pinned = ",".join(f"[{address}]" if ":" in address else address for address in addresses)
+            config.append(f"http.curloptResolve={self.source.host}:{self.source.port}:{pinned}")
+        return config
+
+    def _fetch_commit(self, git: _Git, addresses: list[str]) -> list[str]:
+        """Fetches the source's commit and trees, and returns the remote's config that reached them.
+
+        GitLab redirects a repository's page URL to its ``.git`` one, which is tried here since git follows no redirect.
+        """
+        remote = self._remote_config(self.source.url, addresses)
+        try:
+            self._fetch_trees(git, remote)
+        except _GitError as err:
+            if not self.source.dot_git_url or not self.REDIRECTED.search(str(err)):
+                raise
+            remote = self._remote_config(self.source.dot_git_url, addresses)
+            self._fetch_trees(git, remote)
+        return remote
+
+    def _fetch_trees(self, git: _Git, remote: list[str]) -> None:
+        git.run(
+            "fetch",
+            "--quiet",
+            "--depth=1",
+            "--no-tags",
+            "--filter=blob:none",
+            "--end-of-options",
+            self.REMOTE,
+            self.source.ref or "HEAD",
+            config=remote,
+            max_folder=self.OVERHEAD_BYTES
+            + (self.UNFILTERED_BYTES if self.source.subdirectory else settings.MAX_BYTES),
+        )
+
+    def _fetch(self, git: _Git, addresses: list[str]) -> FetchedPlugin:
+        git.run("init", "--quiet", "--bare", "--template=")
+        remote = self._fetch_commit(git, addresses)
+        commit = self._object_id(git, "FETCH_HEAD^{commit}")
+        tree = _Tree(self._listing(git, commit))
+        oids = sorted({entry.oid for entry in tree.entries.values()})
+        if oids:
+            git.run(
+                "fetch",
+                "--quiet",
+                "--no-tags",
+                "--no-write-fetch-head",
+                "--filter=blob:none",
+                "--stdin",
+                self.REMOTE,
+                config=remote,
+                stdin=self._lines(oids),
+                max_folder=git.folder_bytes() + settings.MAX_BYTES + self.OVERHEAD_BYTES,
+            )
+        sizes = self._sizes(git, oids)
+        links = sorted({entry.oid for entry in tree.entries.values() if entry.link})
+        if any(sizes[oid] > self.MAX_LINK_BYTES for oid in links):
+            raise PluginRefusedError(Code.UNSAFE_FILES)
+        files = tree.resolve(self._contents(git, links, sizes), sizes)
+        contents = self._contents(git, sorted({entry.oid for entry in files.values()}), sizes)
+        return FetchedPlugin(
+            commit=commit,
+            files={path: PluginFile(contents[files[path].oid], files[path].executable) for path in sorted(files)},
+        )
+
+    @staticmethod
+    def _object_id(git: _Git, expression: str) -> str:
+        return git.run("rev-parse", "--verify", "--quiet", "--end-of-options", expression).decode().strip()
+
+    def _listing(self, git: _Git, commit: str) -> bytes:
+        root = f"{commit}^{{tree}}"
+        if self.source.subdirectory:
+            try:
+                root = self._object_id(git, f"{commit}:{self.source.subdirectory}")
+                kind = git.run("cat-file", "-t", root).decode().strip()
+            except _GitError:
+                kind = ""
+            if kind != "tree":
+                raise PluginRefusedError.invalid_manifest(Code.NO_PLUGIN_AT, path=self.source.subdirectory)
+        return git.run("ls-tree", "-r", "-z", "--full-tree", root, max_records=settings.MAX_FILES)
+
+    def _sizes(self, git: _Git, oids: list[str]) -> dict[str, int]:
+        sizes = {}
+        for line in git.run("cat-file", "--batch-check", stdin=self._lines(oids)).decode().splitlines():
+            fields = line.split(" ")
+            if len(fields) != 3 or fields[1] != "blob":
+                raise _GitError(f"the server did not send {fields[0]}")
+            sizes[fields[0]] = int(fields[2])
+        return sizes
+
+    def _contents(self, git: _Git, oids: list[str], sizes: Mapping[str, int]) -> dict[str, bytes]:
+        if not oids:
+            return {}
+        expected = sum(sizes[oid] for oid in oids)
+        output = git.run("cat-file", "--batch", stdin=self._lines(oids), max_bytes=expected + 200 * len(oids))
+        contents = {}
+        position = 0
+        for oid in oids:
+            start = output.index(b"\n", position) + 1
+            position = start + sizes[oid] + 1
+            contents[oid] = output[start : position - 1]
+        return contents
+
+    @staticmethod
+    def _lines(oids: list[str]) -> bytes:
+        return "".join(f"{oid}\n" for oid in oids).encode()
