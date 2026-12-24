@@ -10,7 +10,7 @@ from django.conf import settings
 
 import orjson
 from langchain_core.messages import AnyMessage  # noqa: TC002
-from langgraph.checkpoint.base import DeltaChannelHistory, get_checkpoint_id
+from langgraph.checkpoint.base import DeltaChannelHistory, get_checkpoint_id, writes_sort_key
 from langgraph.checkpoint.redis.aio import AsyncRedisSaver
 from langgraph.checkpoint.redis.base import BaseRedisSaver
 from langgraph.checkpoint.redis.jsonplus_redis import JsonPlusRedisSerializer
@@ -25,10 +25,10 @@ from redisvl.query.filter import Num, Tag
 from core.checkpoint_types import registered_checkpoint_types
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Mapping, Sequence
+    from collections.abc import AsyncGenerator, Iterable, Mapping, Sequence
 
     from langchain_core.runnables import RunnableConfig
-    from langgraph.checkpoint.base import BaseCheckpointSaver
+    from langgraph.checkpoint.base import BaseCheckpointSaver, PendingWrite
 
 logger = logging.getLogger("daiv.checkpointer")
 
@@ -142,14 +142,18 @@ class DAIVRedisSerializer(JsonPlusRedisSerializer):
 
 
 class DAIVRedisSaver(AsyncRedisSaver):
-    """``AsyncRedisSaver`` that rebuilds ``DeltaChannel`` history in a fixed number of round trips.
+    """``AsyncRedisSaver`` that replays writes in the order the run applied them, and rebuilds ``DeltaChannel`` history
+    in a fixed number of round trips.
+
+    The stock saver stores each write's ``task_path`` but ignores it on read, so parallel tool results come back in an
+    arbitrary order. Newer Claude models reject a thinking block whose earlier messages moved, and the prompt cache
+    misses from the first moved result on. Both read paths here sort writes by ``writes_sort_key`` instead.
 
     The stock ``aget_delta_channel_history`` follows the parent chain with one ``aget_tuple`` per ancestor, about
     seven sequential Redis calls each, so a thread 50 checkpoints past its last snapshot costs ~350 round trips on
     every page load and every run start. Here the chain comes from one search on the checkpoint index, as deep as the
     target's ``counters_since_delta_snapshot`` says the snapshot is; the seed and the write-key registries come in one
-    pipeline, and the requested channels' writes in another. Writes are read through the per-checkpoint registry and
-    ``BaseRedisSaver._load_writes``, as ``_aload_pending_writes`` reads them, so they replay in the stock order.
+    pipeline, and the requested channels' writes in another.
     Like the stock walk, the chain ends at the first ancestor that no longer exists.
 
     Whatever this cannot answer exactly as the stock walk would goes to it: a target without the counters or a stored
@@ -235,19 +239,33 @@ class DAIVRedisSaver(AsyncRedisSaver):
         documents = dict(zip(write_keys, await pipeline.execute(), strict=True))
 
         for keys, active in reversed(visits):
-            writes: dict[tuple[str, str], dict[str, Any]] = {}
-            for document in map(documents.get, keys):
-                if document and document.get("channel") in active:
-                    task_id, idx = document.get("task_id", ""), str(document.get("idx", 0))
-                    writes[(task_id, idx)] = {
-                        "task_id": task_id,
-                        "idx": idx,
-                        "channel": document["channel"],
-                        "type": document.get("type", ""),
-                        "blob": document.get("blob", b""),
-                    }
-            for write in BaseRedisSaver._load_writes(self.serde, writes):
+            stored = [document for key in keys if (document := documents[key]) and document["channel"] in active]
+            for write in self._load_ordered_writes(stored):
                 history[write[1]]["writes"].append(write)
+
+    async def _aload_pending_writes(
+        self, thread_id: str, checkpoint_ns: str = "", checkpoint_id: str = ""
+    ) -> list[PendingWrite]:
+        if self._key_registry is not None and checkpoint_id is not None:
+            try:
+                write_keys = await self._key_registry.get_write_keys(thread_id, checkpoint_ns, checkpoint_id)
+                pipeline = self._redis.pipeline(transaction=False)
+                for write_key in write_keys:
+                    pipeline.json().get(write_key)
+                return self._load_ordered_writes(filter(None, await pipeline.execute()))
+            except RedisError:
+                logger.warning("Ordered pending writes failed, loading them unordered instead", exc_info=True)
+        return await super()._aload_pending_writes(thread_id, checkpoint_ns, checkpoint_id)
+
+    def _load_ordered_writes(self, documents: Iterable[dict[str, Any]]) -> list[PendingWrite]:
+        """One checkpoint's stored writes, deserialized in the order the run applied them."""
+        ordered = sorted(
+            documents,
+            key=lambda document: writes_sort_key(document.get("task_path", ""), document["task_id"], document["idx"]),
+        )
+        return BaseRedisSaver._load_writes(
+            self.serde, {(document["task_id"], str(document["idx"])): document for document in ordered}
+        )
 
     async def _aread_head(
         self, thread_id: str, checkpoint_ns: str, checkpoint_id: str | None
