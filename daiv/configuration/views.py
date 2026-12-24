@@ -81,7 +81,8 @@ class SiteConfigurationIndexView(AdminRequiredMixin, View):
 class SettingsGroupView(AdminRequiredMixin, TemplateView):
     """One ``FieldGroup``'s settings, which only admins open and save; a save writes that group's fields alone.
 
-    A subclass sets ``group_key`` and a template that includes ``configuration/_settings_group.html``.
+    A subclass sets ``group_key`` and a template that includes ``configuration/_settings_group.html``. When its page
+    isn't in Configuration, ``MOVED_GROUPS`` maps the key to the page's URL name.
     """
 
     group_key: ClassVar[str]
@@ -90,6 +91,13 @@ class SettingsGroupView(AdminRequiredMixin, TemplateView):
     @cached_property
     def group(self) -> FieldGroup:
         return SiteConfiguration.get_group_by_key(self.group_key)
+
+    @staticmethod
+    def url_for(group_key: str) -> str:
+        """The address of the one page that edits the group."""
+        if url_name := MOVED_GROUPS.get(group_key):
+            return reverse(url_name)
+        return reverse("site_configuration", kwargs={"group_key": group_key})
 
     def get(self, request, *args, **kwargs):
         instance = SiteConfiguration.objects.get_instance()
@@ -152,7 +160,7 @@ class SettingsGroupView(AdminRequiredMixin, TemplateView):
             if self.group.key == "telegram":
                 for warning in self._collect_telegram_warnings(form):
                     messages.warning(request, warning)
-            return redirect(request.path)
+            return redirect(self.url_for(self.group.key))
 
         return self.render_to_response(
             self._build_context(form, providers_formset, headers_formset, headers_env_locked, subagent_models)
@@ -313,13 +321,6 @@ class SiteConfigurationGroupView(SettingsGroupView):
             return SiteConfiguration.get_group_by_key(self.kwargs["group_key"])
         except KeyError as exc:
             raise Http404(f"Unknown configuration group: {self.kwargs['group_key']!r}") from exc
-
-    @staticmethod
-    def url_for(group_key: str) -> str:
-        """The address of the one page that edits the group."""
-        if url_name := MOVED_GROUPS.get(group_key):
-            return reverse(url_name)
-        return reverse("site_configuration", kwargs={"group_key": group_key})
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         return {
