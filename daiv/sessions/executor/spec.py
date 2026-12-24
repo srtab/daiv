@@ -39,6 +39,7 @@ class RunSpec:
     ``web_search_enabled`` / ``web_fetch_enabled`` override the site's toggles (``None``: the site's).
     ``context_options`` / ``agent_options`` are extra kwargs for ``set_runtime_ctx`` / ``create_daiv_agent``.
     ``ask_user_enabled`` lets the agent stop to ask the user; a one-shot run never asks.
+    ``plugin_overrides`` are the plugin switches the run follows; empty, each plugin loads by its status.
     ``sandbox_env_id`` is the environment the trigger selected (``None``: the GLOBAL default alone).
     """
 
@@ -58,6 +59,7 @@ class RunSpec:
     sandbox_env_id: str | None = None
     acting_user_id: int | None = None
     mcp_overrides: dict[str, str] = field(default_factory=dict)
+    plugin_overrides: dict[str, str] = field(default_factory=dict)
     references: tuple[ExternalRef, ...] = ()
     run_id: str | None = None
     persist_ref: bool = False

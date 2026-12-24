@@ -860,7 +860,7 @@ Text beside it says the state and what it means. A direction that loses somethin
 ### Choice cards
 
 A form's choice of two or three options that each need a line of explanation: when an MCP server
-loads, who it is for. `.choice-cards` stacks the cards on mobile and sets three columns from `sm:`
+or a plugin loads, who it is for. `.choice-cards` stacks the cards, and sets three columns once its card is 448px wide
 (`.choice-cards--2` for two). Each `.choice-card` is a `<label>` on `ground` around a visible
 radio (`.choice-card__input`, which keeps the global focus ring), a `.choice-card__title` and a
 `.choice-card__desc`. The checked card takes an `accent` border on `surface-2` through
@@ -1133,18 +1133,19 @@ the viewer may stop the run, a `btn-secondary btn-sm` Stop. Above the bar the dr
 bottom edge. When a reply runs as the viewer on a service account's session, `.chat-dock__note` says so
 above the composer: 12px in `text-faint`.
 
-The MCP trigger, the text, the model and Send share one row. Below `sm` the text takes a row of its own above
+The Tools trigger, the text, the model and Send share one row. Below `sm` the text takes a row of its own above
 them, and its placeholder stays on one line.
 
-- **MCP servers menu.** `mcp_connectors/_mcp_menu.html`, shared with the schedule page: a `.composer-trigger`
-  pill at the composer's left edge, the `plug` icon and how many servers are on in `font-mono`, with a dot once
-  that differs from the defaults. It opens `.mcp-menu` on the `.composer-sheet` container: a 380px popover from
+- **Tools menu.** `mcp_connectors/_tools_menu.html`, shared with the schedule page: a `.composer-trigger`
+  pill at the composer's left edge, the `plug` icon and how many plugins and servers are on in `font-mono`, with
+  a dot once that differs from the defaults. It opens `.tools-menu` on the `.composer-sheet` container: a 380px popover from
   1100px, its left edge on the composer box's and no taller than the room above it, and a bottom sheet below,
-  with 52px rows and 44px targets. Servers sit in two groups, **On by default** and **On demand**, each heading
-  counting its own; a switch never moves its row. Each row is a `<label>`: a 28px `surface-3` tile with the
-  server's icon, the name, what it loads in 12px `text-muted`, and a `.toggle-switch`. A server that can't load
-  says so in `status-found`, with no switch, and offers **Fix** to whoever may manage it. The subtitle says what
-  a change affects.
+  with 52px rows and 44px targets. Its head names it, links the **Plugins** and **MCP servers** pages, and says on a
+  line of its own what a change affects. Plugins and servers sit by name in two groups, **On by default** and
+  **On demand**, each heading counting its own; a switch never moves its row. Each row is a `<label>`: a 28px `surface-3` tile with the
+  server's icon, or `cube` in `accent` for a plugin, the name, what it loads in 12px `text-muted`, and a
+  `.toggle-switch`. A server that can't load says so in `status-found`, with no switch, and offers **Fix** to
+  whoever may manage it.
 - **Model label.** The model picker (see Existing Reusable Components) as plain text before Send: the name in
   `text-strong`, then the effort in `text-muted`. A started session shows it locked, with a lock in place of the
   caret. Its menu opens above the composer box, the right edges aligned.
@@ -1346,7 +1347,7 @@ a 380px popover from 1100px, at most 500px tall, and a bottom sheet below, with 
   does. Outside the chat the default level is named beside the label and left unchecked.
 - **States.** `status-found` marks a model no run can use, on the trigger and in a line over the search, and a
   provider whose list failed, with **Try again** in its group. The short list never waits for the catalog.
-- **The subtitle says what a change affects**, as in the MCP servers menu.
+- **The subtitle says what a change affects**, as in the Tools menu.
 
 **Picker error row** — `window.pickerError` (`core/js/picker-error.js`, loaded in `base.html`) renders
 the failure row for every HTMX picker popover, reading its message from the nearest

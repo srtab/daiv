@@ -203,6 +203,7 @@ class ChatRunStreamer:
     agent_model: str | None = None
     agent_thinking_level: str | None = None
     mcp_overrides: dict = field(default_factory=dict)
+    plugin_overrides: dict = field(default_factory=dict)
     external_refs: tuple[ExternalRef, ...] = ()
     # When set, ``{id, name, scope}`` of the env the view auto-resolved for this run.
     # The chat composer's locked pill is still showing "Auto" on the client; the
@@ -292,6 +293,7 @@ class ChatRunStreamer:
             sandbox_env_id=self.sandbox_environment_id,
             acting_user_id=self.user_id,
             mcp_overrides=self.mcp_overrides,
+            plugin_overrides=self.plugin_overrides,
             references=self.external_refs,
             persist_ref=True,
             arm_watch=True,

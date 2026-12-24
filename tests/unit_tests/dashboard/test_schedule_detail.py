@@ -334,11 +334,11 @@ def test_the_composer_offers_the_owners_mcp_servers_for_every_run(member_client,
     only_servers(("sentry", "active"), ("grafana", "on-demand"))
     make_server("notes", scope=MCPServer.Visibility.USER, user=member_user)
 
-    menu = _page(admin_client, _detail(make_schedule(member_user))).select_one(".chat-composer .mcp-menu")
+    menu = _page(admin_client, _detail(make_schedule(member_user))).select_one(".chat-composer .tools-menu")
 
-    names = [name.select_one(".truncate").string for name in menu.select(".mcp-menu__name")]
+    names = [name.select_one(".truncate").string for name in menu.select(".tools-menu__name")]
     assert names == ["notes", "sentry", "grafana"]
-    subtitle = menu.select_one("#mcp-menu-subtitle").get_text(strip=True)
+    subtitle = menu.select_one("#tools-menu-subtitle").get_text(strip=True)
     assert subtitle == "Every run of this schedule, once you save"
 
 

@@ -9,6 +9,7 @@ from plugins.views import (
     PluginListView,
     PluginRemoveView,
     PluginReviewView,
+    PluginStatusView,
 )
 
 app_name = "plugins"
@@ -21,5 +22,6 @@ urlpatterns = [
     path("fetches/<str:fetch_id>/", PluginFetchView.as_view(), name="fetch"),
     path("fetches/<str:fetch_id>/cancel/", PluginFetchCancelView.as_view(), name="fetch_cancel"),
     path("<int:pk>/", PluginDetailView.as_view(), name="detail"),
+    path("<int:pk>/status/", PluginStatusView.as_view(), name="set_status"),
     path("<int:pk>/remove/", PluginRemoveView.as_view(), name="remove"),
 ]

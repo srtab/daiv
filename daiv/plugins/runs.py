@@ -21,16 +21,17 @@ class RunPlugin:
     name: str
     archive_digest: str
     manifest: Manifest
+    is_default: bool = True
 
     _VARIABLE = re.compile(r"\$\{(?:(CLAUDE_PLUGIN_ROOT)|user_config\.([A-Za-z_][A-Za-z0-9_]*))\}")
 
     @classmethod
     def for_user(cls, user_id: int | None) -> tuple[Self, ...]:
-        """The plugin set of a run ``user_id`` acts for, ``None`` for nobody (:meth:`PluginQuerySet.loaded_for`)."""
-        plugins = Plugin.objects.loaded_for(user_id).select_related("active_version")
+        """The plugins a run ``user_id`` acts for may load, ``None`` for nobody (:meth:`PluginQuerySet.pool_for`). The
+        run's switches choose among them, from those that are ``is_default``."""
         return tuple(
-            cls(plugin.name, version.archive_digest, version.manifest)
-            for plugin in plugins
+            cls(plugin.name, version.archive_digest, version.manifest, plugin.is_default)
+            for plugin in Plugin.objects.pool_for(user_id)
             if (version := plugin.active_version) is not None
         )
 

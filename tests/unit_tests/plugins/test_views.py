@@ -86,8 +86,8 @@ class TestList:
         install_for_everyone(admin_user, plugin_json(name="shared"))
         install(member_user, plugin_json(name="own"))
         install(admin_user, plugin_json(name="other"))
-        assert self.rows(member_client) == ["own | You | ", "shared | Global | "]
-        assert self.rows(member_client, owner=admin_user.pk) == ["own | You | ", "shared | Global | "]
+        assert self.rows(member_client) == ["own | You | Active", "shared | Global | Active"]
+        assert self.rows(member_client, owner=admin_user.pk) == ["own | You | Active", "shared | Global | Active"]
         assert soup(member_client.get(LIST)).select_one(".owner-picker") is None
 
     def test_an_admin_sees_every_plugin_and_filters_by_owner(self, admin_client, admin_user, member_user):
@@ -96,9 +96,9 @@ class TestList:
         install_for_everyone(admin_user, plugin_json(name="shared"))
         install(member_user, plugin_json(name="hers"))
         install(admin_user, plugin_json(name="own"))
-        assert self.rows(admin_client) == ["hers | Maria | ", "own | You | ", "shared | Global | "]
-        assert self.rows(admin_client, owner=member_user.pk) == ["hers | Maria | "]
-        assert self.rows(admin_client, owner="me") == ["own | You | "]
+        assert self.rows(admin_client) == ["hers | Maria | Active", "own | You | Active", "shared | Global | Active"]
+        assert self.rows(admin_client, owner=member_user.pk) == ["hers | Maria | Active"]
+        assert self.rows(admin_client, owner="me") == ["own | You | Active"]
         assert "Maria 1 personal plugin" in text(soup(admin_client.get(LIST)).select_one(".owner-picker"))
 
     def test_an_owner_without_plugins_leaves_the_filter(self, admin_client, admin_user, member_user):
@@ -112,8 +112,8 @@ class TestList:
         install_for_everyone(admin_user)
         member_user.name = "Maria"
         member_user.save()
-        assert self.rows(member_client) == ["hookify | Global | ", "hookify | You | Shadowed by global hookify"]
-        assert self.rows(admin_client) == ["hookify | Global | ", "hookify | Maria | "]
+        assert self.rows(member_client) == ["hookify | Global | Active", "hookify | You | Shadowed by global hookify"]
+        assert self.rows(admin_client) == ["hookify | Global | Active", "hookify | Maria | Active"]
 
     def test_only_an_owners_row_has_a_menu(self, member_client, admin_client, member_user, admin_user):
         install(member_user, plugin_json(name="hers"))
@@ -127,8 +127,8 @@ class TestList:
     def test_counts_every_page(self, member_client, member_user):
         for number in range(21):
             install(member_user, plugin_json(name=f"p{number:02}"))
-        assert self.rows(member_client, page=2) == ["p20 | You | "]
-        assert text(soup(member_client.get(LIST)).select_one(".list-summary")) == "21 plugins"
+        assert self.rows(member_client, page=2) == ["p20 | You | Active"]
+        assert text(soup(member_client.get(LIST)).select_one(".list-summary")) == "21 plugins 21 active"
 
     def test_a_row_says_what_the_plugin_is(self, member_client, member_user):
         plugin = install(member_user, subdirectory="plugins/x")
@@ -136,6 +136,38 @@ class TestList:
         assert row.select_one(".schedule-row__link")["href"] == reverse("plugins:detail", args=[plugin.pk])
         assert text(row.select_one(".schedule-row__main")) == "hookify 1.2.0 · github.com/owner/repo/plugins/x"
         assert text(row.select_one(".mcp-row__tools")) == "11 parts"
+
+    def test_the_summary_counts_every_row_by_status_a_shadowed_one_too(self, member_client, member_user, admin_user):
+        install(member_user, plugin_json(name="hidden"))
+        install_for_everyone(admin_user, plugin_json(name="hidden"))
+        install(member_user, plugin_json(name="second"))
+        install(member_user, plugin_json(name="picked"), status="on-demand")
+        install(member_user, plugin_json(name="off"), status="disabled")
+        install(admin_user, plugin_json(name="unseen"))
+
+        summary = soup(member_client.get(LIST)).select_one(".list-summary")
+
+        assert text(summary) == "5 plugins 3 active 1 on-demand 1 disabled"
+        assert self.rows(member_client) == [
+            "hidden | Global | Active",
+            "hidden | You | Shadowed by global hidden",
+            "off | You | Disabled",
+            "picked | You | On-demand",
+            "second | You | Active",
+        ]
+
+    def test_a_row_sets_the_status_and_comes_back_to_its_page(self, member_client, member_user):
+        plugin = install(member_user, status="on-demand")
+        menu = soup(member_client.get(LIST, {"page": 1})).select_one(".mcp-row__menu form")
+
+        choices = {button["value"]: button.has_attr("disabled") for button in menu.select("button[name=status]")}
+        assert choices == {"active": False, "on-demand": True, "disabled": False}
+        response = member_client.post(
+            menu["action"], {"status": "disabled", "next": menu.select_one("input[name=next]")["value"]}
+        )
+
+        assert response["Location"] == f"{LIST}?page=1"
+        assert Plugin.objects.get(pk=plugin.pk).status == "disabled"
 
 
 class TestSourceForm:
@@ -278,7 +310,8 @@ class TestReview:
         source = text(page.select_one("[aria-labelledby=plugin-source-title]"))
         assert source == f"Source Archive URL https://example.com/p.tar.gz SHA-256 {ARCHIVE.sha256}"
         form = page.select_one("main form[method=post][x-data]")
-        posted = {field["name"]: field["value"] for field in form.select("input")} | {"token": "altered"}
+        posted = {field["name"]: field["value"] for field in form.select("input")}
+        posted |= {"token": "altered", "status": "active"}
         started = member_client.post(form["action"], posted).json()
         page = soup(member_client.get(member_client.get(started["status_url"]).json()["url"]))
         assert filled_in(page) == {"kind": "archive", "archive_url": ARCHIVE.url, "sha256": ARCHIVE.sha256}
@@ -362,7 +395,7 @@ class TestInstall:
         review_url = member_client.get(started["status_url"]).json()["url"]
         token = soup(member_client.get(review_url)).select_one("input[name=token]")["value"]
 
-        started = member_client.post(review_url, {"token": token}).json()
+        started = member_client.post(review_url, {"token": token, "status": "active"}).json()
         state = member_client.get(started["status_url"]).json()
         response = member_client.get(state["url"])
         assert response["Location"] == reverse("plugins:detail", args=[Plugin.objects.get().pk])
@@ -371,6 +404,33 @@ class TestInstall:
         ]
         assert member_client.get(state["url"])["Location"] == LIST
 
+    def test_installs_with_the_status_the_review_chose(self, member_client, git_server):
+        git_server.repository().commit(plugin_json())
+        started = member_client.post(INSTALL, {"url": git_server.url()}).json()
+        review_url = member_client.get(started["status_url"]).json()["url"]
+        page = soup(member_client.get(review_url))
+        offered = {radio["value"]: radio.has_attr("checked") for radio in page.select("input[name=status]")}
+        token = page.select_one("input[name=token]")["value"]
+
+        refused = member_client.post(review_url, {"token": token, "status": "sometimes"})
+        member_client.post(review_url, {"token": token, "status": "on-demand"})
+
+        assert offered == {"active": True, "on-demand": False, "disabled": False}
+        assert {radio["form"] for radio in page.select("input[name=status]")} == {"plugin-review-form"}
+        assert refused.status_code == 400
+        assert Plugin.objects.get().status == "on-demand"
+
+    def test_the_toast_of_a_disabled_plugin_promises_no_run(self, member_client, member_user):
+        plugin = install(member_user, status="disabled")
+        fetch = Fetch.start(member_user.pk, SOURCE)
+        fetch.finish(FetchStatus.INSTALLED, plugin_id=plugin.pk)
+
+        response = member_client.get(reverse("plugins:installed", args=[fetch.id]))
+
+        assert [str(message) for message in get_messages(response.wsgi_request)] == [
+            "Installed hookify. No run loads it while it’s disabled."
+        ]
+
     @staticmethod
     def install(client, git_server, asked: str, posted: str) -> Plugin:
         """Fetch for ``asked``, then select **Install** with ``posted`` in the form."""
@@ -378,7 +438,7 @@ class TestInstall:
         started = client.post(INSTALL, {"url": git_server.url(), "scope": asked}).json()
         review_url = client.get(started["status_url"]).json()["url"]
         token = soup(client.get(review_url)).select_one("input[name=token]")["value"]
-        client.post(review_url, {"token": token, "scope": posted})
+        client.post(review_url, {"token": token, "scope": posted, "status": "active"})
         return Plugin.objects.get()
 
     @pytest.mark.parametrize(("asked", "posted"), [("user", "global"), ("global", "user")])
@@ -391,7 +451,7 @@ class TestInstall:
 
     def test_a_token_that_is_not_valid_fills_in_the_source_form(self, member_client, member_user):
         url = reverse("plugins:review", args=[reviewed(member_user).id])
-        started = member_client.post(url, {"token": "altered"} | SOURCE.as_dict()).json()
+        started = member_client.post(url, {"token": "altered", "status": "active"} | SOURCE.as_dict()).json()
         state = member_client.get(started["status_url"]).json()
         assert state["status"] == "refused"
         page = soup(member_client.get(state["url"]))
@@ -488,6 +548,60 @@ class TestDetail:
         )
         assert page.select("main dialog.confirm-dialog")
         assert "global plugin" not in text(soup(admin_client.get(url)).select_one("main .notice"))
+
+
+class TestStatus:
+    @staticmethod
+    def set(client, plugin: Plugin, status: str = "disabled"):
+        return client.post(reverse("plugins:set_status", args=[plugin.pk]), {"status": status})
+
+    def test_the_owners_page_stores_what_it_saves(self, member_client, member_user):
+        plugin = install(member_user)
+        url = reverse("plugins:detail", args=[plugin.pk])
+        page = soup(member_client.get(url))
+        form = page.select_one("#plugin-status-form")
+
+        response = member_client.post(
+            form["action"], {"status": "on-demand", "next": form.select_one("input[name=next]")["value"]}
+        )
+
+        assert response["Location"] == url
+        page = soup(member_client.get(url))
+        assert page.select_one("input[name=status][checked]")["value"] == "on-demand"
+        assert text(page.select_one(".schedule-head__badge")) == "On-demand"
+
+    def test_any_admin_sets_a_global_plugins(self, client, admin_user, second_admin):
+        plugin = install_for_everyone(admin_user)
+        client.force_login(second_admin)
+
+        assert self.set(client, plugin).status_code == 302
+        assert Plugin.objects.get().status == "disabled"
+
+    def test_who_does_not_own_it_is_refused(self, member_client, admin_client, member_user, admin_user):
+        shared = install_for_everyone(admin_user, plugin_json(name="shared"))
+        hers = install(member_user, plugin_json(name="hers"))
+        unseen = install(admin_user, plugin_json(name="unseen"))
+
+        answers = [
+            self.set(client, plugin).status_code
+            for client, plugin in ((member_client, shared), (admin_client, hers), (member_client, unseen))
+        ]
+
+        assert answers == [403, 403, 404]
+        assert set(Plugin.objects.values_list("status", flat=True)) == {"active"}
+
+    def test_an_unknown_status_is_refused(self, member_client, member_user):
+        assert self.set(member_client, install(member_user), "sometimes").status_code == 400
+        assert Plugin.objects.get().status == "active"
+
+    def test_who_does_not_own_it_reads_the_status_only(self, member_client, admin_user):
+        plugin = install_for_everyone(admin_user, status="on-demand")
+
+        page = soup(member_client.get(reverse("plugins:detail", args=[plugin.pk])))
+
+        assert text(page.select_one("[data-testid=plugin-status]")) == "On-demand · Only in chats that switch it on"
+        assert text(page.select_one(".schedule-head__badge")) == "On-demand"
+        assert page.select("input[name=status], .save-bar, #plugin-status-form") == []
 
 
 class TestRemove:

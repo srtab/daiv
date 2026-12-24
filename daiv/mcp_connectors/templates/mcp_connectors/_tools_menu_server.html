@@ -1,0 +1,16 @@
+{% load i18n %}
+{% comment %}One server in `_tools_menu.html`, without its control: its icon, its name and what it loads, or why it can't.{% endcomment %}
+<span class="tools-menu__tile" aria-hidden="true">{% include "mcp_connectors/_server_icon.html" with icon=server.display_icon size="h-4 w-4" %}</span>
+<span class="tools-menu__body">
+  <span class="tools-menu__name">
+    <span class="truncate">{{ server.name }}</span>
+    {% if server.is_user_scoped %}<span class="tools-menu__tag">{% translate "Personal" %}</span>{% endif %}
+  </span>
+  {% if row.available %}
+  <span class="tools-menu__meta">{{ row.tools_label }}</span>
+  {% elif row.can_manage %}
+  <span class="tools-menu__meta tools-menu__meta--warn">{% translate "Can’t load. Check its credentials." %}</span>
+  {% else %}
+  <span class="tools-menu__meta tools-menu__meta--warn">{% translate "Can’t load. Ask an admin to check its credentials." %}</span>
+  {% endif %}
+</span>

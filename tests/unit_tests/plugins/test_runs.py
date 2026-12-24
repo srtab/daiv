@@ -5,6 +5,7 @@ from plugins.manifest import Manifest
 from plugins.models import Plugin
 from plugins.runs import RunPlugin
 
+from core.models import LoadStatus
 from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json, skill
 
 DEMO = plugin_json(name="demo") | {"skills/hello/SKILL.md": skill("Says hello")}
@@ -58,6 +59,21 @@ class TestForUser:
 
     def test_leaves_out_a_plugin_without_a_version(self, member_user):
         Plugin.objects.create(user=member_user, name="empty", url="https://github.com/owner/repo.git")
+
+        assert RunPlugin.for_user(member_user.pk) == ()
+
+    def test_holds_on_demand_plugins_and_no_disabled_one(self, member_user):
+        install(member_user, plugin_json(name="always"))
+        install(member_user, plugin_json(name="picked"), status=LoadStatus.ON_DEMAND)
+        install(member_user, plugin_json(name="off"), status=LoadStatus.DISABLED)
+
+        found = {plugin.name: plugin.is_default for plugin in RunPlugin.for_user(member_user.pk)}
+
+        assert found == {"always": True, "picked": False}
+
+    def test_a_disabled_global_plugin_still_hides_a_personal_one(self, member_user, admin_user):
+        install(member_user, DEMO)
+        install_for_everyone(admin_user, DEMO, status=LoadStatus.DISABLED)
 
         assert RunPlugin.for_user(member_user.pk) == ()
 

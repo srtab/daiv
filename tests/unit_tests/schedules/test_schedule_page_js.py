@@ -7,7 +7,7 @@ pytestmark = requires_node
 
 SOURCES = [
     DAIV_DIR / "core" / "static" / "core" / "js" / "unsaved-edits.js",
-    DAIV_DIR / "mcp_connectors" / "static" / "mcp_connectors" / "js" / "mcp-selection.js",
+    DAIV_DIR / "mcp_connectors" / "static" / "mcp_connectors" / "js" / "tools-menu.js",
     DAIV_DIR / "schedules" / "static" / "schedules" / "js" / "schedule-page.js",
 ]
 
@@ -68,22 +68,24 @@ def test_a_re_rendered_form_starts_dirty():
     assert _run(body, dirty=True) is True
 
 
-def test_the_mcp_servers_menu_toggles_and_joins_the_surface_group():
+def test_the_tools_menu_toggles_and_joins_the_surface_group():
     body = """
-page.toggleSheet("mcp");
+page.toggleSheet("tools");
 const opened = page.sheet;
-page.toggleSheet("mcp");
+page.toggleSheet("tools");
 process.stdout.write(JSON.stringify({ opened, after: page.sheet, announced: closed.length }));
 """
-    assert _run(body) == {"opened": "mcp", "after": "", "announced": 1}
+    assert _run(body) == {"opened": "tools", "after": "", "announced": 1}
 
 
-def test_the_mcp_servers_menu_is_merged_in():
+def test_the_tools_menu_is_merged_in():
     body = """
-page.selectNoMcp();
-process.stdout.write(JSON.stringify({ selected: page.mcpSelected, dirty: page.mcpDirty }));
+page.switchAllToolsOff();
+const { mcpSelected: servers, pluginsSelected: plugins, toolsDirty: dirty } = page;
+process.stdout.write(JSON.stringify({ servers, plugins, dirty }));
 """
-    assert _run(body, catalog=CATALOG, selected=["sentry"]) == {"selected": [], "dirty": True}
+    kind = {"catalog": CATALOG, "selected": ["sentry"]}
+    assert _run(body, servers=kind, plugins=kind) == {"servers": [], "plugins": [], "dirty": True}
 
 
 def test_an_edit_marks_the_page_dirty_and_undoing_it_clears_it():

@@ -168,9 +168,15 @@
     return Array.isArray(rows) ? rows : [];
   };
 
+  // Every plugin this user could load; one with nothing that loads carries `available: false` and has no row.
+  const loadPluginCatalog = () => {
+    const rows = loadJSONScript("chat-plugins", []);
+    return Array.isArray(rows) ? rows : [];
+  };
+
   // The thread's stored overrides, already resolved against the live pool server-side.
-  const loadMcpSelection = () => {
-    const stored = loadJSONScript("chat-mcp-selected", null);
+  const loadSelection = (id) => {
+    const stored = loadJSONScript(id, null);
     return Array.isArray(stored) ? stored.filter((n) => typeof n === "string") : null;
   };
 
@@ -178,7 +184,7 @@
   // or newline closes the menu, while a plugin's "<plugin>:<name>" may hold any other character.
   const SLASH_TOKEN_RE = /^\s*\/([^\s@/\\]*)$/;
 
-  // Shape-filtered like loadMcpSelection: a row without a name would throw inside the
+  // Shape-filtered like loadSelection: a row without a name would throw inside the
   // getters the menu, its $watch and its x-for all read, rather than degrade to no menu.
   const loadSlashCatalog = () => {
     const rows = loadJSONScript("chat-slash-commands", []);
@@ -515,7 +521,7 @@
     now: 0,
     _nowTimer: null,
     _announceOpen: null,
-    // Which composer surface is open: "" | "mcp" | "context" | "progress" (the drawer). One at a time.
+    // Which composer surface is open: "" | "tools" | "context" | "progress" (the drawer). One at a time.
     sheet: "",
     // "/" autocomplete: its rows are server-rendered into the page.
     slashCatalog: loadSlashCatalog(),
@@ -634,16 +640,20 @@
       return m ? m[1].toLowerCase() : null;
     },
 
+    get slashRows() {
+      return this.slashCatalog.filter((row) => !row.plugin || this.isPluginOn(row.plugin));
+    },
+
     // Empty whenever the menu should be closed, so the list's `x-for` stops diffing rows
     // into a panel nobody can see and `slashMenuOpen` derives from this alone.
     get slashMatches() {
       if (this.slashDismissed || this.streaming || this.resuming) return [];
       const token = this.slashToken;
       if (token === null) return [];
-      if (!token) return this.slashCatalog;
+      if (!token) return this.slashRows;
       const starts = [];
       const contains = [];
-      for (const row of this.slashCatalog) {
+      for (const row of this.slashRows) {
         const name = row.name.toLowerCase();
         if (name.startsWith(token)) starts.push(row);
         else if (name.includes(token)) contains.push(row);
@@ -651,7 +661,7 @@
       return [...starts, ...contains];
     },
 
-    // A token that matches nothing hides the menu entirely: unlike the MCP filter's
+    // A token that matches nothing hides the menu entirely: unlike the Tools filter's
     // empty row inside a sheet the user opened, this menu is unsolicited.
     get slashMenuOpen() {
       return this.slashMatches.length > 0;
@@ -1665,9 +1675,9 @@
         repos: this.draftRepos,
         agent_model: this._agentModel,
         agent_thinking_level: this._agentThinkingLevel,
+        ...this.toolsRequest(),
       };
       if (this.selectedSandboxEnvId) body.sandbox_environment_id = this.selectedSandboxEnvId;
-      if (this._mcpTouched) body.mcp_servers = [...this.mcpSelected];
       try {
         const resp = await fetch(config.batchEndpoint, {
           method: "POST",
@@ -1706,10 +1716,9 @@
     },
 
     _postRun({ runId = uuid(), messages, forwardedProps }) {
-      // Only sent once the user has actually touched the MCP servers menu: an absent key tells
-      // the server to keep the thread's stored overrides. Sending an untouched selection
-      // would be harmless but would re-diff it against a pool the admin may have changed.
-      if (this._mcpTouched) forwardedProps = { ...forwardedProps, mcp_servers: [...this.mcpSelected] };
+      // Only what the user touched in the Tools menu: an absent key keeps the thread's stored overrides, while an
+      // untouched selection would be re-diffed against a pool the admin may have changed.
+      forwardedProps = { ...forwardedProps, ...this.toolsRequest() };
       // Every request of a page opened as a new chat carries the list, so a retry or a message queued
       // mid-flight can't be the one that creates a single-repo session; the server ignores it afterwards.
       if (!config.thread && this.draftRepos.length > 1) {
@@ -2218,7 +2227,10 @@
   };
   return window.mergeAlpine(
     component,
-    window.mcpSelection({ catalog: loadMcpCatalog(), selected: loadMcpSelection() }),
+    window.toolsMenu({
+      servers: { catalog: loadMcpCatalog(), selected: loadSelection("chat-mcp-selected") },
+      plugins: { catalog: loadPluginCatalog(), selected: loadSelection("chat-plugins-selected") },
+    }),
   );
   };
 

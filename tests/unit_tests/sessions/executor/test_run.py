@@ -3414,3 +3414,23 @@ class TestSubmoduleHintsLoad:
 
         assert merged == frozenset({"owner/repo"})
         client.get_merge_request.assert_called_once_with("owner/repo", 7)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "loaded"),
+    [
+        ({}, ["always"]),
+        ({"always": "off"}, []),
+        ({"picked": "on"}, ["always", "picked"]),
+        ({"always": "off", "picked": "on", "removed": "on"}, ["picked"]),
+    ],
+)
+async def test_a_run_loads_the_plugins_its_switches_leave_on(overrides, loaded):
+    always = run_plugin(plugin_json(name="always"))
+    picked = dataclasses.replace(run_plugin(plugin_json(name="picked")), is_default=False)
+
+    with agent_stack(_agent()) as stack:
+        stack.plugins_for.return_value = (always, picked)
+        await execute_run(make_spec(plugin_overrides=overrides))
+
+    assert [plugin.name for plugin in stack.context_kwargs["plugins"]] == loaded

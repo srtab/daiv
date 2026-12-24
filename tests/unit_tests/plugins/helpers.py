@@ -88,7 +88,7 @@ def install_for_everyone(admin, files: Mapping[str, str | bytes] = FULL_PLUGIN, 
 
 def _store(files: Mapping[str, str | bytes], **fields: Any) -> Plugin:
     manifest = read(files)
-    plugin = Plugin.objects.create(name=manifest.name, **{"url": "https://github.com/owner/repo.git"} | fields)
+    plugin = Plugin.objects.create(**{"name": manifest.name, "url": "https://github.com/owner/repo.git"} | fields)
     plugin.active_version = PluginVersion.objects.create(
         plugin=plugin,
         commit=COMMIT,

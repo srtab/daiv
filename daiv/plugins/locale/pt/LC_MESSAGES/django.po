@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-24 01:04+0000\n"
+"POT-Creation-Date: 2026-12-24 14:30+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -139,6 +139,9 @@ msgstr "id do repositório na plataforma"
 
 msgid "platform repository"
 msgstr "repositório na plataforma"
+
+msgid "status"
+msgstr "estado"
 
 msgid "plugin"
 msgstr "plugin"
@@ -428,6 +431,9 @@ msgstr "O DAIV não suporta canais"
 msgid "DAIV doesn’t support bin/"
 msgstr "O DAIV não suporta bin/"
 
+msgid "When it loads"
+msgstr "Quando é carregado"
+
 msgid "Just me"
 msgstr "Só para mim"
 
@@ -462,6 +468,9 @@ msgstr "Sobreposto pelo plugin global %(name)s"
 #, python-format
 msgid "More actions for %(name)s"
 msgstr "Mais ações para %(name)s"
+
+msgid "Set status"
+msgstr "Definir estado"
 
 msgid "Remove"
 msgstr "Remover"
@@ -505,6 +514,15 @@ msgstr "Os repositórios em <span class=\"font-mono\">%(platform_host)s</span> s
 msgid "Repositories on <span class=\"font-mono\">%(platform_host)s</span> are fetched with your access. Other hosts must be public."
 msgstr "Os repositórios em <span class=\"font-mono\">%(platform_host)s</span> são obtidos com o seu acesso. Os de outros servidores têm de ser públicos."
 
+msgid "In every run, unless a chat switches it off"
+msgstr "Em todas as execuções, a menos que uma conversa o desative"
+
+msgid "Only in chats that switch it on"
+msgstr "Só nas conversas que o ativem"
+
+msgid "Never loads; options are kept"
+msgstr "Nunca é carregado; as opções são mantidas"
+
 msgid "More actions"
 msgstr "Mais ações"
 
@@ -522,6 +540,15 @@ msgstr "O que acrescenta"
 #, python-format
 msgid "Nothing in %(name)s loads in DAIV. Every part is skipped."
 msgstr "Nada em %(name)s é carregado no DAIV. Todas as partes são ignoradas."
+
+msgid "Unsaved changes"
+msgstr "Alterações por guardar"
+
+msgid "Discard"
+msgstr "Descartar"
+
+msgid "Save changes"
+msgstr "Guardar alterações"
 
 msgid "About"
 msgstr "Sobre"
@@ -573,6 +600,18 @@ msgid_plural "%(counter)s plugins"
 msgstr[0] "%(counter)s plugin"
 msgstr[1] "%(counter)s plugins"
 
+#, python-format
+msgid "%(count)s active"
+msgstr "%(count)s ativos"
+
+#, python-format
+msgid "%(count)s on-demand"
+msgstr "%(count)s a pedido"
+
+#, python-format
+msgid "%(count)s disabled"
+msgstr "%(count)s desativados"
+
 msgid "No plugins match"
 msgstr "Nenhum plugin corresponde"
 
@@ -616,8 +655,16 @@ msgid "Review"
 msgstr "Revisão"
 
 #, python-format
+msgid "Installed %(name)s. No run loads it while it’s disabled."
+msgstr "%(name)s instalado. Nenhuma execução o carrega enquanto estiver desativado."
+
+#, python-format
 msgid "Installed %(name)s. Runs that start from now on can use it."
 msgstr "%(name)s instalado. As execuções que começarem a partir de agora podem usá-lo."
+
+#, python-format
+msgid "Set %(name)s to %(status)s."
+msgstr "%(name)s definido como %(status)s."
 
 #, python-format
 msgid "Removed %(name)s."

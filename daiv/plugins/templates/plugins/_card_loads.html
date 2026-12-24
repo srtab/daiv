@@ -1,0 +1,28 @@
+{% load i18n %}
+{% comment %}When a plugin loads: `status` checked among the choices of the form `form_id`, or read-only without one.{% endcomment %}
+<section class="panel schedule-card" aria-labelledby="plugin-loads-title">
+    <h2 id="plugin-loads-title" class="schedule-card__title">{% translate "When it loads" %}</h2>
+    {% if form_id %}
+    <div class="choice-cards" role="radiogroup" aria-labelledby="plugin-loads-title">
+        {% for choice in statuses %}
+        <label class="choice-card">
+            <input type="radio" name="status" value="{{ choice.value }}" form="{{ form_id }}" class="choice-card__input"{% if choice == status %} checked{% endif %}>
+            <span>
+                <span class="choice-card__title">{{ choice.label }}</span>
+                <span class="choice-card__desc">{% include "plugins/_status_description.html" %}</span>
+            </span>
+        </label>
+        {% endfor %}
+    </div>
+    {% else %}
+    {% for choice in statuses %}
+    {% if choice == status %}
+    <p class="plugin-loads" data-testid="plugin-status">
+        <span class="status-dot status-dot-{{ choice.tone }}"></span>
+        <span><strong class="plugin-loads__status">{{ choice.label }}</strong> · {% include "plugins/_status_description.html" %}</span>
+    </p>
+    {% endif %}
+    {% endfor %}
+    {% endif %}
+    {% include "plugins/_tokens_line.html" %}
+</section>

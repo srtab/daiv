@@ -11,9 +11,9 @@ A plugin is personal or global:
 | | Personal plugin | Global plugin |
 |---|---|---|
 | Who installs it | Anyone, for themselves | An admin, for everyone |
-| Which runs load it | The runs that act for its owner | Every run |
+| Which runs can load it | The runs that act for its owner | Every run |
 | Who sees it | Its owner and the admins | Everyone |
-| Who can remove it | Its owner | Any admin |
+| Who can set its status and remove it | Its owner | Any admin |
 
 ## Install a plugin
 
@@ -25,7 +25,8 @@ You need the URL of a git repository, or of [an https archive](#install-from-an-
 4. If you want another version than the default branch's, enter it in **Branch, tag or commit**. A commit is its full 40-character SHA.
 5. If the plugin is not at the repository's root, enter its directory in **Subdirectory**, such as `plugins/hookify`.
 6. Select **Fetch plugin**. DAIV fetches the repository in the background and opens the review. **Cancel** stops the fetch. DAIV fetches one plugin at a time for each person.
-7. Check what the plugin adds and skips, then select **Install**. The plugin's page opens.
+7. Check what the plugin adds and skips. Under **When it loads**, keep **Active** or pick another [status](#choose-when-a-plugin-loads).
+8. Select **Install**. The plugin's page opens.
 
 DAIV runs nothing from the repository while it fetches it. It does not run hooks or git filters, and it stores a Git LFS file as its pointer.
 
@@ -65,15 +66,15 @@ When the archive holds a single directory and nothing beside it, that directory 
 
 ### Install a plugin for everyone
 
-An admin who selects **Everyone** installs a global plugin. It loads in every run: each member's, a service account's, and a run that acts for nobody, such as one a webhook starts for a person DAIV does not know.
+An admin who selects **Everyone** installs a global plugin. While it is **Active**, it loads in every run: each member's, a service account's, and a run that acts for nobody, such as one a webhook starts for a person DAIV does not know.
 
 Every member can open a global plugin's page. The page shows its full source, the path of a private repository included.
 
-The admins hold global plugins together. Two global plugins can't have the same name, whichever admins install them, and any admin can remove one. A global plugin stays when the account of the admin who installed it is deleted.
+The admins hold global plugins together. Two global plugins can't have the same name, whichever admins install them, and any admin can set the status of one or remove it. A global plugin stays when the account of the admin who installed it is deleted.
 
 ### When a global and a personal plugin share a name
 
-The global plugin loads and the personal one does not, in runs and in the `/` list. The personal plugin stays installed: its owner sees **Shadowed by global** and its name in the list, and can still remove it. It loads again, from its owner's next run, once an admin removes the global plugin.
+The global plugin applies and the personal one does not load, in runs, in the **Tools** menu and in the `/` list. This holds whatever the global plugin's status: while it is **Disabled**, neither loads. The personal plugin stays installed: its owner sees **Shadowed by global** and its name in the list, and can still remove it. It loads again, from its owner's next run, once an admin removes the global plugin.
 
 The review says so before you install either one.
 
@@ -81,7 +82,7 @@ The review says so before you install either one.
 
 For an admin, **Settings → Plugins** lists every member's personal plugins beside the global ones, with each plugin's owner. The owner filter above the list narrows it to one person's plugins.
 
-An admin can open a member's plugin and read what it adds and where it comes from. Only its owner can remove it.
+An admin can open a member's plugin and read what it adds and where it comes from. Only its owner can set its status or remove it.
 
 ## What the review shows
 
@@ -96,13 +97,45 @@ The review reads the plugin at one commit, or one archive, and stores nothing un
 
 The plugin's page then shows its version: the `version` in its `plugin.json`, or the first 12 characters of the commit or of the archive's SHA-256 when it has none.
 
+## Choose when a plugin loads
+
+Each plugin has one status, which its owner sets:
+
+| Status | When the plugin loads |
+|--------|-----------------------|
+| **Active** | In every run, unless a chat, a hand-off or a schedule switches it off |
+| **On-demand** | Only in a chat, a hand-off or a schedule that switches it on |
+| **Disabled** | Never. The plugin stays installed |
+
+To change it, open the plugin's page, pick the status under **When it loads**, and select **Save changes**. In **Settings → Plugins**, the plugin's menu has the same choice under **Set status**. The change applies from each session's next run.
+
+Runs that the [jobs API](../features/jobs-api.md), the [MCP endpoint](../features/mcp-endpoint.md) or a webhook starts go by the status alone, and so do the sessions a run [delegates to](../features/orchestration.md). They load every **Active** plugin and no **On-demand** one, whatever the session's switches say.
+
+### Switch plugins for a chat, a hand-off or a schedule
+
+The **Tools** menu, behind the plug in the message box, lists your plugins and [MCP servers](mcp-tools.md) in one list, by name. **On by default** holds the **Active** ones and **On demand** the **On-demand** ones. The number beside the plug is how many are on, and a dot shows that your switches differ from the statuses.
+
+1. Select the plug.
+2. Switch a plugin on or off. With more than 8 entries, **Filter by name…** narrows the list.
+3. Send your message, hand off the task or save the schedule.
+
+**Turn all off** switches off every plugin and server. **Back to defaults** sets each switch back to its status. The `/` list follows your switches before you send.
+
+What a switch affects depends on where you set it:
+
+- **In a chat**, it applies from the session's next run, and stays until you change it. A message you send during a run applies its switches to the next one.
+- **In a hand-off**, every session the hand-off starts keeps it.
+- **In a schedule**, every run of the schedule uses it, those **Run now** starts included. When an admin selects **Run now** on a member's schedule, the run does not load that member's personal plugins.
+
+The menu leaves out a **Disabled** plugin, a [shadowed](#when-a-global-and-a-personal-plugin-share-a-name) one, and one whose parts DAIV all skips. DAIV ignores a switch for a plugin that is gone. A session or a schedule keeps its switch for a plugin while that plugin is **Disabled**, and follows it again afterwards.
+
 ## Use a plugin's skills and commands
 
-DAIV loads the global plugins in every run, and your personal ones in every run that acts for you, from the next run on. A run that acts for someone else, or for a service account, does not load your personal plugins, even in a session you started.
+DAIV loads the global plugins that are [on](#choose-when-a-plugin-loads), and your own in the runs that act for you. A run that acts for someone else, or for a service account, does not load your personal plugins, even in a session you started.
 
 Each skill and command has its plugin's name in front, such as `hookify:list`. A command in a subdirectory has the directory too: `commands/db/migrate.md` in the plugin `acme` is `acme:db:migrate`.
 
-- **To start one yourself**, type `/` in the chat box and pick it from the list. The plugins your runs load come after DAIV's own commands and skills, and typing `/hookify:` shows that plugin's. The list leaves out one that sets `user-invocable: false`.
+- **To start one yourself**, type `/` in the chat box and pick it from the list. The plugins that are on come after DAIV's own commands and skills, and typing `/hookify:` shows that plugin's. The list leaves out one that sets `user-invocable: false`.
 - **To let the agent choose**, describe the task. The agent sees the name and description of each skill and command, except one that sets `disable-model-invocation: true`: it starts that one only when you name it.
 
 What you type after the name fills `$ARGUMENTS`, and each word of it fills a numbered placeholder. As in Claude Code, counting starts at 0: `$0` and `$ARGUMENTS[0]` are the first word. DAIV's other skills count from 1. DAIV does not fill the named placeholders a skill declares in its `arguments` frontmatter.

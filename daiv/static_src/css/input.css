@@ -1367,11 +1367,14 @@ html {
     background: transparent;
   }
 
+  .schedule-card:has(.choice-cards) {
+    @apply @container;
+  }
   .choice-cards {
-    @apply mt-3.5 grid gap-2.5 sm:grid-cols-3;
+    @apply mt-3.5 grid gap-2.5 @md:grid-cols-3;
   }
   .choice-cards--2 {
-    @apply sm:grid-cols-2;
+    @apply @md:grid-cols-2;
   }
   .choice-card {
     @apply flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-ground px-3.5 py-3
@@ -5323,41 +5326,39 @@ html {
     opacity: 0.75;
   }
 
-  /* The MCP servers menu (`mcp_connectors/_mcp_menu.html`), on the `.composer-sheet` container. Its list is the
+  /* The Tools menu (`mcp_connectors/_tools_menu.html`), on the `.composer-sheet` container. Its list is the
      only part that scrolls. */
 
-  .mcp-menu {
+  .tools-menu {
     max-height: 80vh;
     max-height: 80dvh;
     outline: none;
   }
 
-  .mcp-menu__head {
+  .tools-menu__head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    padding: 12px 8px 10px 16px;
+    padding: 6px 8px 10px 16px;
   }
 
-  .mcp-menu__titles {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .mcp-menu__title {
+  .tools-menu__title {
+    margin-right: auto;
     font-size: 14px;
     font-weight: 600;
     line-height: 1.35;
     color: var(--color-text-strong);
   }
 
-  .mcp-menu__subtitle {
+  .tools-menu__subtitle {
+    flex-basis: 100%;
     font-size: 12px;
     line-height: 1.4;
     color: var(--color-text-muted);
   }
 
-  .mcp-menu__link,
-  .mcp-menu__close {
+  .tools-menu__link,
+  .tools-menu__close {
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
@@ -5367,7 +5368,7 @@ html {
     border-radius: 8px;
   }
 
-  .mcp-menu__link {
+  .tools-menu__link {
     gap: 4px;
     padding: 0 8px;
     font-size: 12.5px;
@@ -5376,17 +5377,17 @@ html {
     color: var(--color-accent);
   }
 
-  .mcp-menu__link:hover {
+  .tools-menu__link:hover {
     background: var(--color-surface-3);
     color: var(--color-accent-bright);
   }
 
-  .mcp-menu__filter {
+  .tools-menu__filter {
     position: relative;
     margin: 0 12px 8px;
   }
 
-  .mcp-menu__filter-icon {
+  .tools-menu__filter-icon {
     position: absolute;
     left: 10px;
     top: 50%;
@@ -5397,25 +5398,25 @@ html {
     pointer-events: none;
   }
 
-  .mcp-menu__filter input {
+  .tools-menu__filter input {
     @apply w-full border border-border bg-ground text-text placeholder-text-faint;
     padding: 10px 10px 10px 32px;
     border-radius: 10px;
     font-size: 16px;
   }
 
-  .mcp-menu__list {
+  .tools-menu__list {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
     padding: 0 8px 8px;
   }
 
-  .mcp-menu__group + .mcp-menu__group {
+  .tools-menu__group + .tools-menu__group {
     margin-top: 10px;
   }
 
-  .mcp-menu__label {
+  .tools-menu__label {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
@@ -5425,13 +5426,13 @@ html {
     color: var(--color-text-muted);
   }
 
-  .mcp-menu__count {
+  .tools-menu__count {
     @apply font-mono;
     font-weight: 400;
     font-variant-numeric: tabular-nums;
   }
 
-  .mcp-menu__row {
+  .tools-menu__row {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -5440,15 +5441,15 @@ html {
     border-radius: 10px;
   }
 
-  label.mcp-menu__row {
+  label.tools-menu__row {
     cursor: pointer;
   }
 
-  label.mcp-menu__row:hover {
+  label.tools-menu__row:hover {
     background: var(--color-surface-3);
   }
 
-  .mcp-menu__tile {
+  .tools-menu__tile {
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
@@ -5461,18 +5462,22 @@ html {
     font-weight: 600;
   }
 
+  .tools-menu__tile--plugin {
+    color: var(--color-accent);
+  }
+
   /* Both are `surface-3` at rest, which the hovered row would swallow. */
-  label.mcp-menu__row:hover .mcp-menu__tile,
-  label.mcp-menu__row:hover .toggle-switch__input:not(:checked) + .toggle-switch__track {
+  label.tools-menu__row:hover .tools-menu__tile,
+  label.tools-menu__row:hover .toggle-switch__input:not(:checked) + .toggle-switch__track {
     background: var(--color-surface-2);
   }
 
-  .mcp-menu__body {
+  .tools-menu__body {
     flex: 1 1 auto;
     min-width: 0;
   }
 
-  .mcp-menu__name {
+  .tools-menu__name {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -5482,7 +5487,7 @@ html {
     color: var(--color-text);
   }
 
-  .mcp-menu__tag {
+  .tools-menu__tag {
     flex: 0 0 auto;
     padding: 1px 6px;
     border-radius: 999px;
@@ -5492,24 +5497,24 @@ html {
     color: var(--color-text-muted);
   }
 
-  .mcp-menu__meta {
+  .tools-menu__meta {
     display: block;
     font-size: 12px;
     line-height: 1.35;
     color: var(--color-text-muted);
   }
 
-  .mcp-menu__meta--warn {
+  .tools-menu__meta--warn {
     color: var(--color-status-found);
   }
 
-  .mcp-menu__none {
+  .tools-menu__none {
     padding: 10px 8px 14px;
     font-size: 13px;
     color: var(--color-text-muted);
   }
 
-  .mcp-menu__foot {
+  .tools-menu__foot {
     display: flex;
     flex: 0 0 auto;
     align-items: center;
@@ -5517,49 +5522,40 @@ html {
     border-top: 1px solid var(--color-border);
   }
 
-  .mcp-menu__link--end {
+  .tools-menu__link--end {
     margin-left: auto;
   }
 
   @media (width >= 1100px) {
     /* The composer box is then the menu's containing block, so their left edges line up. */
-    .mcp-menu-anchor {
+    .tools-menu-anchor {
       position: static;
     }
 
-    /* `--mcp-menu-room`, set as it opens, is the height free above the composer box. */
-    .mcp-menu {
+    /* `--tools-menu-room`, set as it opens, is the height free above the composer box. */
+    .tools-menu {
       left: -1px;
-      max-height: var(--mcp-menu-room, 80vh);
+      max-height: var(--tools-menu-room, 80vh);
       /* It scrolls into view while its entrance still holds it `--surface-rise-from` too low. */
       scroll-margin-top: calc(8px + var(--surface-rise-from));
     }
 
-    .mcp-menu__head {
-      align-items: flex-start;
-      gap: 4px;
-    }
-
-    .mcp-menu__titles {
-      padding-top: 2px;
-    }
-
-    .mcp-menu__link,
-    .mcp-menu__close {
+    .tools-menu__link,
+    .tools-menu__close {
       min-width: 30px;
       min-height: 30px;
     }
 
-    .mcp-menu__filter input {
+    .tools-menu__filter input {
       padding-block: 7px;
       font-size: 13px;
     }
 
-    .mcp-menu__list {
+    .tools-menu__list {
       max-height: min(60vh, 440px);
     }
 
-    .mcp-menu__row {
+    .tools-menu__row {
       min-height: 44px;
     }
   }
@@ -7059,6 +7055,8 @@ html {
   .plugin-part__head { @apply flex flex-wrap items-center gap-2; }
   .plugin-part__name { @apply min-w-0 font-mono text-[13px] break-all text-text-strong; }
   .plugin-part__desc { @apply mt-0.5 line-clamp-2 text-[13px] break-words text-text-muted; }
+  .plugin-loads { @apply mt-3 flex items-baseline gap-2 text-[13px] text-text-muted; }
+  .plugin-loads__status { @apply font-medium text-text-strong; }
   .plugin-tokens { @apply mt-4 flex items-center gap-2 text-[13px] text-text-muted; }
 
   .plugin-skipped { @apply @container mt-3 border-t border-border text-[13px] text-text-muted; }

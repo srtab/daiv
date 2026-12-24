@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.db import models
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Count, Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from django.utils.functional import cached_property
 from django.utils.translation import gettext_lazy as _
@@ -13,6 +13,7 @@ from django.utils.translation import gettext_lazy as _
 from django_extensions.db.models import CreationDateTimeField, TimeStampedModel
 
 from codebase.models import PlatformType
+from core.models import LoadStatus
 from plugins.manifest import PLUGIN_NAME_MAX_LENGTH, Manifest
 from plugins.platform import RecordedRepository
 from plugins.sources import ArchiveSource, GitSource
@@ -47,11 +48,23 @@ class PluginQuerySet(models.QuerySet["Plugin"]):
         """Annotates ``has_namesake``, which :attr:`Plugin.is_shadowed` and :attr:`Plugin.shadows` read."""
         return self.annotate(has_namesake=Exists(Plugin.objects.namesakes(OuterRef("name"), OuterRef("scope"))))
 
-    def loaded_for(self, user_id: int | None) -> Self:
-        """The plugins of a run ``user_id`` acts for: every global one, then their own that none of those shadows. A
-        run nobody acts for has the global ones only."""
+    def pool_for(self, user_id: int | None) -> Self:
+        """The plugins a run ``user_id`` acts for may load, one per name: every global one, then their own that no
+        global one shadows, even a disabled one. A run nobody acts for has the global ones only."""
         own = Q(scope=PluginScope.USER, user_id=user_id, has_namesake=False)
-        return self.with_namesakes().filter(Q(scope=PluginScope.GLOBAL) | own).order_by("scope", "name")
+        return (
+            self
+            .with_namesakes()
+            .filter(Q(scope=PluginScope.GLOBAL) | own, active_version__isnull=False)
+            .exclude(status=LoadStatus.DISABLED)
+            .select_related("active_version")
+            .order_by("scope", "name")
+        )
+
+    def status_counts(self) -> dict[str, int]:
+        """How many plugins there are, and how many have each status, by the status's name in lower case."""
+        by_status = {status.name.lower(): Count("pk", filter=Q(status=status)) for status in LoadStatus}
+        return self.aggregate(total=Count("pk"), **by_status)
 
     def visible_get(self, user: User, pk: int) -> Plugin:
         """Plugin ``pk`` for reading. One ``user`` may not see answers as not found, so nobody can probe for it."""
@@ -72,11 +85,12 @@ class PluginQuerySet(models.QuerySet["Plugin"]):
         name: str,
         source: GitSource | ArchiveSource,
         repository: RecordedRepository | None,
+        status: LoadStatus = LoadStatus.ACTIVE,
     ) -> Plugin:
         """The new plugin ``user`` installs, still without a version. It keeps no query of an archive's URL."""
         recorded = {f"repository_{key}": value for key, value in repository.as_dict().items()} if repository else {}
         who = {"installed_by": user} if scope == PluginScope.GLOBAL else {"user": user}
-        return self.create(scope=scope, name=name, **who, **source.as_record(), **recorded)
+        return self.create(scope=scope, name=name, status=status, **who, **source.as_record(), **recorded)
 
 
 class PluginManager(models.Manager.from_queryset(PluginQuerySet)):  # ty: ignore[unsupported-base]
@@ -110,6 +124,8 @@ class Plugin(TimeStampedModel):
         "plugins.PluginVersion", on_delete=models.RESTRICT, null=True, blank=True, related_name="+"
     )
 
+    status = models.CharField(_("status"), max_length=10, choices=LoadStatus.choices, default=LoadStatus.ACTIVE)
+
     objects: ClassVar[PluginManager] = PluginManager()
 
     class Meta:
@@ -126,6 +142,7 @@ class Plugin(TimeStampedModel):
                 | Q(scope=PluginScope.USER, user__isnull=False),
                 name="plugin_scope_user_shape",
             ),
+            models.CheckConstraint(condition=Q(status__in=LoadStatus.values), name="plugin_status_valid"),
         ]
         indexes = [models.Index(fields=["name", "scope"], name="plugin_name_scope_idx")]
 
@@ -135,6 +152,15 @@ class Plugin(TimeStampedModel):
     def is_owned_by(self, user: User) -> bool:
         """Whether ``user`` may change it: any admin for a global plugin, only its person for a personal one."""
         return user.is_admin if self.scope == PluginScope.GLOBAL else self.user_id == user.pk
+
+    @property
+    def is_default(self) -> bool:
+        """Whether a run loads it without a switch."""
+        return self.status == LoadStatus.ACTIVE
+
+    @property
+    def tone(self) -> str:
+        return LoadStatus(self.status).tone
 
     @property
     def installer(self) -> User | None:
