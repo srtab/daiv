@@ -71,12 +71,13 @@ class AgentsMemoryMiddleware(MemoryMiddleware):
         return await self._stable_prompt.send(self.modify_request(request), handler)
 
     async def prompt_facts(self, request: ModelRequest) -> list[Fact]:
-        instructions = self._format_agent_memory(request.state.get("memory_contents") or {}, "{agent_memory}")
+        contents = request.state.get("memory_contents") or {}
+        guarded = self._format_agent_memory(contents, self.system_prompt)
         facts = [
             Fact(
                 key="instructions",
-                value=instructions,
-                statement=f"The repository's instruction files changed. They now read:\n\n{instructions}",
+                value=self._format_agent_memory(contents, "{agent_memory}"),
+                statement=f"The repository's instruction files changed. They now read:\n\n{guarded}",
             )
         ]
         if self._session_prompt is not None:
@@ -84,9 +85,8 @@ class AgentsMemoryMiddleware(MemoryMiddleware):
         return facts
 
 
-MEMORY_SECTION_HEADER = (
-    "# Learned repository memory (auto-generated from past runs; may be stale — verify before relying on it)"
-)
+_MEMORY_CAVEAT = "(auto-generated from past runs; may be stale — verify before relying on it)"
+MEMORY_SECTION_HEADER = f"# Learned repository memory {_MEMORY_CAVEAT}"
 
 
 class RepositoryMemoryMiddleware(AgentMiddleware):
@@ -140,4 +140,5 @@ class RepositoryMemoryMiddleware(AgentMiddleware):
         content = await self._load_content(request.runtime.context.repository.slug) if self.enabled else ""
         if content is None:
             return []
-        return [LinesFact(key="repository_memory", value=content, statement="The learned repository memory")]
+        statement = f"The learned repository memory {_MEMORY_CAVEAT}"
+        return [LinesFact(key="repository_memory", value=content, statement=statement)]

@@ -322,6 +322,13 @@ class TestStoredDefinitions:
         assert after[: len(before)] == before
         assert self._parameters(after[-1]) == {"ticket_id"}
 
+    def test_loading_a_definition_that_cannot_be_declared_withdraws_the_earlier_one(self):
+        union = _tool("rt_digest")
+        union.args_schema = {"type": "object", "anyOf": [{"required": ["a"]}], "properties": {"a": {"type": "string"}}}
+        messages = [HumanMessage("go"), *self._load("ts1", self.OLD), *self._load("ts2", union)]
+
+        assert self._insert(messages, union) == messages
+
     def test_a_format_that_cannot_redefine_gets_the_latest_definition_only(self):
         messages = [HumanMessage("go"), *self._load("ts1", self.OLD), *self._load("ts2", self.NEW)]
 

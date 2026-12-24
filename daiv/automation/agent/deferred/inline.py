@@ -12,7 +12,7 @@ became of the live tool. Loading a tool again declares it again only if its defi
 compaction hid is declared after the first human turn instead, a one-off shift that the compaction already paid for. A
 result that predates stored definitions falls back to the live tool. A tool that can't be declared (no JSON schema, or
 a top-level ``oneOf``/``anyOf``/``allOf``, which Anthropic rejects) stays reachable the frozen way, through the schema
-in its ``tool_search`` result.
+in its ``tool_search`` result, and so does one whose latest definition can't be: its earlier ones are left out too.
 
 Anthropic accepts a mid-conversation system turn only before an assistant turn or at the end, and langchain-anthropic
 raises on one followed by a user turn. The declarations therefore have to be inserted after every reminder or nudge a
@@ -173,11 +173,13 @@ def with_inline_definitions(
     ``history`` is the whole conversation, with the ``tool_search`` results compaction hid from ``messages``.
     """
     declarations = _declarations(messages, history, index, loaded)
+    latest = {declaration.name: declaration for declaration in declarations}
     if not inline.redefines:
-        declarations = list({declaration.name: declaration for declaration in declarations}.values())
+        declarations = list(latest.values())
+    undeclarable = {name for name, declaration in latest.items() if inline.block(declaration.definition) is None}
     blocks_at: dict[int, list[str | dict]] = {}
-    for position, _name, definition in sorted(declarations, key=lambda d: (d.position, d.name)):
-        if (block := inline.block(definition)) is not None:
+    for position, name, definition in sorted(declarations, key=lambda d: (d.position, d.name)):
+        if name not in undeclarable and (block := inline.block(definition)) is not None:
             blocks_at.setdefault(position, []).append(block)
 
     result = list(messages)
