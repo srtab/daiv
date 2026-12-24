@@ -12,7 +12,7 @@ You need an account with the **admin** role. Members do not see Site Configurati
 
 1. Sign in as an admin.
 2. Open `/dashboard/configuration/`. DAIV redirects you to the first group, **General**, at `/dashboard/configuration/general/`.
-3. Select a group. Each group is a page at `/dashboard/configuration/<group_key>/`, and an unknown key returns a 404. **Memory** opens the **Settings** view of the **Memory** page instead, at `/dashboard/memory/settings/`, and `/dashboard/configuration/memory/` redirects there.
+3. Select a group. Each group is a page at `/dashboard/configuration/<group_key>/`, and an unknown key returns a 404. Two groups open the **Settings** view of another page instead, and their address here redirects there: **Memory** opens the **Memory** page's, at `/dashboard/memory/settings/`, and **Sandbox** opens the **Sandbox environments** page's, at `/dashboard/sandbox-envs/settings/`.
 4. Change the fields. A bar at the bottom of the page shows **Unsaved changes**.
 5. Select **Save changes**. DAIV shows "Configuration saved." To go back to the saved values instead, select **Discard**.
 
@@ -36,7 +36,7 @@ The configuration has the following groups, organized by category.
 | **Web Search** | Agent tools | Turn the web search tool on or off, pick DuckDuckGo, Tavily or SearXNG, set the maximum results, store the Tavily API key, and set the SearXNG search URL and timeout. See [Set up SearXNG](#set-up-searxng). |
 | **Web Fetch** | Agent tools | Turn the web fetch tool on or off, choose the model that processes fetched pages, set the cache TTL, timeout and maximum content size, and define per-domain auth headers. |
 | **Internal networks** | Agent tools | Internal networks, one per line in CIDR notation, that web fetch and personal MCP servers may reach besides public addresses. Every member can then reach them through those tools. See [Internal networks](env-variables.md#internal-networks). |
-| **Sandbox** | Runtime | Sandbox request timeout, the sandbox API key, and the [browser](../features/browser.md) switch with its memory limit, in MiB or GiB, and its CPU limit. The page also shows what the sandbox service reports: a warning while it is older than daiv-sandbox 1.0, the **Sandbox runtime** and any clock warning (see [Sandbox service status](../features/sandbox.md#sandbox-service-status)). |
+| **Sandbox** | Runtime | Set on the **Sandbox environments** page: see [Change the sandbox settings](../features/sandbox.md#change-the-sandbox-settings). Sandbox request timeout, the sandbox API key, and the [browser](../features/browser.md) switch with its memory limit, in MiB or GiB, and its CPU limit. The view also shows what the sandbox service reports: a warning while it is older than daiv-sandbox 1.0, the **Sandbox runtime** and any clock warning (see [Sandbox service status](../features/sandbox.md#sandbox-service-status)). |
 | **Jobs** | Runtime | Per-user rate limit for [Jobs API](../features/jobs-api.md) submissions (e.g. `20/hour`), how many repositories one shared session can hold (default `5`), and the [hand-off limit](env-variables.md#jobs-api): how many repositories one hand-off, job submission, schedule or schedule template can take (default `20`, from 1 to 100). |
 | **Pipeline Watch** | Runtime | Watch CI on merge requests DAIV publishes and try to fix failures, and how many fix attempts (at least 1) to spend on one merge request before handing back. |
 | **Rocket Chat** | Integrations | Offer Rocket.Chat as a notification channel, with the instance URL, the Rocket.Chat account's ID and auth token. |
@@ -66,7 +66,7 @@ The environment variable for a field is `DAIV_<FIELD_NAME>`; for example, `agent
 
 ## Secrets
 
-DAIV stores the secret fields on this page encrypted in the database: the **Web Search API key**, **Sandbox API key**, **Auth Client Secret**, **Rocketchat Auth Token**, **Telegram Bot Token**, each provider's **API key** and the per-domain web fetch header values. [External URL and encryption key](env-variables.md#external-url-and-encryption-key) lists everything DAIV encrypts. The page never shows a stored secret again: it shows a masked hint. Type a new value over a stored secret to replace it, leave the field blank to keep it, or select **Clear** to remove it. The key comes from `DAIV_ENCRYPTION_KEY`.
+DAIV stores the secret fields of these groups encrypted in the database: the **Web Search API key**, **Sandbox API key**, **Auth Client Secret**, **Rocketchat Auth Token**, **Telegram Bot Token**, each provider's **API key** and the per-domain web fetch header values. [External URL and encryption key](env-variables.md#external-url-and-encryption-key) lists everything DAIV encrypts. DAIV never shows a stored secret again: it shows a masked hint. Type a new value over a stored secret to replace it, leave the field blank to keep it, or select **Clear** to remove it. The key comes from `DAIV_ENCRYPTION_KEY`.
 
 ## Providers
 

@@ -70,6 +70,7 @@ _SETTINGS_SECTION_URL_NAMES: dict[str, set[str]] = {
     },
     "sandbox_envs": {
         "sandbox_envs:list",
+        "sandbox_envs:settings",
         "sandbox_envs:create",
         "sandbox_envs:edit",
         "sandbox_envs:delete",

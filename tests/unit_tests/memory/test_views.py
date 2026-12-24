@@ -14,6 +14,7 @@ from memory.models import MemoryObservation, ObservationCategory, ObservationSta
 from codebase.authorization import can_view, viewable_repo_ids
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from core.models import SiteConfiguration
+from tests.unit_tests.conftest import view_tabs
 
 
 def _ss(memory_enabled=True):
@@ -52,16 +53,10 @@ def test_list_search_input_has_aria_label(client, member_user):
     assert 'aria-label="Search by repository"' in resp.content.decode()
 
 
-def _view_tabs(response) -> list[tuple[str, str, bool]]:
-    soup = BeautifulSoup(response.content, "html.parser")
-    links = soup.select('main nav[aria-label="Memory"] a')
-    return [(link.get_text(strip=True), link["href"], link.has_attr("aria-current")) for link in links]
-
-
 @pytest.mark.django_db
 @pytest.mark.parametrize(("view", "current"), [("memory:list", "Repositories"), ("memory:settings", "Settings")])
 def test_admins_get_the_two_views_with_the_open_one_current(admin_client, view, current):
-    assert _view_tabs(admin_client.get(reverse(view))) == [
+    assert view_tabs(admin_client.get(reverse(view)), "Memory") == [
         ("Repositories", reverse("memory:list"), current == "Repositories"),
         ("Settings", reverse("memory:settings"), current == "Settings"),
     ]
@@ -69,7 +64,7 @@ def test_admins_get_the_two_views_with_the_open_one_current(admin_client, view, 
 
 @pytest.mark.django_db
 def test_members_get_no_view_tabs(member_client):
-    assert _view_tabs(member_client.get(reverse("memory:list"))) == []
+    assert view_tabs(member_client.get(reverse("memory:list")), "Memory") == []
 
 
 def _store_switch(enabled: bool | None) -> None:

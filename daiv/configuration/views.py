@@ -34,7 +34,7 @@ from configuration.forms import (
 from core.mixins import AdminRequiredMixin
 from core.model_choice import EMPTY_CHOICE
 from core.models import FieldGroup, Provider, SiteConfiguration, WebFetchAuthHeader
-from core.sandbox.capabilities import SandboxCapabilityProbe, SandboxStatus
+from core.sandbox.capabilities import SandboxCapabilityProbe
 from core.site_settings import legacy_explore_model, site_settings
 from core.utils import short_model_name
 from schedules.models import ScheduledJob
@@ -44,7 +44,7 @@ logger = logging.getLogger("daiv.configuration")
 
 SUBAGENT_MODELS_PREFIX = "subagent_models"
 
-MOVED_GROUPS = {"memory": "memory:settings"}
+MOVED_GROUPS = {"memory": "memory:settings", "sandbox": "sandbox_envs:settings"}
 
 
 def _explore_default_label():
@@ -216,7 +216,6 @@ class SettingsGroupView(AdminRequiredMixin, TemplateView):
         subagent_models: ModelEntriesForm | None,
     ) -> dict:
         built_in_provider_forms, custom_provider_forms = self._split_provider_forms(providers_formset)
-        sandbox_status = self._sandbox_status()
         return {
             **self.get_context_data(),
             "form": form,
@@ -230,22 +229,7 @@ class SettingsGroupView(AdminRequiredMixin, TemplateView):
             "telegram_bot_username": (site_settings.telegram_bot_username if self.group.key == "telegram" else None),
             "subagent_models_form": subagent_models,
             "subagent_models_env_var": site_settings.get_env_var_name("agent_subagent_models"),
-            "group_warnings": self._group_warnings(sandbox_status),
-            "sandbox_status": sandbox_status,
         }
-
-    def _sandbox_status(self) -> SandboxStatus | None:
-        """What the sandbox service reports, asked on the Sandbox group only; ``None`` elsewhere or when unreachable."""
-        if self.group.key != "sandbox":
-            return None
-        return async_to_sync(SandboxCapabilityProbe().aget)()
-
-    @staticmethod
-    def _group_warnings(sandbox_status: SandboxStatus | None) -> list[str]:
-        """Standing warnings about the group's current settings, shown on every view and not only after a save."""
-        if sandbox_status is None:
-            return []
-        return [gettext(message) % {"version": sandbox_status.version} for message in sandbox_status.warnings()]
 
     @staticmethod
     def _split_provider_forms(formset) -> tuple[list, list]:
@@ -345,6 +329,23 @@ class MemorySettingsView(SettingsGroupView):
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         return {**super().get_context_data(**kwargs), "memory_enabled": site_settings.memory_enabled}
+
+
+class SandboxSettingsView(SettingsGroupView):
+    """The Sandbox environments page's Settings view, with what the sandbox service reports about itself."""
+
+    template_name = "configuration/sandbox_settings.html"
+    group_key = "sandbox"
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        status = async_to_sync(SandboxCapabilityProbe().aget)()
+        return {
+            **super().get_context_data(**kwargs),
+            "sandbox_status": status,
+            "sandbox_warnings": (
+                [gettext(message) % {"version": status.version} for message in status.warnings()] if status else []
+            ),
+        }
 
 
 def _mono(text: str) -> str:

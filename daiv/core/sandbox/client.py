@@ -72,7 +72,7 @@ SANDBOX_CONNECTION_LIMITS = httpx.Limits(max_connections=32, max_keepalive_conne
 # Covers the sandbox's wait for the session lock (30s) and its kill of a timed-out command (under 10s).
 _COMMAND_TIMEOUT_HEADROOM = 60
 
-# Asked while a run starts and while the configuration page renders, so neither waits on a service that is down.
+# Asked while a run starts and while the sandbox settings render, so neither waits on a service that is down.
 CAPABILITIES_TIMEOUT_SECONDS = 5
 
 
