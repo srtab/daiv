@@ -352,9 +352,8 @@ def get_model(*, model: str, thinking_level: ThinkingLevel | None = None, **kwar
 def get_structured_model(schema: type[BaseModel], *, model: str) -> Runnable:
     """The model named by ``model``, answering with an instance of ``schema``.
 
-    langchain-anthropic forces a tool call by default. Newer Claude models reject that, and may skip a tool they are
-    not forced to call, so Claude gets the schema as its output format instead. Other models served by an
-    Anthropic-compatible endpoint may not support output formats and keep the default.
+    Newer Claude models can't be forced to call a tool and may skip it, so Claude gets the schema as its output format.
+    Other models on an Anthropic-compatible endpoint may not support that and keep langchain's default.
     """
     chat_model = get_model(model=model)
     resolved = parse_model_spec(model)

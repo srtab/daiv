@@ -14,10 +14,8 @@ def build_structured_llm(schema: type[BaseModel], model_names: Sequence[str]):
     No ``max_tokens`` cap: reasoning models count reasoning tokens toward the budget,
     so a tight cap starves the structured-output JSON.
 
-    Deliberately no ``with_retry``: the dominant failure is a ``None`` result rather than an
-    exception, so a retry layer never fired on it.
-    The fallback *model* is the only escape that can change the outcome — see AGENTS.md
-    §"Repository memory". ``notifications.classification.llm`` keeps its retry on purpose.
+    Deliberately no ``with_retry``: a retry re-sends the same request, so a failed call goes straight
+    to the fallback model. ``notifications.classification.llm`` keeps its retry on purpose.
     """
     from automation.agent.base import get_structured_model
 

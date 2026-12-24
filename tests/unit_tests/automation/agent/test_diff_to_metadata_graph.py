@@ -130,20 +130,17 @@ async def test_a_claude_5_6_model_is_not_forced_to_call_a_tool(tmp_path, model_n
     ctx = Mock()
     ctx.config.context_file_name = "AGENTS.md"
 
-    class RequestSentError(Exception):
-        pass
-
     with (
         patch(
             "automation.agent.diff_to_metadata.graph.get_model",
             return_value=ChatAnthropic(model=model_name, api_key="k"),
         ),
-        patch.object(ChatAnthropic, "_acreate", side_effect=RequestSentError) as send,
+        patch.object(ChatAnthropic, "_acreate", side_effect=RuntimeError("sent")) as send,
     ):
         graph = create_diff_to_metadata_graph(
             ["primary"], ctx=ctx, backend=build_disk_workspace_backend(tmp_path), include_pr_metadata=False
         )
-        with pytest.raises(RequestSentError):
+        with pytest.raises(RuntimeError, match="sent"):
             await graph.ainvoke({"diff": "+x"})
 
     payload = send.call_args.args[0]
