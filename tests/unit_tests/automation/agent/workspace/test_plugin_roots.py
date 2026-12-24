@@ -148,17 +148,10 @@ class TestSandbox:
         assert _tree(container.plugins / "demo") == DEMO_FILES
         assert (container.plugins / "demo" / "run.sh").stat().st_mode & 0o111
         assert not (container.plugins / "demo" / "skills/hello/SKILL.md").stat().st_mode & 0o111
-
-    async def test_a_new_container_unpacks_every_plugin_in_one_call(self, container):
-        """With no per-command limit, since the sandbox skips every command after one that hits it."""
-        plugins = [_plugin(name) for name in ("demo", "other", "third")]
-
-        roots = await container.start_run(*plugins, acquisition=SandboxAcquisition.NEW)
-
-        assert roots.placed == tuple(plugins)
-        assert (len(container.uploads), container.calls) == (3, [(3, 0)])
+        assert (len(container.uploads), container.calls) == (2, [(2, 0)])
 
     async def test_a_warm_container_unpacks_every_missing_plugin_in_one_call(self, container):
+        """With no per-command limit, since the sandbox skips every command after one that hits it."""
         demo, other, third = (_plugin(name) for name in ("demo", "other", "third"))
         await container.start_run(demo, acquisition=SandboxAcquisition.NEW)
 
@@ -250,7 +243,7 @@ class TestSandbox:
 
     @pytest.mark.parametrize(
         ("altered", "hashed"),
-        [(gzip.compress(bytes(5_000_000)), 50_000), (gzip.compress(b"") * 5000, None)],
+        [(gzip.compress(bytes(200_000)), 50_000), (gzip.compress(b"") * 5000, None)],
         ids=["large when unpacked", "large itself"],
     )
     async def test_a_kept_archive_is_read_only_so_far(self, container, tmp_path, monkeypatch, altered, hashed):

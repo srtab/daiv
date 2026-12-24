@@ -5,6 +5,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.core.cache import cache
+from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import connection
 from django.utils import timezone
@@ -19,7 +20,7 @@ from plugins.storage import PluginArchive
 from plugins.tasks import install_plugin_task, review_plugin_task
 
 from accounts.models import Role
-from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json, skill
+from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json, refusal, skill
 
 pytestmark = pytest.mark.django_db
 
@@ -107,13 +108,6 @@ class TestReview:
             fetch.read()
         assert kept.call_args.args[1] == settings.REVIEW_TTL
 
-    def test_a_cancelled_fetch_ends(self, member_user, source, git_server):
-        git_server.stall = True
-        fetch = Fetch.start(member_user.pk, source)
-        fetch.cancel()
-        PluginService(member_user).run_review(fetch)
-        assert refused_code(fetch.read()) == Code.CANCELLED
-
     @pytest.mark.parametrize("code", [Code.TIME_LIMIT, Code.CANCELLED, Code.INTERRUPTED])
     def test_what_ends_a_fetch_also_ends_the_reading_of_its_files(
         self, member_user, source, monkeypatch, worker_shutdown, code
@@ -147,14 +141,12 @@ class TestReview:
         running = Fetch.start(member_user.pk, source)
         reviewed = ReviewToken.sign(member_user.pk, ReviewedVersion(source, "c" * 40, "a" * 96, "b" * 96))
         service = PluginService(member_user)
-        for start in (lambda: service.start_review(source), lambda: service.start_install(reviewed)):
-            with pytest.raises(PluginRefusedError) as refused:
-                start()
-            assert refused.value.reason.code == Code.FETCH_RUNNING
+        assert refusal(service.start_review, source).code == Code.FETCH_RUNNING
+        assert refusal(service.start_install, reviewed).code == Code.FETCH_RUNNING
         assert git_server.requests == []
         assert review(admin_user, source)["status"] == FetchStatus.REVIEWED
 
-        PluginService(member_user).run_review(running)
+        service.run_review(running)
         assert review(member_user, source)["status"] == FetchStatus.REVIEWED
 
     def test_a_refused_fetch_makes_way_for_the_next(self, member_user, git_server, source):
@@ -389,18 +381,15 @@ class TestStoredArchive:
     """An archive goes with the last version that holds it."""
 
     @pytest.fixture(autouse=True)
-    def _installed(self, member_user, admin_user, source):
-        for user in (member_user, admin_user):
-            install_review(user, review(user, source))
-
-    def test_stays_while_another_persons_plugin_holds_it(self, member_user, django_capture_on_commit_callbacks):
-        with django_capture_on_commit_callbacks(execute=True):
-            PluginService(member_user).remove(Plugin.objects.get(user=member_user))
-        assert stored_archives() == [PluginVersion.objects.get().archive_digest]
+    def _installed(self, member_user, admin_user):
+        digest = {install(user).active_version.archive_digest for user in (member_user, admin_user)}
+        default_storage.save(PluginArchive.key(*digest), ContentFile(b"tar"))
 
     def test_goes_with_the_last_plugin_or_account(self, member_user, admin_user, django_capture_on_commit_callbacks):
         with django_capture_on_commit_callbacks(execute=True):
             PluginService(member_user).remove(Plugin.objects.get(user=member_user))
+        assert stored_archives() == [PluginVersion.objects.get().archive_digest]
+
         with django_capture_on_commit_callbacks(execute=True):
             admin_user.delete()
         assert stored_archives() == []

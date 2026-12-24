@@ -101,7 +101,7 @@ class SandboxPluginRoots(PluginRoots):
     """
 
     ARCHIVES = f"{WORKSPACE_PATH}/.plugins"
-    # More than an upload can bring, so an intact archive is within it; one that isn't is uploaded again.
+    # Well over what the default limits let a plugin unpack to; a larger one is uploaded again for each run.
     MAX_KEPT_BYTES = 64 * 1024 * 1024
 
     def __init__(self, session: SandboxSession, backend: SandboxFileBackend) -> None:

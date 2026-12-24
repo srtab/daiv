@@ -335,9 +335,7 @@ class TestOptions:
 
     @pytest.mark.parametrize("default", ["x" * 16_385, ["x" * 16_384, "y"]])
     def test_refuses_a_default_that_is_too_long(self, default):
-        with pytest.raises(PluginRefusedError) as refused:
-            read(plugin_json(userConfig={"key": OPTION | {"default": default}}))
-        assert str(refused.value.reason) == (
+        assert str(refusal(plugin_json(userConfig={"key": OPTION | {"default": default}}))) == (
             "Its plugin.json isn’t valid: “userConfig.key.default” is longer than 16384 characters."
         )
 

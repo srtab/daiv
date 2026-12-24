@@ -309,7 +309,6 @@ class PluginService:
             scope = self._lock_owner(reviewed.scope)
             self._check_name(manifest.name, scope)
             self._check_limit(scope)
-            archive.lock(archive.digest)
             archive.store()
             plugin = Plugin.objects.install(self.user, scope, manifest.name, reviewed.source, reviewed.repository)
             plugin.active_version = PluginVersion.objects.create(
