@@ -3,9 +3,17 @@ from unittest.mock import patch
 
 import openai
 import pytest
+from langchain.agents import create_agent
 from langchain_core.callbacks import UsageMetadataCallbackHandler
+from pydantic import BaseModel
 
-from automation.agent.base import CLAUDE_THINKING_MODELS, OPENAI_THINKING_MODELS, get_model, get_model_kwargs
+from automation.agent.base import (
+    CLAUDE_THINKING_MODELS,
+    OPENAI_THINKING_MODELS,
+    get_model,
+    get_model_kwargs,
+    get_structured_model,
+)
 from automation.agent.chat_models import ChatOpenRouter
 from automation.agent.model_spec import parse_model_spec
 from automation.agent.provider_clients import OPENROUTER_BASE_URL
@@ -611,6 +619,46 @@ class TestGetModelKwargs:
         self._enable_seed(model_spec.split(":")[0], "sk")
         first, second = get_model(model=model_spec), get_model(model=model_spec)
         assert first.root_async_client._client is not second.root_async_client._client
+
+
+class _Answer(BaseModel):
+    text: str
+
+
+@pytest.mark.django_db
+class TestGetStructuredModel:
+    def _payload(self, model_name: str) -> dict:
+        Provider.objects.create(slug="anth", display_name="A", provider_type=ProviderType.ANTHROPIC, api_key="k")
+        bound = get_structured_model(_Answer, model=f"anth:{model_name}").steps[0]
+        return bound.bound._get_request_payload("hi", **bound.kwargs)
+
+    @pytest.mark.parametrize("model_name", ["claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5"])
+    def test_claude_gets_the_schema_as_its_output_format(self, model_name):
+        payload = self._payload(model_name)
+
+        assert payload["output_config"]["format"]["type"] == "json_schema"
+        assert "tools" not in payload
+        assert "tool_choice" not in payload
+
+    def test_another_model_on_an_anthropic_provider_keeps_the_forced_tool_call(self):
+        payload = self._payload("glm-5.3")
+
+        assert payload["tool_choice"] == {"type": "tool", "name": "_Answer"}
+        assert "output_config" not in payload
+
+    @pytest.mark.parametrize("model_name", ["anthropic/claude-sonnet-5.6", "anthropic/claude-opus-5.6"])
+    def test_an_agent_on_openrouter_does_not_force_claude_to_call_a_tool(self, model_name):
+        Provider.objects.create(slug="or", display_name="O", provider_type=ProviderType.OPENROUTER, api_key="k")
+        agent = create_agent(model=get_model(model=f"or:{model_name}"), tools=[], response_format=_Answer)
+
+        with (
+            patch.object(ChatOpenRouter, "_generate", side_effect=RuntimeError("sent")) as generate,
+            pytest.raises(RuntimeError, match="sent"),
+        ):
+            agent.invoke({"messages": [("user", "hi")]})
+
+        assert generate.call_args.kwargs["response_format"]["type"] == "json_schema"
+        assert "tool_choice" not in generate.call_args.kwargs
 
 
 @pytest.mark.parametrize("model_spec", [name for name in ModelName if "/claude-" in name])

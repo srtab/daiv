@@ -5,7 +5,7 @@ from memory.schemas import MemoryOperations
 
 
 def _models(*models):
-    return patch("automation.agent.base.get_model", side_effect=list(models))
+    return patch("automation.agent.base.get_structured_model", side_effect=list(models))
 
 
 def test_build_structured_llm_adds_no_retry_layer():
@@ -14,22 +14,20 @@ def test_build_structured_llm_adds_no_retry_layer():
     # deliberately — do not reconcile the two by re-adding one here.
     model = MagicMock()
 
-    with _models(model):
+    with _models(model) as get_structured_model:
         chain = build_structured_llm(MemoryOperations, ["primary"])
 
-    model.with_structured_output.assert_called_once_with(MemoryOperations)
-    model.with_structured_output.return_value.with_retry.assert_not_called()
-    assert chain is model.with_structured_output.return_value
+    get_structured_model.assert_called_once_with(MemoryOperations, model="primary")
+    model.with_retry.assert_not_called()
+    assert chain is model
 
 
 def test_build_structured_llm_wraps_the_primary_in_the_remaining_models():
     primary, fallback = MagicMock(), MagicMock()
 
-    with _models(primary, fallback) as get_model:
+    with _models(primary, fallback) as get_structured_model:
         chain = build_structured_llm(MemoryOperations, ["primary", "fallback"])
 
-    assert [call.kwargs["model"] for call in get_model.call_args_list] == ["primary", "fallback"]
-    primary.with_structured_output.return_value.with_fallbacks.assert_called_once_with([
-        fallback.with_structured_output.return_value
-    ])
-    assert chain is primary.with_structured_output.return_value.with_fallbacks.return_value
+    assert [call.kwargs["model"] for call in get_structured_model.call_args_list] == ["primary", "fallback"]
+    primary.with_fallbacks.assert_called_once_with([fallback])
+    assert chain is primary.with_fallbacks.return_value
