@@ -33,27 +33,26 @@ def test_status_literal_matches_envelope_status_minus_failed():
 
 def test_build_structured_llm_single_model_skips_fallbacks():
     model = MagicMock()
-    chain = model.with_structured_output.return_value.with_retry.return_value
+    chain = model.with_retry.return_value
 
-    with patch("notifications.classification.llm.get_model", return_value=model) as get_model:
+    with patch("notifications.classification.llm.get_structured_model", return_value=model) as get_structured_model:
         result = _build_structured_llm(RunClassification, ("only",))
 
-    get_model.assert_called_once_with(model="only", short_slot_wait=True)
-    model.with_structured_output.assert_called_once_with(RunClassification)
-    model.with_structured_output.return_value.with_retry.assert_called_once_with(stop_after_attempt=2)
+    get_structured_model.assert_called_once_with(RunClassification, model="only", short_slot_wait=True)
+    model.with_retry.assert_called_once_with(stop_after_attempt=2)
     chain.with_fallbacks.assert_not_called()
     assert result is chain
 
 
 def test_build_structured_llm_multi_model_wraps_primary_in_fallbacks():
     model = MagicMock()
-    chain = model.with_structured_output.return_value.with_retry.return_value
+    chain = model.with_retry.return_value
 
-    with patch("notifications.classification.llm.get_model", return_value=model) as get_model:
+    with patch("notifications.classification.llm.get_structured_model", return_value=model) as get_structured_model:
         result = _build_structured_llm(RunClassification, ("primary", "fallback"))
 
     # Primary is built first, then each fallback; the primary chain is wrapped with the fallback list.
-    assert [call.kwargs["model"] for call in get_model.call_args_list] == ["primary", "fallback"]
+    assert [call.kwargs["model"] for call in get_structured_model.call_args_list] == ["primary", "fallback"]
     chain.with_fallbacks.assert_called_once()
     (fallbacks_arg,) = chain.with_fallbacks.call_args.args
     assert len(fallbacks_arg) == 1

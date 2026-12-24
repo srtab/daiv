@@ -136,6 +136,8 @@ class MCPServerForm(forms.ModelForm):
     (read-only + ``clean_name`` guard).
     """
 
+    _ADDRESS_BLOCKED = "address_blocked"
+
     tool_filter_items = ToolFilterItemsField(
         required=False,
         widget=MultiValueTextarea(
@@ -197,8 +199,13 @@ class MCPServerForm(forms.ModelForm):
                         "Personal MCP servers must use a host that resolves to public addresses only; "
                         "%(host)s does not."
                     )
-                raise forms.ValidationError(message % {"host": exc.host}) from exc
+                raise forms.ValidationError(message % {"host": exc.host}, code=self._ADDRESS_BLOCKED) from exc
         return url
+
+    @property
+    def address_blocked(self) -> bool:
+        """Whether DAIV refused the URL's address, for any reason: telling reasons apart would map internal DNS."""
+        return self.has_error("url", self._ADDRESS_BLOCKED)
 
     def clean(self):
         cleaned = super().clean()

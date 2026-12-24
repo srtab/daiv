@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Link admins from **Notification channels** to the settings of a channel that is off, or of Telegram that is on but not ready ([#2020](https://github.com/srtab/daiv/pull/2020))
 - Let admins send the thinking level as `reasoning_effort` to self-hosted and other OpenAI-compatible models, with **Send reasoning effort** on the provider (off by default) ([#1999](https://github.com/srtab/daiv/pull/1999))
 - Let admins cap the length of each reply from an OpenAI-typed provider, with **Maximum output tokens** (empty by default) ([#1999](https://github.com/srtab/daiv/pull/1999))
 - Let admins wait longer than the site-wide timeout for a slow OpenAI-typed provider, with **Response timeout (seconds)** (empty by default) ([#1999](https://github.com/srtab/daiv/pull/1999))
@@ -62,7 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Link a session's merge requests in the email, Rocket.Chat and Telegram messages about it, and show no link preview in Telegram ([#1954](https://github.com/srtab/daiv/pull/1954))
 - Keep the prompt cache when a model listed in `DEFERRED_TOOLS_DISPATCH_TOOLS_MODELS`, such as GLM, loads tools with `tool_search` ([#1943](https://github.com/srtab/daiv/pull/1943))
 - Record Umami events on the public pages when `DAIV_UMAMI_WEBSITE_ID` is set: clicks on links to other sites, plays of the homepage demo and opened FAQ answers ([#1929](https://github.com/srtab/daiv/pull/1929))
-- Let `web_fetch` and personal MCP servers reach the internal networks an admin lists in the **Internal networks** site setting or `DAIV_ALLOWED_INTERNAL_NETWORKS` ([#1924](https://github.com/srtab/daiv/pull/1924))
+- Let `web_fetch` and personal MCP servers reach the internal networks an admin lists in the **Internal networks** site setting or `DAIV_ALLOWED_INTERNAL_NETWORKS`, and link admins to that setting from the error on a refused personal server ([#1924](https://github.com/srtab/daiv/pull/1924))
 - Show a DAIV page for an address that does not exist or a server error, instead of Django's plain one ([#1918](https://github.com/srtab/daiv/pull/1918))
 - Set how many reverse proxies sit in front of DAIV with `DJANGO_TRUSTED_PROXY_COUNT` (default `1`), so the sign-in and OAuth client registration rate limits count each client on its own ([#1908](https://github.com/srtab/daiv/pull/1908))
 - Check out a repository's submodules and Git LFS content when its `.daiv.yml` turns them on, and publish changes inside a submodule as its own merge request ([#1876](https://github.com/srtab/daiv/pull/1876))
@@ -74,6 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** Fix members reaching DAIV's internal network through personal MCP servers: a server whose host does not resolve, or resolves to a non-public address, is refused when it is saved, tested or loaded into a run ([#1914](https://github.com/srtab/daiv/pull/1914))
 - **Breaking:** Fix `web_fetch` reaching internal services through names, numeric addresses or redirects that lead to them: it now refuses every internal host, a host the worker can't resolve and a response over 10 MiB ([#1914](https://github.com/srtab/daiv/pull/1914))
+- Fix repository memory consolidation, session titles and run classification failing on Claude Sonnet 5.6 and Opus 5.6 through the Anthropic API, and commit messages and merge request descriptions failing on them through the Anthropic API or OpenRouter ([#2021](https://github.com/srtab/daiv/pull/2021))
+- Fix Claude Sonnet 5.6 and Opus 5.6 calls counting as unpriced, which left their runs without a cost ([#2021](https://github.com/srtab/daiv/pull/2021))
 - Fix one failed `/code-review` detector ending in an empty or missing result: a detector now falls back to the main agent's model first, stops after 200 steps with a report of what it found, which leaves its dimension for the next review to complete, and says why when it has none ([#2000](https://github.com/srtab/daiv/pull/2000))
 - Fix a failing run hiding why its first model failed, by logging the error of each model DAIV gives up on ([#2000](https://github.com/srtab/daiv/pull/2000))
 - Fix a run failing when a model puts a number over 64 bits in a tool call ([#2000](https://github.com/srtab/daiv/pull/2000))

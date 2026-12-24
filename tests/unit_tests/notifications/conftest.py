@@ -1,6 +1,8 @@
+from django.urls import reverse
 from django.utils import timezone
 
 import pytest
+from bs4 import BeautifulSoup
 from notifications.choices import ChannelType
 from notifications.classification.envelopes import build_actionable_item
 from notifications.models import Notification, NotificationDelivery, UserChannelBinding
@@ -15,6 +17,19 @@ def actionable_item(item_id: str = "f1", **overrides) -> dict:
     item = build_actionable_item(id=item_id, kind="finding", label="Fix the bug", ref="app/module.py:10")
     item.update(overrides)
     return item
+
+
+def form_action(url_name: str) -> str:
+    """A form-action match. The disconnect route is the connect route plus a suffix, so a bare
+    substring match on the connect URL is also satisfied by a Disconnect form."""
+    return f'action="{reverse(url_name)}"'
+
+
+def settings_links(response) -> dict[str, str]:
+    """The page's links into Configuration, by their text."""
+    page = BeautifulSoup(response.content, "html.parser").find("main")
+    links = page.select(f'a[href^="{reverse("site_configuration_index")}"]')
+    return {link.get_text(strip=True): link["href"] for link in links}
 
 
 LONGEST_REPO = "acme/" + "r" * 250

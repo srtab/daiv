@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Literal, cast
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
-from automation.agent.base import get_model
+from automation.agent.base import get_structured_model
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -101,7 +101,7 @@ class RunClassification(BaseModel):
     )
 
 
-def _build_structured_llm(schema: type, model_names: Sequence[str]):
+def _build_structured_llm(schema: type[BaseModel], model_names: Sequence[str]):
     """Structured-output chain with retry + model fallbacks (local copy of the titling pattern).
 
     No ``max_tokens`` cap: reasoning models count reasoning tokens toward the budget,
@@ -112,8 +112,8 @@ def _build_structured_llm(schema: type, model_names: Sequence[str]):
     """
 
     def _structured(model_name: str):
-        model = get_model(model=model_name, short_slot_wait=True)
-        return model.with_structured_output(schema).with_retry(stop_after_attempt=2)
+        model = get_structured_model(schema, model=model_name, short_slot_wait=True)
+        return model.with_retry(stop_after_attempt=2)
 
     chain = _structured(model_names[0])
     if fallbacks := [_structured(name) for name in model_names[1:]]:

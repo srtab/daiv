@@ -54,9 +54,8 @@ def test_ref_is_informative(ref: str, expected: bool):
 
 
 def _fake_chain(title: str = "Generated test title", capture: dict | None = None):
-    """Build a Mock that mimics ``llm.with_structured_output(...).with_retry(...).with_fallbacks(...)``."""
+    """Build a Mock that mimics ``get_structured_model(...).with_retry(...).with_fallbacks(...)``."""
     chain = MagicMock()
-    chain.with_structured_output.return_value = chain
     chain.with_retry.return_value = chain
     chain.with_fallbacks.return_value = chain
     chain.with_config.return_value = chain
@@ -71,7 +70,7 @@ def _fake_chain(title: str = "Generated test title", capture: dict | None = None
 
 
 def _generate(chain, prompt: str = "add login", **context) -> str:
-    with patch.object(base, "get_model", return_value=chain):
+    with patch.object(base, "get_structured_model", return_value=chain):
         return generate_title(prompt, run_metadata={"entity_type": "run"}, **context)
 
 
@@ -124,14 +123,17 @@ def test_calls_the_model_once():
 
 
 def test_a_title_never_holds_the_interactive_worker_for_a_busy_provider():
-    with patch.object(base, "get_model", return_value=_fake_chain()) as get_model:
+    with patch.object(base, "get_structured_model", return_value=_fake_chain()) as get_structured_model:
         generate_title("any", run_metadata={})
 
-    assert [call.kwargs["short_slot_wait"] for call in get_model.call_args_list] == [True, True]
+    assert [call.kwargs["short_slot_wait"] for call in get_structured_model.call_args_list] == [True, True]
 
 
 def test_a_model_that_cannot_be_built_is_reported_as_not_configured():
-    with patch.object(base, "get_model", side_effect=RuntimeError("no key")), pytest.raises(TitlerNotConfiguredError):
+    with (
+        patch.object(base, "get_structured_model", side_effect=RuntimeError("no key")),
+        pytest.raises(TitlerNotConfiguredError),
+    ):
         generate_title("any", run_metadata={})
 
 

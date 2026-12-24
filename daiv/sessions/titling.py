@@ -75,14 +75,14 @@ def _build_structured_llm():
     One of three deliberately separate copies — ``notifications.classification.llm`` and ``memory.llm`` have
     their own, with divergent retry policies; read those before reconciling them.
     """
-    from automation.agent.base import get_model
+    from automation.agent.base import get_structured_model
 
     def _structured(model_name: str):
         # No ``max_tokens`` cap: reasoning models (GPT-5, Claude thinking) count reasoning
         # tokens toward the budget, so a tight cap starves the structured-output JSON and
         # raises LengthFinishReasonError. Title length is bounded by ``GeneratedTitle.title``.
-        model = get_model(model=model_name, short_slot_wait=True)
-        return model.with_structured_output(GeneratedTitle).with_retry(stop_after_attempt=2)
+        model = get_structured_model(GeneratedTitle, model=model_name, short_slot_wait=True)
+        return model.with_retry(stop_after_attempt=2)
 
     return _structured(site_settings.titling_model_name).with_fallbacks([
         _structured(site_settings.titling_fallback_model_name)
