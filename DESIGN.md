@@ -587,7 +587,8 @@ icon takes `empty-state__icon--fail`. The signed-out pages use the same `__icon`
 
 A small yes/no question before a destructive action, on the native `<dialog>` opened with
 `showModal()`, which gives the focus trap, `Esc` and the inert page for free. Classes are in
-`input.css`; the session page's Archive (`sessions/_session_topbar.html`) is the reference:
+`input.css`. A dialog whose action is a plain POST includes `core/_confirm_dialog.html`; one
+that runs a script follows the session page's Archive (`sessions/_session_topbar.html`):
 
 ```html
 <dialog id="…" class="confirm-dialog" aria-labelledby="…-title" aria-describedby="…-body">
@@ -602,6 +603,9 @@ A small yes/no question before a destructive action, on the native `<dialog>` op
 
 Cancel takes the initial focus, so `Enter` never confirms by accident. The dialog and its backdrop
 fade in (see [Motion](#motion)).
+
+A delete includes `core/_delete_dialog.html`, the same dialog asking "Delete *name*?";
+`skills/_delete_dialog.html` is an example.
 
 ### Page Header
 
@@ -876,6 +880,11 @@ A side drawer (an environment's form, the template gallery) slides a `.drawer-pa
 right over a `.drawer-backdrop`, `--motion-slow` in and `--motion-fast` out; it is an overlay, so it takes `shadow-overlay`. Set its width with
 a `max-w-*` utility. Inside it: `__head` (holding `__title`, `__lede` and the `__close` button),
 then `__body`, the part that scrolls.
+
+While the environment drawer saves, its form is `inert` and dimmed (`.results--loading`) and the drawer
+can't be closed. A rejected save scrolls to the first visible error and focuses the control whose
+`aria-describedby` names it, so a control written by hand carries what Django puts on its own widgets:
+`core/_invalid_attrs.html` on the control, `core/_field_error.html` for the message.
 
 ### Toast Messages
 
@@ -1234,7 +1243,8 @@ CSS writes `var(--motion-base) var(--ease-enter)`; a template writes
   (`[data-busy]`; an icon-only `.btn-icon` swaps its icon for it) after `--loading-delay`. A
   native submit that never leaves the page lets go after 10 seconds. An HTMX request from a form
   or button is marked until its request ends, and a repeat non-GET request is dropped meanwhile.
-  A form opts out with `data-no-busy`.
+  A form opts out with `data-no-busy`, and a button that posts nothing (`formmethod="dialog"`) is
+  never held.
 - **Loops mean "still running"** and nothing else: a running step's label shimmers
   (`.shimmer-text`), live dots pulse (`pulse-dot`), spinners turn.
 
@@ -1337,8 +1347,7 @@ inline, Alpine and deferred script can call `gettext`, `ngettext`, `pgettext`, `
   must translate the same everywhere, in the same shape (`gettext` or `ngettext`). Where it can't,
   give it a context with `pgettext` or `npgettext`.
 - **Templates mark what they render.** A template marks only its own markup and Alpine expressions.
-  Text for an inline script goes through `{% translate … as name %}` and `|escapejs`; text for
-  `confirm()` sits in a `data-confirm` attribute that the handler reads.
+  Text for an inline script goes through `{% translate … as name %}` and `|escapejs`.
 - **Pass `PAGE_LANG` to every `Intl` and `toLocale*` call**, never the browser's language. Numbers
   use `Intl.NumberFormat(PAGE_LANG)` and relative times `Intl.RelativeTimeFormat(PAGE_LANG)`.
 - **Dates use named formats.** In a template, `|date:"DATE_FORMAT"` (or `DATETIME_FORMAT`,

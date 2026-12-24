@@ -22,7 +22,16 @@ Context comes from `skills.pages.SkillPageMixin`.
                 {% blocktranslate count counter=invocations_total %}{{ counter }} invocation{% plural %}{{ counter }} invocations{% endblocktranslate %}
             </span>
         </div>
-        <p class="page-lede">{{ skill.description }}</p>
+        <div x-data="{ expanded: false, cut: false, measure() { if (!this.expanded) this.cut = this.$refs.text.scrollHeight > this.$refs.text.clientHeight } }"
+             x-init="measure(); document.fonts.ready.then(() => measure())" @resize.window.debounce="measure()">
+            <p id="skill-description" x-ref="text" class="page-lede max-sm:line-clamp-3"
+               :class="{ 'max-sm:line-clamp-3': !expanded }">{{ skill.description }}</p>
+            <button type="button" class="link mt-1 text-[13px] sm:hidden" x-show="cut" x-cloak
+                    @click="expanded = !expanded" :aria-expanded="expanded" aria-controls="skill-description">
+                <span x-show="!expanded">{% translate "Show more" %}</span>
+                <span x-show="expanded" x-cloak>{% translate "Show less" %}</span>
+            </button>
+        </div>
         {% if skill.global_skill %}
         <div class="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-text-faint">
             <span>{% translate "Uploaded by" %}</span>
@@ -36,15 +45,17 @@ Context comes from `skills.pages.SkillPageMixin`.
         {% endif %}
     </div>
     {% if skill.global_skill %}
-    <div class="page-header__actions">
+    <div class="page-header__actions" x-data>
         <a href="{% url 'skills:download' skill.name %}" class="btn-secondary btn-sm">
             {% icon "arrow-down-tray" "h-4 w-4 shrink-0" %}
             {% translate "Download zip" %}
         </a>
-        <a href="{% url 'skills:delete' skill.name %}" class="btn-danger-outline btn-sm">
+        <a href="{% url 'skills:delete' skill.name %}" class="btn-danger-outline btn-sm"
+           @click.prevent="$refs.confirmDialog.showModal()">
             {% icon "trash" "h-4 w-4 shrink-0" %}
             {% translate "Delete skill" %}
         </a>
+        {% include "skills/_delete_dialog.html" with name=skill.name %}
     </div>
     {% endif %}
 </div>

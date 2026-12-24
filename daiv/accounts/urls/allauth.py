@@ -6,6 +6,13 @@ from allauth.socialaccount import views as socialaccount_views
 from allauth.urls import build_provider_urlpatterns
 
 from accounts.socialaccount import oauth2_callback, oauth2_login
+from accounts.views import (
+    ConfirmLoginCodeView,
+    ConfirmReauthenticationCodeView,
+    LoginView,
+    RequestLoginCodeView,
+    RequestReauthenticationCodeView,
+)
 
 urlpatterns = [
     # Custom GitLab OAuth adapter must come before auto-discovered provider
@@ -19,13 +26,21 @@ urlpatterns = [
     # Stub so allauth's login view can reverse("account_signup") without error;
     # actual signup is disabled — visitors land back on the login page.
     path("signup/", RedirectView.as_view(pattern_name="account_login", permanent=False), name="account_signup"),
-    path("login/", account_views.login, name="account_login"),
+    path("login/", LoginView.as_view(), name="account_login"),
     path("logout/", account_views.logout, name="account_logout"),
-    path("login/code/", account_views.request_login_code, name="account_request_login_code"),
-    path("login/code/confirm/", account_views.confirm_login_code, name="account_confirm_login_code"),
-    # Required by allauth's reauthentication middleware: any user with a usable
-    # password is redirected here before managing passkeys.
+    path("login/code/", RequestLoginCodeView.as_view(), name="account_request_login_code"),
+    path("login/code/confirm/", ConfirmLoginCodeView.as_view(), name="account_confirm_login_code"),
+    # Required by allauth's reauthentication middleware before managing passkeys: it sends a user
+    # with a password to the first, and one with only a verified email to the code routes.
     path("reauthenticate/", account_views.reauthenticate, name="account_reauthenticate"),
+    path(
+        "reauthenticate/code/", RequestReauthenticationCodeView.as_view(), name="account_request_reauthentication_code"
+    ),
+    path(
+        "reauthenticate/code/confirm/",
+        ConfirmReauthenticationCodeView.as_view(),
+        name="account_confirm_reauthentication_code",
+    ),
     # MFA / passkeys (WebAuthn). The whole of allauth.mfa.urls is mounted: adding
     # allauth.mfa to INSTALLED_APPS inserts AuthenticateStage into the login
     # pipeline, which reverses mfa_authenticate for any passkey owner signing in by

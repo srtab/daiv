@@ -1,0 +1,5 @@
+{% load i18n %}
+{% comment %}Asks before revoking ``key``. Takes ``action``, the URL that revokes it, and an optional ``next``.{% endcomment %}
+{% blocktranslate asvar dialog_title with name=key.name %}Revoke key '{{ name }}'?{% endblocktranslate %}
+{% translate "DAIV rejects it at once, so anything that uses it stops working. This cannot be undone." as dialog_body %}
+{% include "core/_confirm_dialog.html" with dialog_id="revoke-key-"|add:key.prefix title=dialog_title body=dialog_body confirm_label=_("Revoke") %}

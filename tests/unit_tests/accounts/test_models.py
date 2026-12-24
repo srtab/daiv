@@ -7,6 +7,7 @@ from django.utils import timezone
 
 import pytest
 
+from accounts.managers import CANT_RUN_Q, UserQuerySet
 from accounts.models import APIKey, Kind, Role, User
 
 
@@ -126,7 +127,10 @@ class TestAccountDefaults:
         service_account.is_active = is_active
         service_account.default_model_failing_since = timezone.now() if failing else None
 
+        service_account.save()
+
         assert service_account.cant_run is expected
+        assert User.objects.filter(CANT_RUN_Q).exists() is expected
 
 
 @pytest.mark.django_db
@@ -183,6 +187,19 @@ class TestDefaultModelStreak:
 
 @pytest.mark.django_db
 class TestUserManager:
+    def test_by_email_ignores_case_and_prefers_the_exact_address(self):
+        capitals = User.objects.create(username="capitals", email="Dev@test.com")
+        assert User.objects.by_email("dev@TEST.com") == capitals
+
+        lowercase = User.objects.create_user(username="lowercase", email="dev@test.com")
+        assert User.objects.by_email("Dev@test.com") == lowercase
+
+    def test_by_email_refuses_a_look_alike_the_database_matches(self):
+        User.objects.create_user(username="mike", email="mike@test.com")
+
+        with patch.object(UserQuerySet, "filter", lambda self, **kwargs: self.all()):
+            assert User.objects.by_email("m\u0131ke@test.com") is None
+
     def test_service_accounts_and_people_split_users_by_kind(self, service_account, member_user):
         assert list(User.objects.service_accounts()) == [service_account]
         assert list(User.objects.people()) == [member_user]

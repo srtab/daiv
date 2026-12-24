@@ -45,8 +45,11 @@ setup:
 	@echo "       docker compose --profile github up    # smee webhook forwarder for GitHub"
 	@echo "       docker compose --profile full up      # gitlab + runner + sandbox (not smee)"
 
+# Each worker can reach about 1 GB; one per core exhausts a laptop when several suites run at once.
+TEST_MAX_WORKERS ?= 4
+
 test:
-	LANGCHAIN_TRACING_V2=false uv run pytest -s tests/unit_tests -n auto
+	LANGCHAIN_TRACING_V2=false uv run pytest -s tests/unit_tests -n auto --maxprocesses $(TEST_MAX_WORKERS)
 
 lint: lint-check lint-format lint-imports
 

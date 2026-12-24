@@ -68,6 +68,7 @@
         {% endif %}
         <div class="relative">
             <button type="button"
+                    x-ref="menuTrigger"
                     @click="open = !open"
                     :aria-expanded="open"
                     aria-label="{% translate 'More actions' %}"
@@ -89,8 +90,10 @@
                     {% icon "list-bullet" "h-4 w-4 shrink-0" %}
                     {% translate "View runs" %}
                 </a>
-                {% include "schedules/_schedule_delete_action.html" %}
+                {% url 'schedule_delete' schedule.pk as delete_url %}
+                {% include "schedules/_delete_action.html" with url=delete_url %}
             </div>
+            {% include "schedules/_schedule_delete_dialog.html" %}
         </div>
     </div>
 </div>

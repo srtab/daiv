@@ -8,17 +8,28 @@ the compiled runnable, which keeps coverage focused on DAIV's choices about
 which middlewares to compose.
 """
 
+import asyncio
 import logging
 from functools import partial
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, Mock, call, patch
 
+import openai
 import pytest
+from deepagents import create_deep_agent
+from deepagents.backends import FilesystemBackend
 from deepagents.backends.protocol import BackendProtocol
 from deepagents.middleware.filesystem import FilesystemMiddleware, _check_fs_permission
 from langchain.agents.middleware import AgentMiddleware, ModelFallbackMiddleware, ModelRequest, ModelResponse
 from langchain_anthropic import ChatAnthropic
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.language_models import BaseChatModel
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.runnables import RunnableLambda
+from langchain_openai import StreamChunkTimeoutError
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.errors import GraphRecursionError
 
 from automation.agent.agent_settings import ModelChain
 from automation.agent.chat_models import ChatOpenRouter
@@ -27,13 +38,17 @@ from automation.agent.middlewares.ask_user_question import AskUserQuestionMiddle
 from automation.agent.middlewares.file_system import READ_ONLY_PERMISSIONS, DAIVFilesystemMiddleware
 from automation.agent.middlewares.git_platform import GitPlatformMiddleware
 from automation.agent.middlewares.loop_breaker import LoopBreakerMiddleware
+from automation.agent.middlewares.model_fallback import LoggedModelFallbackMiddleware
 from automation.agent.middlewares.sandbox import SandboxMiddleware
-from automation.agent.middlewares.truncated_response import TruncatedResponseMiddleware
+from automation.agent.middlewares.step_budget import INCOMPLETE_REPORT_NOTICE
+from automation.agent.middlewares.tool_args import ToolArgumentBoundsMiddleware
+from automation.agent.middlewares.truncated_response import TRUNCATED_RESPONSE_NUDGE, TruncatedResponseMiddleware
 from automation.agent.middlewares.web_fetch import WebFetchMiddleware
 from automation.agent.middlewares.web_search import WebSearchMiddleware
 from automation.agent.questions import ASK_USER_QUESTION_TOOL_NAME
 from automation.agent.subagents import (
     SUBAGENT_ALWAYS_LOADED_TOOLS,
+    SubagentGuard,
     _build_detector_middleware,
     _build_general_purpose_middleware,
     create_explore_subagent,
@@ -173,7 +188,8 @@ class TestGeneralPurposeMiddleware:
             web_fetch_enabled=True,
             fallback_models=[Mock(), Mock()],
         )
-        assert any(isinstance(m, ModelFallbackMiddleware) for m in middleware)
+        assert any(isinstance(m, LoggedModelFallbackMiddleware) for m in middleware)
+        assert any(isinstance(m, ToolArgumentBoundsMiddleware) for m in middleware)
 
     def test_excludes_fallback_middleware_when_no_fallback_models(self, mock_model, mock_backend, mock_runtime_ctx):
         middleware = _build_general_purpose_middleware(
@@ -1471,7 +1487,6 @@ class TestBuiltinCodeReviewDetectors:
         )
 
         with patch("automation.agent.subagents.create_agent") as mock_create:
-            mock_create.return_value = Mock()
             load_builtin_code_review_detectors(
                 mock_model, mock_backend, working_directory="/workspace/repo/", agents_dir=agents_dir
             )
@@ -1479,37 +1494,30 @@ class TestBuiltinCodeReviewDetectors:
         assert mock_create.call_count == 2
         assert all(call.kwargs.get("response_format") is None for call in mock_create.call_args_list)
 
-    async def test_detector_crash_becomes_an_error_report_instead_of_aborting_the_run(self):
-        # deepagents' `task` tool awaits the subagent's ainvoke with no error handling, and
-        # create_agent builds its ToolNode without handle_tool_errors — so anything a detector
-        # raises would propagate out of the ToolNode and kill the parent review, discarding every
-        # sibling detector's completed work. The guard converts it into the same `ERROR:` final
-        # message the LoopBreaker produces, which SKILL.md Step 5 classifies as an uncovered
-        # dimension. Without this, the skill's "continue with the rest" contract is unenforceable.
-        from langgraph.errors import GraphRecursionError
+    async def test_a_detector_falls_back_to_the_runs_model_first(self, tmp_path, mock_backend):
+        from automation.agent.subagents import load_builtin_code_review_detectors
 
-        from automation.agent.subagents import _guard_subagent_crash
+        agents_dir = tmp_path / "agents"
+        agents_dir.mkdir()
+        (agents_dir / "cr-security.md").write_text(
+            _make_subagent_md(name="cr-security", description="Security", body="y", model="some:override")
+        )
+        (agents_dir / "cr-tests.md").write_text(_make_subagent_md(name="cr-tests", description="Tests", body="y"))
+        run_model, fallback = Mock(), Mock()
 
-        inner = Mock()
-        inner.ainvoke = AsyncMock(side_effect=GraphRecursionError("recursion limit reached"))
+        with (
+            patch("automation.agent.configured_models.get_model", return_value=Mock()),
+            patch("automation.agent.subagents.create_agent") as create_agent,
+        ):
+            load_builtin_code_review_detectors(
+                run_model, mock_backend, "/workspace/repo/", [fallback], agents_dir=agents_dir
+            )
 
-        result = await _guard_subagent_crash(inner, "cr-correctness").ainvoke({"messages": []})
-
-        assert result["messages"][-1].content.startswith("ERROR:")
-        assert "cr-correctness" in result["messages"][-1].content
-
-    async def test_crash_guard_does_not_swallow_cancellation(self):
-        # Cancellation must stay fatal: swallowing CancelledError would turn a cancelled review into
-        # a report of failed detectors and keep the run alive past its own teardown.
-        import asyncio
-
-        from automation.agent.subagents import _guard_subagent_crash
-
-        inner = Mock()
-        inner.ainvoke = AsyncMock(side_effect=asyncio.CancelledError())
-
-        with pytest.raises(asyncio.CancelledError):
-            await _guard_subagent_crash(inner, "cr-security").ainvoke({"messages": []})
+        fallbacks = {
+            c.kwargs["name"]: [m.models for m in c.kwargs["middleware"] if isinstance(m, ModelFallbackMiddleware)]
+            for c in create_agent.call_args_list
+        }
+        assert fallbacks == {"cr-security": [[run_model, fallback]], "cr-tests": [[fallback]]}
 
     def test_detector_model_override_used_when_valid(self, tmp_path, mock_model, mock_backend):
         # A charter `model:` override must actually replace the default for that detector. The two
@@ -1528,7 +1536,6 @@ class TestBuiltinCodeReviewDetectors:
             patch("automation.agent.configured_models.get_model", return_value=override_model) as get_model,
             patch("automation.agent.subagents.create_agent") as mock_create,
         ):
-            mock_create.return_value = Mock()
             load_builtin_code_review_detectors(
                 mock_model, mock_backend, working_directory="/workspace/repo/", agents_dir=agents_dir
             )
@@ -1686,6 +1693,120 @@ class TestConfiguredCustomSubagentModels:
         assert served == {}
 
 
+def _guarded(inner: Mock, step_limit: int = 200):
+    return SubagentGuard(inner, "cr-correctness", step_limit).as_runnable()
+
+
+class TestSubagentGuard:
+    @pytest.mark.parametrize(
+        ("error", "reason"),
+        [
+            pytest.param(GraphRecursionError("secret detail"), "it reached its step limit", id="step-limit"),
+            pytest.param(openai.OpenAIError("secret detail"), "a call to its model failed", id="provider"),
+            pytest.param(
+                StreamChunkTimeoutError(120, model_name="secret detail", chunks_received=0),
+                "a call to its model failed",
+                id="stall",
+            ),
+            pytest.param(RuntimeError("secret detail"), "an internal error stopped it", id="other"),
+        ],
+    )
+    async def test_a_crash_becomes_an_error_report_that_only_names_its_kind(self, error, reason, caplog):
+        inner = Mock(ainvoke=AsyncMock(side_effect=error))
+
+        result = await _guarded(inner).ainvoke({"messages": []})
+
+        assert result["messages"][-1].content == f"ERROR: subagent 'cr-correctness' produced no report: {reason}."
+        assert [r.exc_info[1] for r in caplog.records if r.levelno == logging.ERROR] == [error]
+
+    async def test_cancellation_is_not_swallowed(self):
+        inner = Mock(ainvoke=AsyncMock(side_effect=asyncio.CancelledError()))
+
+        with pytest.raises(asyncio.CancelledError):
+            await _guarded(inner).ainvoke({"messages": []})
+
+    @pytest.mark.parametrize("content", ["", " \n", [{"type": "thinking", "thinking": "hmm", "signature": "s"}]])
+    async def test_a_final_reply_without_text_is_an_error_report(self, content):
+        remark = AIMessage(content="Now let me verify", tool_calls=[{"name": "ls", "args": {}, "id": "c"}])
+        inner = Mock(ainvoke=AsyncMock(return_value={"messages": [remark, AIMessage(content=content)]}))
+
+        result = await _guarded(inner).ainvoke({"messages": []})
+
+        assert result["messages"][-1].content.startswith("ERROR: ")
+        assert "empty" in result["messages"][-1].content
+
+    async def test_a_report_passes_through(self):
+        report = {"messages": [AIMessage(content="No findings.")]}
+
+        assert await _guarded(Mock(ainvoke=AsyncMock(return_value=report))).ainvoke({"messages": []}) == report
+
+    @pytest.mark.parametrize(("run_limit", "expected"), [(500, 200), (80, 80)])
+    async def test_the_subagent_gets_the_lower_of_its_limit_and_the_runs(self, run_limit, expected):
+        inner = Mock(ainvoke=AsyncMock(return_value={"messages": [AIMessage(content="ok")]}))
+
+        await _guarded(inner).ainvoke({"messages": []}, {"recursion_limit": run_limit})
+
+        assert inner.ainvoke.call_args.args[1]["recursion_limit"] == expected
+
+
+class _RestlessDetector(BaseChatModel):
+    """Calls a tool, with new arguments each time, whenever it may. Its first report is cut off if ``cut_off``."""
+
+    cut_off: bool = False
+
+    @property
+    def _llm_type(self) -> str:
+        return "restless"
+
+    def bind_tools(self, tools, *, tool_choice=None, **kwargs):
+        return self.bind(tool_choice=tool_choice)
+
+    def _generate(self, messages, stop=None, run_manager=None, *, tool_choice=None, **kwargs) -> ChatResult:
+        call = {"name": "ls", "args": {"path": f"/{len(messages)}"}, "id": f"call_{len(messages)}"}
+        rounds = sum(isinstance(m, ToolMessage) for m in messages)
+        reply = AIMessage(f"Report after {rounds}") if tool_choice == "none" else AIMessage("", tool_calls=[call])
+        if self.cut_off and tool_choice == "none" and messages[-1].content != TRUNCATED_RESPONSE_NUDGE:
+            reply = AIMessage("Repo", response_metadata={"normalized_finish_reason": "length"})
+        return ChatResult(generations=[ChatGeneration(message=reply)])
+
+
+class _Orchestrator(GenericFakeChatModel):
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+
+class TestDetectorStepLimit:
+    @pytest.mark.parametrize("cut_off", [False, True])
+    @pytest.mark.parametrize("step_limit", [40, 41, 42, 43])
+    async def test_parallel_tasks_of_one_detector_each_end_on_a_report(self, tmp_path, step_limit, cut_off):
+        from automation.agent.subagents import load_builtin_code_review_detectors
+
+        agents_dir = tmp_path / "agents"
+        agents_dir.mkdir()
+        (agents_dir / "cr-tests.md").write_text(_make_subagent_md(name="cr-tests", description="Tests", body="y"))
+        backend = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
+        with patch("automation.agent.subagents.DETECTOR_STEP_LIMIT", step_limit):
+            detectors = load_builtin_code_review_detectors(
+                _RestlessDetector(cut_off=cut_off), backend, "/", agents_dir=agents_dir, expected_names=("cr-tests",)
+            )
+        tasks = [
+            {"name": "task", "args": {"description": "Review", "subagent_type": "cr-tests"}, "id": call_id}
+            for call_id in ("a", "b")
+        ]
+        orchestrator = _Orchestrator(messages=iter([AIMessage("", tool_calls=tasks), AIMessage("Done")]))
+        agent = create_deep_agent(model=orchestrator, subagents=detectors, checkpointer=InMemorySaver())
+
+        result = await agent.ainvoke(
+            {"messages": [HumanMessage("review")]}, {"configurable": {"thread_id": "t"}, "recursion_limit": 500}
+        )
+
+        reports = [m.content for m in result["messages"] if isinstance(m, ToolMessage)]
+        assert len(reports) == 2
+        for report in reports:
+            assert report.startswith(f"{INCOMPLETE_REPORT_NOTICE}\n\nReport after ")
+            assert int(report.rpartition(" ")[2]) >= step_limit // 2 - 3
+
+
 async def _system_message_reaching_model(middleware: list, model) -> SystemMessage:
     """The system message the model receives once every model-call hook of ``middleware`` ran, as ``create_agent``
     nests them (first listed outermost)."""
@@ -1703,7 +1824,7 @@ async def _system_message_reaching_model(middleware: list, model) -> SystemMessa
         or type(m).wrap_model_call is not AgentMiddleware.wrap_model_call
     ]):
         handler = partial(hook.awrap_model_call, handler=handler)
-    await handler(
+    await RunnableLambda(handler).ainvoke(
         ModelRequest(
             model=model,
             messages=[HumanMessage(content="hi")],

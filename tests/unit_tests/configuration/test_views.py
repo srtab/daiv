@@ -19,6 +19,7 @@ from configuration.forms import WEB_FETCH_AUTH_HEADERS_FORMSET_PREFIX as PREFIX
 from accounts.models import Role, User
 from core.models import Provider, ProviderType, SiteConfiguration, WebFetchAuthHeader
 from core.sandbox.capabilities import BELOW_FLOOR_MESSAGE, NO_BROWSER_MESSAGE, SandboxStatus
+from core.site_settings import site_settings
 from schedules.models import Frequency, ScheduledJob
 from tests.unit_tests.chat.chat_pages import create_session
 from tests.unit_tests.conftest import choose_language
@@ -120,7 +121,7 @@ class TestGetContent:
         response = client.get(url)
         assert b"Configuration" in response.content
         assert b"Agent" in response.content
-        assert b"Save configuration" in response.content
+        assert b"Save changes" in response.content
 
     def test_renders_agent_placeholders(self, client, admin_user, url):
         client.force_login(admin_user)
@@ -169,10 +170,13 @@ class TestSectionPicker:
         # Both lists render every group: a sheet holding a subset would strand the missing
         # sections at widths where the sidebar is hidden.
         client.force_login(admin_user)
-        content = client.get(url).content.decode()
-        for group in SiteConfiguration.get_field_groups():
-            target = reverse("site_configuration", kwargs={"group_key": group.key})
-            assert content.count(f'href="{target}"') == 2, f"{group.key} is missing from a section list"
+        page = BeautifulSoup(client.get(url).content, "html.parser")
+        targets = [
+            reverse("site_configuration", kwargs={"group_key": group.key})
+            for group in SiteConfiguration.get_field_groups()
+        ]
+        for section_list in ("aside[aria-label='Configuration sections']", ".popover\\:hidden .picker-popover"):
+            assert [link["href"] for link in page.select(f"{section_list} a")] == targets, section_list
 
     def test_the_two_lists_switch_on_the_surface_breakpoint(self, client, admin_user, url):
         # Not `lg`: that is 64rem, and it crosses `--breakpoint-popover`'s fixed 1100px once
@@ -735,6 +739,24 @@ class TestAuthCredentialValidation:
         assert "auth_client_secret" in form.errors
 
 
+class TestUnsavedChanges:
+    def _page(self, response) -> BeautifulSoup:
+        return BeautifulSoup(response.content, "html.parser").find(attrs={"x-data": re.compile("^configPage")})
+
+    def test_a_loaded_section_has_none(self, admin_client, group_url):
+        assert self._page(admin_client.get(group_url("jobs")))["x-data"] == "configPage({ dirty: false })"
+
+    def test_a_rejected_save_still_has_them(self, admin_client, group_url):
+        response = admin_client.post(group_url("sandbox"), {"sandbox_browser_cpus": "0.1"})
+
+        page = self._page(response)
+        assert page["x-data"] == "configPage({ dirty: true })"
+        assert page.select_one(".save-bar a")["href"] == group_url("sandbox")
+
+    def test_the_section_loads_the_script_that_guards_them(self, admin_client, group_url):
+        assert "configuration/js/config-page.js" in admin_client.get(group_url("jobs")).content.decode()
+
+
 class TestReplaceStoredSecret:
     @pytest.fixture
     def stored_credentials(self, db):
@@ -759,7 +781,7 @@ class TestReplaceStoredSecret:
 
         form = soup.find("input", attrs={"name": "auth_client_secret"}).find_parent("form")
         default_button = next(b for b in form.find_all("button") if b.get("type", "submit") == "submit")
-        assert default_button.get_text(strip=True) == "Save configuration"
+        assert default_button.get_text(strip=True) == "Save changes"
 
     def test_replaces_client_id_and_secret_together(self, client, admin_user, group_url, stored_credentials):
         client.force_login(admin_user)
@@ -974,6 +996,49 @@ class TestPerGroupSaveIsolation:
 
         config.refresh_from_db()
         assert config.sandbox_api_key == "sk-db-original"
+
+    @pytest.mark.parametrize(
+        ("group", "locked", "env_value", "kept", "stored"),
+        [
+            ("memory", "memory_max_lines", "99", "memory_max_lines", None),
+            ("memory", "memory_enabled", "false", "memory_enabled", True),
+            ("agent", "agent_thinking_level", "off", "agent_thinking_level", "high"),
+            (
+                "agent",
+                "agent_model_name",
+                "anthropic:claude-opus-4-6",
+                "agent_model_name",
+                "anthropic:claude-sonnet-4-6",
+            ),
+            ("agent", "agent_model_name", "anthropic:claude-opus-4-6", "agent_thinking_level", ""),
+        ],
+    )
+    def test_a_save_keeps_the_stored_value_behind_an_env_lock(
+        self, admin_client, group_url, monkeypatch, group, locked, env_value, kept, stored
+    ):
+        _enable_seed_provider("anthropic")
+        config = SiteConfiguration.objects.get_instance()
+        setattr(config, kept, stored)
+        config.save()
+
+        monkeypatch.setenv(site_settings.get_env_var_name(locked), env_value)
+        response = admin_client.post(group_url(group), {})
+        assert response.status_code == 302
+
+        config.refresh_from_db()
+        assert getattr(config, kept) == stored
+
+    def test_a_save_beside_an_env_locked_setting_still_writes_the_others(self, admin_client, group_url, monkeypatch):
+        config = SiteConfiguration.objects.get_instance()
+        config.memory_max_lines = 150
+        config.save()
+
+        monkeypatch.setenv("DAIV_MEMORY_MAX_LINES", "99")
+        response = admin_client.post(group_url("memory"), {"memory_max_lines": "10", "memory_max_bytes": "4096"})
+        assert response.status_code == 302
+
+        config.refresh_from_db()
+        assert (config.memory_max_lines, config.memory_max_bytes) == (150, 4096)
 
     def test_cross_group_clear_secret_is_scoped_to_active_group(self, client, admin_user, group_url):
         """``clear_<secret>`` only takes effect when ``<secret>`` belongs to the active group."""
@@ -1257,6 +1322,7 @@ class TestAgentPickerWidget:
         assert "agentPicker(" not in html
         assert "Locked by environment variable" in html
         assert "Fixed for this session" not in html
+        assert 'name="agent_thinking_level"' not in html
 
     def test_standalone_picker_does_not_carry_paired_thinking_state(self, db):
         """A non-paired field must not pick up a thinking-level partner. Pins
@@ -1304,16 +1370,12 @@ class TestAgentPickerWidget:
         assert response.status_code == 200
         assert "agent_fallback_thinking_level" in response.context["form"].errors
 
-    def test_an_env_locked_off_seeds_the_picker_and_saves_as_off(self, client, admin_user, group_url, monkeypatch):
+    def test_an_env_locked_off_seeds_the_picker(self, client, admin_user, group_url, monkeypatch):
         monkeypatch.setenv("DAIV_AGENT_THINKING_LEVEL", "OFF")
         client.force_login(admin_user)
 
         page = client.get(group_url("agent"))
         assert page.context["form"].fields["agent_model_name"].widget.initial_thinking == "off"
-
-        response = client.post(group_url("agent"), {})
-        assert response.status_code == 302
-        assert SiteConfiguration.objects.get_instance().agent_thinking_level == ""
 
     def test_a_stored_off_seeds_the_picker_with_off(self, db):
         from configuration.forms import SiteConfigurationForm

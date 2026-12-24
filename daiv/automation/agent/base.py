@@ -24,7 +24,9 @@ if TYPE_CHECKING:
 
     import openai
     from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.runnables import Runnable
     from langchain_openai import ChatOpenAI
+    from pydantic import BaseModel
 
     from core.models import Provider
 
@@ -347,6 +349,19 @@ def get_model(*, model: str, thinking_level: ThinkingLevel | None = None, **kwar
         raise
 
 
+def get_structured_model(schema: type[BaseModel], *, model: str) -> Runnable:
+    """The model named by ``model``, answering with an instance of ``schema``.
+
+    Newer Claude models can't be forced to call a tool and may skip it, so Claude gets the schema as its output format.
+    Other models on an Anthropic-compatible endpoint may not support that and keep langchain's default.
+    """
+    chat_model = get_model(model=model)
+    resolved = parse_model_spec(model)
+    if resolved.row.provider_type == ProviderType.ANTHROPIC and resolved.model_name.startswith(CLAUDE_THINKING_MODELS):
+        return chat_model.with_structured_output(schema, method="json_schema")
+    return chat_model.with_structured_output(schema)
+
+
 def get_model_kwargs(*, resolved: ResolvedProvider, thinking_level: ThinkingLevel | None = None, **kwargs) -> dict:
     """
     Get the keyword arguments to pass to ``init_chat_model`` for the given
@@ -402,6 +417,10 @@ def get_model_kwargs(*, resolved: ResolvedProvider, thinking_level: ThinkingLeve
         # Unsorted, the pool includes open-weight models' priority endpoints (~2x the price), and
         # cache-sticky routing can keep a whole run on one.
         kw["extra_body"] = {"provider": {"sort": "price"}}
+        if resolved.model_name.startswith(CLAUDE_THINKING_MODELS):
+            # langchain has no profile for these names, so create_agent would force a tool call, which newer
+            # Claude models reject.
+            kw["profile"] = {"structured_output": True}
         _apply_openrouter_thinking(kw, thinking_level, resolved.model_name)
 
     elif row.provider_type == ProviderType.GOOGLE_GENAI:

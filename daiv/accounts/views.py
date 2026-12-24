@@ -1,8 +1,10 @@
 import logging
+from typing import TYPE_CHECKING
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
+from django.core.mail import mailers
 from django.db import IntegrityError, transaction
 from django.db.models import Count, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
@@ -11,12 +13,13 @@ from django.urls import reverse, reverse_lazy
 from django.utils import translation
 from django.utils.translation import gettext, gettext_lazy, ngettext
 from django.views import View
-from django.views.generic import CreateView, DeleteView, FormView, ListView, TemplateView, UpdateView
+from django.views.generic import CreateView, DeleteView, FormView, TemplateView, UpdateView
 
+from allauth.account import views as account_views
 from django_filters.views import FilterView
 
 from accounts.emails import send_welcome_email
-from accounts.filters import UserFilter
+from accounts.filters import APIKeyFilter, UserFilter
 from accounts.forms import (
     APIKeyCreateForm,
     PreferencesForm,
@@ -25,14 +28,23 @@ from accounts.forms import (
     UserCreateForm,
     UserUpdateForm,
 )
+from accounts.listing import APIKeyList
 from accounts.models import APIKey, User
 from accounts.subscribers import RepositorySubscribers
 from codebase.base import normalize_repo_id
 from codebase.models import ServiceAccountRepository
-from core.mixins import AdminRequiredMixin, BreadcrumbMixin
+from core.mixins import AdminRequiredMixin, BreadcrumbMixin, StoredObjectUpdateView
+from core.utils import safe_next
+
+if TYPE_CHECKING:
+    from accounts.managers import UserQuerySet
 
 logger = logging.getLogger(__name__)
 
+
+CODE_NOT_SENT = gettext_lazy(
+    "DAIV couldn't send the code. Try again later, or ask an admin to check DAIV's email settings."
+)
 
 PICKER_USERS_LIMIT = 10
 PICKER_USERS_MIN_QUERY = 2
@@ -91,23 +103,26 @@ class ServiceAccountSubscriberPickerView(AdminRequiredMixin, TemplateView):
         return context
 
 
-class APIKeyListView(LoginRequiredMixin, ListView):
+class APIKeyListView(LoginRequiredMixin, FilterView):
     model = APIKey
+    filterset_class = APIKeyFilter
     template_name = "accounts/api_keys.html"
     context_object_name = "api_keys"
     paginate_by = 25
-
-    def get_queryset(self):
-        qs = super().get_queryset().order_by("revoked", "-created")
-        if self.request.user.is_admin:
-            return qs.select_related("user")
-        return qs.filter(user=self.request.user)
+    strict = False
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["new_key"] = self.request.session.pop("new_api_key", None)
-        context["form"] = APIKeyCreateForm()
-        context["is_admin"] = self.request.user.is_admin
+        is_admin = self.request.user.is_admin
+        key_list = APIKeyList(self.filterset.qs)
+        context.update(
+            new_key=self.request.session.pop("new_api_key", None),
+            is_admin=is_admin,
+            scope=self.filterset.selected_scope,
+            scope_counts=self.filterset.scope_counts() if is_admin else None,
+            summary=key_list.summary(),
+            key_rows=key_list.rows(context["api_keys"]),
+        )
         return context
 
 
@@ -165,7 +180,7 @@ class APIKeyRevokeView(LoginRequiredMixin, View):
             messages.error(request, gettext("API key not found."))
         else:
             APIKeyActions(request).revoke(api_key)
-        return redirect("api_keys")
+        return redirect(safe_next(request, reverse("api_keys")))
 
 
 class PreferencesView(LoginRequiredMixin, UpdateView):
@@ -200,7 +215,8 @@ class UserListView(AdminRequiredMixin, FilterView):
     # Invalid URL params (e.g. ?role=bogus) drop silently instead of blanking the list.
     strict = False
 
-    def get_queryset(self):
+    @staticmethod
+    def _with_access_counts(users: UserQuerySet) -> UserQuerySet:
         usable = Q(api_keys__in=APIKey.objects.get_usable_keys())
         # A subquery, not a second Count: joining another relation would multiply the key count.
         listed = (
@@ -212,18 +228,19 @@ class UserListView(AdminRequiredMixin, FilterView):
             .annotate(count=Count("pk"))
             .values("count")
         )
-        return (
-            super()
-            .get_queryset()
-            .annotate(usable_key_count=Count("api_keys", filter=usable), repository_count=Coalesce(Subquery(listed), 0))
+        return users.annotate(
+            usable_key_count=Count("api_keys", filter=usable), repository_count=Coalesce(Subquery(listed), 0)
         )
 
     def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        form = context["filter"].form
-        cleaned = form.cleaned_data if form.is_valid() else {}
-        context["search_query"] = cleaned.get("q") or ""
-        context["current_role"] = cleaned.get("role") or ""
+        matches = self.filterset.qs
+        context = super().get_context_data(**{**kwargs, "object_list": self._with_access_counts(matches)})
+        context.update(
+            search_query=self.filterset.cleaned("q"),
+            current_role=self.filterset.cleaned("role"),
+            role_counts=self.filterset.qs_without_role.role_counts(),
+            summary=matches.status_counts(),
+        )
         return context
 
 
@@ -286,7 +303,7 @@ class ServiceAccountCreateView(BreadcrumbMixin, AdminRequiredMixin, FormView):
         ]
 
 
-class UserUpdateView(BreadcrumbMixin, SuccessMessageMixin, AdminRequiredMixin, UpdateView):
+class UserUpdateView(BreadcrumbMixin, SuccessMessageMixin, AdminRequiredMixin, StoredObjectUpdateView):
     """A person's edit page. A service account has no role or email to edit, so its requests go to its own page."""
 
     model = User
@@ -454,3 +471,65 @@ class UserPasskeysResetView(AdminRequiredMixin, View):
         )
         messages.success(request, removed % {"count": len(authenticators), "email": user.email})
         return redirect("user_update", pk=user.pk)
+
+
+class SignInCodeMixin:
+    """Returns to the sign-in page, saying so, when the mail server can't be reached. It checks for every address, or
+    the answer would tell which have an account."""
+
+    def form_valid(self, form):
+        try:
+            with mailers.default:
+                pass
+        except OSError:
+            logger.exception("Failed to reach the mail server to send a sign-in code")
+            messages.error(self.request, CODE_NOT_SENT)
+            return redirect(self.passthrough_next_url(reverse("account_login")))
+        return super().form_valid(form)
+
+
+class LoginView(SignInCodeMixin, account_views.LoginView):
+    pass
+
+
+class RequestLoginCodeView(SignInCodeMixin, account_views.RequestLoginCodeView):
+    pass
+
+
+class RequestReauthenticationCodeView(account_views.RequestReauthenticationCodeView):
+    """allauth's page, which says so when the code can't be emailed."""
+
+    def form_valid(self, form):
+        try:
+            return super().form_valid(form)
+        except OSError:
+            logger.exception("Failed to email user pk=%s a code to confirm access", self.request.user.pk)
+            form.add_error(None, CODE_NOT_SENT)
+            return self.form_invalid(form)
+
+
+class CurrentAddressCodeMixin:
+    """Refuses a code whose address is no longer the account's; allauth would accept it until it expires."""
+
+    request_url_name: str
+
+    def form_valid(self, form):
+        user = self._process.user
+        if user and self._process.state["email"].lower() != user.email.lower():
+            self._process.abort()
+            # Signed out, the message would tell whoever reads the old mailbox that the account moved to another.
+            if self.request.user.is_authenticated:
+                messages.error(
+                    self.request,
+                    gettext("Your account's email address changed, so that code no longer works. Get a new one."),
+                )
+            return redirect(self.passthrough_next_url(reverse(self.request_url_name)))
+        return super().form_valid(form)
+
+
+class ConfirmLoginCodeView(CurrentAddressCodeMixin, account_views.ConfirmLoginCodeView):
+    request_url_name = "account_request_login_code"
+
+
+class ConfirmReauthenticationCodeView(CurrentAddressCodeMixin, account_views.ConfirmReauthenticationCodeView):
+    request_url_name = "account_request_reauthentication_code"

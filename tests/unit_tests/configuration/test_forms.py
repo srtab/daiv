@@ -1,4 +1,5 @@
 import pytest
+from bs4 import BeautifulSoup
 from configuration.forms import (
     PROVIDERS_FORMSET_PREFIX,
     ModelEntriesForm,
@@ -731,13 +732,13 @@ class TestSiteConfigurationNumericWidgets:
 @pytest.mark.django_db
 class TestSandboxBrowserFields:
     def _form(self, **data):
-        group = SiteConfiguration.get_group_by_key("sandbox")
+        return self._sandbox_form(data={"sandbox_timeout": "600", **data})
+
+    def _sandbox_form(self, **kwargs):
         return SiteConfigurationForm(
             instance=SiteConfiguration.objects.get_instance(),
-            group=group,
-            env_locked_fields=set(),
-            field_defaults={},
-            data={"sandbox_timeout": "600", **data},
+            group=SiteConfiguration.get_group_by_key("sandbox"),
+            **{"env_locked_fields": set(), "field_defaults": {}, **kwargs},
         )
 
     def test_the_sandbox_group_offers_the_browser_switch_and_limits(self):
@@ -755,6 +756,72 @@ class TestSandboxBrowserFields:
     def test_limits_at_the_minimum_are_accepted(self):
         form = self._form(sandbox_browser_memory_bytes="268435456", sandbox_browser_cpus="0.25")
         assert form.is_valid(), form.errors
+
+    @staticmethod
+    def _rendered(form) -> dict[str, str]:
+        """What a browser posts back for the memory field, as the page shows it."""
+        soup = BeautifulSoup(str(form["sandbox_browser_memory_bytes"]), "html.parser")
+        number, unit = soup.find("input"), soup.find("select")
+        return {number["name"]: number["value"], unit["name"]: unit.select_one("option[selected]")["value"]}
+
+    @pytest.mark.parametrize(
+        ("number", "unit", "stored"), [("512", "MiB", 512 * 2**20), ("2", "GiB", 2 * 2**30), ("", "GiB", None)]
+    )
+    def test_browser_memory_is_typed_in_a_unit_and_stored_in_bytes(self, number, unit, stored):
+        form = self._form(sandbox_browser_memory_bytes=number, sandbox_browser_memory_bytes_unit=unit)
+
+        assert form.is_valid(), form.errors
+        assert form.save().sandbox_browser_memory_bytes == stored
+
+    @pytest.mark.parametrize(
+        ("stored", "number", "unit"),
+        [
+            (2**30, "1", "GiB"),
+            (1536 * 2**20, "1536", "MiB"),
+            (10**9, "1000000000", "bytes"),
+            (2**30 + 1, "1073741825", "bytes"),
+        ],
+    )
+    def test_an_unrelated_save_keeps_the_stored_browser_memory(self, stored, number, unit):
+        instance = SiteConfiguration.objects.get_instance()
+        instance.sandbox_browser_memory_bytes = stored
+        instance.save()
+
+        shown = self._rendered(self._sandbox_form())
+        form = self._form(sandbox_browser_cpus="2", **shown)
+
+        assert shown == {"sandbox_browser_memory_bytes": number, "sandbox_browser_memory_bytes_unit": unit}
+        assert form.is_valid(), form.errors
+        assert "sandbox_browser_memory_bytes" not in form.changed_data
+        form.save()
+        assert SiteConfiguration.objects.get(pk=instance.pk).sandbox_browser_memory_bytes == stored
+
+    def test_an_unset_browser_memory_shows_its_default_as_a_placeholder(self):
+        form = self._sandbox_form(field_defaults={"sandbox_browser_memory_bytes": str(2**30)})
+        soup = BeautifulSoup(str(form["sandbox_browser_memory_bytes"]), "html.parser")
+
+        assert (soup.input["value"], soup.input["placeholder"]) == ("", "1")
+        assert soup.select_one("option[selected]")["value"] == "GiB"
+
+    def test_a_rejected_browser_memory_is_shown_as_typed(self):
+        typed = {"sandbox_browser_memory_bytes": "255", "sandbox_browser_memory_bytes_unit": "MiB"}
+        form = self._form(**typed)
+
+        assert form.errors["sandbox_browser_memory_bytes"] == ["Enter at least 256 MiB."]
+        assert self._rendered(form) == typed
+
+    def test_an_unknown_memory_unit_is_rejected(self):
+        form = self._form(sandbox_browser_memory_bytes="1", sandbox_browser_memory_bytes_unit="TiB")
+
+        assert form.errors["sandbox_browser_memory_bytes"] == ["Choose MiB or GiB."]
+
+    def test_an_environment_variable_locks_the_browser_memory_and_its_unit(self, monkeypatch):
+        monkeypatch.setenv("DAIV_SANDBOX_BROWSER_MEMORY_BYTES", str(2**31))
+        form = self._sandbox_form(env_locked_fields={"sandbox_browser_memory_bytes"})
+        soup = BeautifulSoup(str(form["sandbox_browser_memory_bytes"]), "html.parser")
+
+        assert self._rendered(form) == {"sandbox_browser_memory_bytes": "2", "sandbox_browser_memory_bytes_unit": "GiB"}
+        assert soup.input.has_attr("disabled") and soup.select_one("select").has_attr("disabled")
 
 
 def _internal_networks_form(data=None, **kwargs):

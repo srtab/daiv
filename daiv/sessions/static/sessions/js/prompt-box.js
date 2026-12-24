@@ -385,10 +385,5 @@ document.addEventListener("alpine:init", () => {
             this.conflictIndex = null;
             this._conflictTimer = null;
         },
-
-        autosize(el) {
-            el.style.height = "auto";
-            el.style.height = el.scrollHeight + "px";
-        },
     }));
 });
