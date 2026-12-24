@@ -151,10 +151,14 @@ class TestResolveActiveSection:
         request.nav_view_name = "memory:list"
         assert _resolve_active_section(request) == "memory"
 
-    def test_the_memory_settings_belong_to_memory(self):
+    @pytest.mark.parametrize(
+        ("path", "section"),
+        [("/dashboard/memory/settings/", "memory"), ("/dashboard/sandbox-envs/settings/", "sandbox_envs")],
+    )
+    def test_moved_settings_belong_to_the_page_that_holds_them(self, path, section):
         request = RequestFactory().get("/")
-        request.resolver_match = resolve("/dashboard/memory/settings/")
-        assert _resolve_active_section(request) == "memory"
+        request.resolver_match = resolve(path)
+        assert _resolve_active_section(request) == section
 
     @pytest.mark.parametrize(
         "view_name", ["mcp_connectors:list", "mcp_connectors:create", "mcp_connectors:detail", "mcp_connectors:delete"]

@@ -197,6 +197,12 @@ def json_ld(content: str | bytes) -> dict[str, dict]:
     return by_type
 
 
+def view_tabs(response, label: str) -> list[tuple[str, str, bool]]:
+    """The links of the page's ``label`` tabs: text, address, and whether each is the open view."""
+    links = BeautifulSoup(response.content, "html.parser").select(f'main nav[aria-label="{label}"] a')
+    return [(link.get_text(strip=True), link["href"], link.has_attr("aria-current")) for link in links]
+
+
 def recording_backend(*, error: str | None = None) -> CompositeBackend:
     """A backend rooted at ``/workspace`` whose ``awrite`` records its calls and reports ``error``, writing nothing."""
     backend = CompositeBackend(default=unacquired_backend(), routes={}, artifacts_root="/workspace")

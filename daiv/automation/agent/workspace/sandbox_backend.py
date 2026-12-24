@@ -28,6 +28,7 @@ from deepagents.backends.protocol import (
     ReadResult,
     WriteResult,
 )
+from deepagents.backends.utils import normalize_read_bounds
 from deepagents.middleware.filesystem import EMPTY_CONTENT_WARNING
 
 from automation.agent.constants import WORKSPACE_PATH
@@ -213,7 +214,8 @@ def _read_window_fault(end_line: int, content: str, offset: int, limit: int) -> 
         return _ReadFault(
             "end-line-out-of-range", logging.ERROR, f"returned end_line={end_line} outside the requested window"
         )
-    if not content:
+    # A page of one blank line is empty too: the sandbox joins lines without the last one's newline.
+    if not content and end_line - offset > 1:
         return _ReadFault(
             "window-over-empty-content", logging.ERROR, f"reported a window ending at {end_line} over empty content"
         )
@@ -313,6 +315,9 @@ class SandboxFileBackend(BackendProtocol):
 
     async def aread(self, file_path: str, offset: int = 0, limit: int = 2000) -> ReadResult:
         client, session_id = self._require_bound()
+        offset, limit = normalize_read_bounds(offset, limit)
+        if limit == 0:
+            return ReadResult(file_data=FileData(content="", encoding="utf-8"), no_lines_requested=True)
         try:
             resp = await client.fs_read(
                 session_id, FsReadRequest(path=self._abs(file_path), offset=offset, limit=limit)
@@ -409,7 +414,8 @@ class SandboxFileBackend(BackendProtocol):
         with no surrounding context, and no DAIV caller requests it. ``FsGrepRequest.exclude`` is
         likewise never set (nor by :meth:`aglob`), so both searches get only the sandbox's own
         default directory pruning. ``ignore_case`` travels as RE2's inline ``(?i)`` flag, as the
-        request has no case option of its own.
+        request has no case option of its own. An error that comes with matches, such as a file the
+        sandbox could not read, keeps them: deepagents shows them as partial.
         """
         client, session_id = self._require_bound()
         try:
@@ -421,8 +427,9 @@ class SandboxFileBackend(BackendProtocol):
             )
         except httpx.HTTPError as exc:
             return GrepResult(error=f"Grep '{pattern}': {_fs_transport_failure_text(exc, 'grep', pattern)}")
-        if resp.error is not None:
-            return GrepResult(error=f"Grep '{pattern}': {_fs_error_text(resp.error)}")
+        error = f"Grep '{pattern}': {_fs_error_text(resp.error)}" if resp.error is not None else None
+        if error and not resp.matches:
+            return GrepResult(error=error)
         matches = [GrepMatch(path=self._rel(m.path), line=m.line, text=m.text) for m in resp.matches]
         capped = max_count is not None and len(matches) > max_count
         if capped:
@@ -431,7 +438,7 @@ class SandboxFileBackend(BackendProtocol):
             logger.warning("grep results truncated for pattern %r under %s", pattern, path)
         # deepagents 0.7 renders its own truncation guidance from this flag, so the note no longer
         # has to be smuggled through a synthetic match's ``path`` to survive `files_with_matches`.
-        return GrepResult(matches=matches, truncated=resp.truncated or capped)
+        return GrepResult(error=error, matches=matches, truncated=resp.truncated or capped)
 
     async def aglob(self, pattern: str, path: str = "/") -> GlobResult:
         client, session_id = self._require_bound()
