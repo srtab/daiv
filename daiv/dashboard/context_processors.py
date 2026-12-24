@@ -76,7 +76,7 @@ _SETTINGS_SECTION_URL_NAMES: dict[str, set[str]] = {
         "sandbox_envs:set_default",
     },
     "plugins": {"plugins:list", "plugins:install", "plugins:review", "plugins:detail"},
-    "memory": {"memory:list", "memory:detail", "memory:consolidate"},
+    "memory": {"memory:list", "memory:settings", "memory:detail", "memory:consolidate"},
     # Only page-rendering routes need a section for sidebar highlighting. The endpoints that only
     # return JSON (``test``) or redirect (``toggle``, ``refresh_tools``) never render a sidebar, so
     # they are omitted; ``delete`` stays because its GET renders a confirmation page.

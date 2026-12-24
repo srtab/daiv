@@ -2,10 +2,11 @@ from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path
 
 from blog.sitemaps import BlogIndexSitemap, BlogPostSitemap
-from configuration.views import SkillModelsView
+from configuration.views import MemorySettingsView, SkillModelsView
 from dashboard.sitemaps import ComparisonSitemap, StaticSitemap
 from dashboard.views import ComparisonView, HomepageView, PrivacyContactView, PrivacyView, SkillUsageView
 from mcp_api.oauth import AuthorizationView, oauth_metadata
+from memory import urls as memory_urls
 from notifications.views import UserChannelsView
 from oauth2_provider import views as oauth2_views
 from skills import urls as skills_urls
@@ -27,6 +28,9 @@ skills_patterns = [
     path("<slug:name>/models/", SkillModelsView.as_view(), name="models"),
     path("<slug:name>/usage/", SkillUsageView.as_view(), name="usage"),
 ]
+
+# Ahead of the memory routes: a repository's page takes any path.
+memory_patterns = [path("settings/", MemorySettingsView.as_view(), name="settings"), *memory_urls.urlpatterns]
 
 handler403 = "dashboard.views.permission_denied"
 handler404 = "dashboard.views.page_not_found"
@@ -50,7 +54,7 @@ urlpatterns = [
     path("dashboard/notifications/", include("notifications.urls")),
     path("dashboard/sandbox-envs/", include("sandbox_envs.urls", namespace="sandbox_envs")),
     path("dashboard/schedules/", include("schedules.urls")),
-    path("dashboard/memory/", include("memory.urls", namespace="memory")),
+    path("dashboard/memory/", include((memory_patterns, memory_urls.app_name), namespace="memory")),
     path("dashboard/skills/", include((skills_patterns, skills_urls.app_name), namespace="skills")),
     path("dashboard/plugins/", include("plugins.urls", namespace="plugins")),
     path("dashboard/mcp-servers/", include("mcp_connectors.urls", namespace="mcp_connectors")),

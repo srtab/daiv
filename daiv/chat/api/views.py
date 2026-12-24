@@ -576,8 +576,8 @@ async def cancel_chat_run(request: HttpRequest, payload: CancelIn):
     """Explicitly stop the run holding a session's slot: a chat turn, or a background run of a session the caller
     owns (a job, a webhook run, or a run the session's inbox started).
 
-    Required because disconnects no longer cancel runs: for a chat turn the Redis flag stops the run at its next
-    event boundary wherever it executes, and the local task cancel is immediate when the run lives in this process;
+    Required because disconnects no longer cancel runs: for a chat turn the Redis flag stops the run within
+    seconds wherever it executes, and the local task cancel is immediate when the run lives in this process;
     a background run is asked to stop through ``RunManager.cancel``, which its task checks.
     """
     user = request.auth  # ty: ignore[missing-attribute]
