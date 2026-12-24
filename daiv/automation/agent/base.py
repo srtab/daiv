@@ -43,7 +43,7 @@ class _ClaudeModel(NamedTuple):
     adaptive: bool = True  # 4.6 deprecates ``budget_tokens`` for adaptive thinking; 4.7+ rejects it
     no_sampling: bool = True
     xhigh: bool = True
-    thinks_by_default: bool = False  # thinks even when the request leaves ``thinking`` out
+    thinks_by_default: bool = False
 
 
 # Both spellings are spelled out (deriving one would mint wrong slugs) and matched as prefixes,
@@ -129,11 +129,11 @@ def _anthropic_thinking_tokens(*, thinking_level: ThinkingLevel, max_tokens: int
 
 
 def _set_adaptive_thinking(kw: dict, **config: str) -> None:
-    """Turn on adaptive thinking that survives a changed history.
+    """Turn on adaptive thinking, and let the API drop replayed thinking whose history changed.
 
-    From 5.5 on, Claude ties each thinking block to the system prompt, tools and messages before it. DAIV renders the
-    prompt and tools anew for each run, so a resumed session can replay blocks that no longer match: have the API drop
-    those instead of failing the call.
+    From 5.5 on, Claude ties each thinking block to the system prompt, tools and messages before it, and 5.6 rejects one
+    that no longer matches. DAIV renders the prompt and tools anew for each run, so a resumed session can replay such
+    blocks: the call goes on without their reasoning instead of failing.
     """
     kw["thinking"] = {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}, **config}
     kw["betas"].append(ANTHROPIC_THINKING_BINDING_BETA)

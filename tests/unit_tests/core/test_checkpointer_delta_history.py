@@ -1,7 +1,7 @@
-"""``DAIVRedisSaver.aget_delta_channel_history`` against the stock parent-chain walk, on a real Redis.
+"""``DAIVRedisSaver``'s write order, and its batched history against the stock parent-chain walk, on a real Redis.
 
 The override reads the checkpoint index and the write registries directly, so only a Redis with JSON and search
-(Redis 8, or Redis Stack) can tell whether it still returns what ``AsyncRedisSaver`` would. CI points
+(Redis 8, or Redis Stack) can tell whether it still returns what walking the chain would. CI points
 ``DAIV_TEST_REDIS_URL`` at one; without it these tests skip.
 """
 
@@ -130,22 +130,13 @@ async def test_matches_the_stock_walk_at_every_checkpoint(saver, thread, channel
         await _assert_matches_stock(saver, target, channels)
 
 
-def _tool_call_ids(messages: list[AnyMessage]) -> list[str]:
-    return [message.tool_call_id for message in messages if isinstance(message, ToolMessage)]
+async def test_parallel_tool_results_replay_in_call_order(saver, thread):
+    _, config = thread
 
+    replayed = await aresolve_thread_messages(saver, config, {})
 
-@pytest.mark.parametrize("walk", [DAIVRedisSaver, AsyncRedisSaver])
-async def test_parallel_tool_results_replay_in_call_order(saver, walk):
-    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
-    turn = {"messages": [HumanMessage(content="one", id="h0")], "events": ["one"]}
-    live = (await _graph(saver).ainvoke(turn, config))["messages"]
-
-    with patch.object(DAIVRedisSaver, "aget_delta_channel_history", walk.aget_delta_channel_history):
-        replayed = await aresolve_thread_messages(saver, config, {})
-    await saver.adelete_thread(config["configurable"]["thread_id"])
-
-    assert _tool_call_ids(live) == [f"call-{n}" for n in range(PARALLEL_TOOLS)]
-    assert _tool_call_ids(replayed) == _tool_call_ids(live)
+    tool_call_ids = [message.tool_call_id for message in replayed if isinstance(message, ToolMessage)]
+    assert tool_call_ids == [f"call-{n}" for n in range(PARALLEL_TOOLS)] * 5  # every turn but "forget"
 
 
 async def _deep_target(saver, config) -> dict:

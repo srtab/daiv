@@ -147,7 +147,8 @@ class DAIVRedisSaver(AsyncRedisSaver):
 
     The stock saver stores each write's ``task_path`` but ignores it on read, so parallel tool results come back in an
     arbitrary order. Newer Claude models reject a thinking block whose earlier messages moved, and the prompt cache
-    misses from the first moved result on. Both read paths here sort writes by ``writes_sort_key`` instead.
+    misses from the first moved result on. Here ``aget_tuple`` and the delta history sort writes by ``writes_sort_key``;
+    ``alist`` still doesn't.
 
     The stock ``aget_delta_channel_history`` follows the parent chain with one ``aget_tuple`` per ancestor, about
     seven sequential Redis calls each, so a thread 50 checkpoints past its last snapshot costs ~350 round trips on
@@ -232,30 +233,25 @@ class DAIVRedisSaver(AsyncRedisSaver):
         self, history: dict[str, DeltaChannelHistory], visits: list[tuple[list[bytes | str], frozenset[str]]]
     ) -> None:
         """Append each visited checkpoint's writes to the channels active at it, oldest checkpoint first."""
-        write_keys = [write_key for keys, _ in visits for write_key in keys]
-        pipeline = self._redis.pipeline(transaction=False)
-        for write_key in write_keys:
-            pipeline.json().get(write_key)
-        documents = dict(zip(write_keys, await pipeline.execute(), strict=True))
-
+        documents = await self._aread_writes([write_key for keys, _ in visits for write_key in keys])
         for keys, active in reversed(visits):
-            stored = [document for key in keys if (document := documents[key]) and document["channel"] in active]
+            stored = [documents[key] for key in keys if key in documents and documents[key]["channel"] in active]
             for write in self._load_ordered_writes(stored):
                 history[write[1]]["writes"].append(write)
 
     async def _aload_pending_writes(
         self, thread_id: str, checkpoint_ns: str = "", checkpoint_id: str = ""
     ) -> list[PendingWrite]:
-        if self._key_registry is not None and checkpoint_id is not None:
-            try:
-                write_keys = await self._key_registry.get_write_keys(thread_id, checkpoint_ns, checkpoint_id)
-                pipeline = self._redis.pipeline(transaction=False)
-                for write_key in write_keys:
-                    pipeline.json().get(write_key)
-                return self._load_ordered_writes(filter(None, await pipeline.execute()))
-            except RedisError:
-                logger.warning("Ordered pending writes failed, loading them unordered instead", exc_info=True)
-        return await super()._aload_pending_writes(thread_id, checkpoint_ns, checkpoint_id)
+        write_keys = await self._key_registry.get_write_keys(thread_id, checkpoint_ns, checkpoint_id)
+        return self._load_ordered_writes((await self._aread_writes(write_keys)).values())
+
+    async def _aread_writes(self, write_keys: Sequence[bytes | str]) -> dict[bytes | str, dict[str, Any]]:
+        """The stored writes behind ``write_keys``, without the expired ones."""
+        pipeline = self._redis.pipeline(transaction=False)
+        for write_key in write_keys:
+            pipeline.json().get(write_key)
+        documents = zip(write_keys, await pipeline.execute(), strict=True)
+        return {write_key: document for write_key, document in documents if document}
 
     def _load_ordered_writes(self, documents: Iterable[dict[str, Any]]) -> list[PendingWrite]:
         """One checkpoint's stored writes, deserialized in the order the run applied them."""
@@ -264,7 +260,7 @@ class DAIVRedisSaver(AsyncRedisSaver):
             key=lambda document: writes_sort_key(document.get("task_path", ""), document["task_id"], document["idx"]),
         )
         return BaseRedisSaver._load_writes(
-            self.serde, {(document["task_id"], str(document["idx"])): document for document in ordered}
+            self.serde, {(document["task_id"], document["idx"]): document for document in ordered}
         )
 
     async def _aread_head(
