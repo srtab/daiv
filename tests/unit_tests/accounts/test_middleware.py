@@ -154,6 +154,7 @@ class TestTimeZoneAndLanguageMiddleware:
 
         assert _reader(_request())[1] == ZoneInfo("Asia/Tokyo")
 
+    @pytest.mark.django_db(transaction=True)
     async def test_an_async_view_sees_the_readers_language(self):
         seen = []
 
