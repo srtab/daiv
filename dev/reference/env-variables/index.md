@@ -116,6 +116,8 @@ Each person can choose their own language on **Preferences**; see [Choose your l
 
 ### Sandbox (client-side)
 
+Admins can also set the timeout, the API key and the three browser variables in the [**Settings** view of the **Sandbox environments** page](https://docs.daivagent.com/dev/features/sandbox/#change-the-sandbox-settings).
+
 | Variable                               | Description                                                                                                                                                | Default               | Example                     |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | --------------------------- |
 | `DAIV_SANDBOX_URL`                     | URL of the sandbox service                                                                                                                                 | `http://sandbox:8000` | `http://sandbox:8000`       |

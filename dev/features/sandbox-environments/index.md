@@ -4,7 +4,7 @@ A sandbox environment is a named, reusable [sandbox](https://docs.daivagent.com/
 
 An environment is how you give the agent a toolchain image, outbound network access to install dependencies, or a secret such as an API token or a private registry credential. When no environment matches a run (none selected, none bound to the repository, and no global default), the run has no sandbox and the agent gets no `bash` tool.
 
-To manage environments, select **Settings** → **Sandbox environments** in the sidebar (`/dashboard/sandbox-envs/`). **Settings** is the cog beside your account at the bottom of the sidebar. **Global environments** lists the shared environments, and **My environments** lists yours. Each row shows the environment's name and base image, the repositories it claims, its owner, and when DAIV uses it:
+To manage environments, select **Settings** → **Sandbox environments** in the sidebar (`/dashboard/sandbox-envs/`). **Settings** is the cog beside your account at the bottom of the sidebar. **Global environments** lists the shared environments, and **My environments** lists yours. For admins these lists are the page's **Environments** view, beside a **Settings** view that [changes the sandbox settings](https://docs.daivagent.com/dev/features/sandbox/#change-the-sandbox-settings) for the whole site. Each row shows the environment's name and base image, the repositories it claims, its owner, and when DAIV uses it:
 
 | State                    | When DAIV uses the environment                   |
 | ------------------------ | ------------------------------------------------ |

@@ -1349,6 +1349,7 @@ DAIV has two roles. New users are members.
 | **Skills**: open the skills dashboard                                                                                                                                                                                              | No                                                                                | Yes                             |
 | Add and change the global MCP servers every user gets                                                                                                                                                                              | No                                                                                | Yes                             |
 | Create and change global sandbox environments                                                                                                                                                                                      | No                                                                                | Yes                             |
+| Change the [sandbox settings](https://docs.daivagent.com/dev/features/sandbox/#change-the-sandbox-settings) on the **Sandbox environments** page                                                                                   | No                                                                                | Yes                             |
 | Consolidate a repository's memory on demand                                                                                                                                                                                        | No                                                                                | Yes                             |
 | [Turn memory on or off](https://docs.daivagent.com/dev/features/memory/#turn-memory-on-or-off) and change the [memory settings](https://docs.daivagent.com/dev/features/memory/#change-the-memory-settings) on the **Memory** page | No                                                                                | Yes                             |
 
@@ -4805,15 +4806,26 @@ DAIV checks the rules in this order and stops at the first that applies:
 1. **Configured allow rules** from `DAIV_SANDBOX_COMMAND_POLICY_ALLOW` allow only what step 4 already allows, so they change nothing.
 1. **Default**: every other command is allowed.
 
+## Change the sandbox settings
+
+Admins change how DAIV uses the sandbox service, for the whole site, in the **Sandbox environments** page's **Settings** view. It holds the timeout of sandbox requests, the API key DAIV sends to the service, and the [browser](https://docs.daivagent.com/dev/features/browser/index.md) switch with its memory and CPU limits. [Environment variables](https://docs.daivagent.com/dev/reference/env-variables/#sandbox-client-side) describes each setting, with its default and the `DAIV_SANDBOX_*` variable that sets the same value. A setting whose variable is set is locked in the view.
+
+1. In the sidebar, select **Settings** → **Sandbox environments**.
+1. At the top of the page, select **Settings**.
+1. Change the fields.
+1. Select **Save changes**. DAIV shows "Settings saved."
+
+The view also shows the [sandbox service's status](#sandbox-service-status).
+
 ## Sandbox service status
 
-**Settings** → **Configuration** → **Sandbox** shows what the sandbox service reports about itself. DAIV asks the service when the page opens, and when a run that can use the [browser](https://docs.daivagent.com/dev/features/browser/index.md) starts, and keeps the answer for 5 minutes, or for 1 minute when the service does not answer. No answer stops a run from starting.
+The **Settings** view of the **Sandbox environments** page shows admins what the sandbox service reports about itself. DAIV asks the service when the view opens, and when a run that can use the [browser](https://docs.daivagent.com/dev/features/browser/index.md) starts, and keeps the answer for 5 minutes, or for 1 minute when the service does not answer. No answer stops a run from starting.
 
-- **Version.** DAIV requires daiv-sandbox 1.0 or later. While the service reports an older version, the page shows `DAIV requires daiv-sandbox 1.0 or later, and the sandbox service reports v0.6.1. Runs still start, but upgrade the sandbox service.`, with the reported version in place of `v0.6.1`, whatever the **Browser** setting. DAIV logs the same message at ERROR each time it asks. A version that does not read as a release number, such as a commit build's `sha-badc0cc`, gets no warning. The [deployment requirements](https://docs.daivagent.com/dev/getting-started/deployment/#requirements) name the sandbox image to run.
+- **Version.** DAIV requires daiv-sandbox 1.0 or later. While the service reports an older version, the view shows `DAIV requires daiv-sandbox 1.0 or later, and the sandbox service reports v0.6.1. Runs still start, but upgrade the sandbox service.`, with the reported version in place of `v0.6.1`, whatever the **Browser** setting. DAIV logs the same message at ERROR each time it asks. A version that does not read as a release number, such as a commit build's `sha-badc0cc`, gets no warning. The [deployment requirements](https://docs.daivagent.com/dev/getting-started/deployment/#requirements) name the sandbox image to run.
 - **Sandbox runtime.** The container runtime of the sandbox node that answered: `runsc` is gVisor, and `runc` shares the host kernel with the code the agent runs. The sandbox uses `runsc` when Docker has gVisor registered, as the [deployment requirements](https://docs.daivagent.com/dev/getting-started/deployment/#requirements) describe.
-- **Clock warning.** When the node reports that timers in its sandboxes may fire early or late, for example because the host's clock source does not suit gVisor, the page shows `The sandbox service reports:` and the node's warning under **Browser**.
+- **Clock warning.** When the node reports that timers in its sandboxes may fire early or late, for example because the host's clock source does not suit gVisor, the view shows `The sandbox service reports:` and the node's warning under **Browser**.
 
-When the service does not answer, or does not report on its node, the page shows neither the runtime nor a clock warning.
+When the service does not answer, or does not report on its node, the view shows neither the runtime nor a clock warning.
 
 ## Sandbox configuration
 
@@ -4825,7 +4837,7 @@ A sandbox environment is a named, reusable [sandbox](https://docs.daivagent.com/
 
 An environment is how you give the agent a toolchain image, outbound network access to install dependencies, or a secret such as an API token or a private registry credential. When no environment matches a run (none selected, none bound to the repository, and no global default), the run has no sandbox and the agent gets no `bash` tool.
 
-To manage environments, select **Settings** → **Sandbox environments** in the sidebar (`/dashboard/sandbox-envs/`). **Settings** is the cog beside your account at the bottom of the sidebar. **Global environments** lists the shared environments, and **My environments** lists yours. Each row shows the environment's name and base image, the repositories it claims, its owner, and when DAIV uses it:
+To manage environments, select **Settings** → **Sandbox environments** in the sidebar (`/dashboard/sandbox-envs/`). **Settings** is the cog beside your account at the bottom of the sidebar. **Global environments** lists the shared environments, and **My environments** lists yours. For admins these lists are the page's **Environments** view, beside a **Settings** view that [changes the sandbox settings](https://docs.daivagent.com/dev/features/sandbox/#change-the-sandbox-settings) for the whole site. Each row shows the environment's name and base image, the repositories it claims, its owner, and when DAIV uses it:
 
 | State                    | When DAIV uses the environment                   |
 | ------------------------ | ------------------------------------------------ |
@@ -5067,18 +5079,18 @@ Only the main agent drives the browser. Subagents do not get the browser tools.
 
 The browser needs daiv-sandbox 1.0 or later, and a sandbox environment with a base image. An administrator turns on the site's setting, and the environment's owner turns on its field. Instead of the first three steps, an administrator can set `DAIV_SANDBOX_BROWSER_ENABLED=true`, which locks the setting.
 
-1. As an administrator, in the sidebar select **Settings** → **Configuration** → **Sandbox**.
+1. As an administrator, in the sidebar select **Settings** → **Sandbox environments**, then select **Settings** at the top of the page.
 1. Turn on **Browser**.
 1. Select **Save changes**.
-1. Select **Settings** → **Sandbox environments**, and select the environment your web repositories use.
+1. At the top of the page, select **Environments**, and select the environment your web repositories use.
 1. Set **Browser** to **On**.
 1. Save the environment.
 
 The change applies from the next run that starts, and never replaces a session's sandbox. Each environment sets its own **Browser** field: an environment does not take it from the global default.
 
-When the site's **Browser** setting is off, the environment form shows `The site's Browser setting is off, so this has no effect yet.` under **On**.
+When the site's **Browser** setting is off, the environment form shows `The site's Browser setting is off, so this has no effect yet.` under **On**. For administrators, the note links to the setting.
 
-When **Browser** is on but the sandbox service does not support the browser, runs get no browser tools, as if it were off. DAIV logs the cause at ERROR, and **Settings** → **Configuration** → **Sandbox** shows `The sandbox service does not support the browser, so runs get no browser tools.` The same page warns about a sandbox service older than 1.0, and shows a clock warning the service reports under **Browser**, as [Sandbox service status](https://docs.daivagent.com/dev/features/sandbox/#sandbox-service-status) describes.
+When **Browser** is on but the sandbox service does not support the browser, runs get no browser tools, as if it were off. DAIV logs the cause at ERROR, and the **Settings** view of the **Sandbox environments** page shows `The sandbox service does not support the browser, so runs get no browser tools.` The same view warns about a sandbox service older than 1.0, and shows a clock warning the service reports under **Browser**, as [Sandbox service status](https://docs.daivagent.com/dev/features/sandbox/#sandbox-service-status) describes.
 
 ## What the browser can reach
 
@@ -5107,7 +5119,7 @@ Browser results are tool results like any other. Page text that `browser_snapsho
 
 ## Limits and cost
 
-- **Resources.** Each browser runs in a container of its own, with its own memory and CPU limits, separate from the environment's **Memory** and **CPUs**. Administrators set them in **Settings** → **Configuration** → **Sandbox** with **Browser memory** and **Browser CPUs**. [Sandbox (client-side)](https://docs.daivagent.com/dev/reference/env-variables/#sandbox-client-side) lists their defaults, limits and environment variables. A browser that passes its memory limit stops alone: the sandbox, the dev server and the agent's commands keep running.
+- **Resources.** Each browser runs in a container of its own, with its own memory and CPU limits, separate from the environment's **Memory** and **CPUs**. Administrators set them with **Browser memory** and **Browser CPUs** in the [sandbox settings](https://docs.daivagent.com/dev/features/sandbox/#change-the-sandbox-settings). [Sandbox (client-side)](https://docs.daivagent.com/dev/reference/env-variables/#sandbox-client-side) lists their defaults, limits and environment variables. A browser that passes its memory limit stops alone: the sandbox, the dev server and the agent's commands keep running.
 - **Memory cost.** A browser uses roughly 300 MB on a simple page. Size the sandbox host for one browser per concurrent run that uses it. A browser runs only while its run does.
 - **Time limits.** Starting the browser has 30 seconds. Run code has 60 seconds, and a snapshot or screenshot has 120 seconds. A call that passes its limit fails with a result that says so, and the run continues.
 - **Screenshots.** A screenshot more than 3000 pixels on a side is refused. One over 1 MiB is retaken once as a JPEG at quality 60, unless it already is a JPEG at quality 60 or lower. If it is still over 1 MiB, the result tells the agent to capture the visible page instead. The usual limits on media in tool results apply.
@@ -5137,13 +5149,13 @@ After a crash, the next browser call restarts the browser from the session's las
 
   [Sandbox environments](https://docs.daivagent.com/dev/features/sandbox-environments/index.md)
 
-- **Site configuration**
+- **Sandbox settings**
 
   ______________________________________________________________________
 
-  The site's **Browser** switch and the browser's memory and CPU limits, in the **Sandbox** group.
+  The site's **Browser** switch and the browser's memory and CPU limits, on the **Sandbox environments** page.
 
-  [Site configuration](https://docs.daivagent.com/dev/reference/site-configuration/index.md)
+  [Change the sandbox settings](https://docs.daivagent.com/dev/features/sandbox/#change-the-sandbox-settings)
 
 - **Sessions**
 
@@ -6243,6 +6255,8 @@ Each person can choose their own language on **Preferences**; see [Choose your l
 
 ### Sandbox (client-side)
 
+Admins can also set the timeout, the API key and the three browser variables in the [**Settings** view of the **Sandbox environments** page](https://docs.daivagent.com/dev/features/sandbox/#change-the-sandbox-settings).
+
 | Variable                               | Description                                                                                                                                                | Default               | Example                     |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | --------------------------- |
 | `DAIV_SANDBOX_URL`                     | URL of the sandbox service                                                                                                                                 | `http://sandbox:8000` | `http://sandbox:8000`       |
@@ -6644,7 +6658,7 @@ You need an account with the **admin** role. Members do not see Site Configurati
 
 1. Sign in as an admin.
 1. Open `/dashboard/configuration/`. DAIV redirects you to the first group, **General**, at `/dashboard/configuration/general/`.
-1. Select a group. Each group is a page at `/dashboard/configuration/<group_key>/`, and an unknown key returns a 404. **Memory** opens the **Settings** view of the **Memory** page instead, at `/dashboard/memory/settings/`, and `/dashboard/configuration/memory/` redirects there.
+1. Select a group. Each group is a page at `/dashboard/configuration/<group_key>/`, and an unknown key returns a 404. Two groups open the **Settings** view of another page instead, and their address here redirects there: **Memory** opens the **Memory** page's, at `/dashboard/memory/settings/`, and **Sandbox** opens the **Sandbox environments** page's, at `/dashboard/sandbox-envs/settings/`.
 1. Change the fields. A bar at the bottom of the page shows **Unsaved changes**.
 1. Select **Save changes**. DAIV shows "Configuration saved." To go back to the saved values instead, select **Discard**.
 
@@ -6668,7 +6682,7 @@ The configuration has the following groups, organized by category.
 | **Web Search**         | Agent tools  | Turn the web search tool on or off, pick DuckDuckGo, Tavily or SearXNG, set the maximum results, store the Tavily API key, and set the SearXNG search URL and timeout. See [Set up SearXNG](#set-up-searxng).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | **Web Fetch**          | Agent tools  | Turn the web fetch tool on or off, choose the model that processes fetched pages, set the cache TTL, timeout and maximum content size, and define per-domain auth headers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | **Internal networks**  | Agent tools  | Internal networks, one per line in CIDR notation, that web fetch and personal MCP servers may reach besides public addresses. Every member can then reach them through those tools. See [Internal networks](https://docs.daivagent.com/dev/reference/env-variables/#internal-networks).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| **Sandbox**            | Runtime      | Sandbox request timeout, the sandbox API key, and the [browser](https://docs.daivagent.com/dev/features/browser/index.md) switch with its memory limit, in MiB or GiB, and its CPU limit. The page also shows what the sandbox service reports: a warning while it is older than daiv-sandbox 1.0, the **Sandbox runtime** and any clock warning (see [Sandbox service status](https://docs.daivagent.com/dev/features/sandbox/#sandbox-service-status)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| **Sandbox**            | Runtime      | Set on the **Sandbox environments** page: see [Change the sandbox settings](https://docs.daivagent.com/dev/features/sandbox/#change-the-sandbox-settings). Sandbox request timeout, the sandbox API key, and the [browser](https://docs.daivagent.com/dev/features/browser/index.md) switch with its memory limit, in MiB or GiB, and its CPU limit. The view also shows what the sandbox service reports: a warning while it is older than daiv-sandbox 1.0, the **Sandbox runtime** and any clock warning (see [Sandbox service status](https://docs.daivagent.com/dev/features/sandbox/#sandbox-service-status)).                                                                                                                                                                                                                                                                                                                                                                                    |
 | **Jobs**               | Runtime      | Per-user rate limit for [Jobs API](https://docs.daivagent.com/dev/features/jobs-api/index.md) submissions (e.g. `20/hour`), how many repositories one shared session can hold (default `5`), and the [hand-off limit](https://docs.daivagent.com/dev/reference/env-variables/#jobs-api): how many repositories one hand-off, job submission, schedule or schedule template can take (default `20`, from 1 to 100).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | **Pipeline Watch**     | Runtime      | Watch CI on merge requests DAIV publishes and try to fix failures, and how many fix attempts (at least 1) to spend on one merge request before handing back.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | **Rocket Chat**        | Integrations | Offer Rocket.Chat as a notification channel, with the instance URL, the Rocket.Chat account's ID and auth token.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -6698,7 +6712,7 @@ The environment variable for a field is `DAIV_<FIELD_NAME>`; for example, `agent
 
 ## Secrets
 
-DAIV stores the secret fields on this page encrypted in the database: the **Web Search API key**, **Sandbox API key**, **Auth Client Secret**, **Rocketchat Auth Token**, **Telegram Bot Token**, each provider's **API key** and the per-domain web fetch header values. [External URL and encryption key](https://docs.daivagent.com/dev/reference/env-variables/#external-url-and-encryption-key) lists everything DAIV encrypts. The page never shows a stored secret again: it shows a masked hint. Type a new value over a stored secret to replace it, leave the field blank to keep it, or select **Clear** to remove it. The key comes from `DAIV_ENCRYPTION_KEY`.
+DAIV stores the secret fields of these groups encrypted in the database: the **Web Search API key**, **Sandbox API key**, **Auth Client Secret**, **Rocketchat Auth Token**, **Telegram Bot Token**, each provider's **API key** and the per-domain web fetch header values. [External URL and encryption key](https://docs.daivagent.com/dev/reference/env-variables/#external-url-and-encryption-key) lists everything DAIV encrypts. DAIV never shows a stored secret again: it shows a masked hint. Type a new value over a stored secret to replace it, leave the field blank to keep it, or select **Clear** to remove it. The key comes from `DAIV_ENCRYPTION_KEY`.
 
 ## Providers
 

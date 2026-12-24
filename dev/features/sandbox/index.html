@@ -1069,6 +1069,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#change-the-sandbox-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Change the sandbox settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#sandbox-service-status" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1752,6 +1763,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#change-the-sandbox-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Change the sandbox settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#sandbox-service-status" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1931,14 +1953,23 @@
 <li><strong>Configured allow rules</strong> from <code>DAIV_SANDBOX_COMMAND_POLICY_ALLOW</code> allow only what step 4 already allows, so they change nothing.</li>
 <li><strong>Default</strong>: every other command is allowed.</li>
 </ol>
+<h2 id="change-the-sandbox-settings">Change the sandbox settings</h2>
+<p>Admins change how DAIV uses the sandbox service, for the whole site, in the <strong>Sandbox environments</strong> page's <strong>Settings</strong> view. It holds the timeout of sandbox requests, the API key DAIV sends to the service, and the <a href="../browser/">browser</a> switch with its memory and CPU limits. <a href="../../reference/env-variables/#sandbox-client-side">Environment variables</a> describes each setting, with its default and the <code>DAIV_SANDBOX_*</code> variable that sets the same value. A setting whose variable is set is locked in the view.</p>
+<ol>
+<li>In the sidebar, select <strong>Settings</strong> → <strong>Sandbox environments</strong>.</li>
+<li>At the top of the page, select <strong>Settings</strong>.</li>
+<li>Change the fields.</li>
+<li>Select <strong>Save changes</strong>. DAIV shows "Settings saved."</li>
+</ol>
+<p>The view also shows the <a href="#sandbox-service-status">sandbox service's status</a>.</p>
 <h2 id="sandbox-service-status">Sandbox service status</h2>
-<p><strong>Settings</strong> → <strong>Configuration</strong> → <strong>Sandbox</strong> shows what the sandbox service reports about itself. DAIV asks the service when the page opens, and when a run that can use the <a href="../browser/">browser</a> starts, and keeps the answer for 5 minutes, or for 1 minute when the service does not answer. No answer stops a run from starting.</p>
+<p>The <strong>Settings</strong> view of the <strong>Sandbox environments</strong> page shows admins what the sandbox service reports about itself. DAIV asks the service when the view opens, and when a run that can use the <a href="../browser/">browser</a> starts, and keeps the answer for 5 minutes, or for 1 minute when the service does not answer. No answer stops a run from starting.</p>
 <ul>
-<li><strong>Version.</strong> DAIV requires daiv-sandbox 1.0 or later. While the service reports an older version, the page shows <code>DAIV requires daiv-sandbox 1.0 or later, and the sandbox service reports v0.6.1. Runs still start, but upgrade the sandbox service.</code>, with the reported version in place of <code>v0.6.1</code>, whatever the <strong>Browser</strong> setting. DAIV logs the same message at ERROR each time it asks. A version that does not read as a release number, such as a commit build's <code>sha-badc0cc</code>, gets no warning. The <a href="../../getting-started/deployment/#requirements">deployment requirements</a> name the sandbox image to run.</li>
+<li><strong>Version.</strong> DAIV requires daiv-sandbox 1.0 or later. While the service reports an older version, the view shows <code>DAIV requires daiv-sandbox 1.0 or later, and the sandbox service reports v0.6.1. Runs still start, but upgrade the sandbox service.</code>, with the reported version in place of <code>v0.6.1</code>, whatever the <strong>Browser</strong> setting. DAIV logs the same message at ERROR each time it asks. A version that does not read as a release number, such as a commit build's <code>sha-badc0cc</code>, gets no warning. The <a href="../../getting-started/deployment/#requirements">deployment requirements</a> name the sandbox image to run.</li>
 <li><strong>Sandbox runtime.</strong> The container runtime of the sandbox node that answered: <code>runsc</code> is gVisor, and <code>runc</code> shares the host kernel with the code the agent runs. The sandbox uses <code>runsc</code> when Docker has gVisor registered, as the <a href="../../getting-started/deployment/#requirements">deployment requirements</a> describe.</li>
-<li><strong>Clock warning.</strong> When the node reports that timers in its sandboxes may fire early or late, for example because the host's clock source does not suit gVisor, the page shows <code>The sandbox service reports:</code> and the node's warning under <strong>Browser</strong>.</li>
+<li><strong>Clock warning.</strong> When the node reports that timers in its sandboxes may fire early or late, for example because the host's clock source does not suit gVisor, the view shows <code>The sandbox service reports:</code> and the node's warning under <strong>Browser</strong>.</li>
 </ul>
-<p>When the service does not answer, or does not report on its node, the page shows neither the runtime nor a clock warning.</p>
+<p>When the service does not answer, or does not report on its node, the view shows neither the runtime nor a clock warning.</p>
 <h2 id="sandbox-configuration">Sandbox configuration</h2>
 <p>A sandbox environment holds a sandbox's base image, CPUs, memory, network access and environment variables, not <code>.daiv.yml</code>. See <a href="../sandbox-environments/">Sandbox environments</a> to create one and to see how DAIV picks the environment for a run.</p>
 
@@ -1963,7 +1994,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 01:10:48 UTC">December 15, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 13:40:14 UTC">December 24, 2026</span>
   </span>
 
     
