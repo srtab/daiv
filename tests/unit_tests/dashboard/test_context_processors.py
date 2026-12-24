@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from django.contrib.auth.models import AnonymousUser
 from django.db import Error as DatabaseError
 from django.test import RequestFactory
-from django.urls import reverse
+from django.urls import resolve, reverse
 
 import pytest
 from dashboard.context_processors import _resolve_active_section, nav, running_jobs_count, sidebar_state
@@ -149,6 +149,11 @@ class TestResolveActiveSection:
         request = RequestFactory().get("/")
         request.resolver_match = type("Match", (), {"view_name": "sandbox_envs:list"})()
         request.nav_view_name = "memory:list"
+        assert _resolve_active_section(request) == "memory"
+
+    def test_the_memory_settings_belong_to_memory(self):
+        request = RequestFactory().get("/")
+        request.resolver_match = resolve("/dashboard/memory/settings/")
         assert _resolve_active_section(request) == "memory"
 
     @pytest.mark.parametrize(

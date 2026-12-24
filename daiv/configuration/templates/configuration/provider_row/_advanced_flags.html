@@ -26,6 +26,12 @@
   {% if row.errors.response_timeout_seconds %}<p class="field-error">{{ row.errors.response_timeout_seconds.0 }}</p>{% endif %}
   <p class="field-help">{% translate "OpenAI-typed providers only. How long to wait for the server to start or continue a reply. Empty = the model request timeout. A higher value also delays the fallback model when the server is down." %}</p>
 </div>
+<div>
+  <label class="field-label mb-1.5" for="id_{{ row.max_concurrent_calls.html_name }}">{% translate "Maximum concurrent calls" %}</label>
+  {{ row.max_concurrent_calls }}
+  {% if row.errors.max_concurrent_calls %}<p class="field-error">{{ row.errors.max_concurrent_calls.0 }}</p>{% endif %}
+  <p class="field-help">{% translate "OpenAI-typed providers only. How many model calls DAIV makes to this provider at once, over all its processes. More calls wait their turn. Empty = no limit." %}</p>
+</div>
 {% endif %}
 <div>
   <label class="flex items-center gap-2 text-[13px] text-text">
