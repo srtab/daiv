@@ -71,6 +71,19 @@ THINKING_OFF = "off"
 THINKING_OFF_LABEL = pgettext_lazy("switch", "Off")
 
 
+class LoadStatus(models.TextChoices):
+    """When a run loads what its owner installed: an MCP server or a plugin."""
+
+    ACTIVE = "active", _("Active")
+    ON_DEMAND = "on-demand", _("On-demand")
+    DISABLED = "disabled", _("Disabled")
+
+    @property
+    def tone(self) -> str:
+        """The ``status-dot-*`` / ``status-badge-*`` colour this status shows in."""
+        return {"active": "success", "on-demand": "running", "disabled": "pending"}[self.value]
+
+
 class WebSearchEngineChoices(models.TextChoices):
     DUCKDUCKGO = "duckduckgo", _("DuckDuckGo")
     TAVILY = "tavily", _("Tavily")

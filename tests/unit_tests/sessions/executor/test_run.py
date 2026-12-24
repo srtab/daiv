@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import ANY, AsyncMock, MagicMock, Mock, call, patch
 
 from django.contrib.sites.models import Site
+from django.core.files.storage import InMemoryStorage
 from django.urls import reverse
 
 import pytest
@@ -75,6 +76,7 @@ from tests.unit_tests.conftest import (
     sandbox_spec,
     site_snapshot,
 )
+from tests.unit_tests.plugins.helpers import plugin_json, run_plugin, skill
 from tests.unit_tests.sessions.conftest import active_holder, amake_job_session
 from tests.unit_tests.sessions.executor.conftest import SITE_URL, agent_stack, disk_ctx, make_spec, resolved_to
 
@@ -125,6 +127,7 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         "extra_repos": [],
         "sandbox_spec": stack.build_spec.return_value,
         "acting_user_id": 7,
+        "plugins": stack.plugins_for.return_value,
         "references": refs,
         "defer_clone": False,
     }
@@ -136,6 +139,7 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         repo=stack.ctx.config,
         run=RunOverrides(agent_model="openrouter:z-ai/glm-5.2", agent_thinking_level="low"),
     )
+    stack.plugins_for.assert_called_once_with(7)
     stack.build_servers.assert_called_once_with(7, {"sentry": "off"})
     stack.list_tools.assert_awaited_once_with(stack.build_servers.return_value)
     stack.create_agent.assert_awaited_once_with(
@@ -2074,6 +2078,30 @@ async def test_the_container_is_acquired_before_the_agent_is_built():
     assert acquired_at_build == [True]
 
 
+@pytest.mark.parametrize("sandbox", [True, False], ids=["sandbox", "disk"])
+async def test_the_contexts_plugins_are_placed_before_the_agent_is_built(sandbox, tmp_path, monkeypatch):
+    monkeypatch.setattr("plugins.storage.default_storage", InMemoryStorage())
+    plugin = run_plugin(plugin_json(name="demo") | {"skills/hello/SKILL.md": skill("Says hello")})
+    disk = disk_ctx(repo=SimpleNamespace(ref="", clone_seconds=0))
+    ctx = _sandbox_ctx(FakeSandboxClient.opened()) if sandbox else disk
+    ctx.plugins = (plugin,)
+    ctx.gitrepo.working_dir = str(tmp_path / "repo")
+    ctx.extra_repos = ()
+    placed_at_build = []
+
+    with agent_stack(_agent(), ctx=ctx) as stack:
+        agent = stack.create_agent.return_value
+
+        async def _build(**kwargs):
+            placed_at_build.extend(kwargs["workspace"].plugins.placed)
+            return agent
+
+        stack.create_agent.side_effect = _build
+        await execute_run(make_spec())
+
+    assert placed_at_build == [plugin]
+
+
 @pytest.mark.parametrize(
     ("content", "repo", "starts"),
     [
@@ -3386,3 +3414,23 @@ class TestSubmoduleHintsLoad:
 
         assert merged == frozenset({"owner/repo"})
         client.get_merge_request.assert_called_once_with("owner/repo", 7)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "loaded"),
+    [
+        ({}, ["always"]),
+        ({"always": "off"}, []),
+        ({"picked": "on"}, ["always", "picked"]),
+        ({"always": "off", "picked": "on", "removed": "on"}, ["picked"]),
+    ],
+)
+async def test_a_run_loads_the_plugins_its_switches_leave_on(overrides, loaded):
+    always = run_plugin(plugin_json(name="always"))
+    picked = dataclasses.replace(run_plugin(plugin_json(name="picked")), is_default=False)
+
+    with agent_stack(_agent()) as stack:
+        stack.plugins_for.return_value = (always, picked)
+        await execute_run(make_spec(plugin_overrides=overrides))
+
+    assert [plugin.name for plugin in stack.context_kwargs["plugins"]] == loaded

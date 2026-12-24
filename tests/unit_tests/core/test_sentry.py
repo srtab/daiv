@@ -1,10 +1,12 @@
 from contextlib import contextmanager
 
+import httpx
 import pytest
 import sentry_sdk
 from langchain_core.tools import tool
 from pydantic import BaseModel, ValidationError
 from sentry_sdk.integrations.asgi import SentryAsgiMiddleware
+from sentry_sdk.integrations.httpx import HttpxIntegration
 
 from core.sentry import before_send, data_collection
 
@@ -62,8 +64,9 @@ def _sentry_client(*, send_pii: bool):
     client = sentry_sdk.Client(
         default_integrations=False,
         auto_enabling_integrations=False,
+        integrations=[HttpxIntegration()],
         data_collection=data_collection(send_pii=send_pii),
-        before_send=lambda event, hint: events.append(event),
+        before_send=lambda event, hint: events.append(before_send(event, hint)),
     )
     with sentry_sdk.isolation_scope() as scope:
         scope.set_client(client)
@@ -84,6 +87,32 @@ def test_filters_secrets_from_stack_frame_locals(send_pii):
 
     frame_vars = events[0]["exception"]["values"][0]["stacktrace"]["frames"][-1]["vars"]
     assert frame_vars == {"repository": "'srtab/daiv'", "gitlab_token": "'[Filtered]'"}
+
+
+def _download(url: str) -> None:
+    with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200))) as client:
+        client.get(url)
+    source = {"parts": [httpx.URL(url), url.encode()]}
+    raise RuntimeError(f"cannot read {url} from {len(source)} source")
+
+
+@pytest.mark.parametrize("send_pii", [False, True])
+def test_a_signed_urls_query_stays_out_of_an_event(send_pii):
+    with _sentry_client(send_pii=send_pii) as events:
+        try:
+            _download("https://files.example.com/p.tgz?X-Amz-Signature=s1gned&sig=s1gned")
+        except RuntimeError:
+            sentry_sdk.capture_exception()
+
+    [crumb] = events[0]["breadcrumbs"]["values"]
+    assert crumb["data"]["url"] == "https://files.example.com/p.tgz"
+    [exception] = events[0]["exception"]["values"]
+    assert exception["value"] == "cannot read https://files.example.com/p.tgz?[Filtered] from 1 source"
+    assert exception["stacktrace"]["frames"][-1]["vars"]["url"] == "'https://files.example.com/p.tgz?[Filtered]'"
+    exception["stacktrace"]["frames"] = [
+        {key: value for key, value in frame.items() if key == "vars"} for frame in exception["stacktrace"]["frames"]
+    ]
+    assert "s1gned" not in repr(events[0]["breadcrumbs"]) + repr(exception)
 
 
 async def _failing_app(scope, receive, send):

@@ -20,9 +20,13 @@ as far as the next reader is concerned.
 | Provider | A configured LLM provider (`Provider` row) that model specs resolve against | vendor, backend |
 | Model spec | A `provider:model` string naming one model on one provider | — |
 | Skill | A packaged set of instructions the agent loads (`SKILL.md`): built-in, or from a repository's `.agents/skills/` | — |
+| Plugin | A package of skills, commands and other parts in Claude Code's plugin format that a person installs from a git repository or an https archive (`Plugin`); each install keeps one immutable version (`PluginVersion`) | extension, add-on |
+| Personal plugin, global plugin | A plugin one person installed for themselves, which only the runs that act for them can load; and one an admin installed for everyone, owned by the admins as one group, which every run can load (`PluginScope`) | user plugin; admin plugin, shared plugin |
+| Status (of a plugin or an MCP server) | When it loads: Active, in every run; On-demand, only where a session or schedule switches it on; Disabled, never (`LoadStatus`). A session or schedule stores only the switches that deviate from it | state, enabled flag |
+| Shadowed | Said of a personal plugin or MCP server that does not load because a global one has its name | overridden, hidden |
 | Subagent | A specialised agent the main agent delegates to, built-in or from `.agents/subagents/` | worker |
 | Detector | A `/code-review` subagent (`cr-*`) that checks one concern | reviewer |
-| Middleware | A layer of the agent stack that provides tools or shapes the model request (`automation/agent/middlewares/`) | plugin |
+| Middleware | A layer of the agent stack that provides tools or shapes the model request (`automation/agent/middlewares/`) | — |
 | Deferred tool | A tool the model loads on demand through `tool_search`; tools in `ALWAYS_LOADED_TOOLS` are not deferred | lazy tool |
 | Repository memory | What DAIV remembers about a repository (`MemoryEntry`, `RepositoryMemory`) | notes |
 | Consolidation | Folding a repository's pending memory observations into its entries (`consolidate_memory_task`); *dreaming* is its feature name, used to introduce it | summarization |

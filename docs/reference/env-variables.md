@@ -385,6 +385,18 @@ MCP (Model Context Protocol) tools give the agent access to external services. D
 |---------------------------------|----------------------------------------------------------------|:------------------------------:|---------|
 | `MCP_TOOL_LOAD_TIMEOUT`         | Max seconds to wait for a single MCP server to return its tools before skipping it (keeps a broken/slow server from freezing chats and runs) | `30` | `10` |
 
+### Plugins
+
+These variables limit the Claude Code plugins that people install. See [Plugins](../customization/plugins.md).
+
+| Variable                        | Description                                                    | Default        | Example |
+|---------------------------------|----------------------------------------------------------------|:--------------:|---------|
+| `PLUGINS_MAX_BYTES`             | Maximum size, in bytes, of one plugin's unpacked files (at most 40 MiB, to fit the sandbox upload limit) | `20971520` (20 MiB) | `41943040` |
+| `PLUGINS_MAX_FILES`             | Maximum number of files one plugin may hold, and of parts it may declare | `2000`         | `5000` |
+| `PLUGINS_FETCH_TIMEOUT_SECONDS` | Maximum time, in seconds, that fetching one plugin may take    | `120`          | `300` |
+| `PLUGINS_MAX_PER_PERSON`        | Maximum number of personal plugins one person may hold, and of global plugins on the site | `50`           | `10` |
+| `PLUGINS_REVIEW_TTL`            | Time, in seconds, that an install review stays valid after its fetch | `3600` (1 hour) | `7200` |
+
 ### Deferred tools
 
 With deferred tools on, DAIV loads tools outside the always-loaded set on demand through a `tool_search` tool, instead of binding them to the model up front. Most deployments do not need to change these variables.

@@ -151,6 +151,12 @@ class SessionOrigin(models.TextChoices):
         return frozenset({cls.CHAT, cls.UI_JOB, cls.SCHEDULE})
 
     @classmethod
+    def plugin_switched(cls) -> frozenset[str]:
+        """Triggers whose run loads the plugins its session switched on or off: a person's message, hand-off or
+        schedule. A delegation's resume does as the run it continues; every other run goes by each plugin's status."""
+        return frozenset({cls.CHAT, cls.UI_JOB, cls.SCHEDULE})
+
+    @classmethod
     def daiv_authored(cls) -> frozenset[str]:
         """Triggers whose run prompt DAIV writes rather than a person: a CI fix, a delegation resume and the update of a
         submodule's recorded commit after its merge request merged."""
@@ -218,6 +224,7 @@ class Session(models.Model):
         _("agent thinking level"), max_length=20, blank=True, default="", choices=ThinkingLevelChoices.choices
     )
     mcp_overrides = models.JSONField(_("MCP overrides"), default=dict, blank=True)
+    plugin_overrides = models.JSONField(_("plugin overrides"), default=dict, blank=True)
     sandbox_environment = models.ForeignKey(
         "sandbox_envs.SandboxEnvironment",
         on_delete=models.SET_NULL,

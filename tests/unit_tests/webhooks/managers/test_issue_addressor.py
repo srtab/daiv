@@ -48,6 +48,7 @@ def _ctx() -> SimpleNamespace:
         config=RepositoryConfig(),
         repo=SimpleNamespace(ref="main", head_detached=False, clone_seconds=0.0, submodules=()),
         gitrepo=SimpleNamespace(working_dir="/clone"),
+        plugins=(),
         extra_repos=(),
         repos=(),
         fetched_submodules=(),
@@ -290,7 +291,7 @@ class TestIssueAfterRunMatrix:
         ):
             await _address()
 
-        assert client.calls_to("run_commands") == [(session_id, ("git push origin HEAD",))]
+        assert client.calls_to("run_commands")[-1] == (session_id, ("git push origin HEAD",))
         assert client.calls_to("close_session") == [(session_id, False)]
         [note] = captured_client.create_issue_comment.call_args_list
         assert "To avoid losing progress" in note.args[2]

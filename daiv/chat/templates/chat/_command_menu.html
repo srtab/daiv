@@ -1,7 +1,7 @@
 {% load i18n icon_tags %}
 {% comment %}
-"/" autocomplete: slash commands + global skills, filtered as the user types the leading
-token. See AGENTS.md ("Chat composer anatomy") for why this is neither a `.picker-popover`
+"/" autocomplete: slash commands, global skills and the user's plugin skills and commands,
+filtered as the user types the leading token. See AGENTS.md ("Chat composer anatomy") for why this is neither a `.picker-popover`
 nor a bottom sheet, and for the pairing between its trigger regex and the backend parser.
 {% endcomment %}
 <div data-surface class="composer-autocomplete"

@@ -9,7 +9,7 @@ from django.utils.translation import pgettext_lazy
 
 from django_extensions.db.models import TimeStampedModel
 
-from skills.constants import SKILL_NAME_RE
+from skills.constants import INVOKED_SKILL_NAME_RE, SKILL_NAME_RE
 
 
 class GlobalSkill(TimeStampedModel):
@@ -48,8 +48,9 @@ class SkillInvocation(TimeStampedModel):
         BUILTIN = "builtin", pgettext_lazy("skill", "Built-in")
         GLOBAL = "global", _("Custom global")
         REPO = "repo", _("Per-repo")
+        PLUGIN = "plugin", pgettext_lazy("skill", "Plugin")
 
-    name = models.SlugField(_("name"), max_length=80, validators=[RegexValidator(regex=SKILL_NAME_RE)])
+    name = models.CharField(_("name"), max_length=512, validators=[RegexValidator(regex=INVOKED_SKILL_NAME_RE)])
     source = models.CharField(_("source"), max_length=16, choices=Source.choices)
     repo_slug = models.CharField(_("repository"), max_length=255)
     thread_id = models.UUIDField(_("thread id"))

@@ -7,12 +7,13 @@ import asyncio
 import logging
 import re
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 import wcmatch.glob as wcglob
 from deepagents.backends.composite import CompositeBackend
 from deepagents.backends.filesystem import DEFAULT_GREP_TIMEOUT, FilesystemBackend
 from deepagents.backends.protocol import DeleteResult, EditResult, GrepMatch, GrepResult, WriteResult
+from plugins.runs import PLUGINS_PATH
 from skills.constants import SKILLS_CACHE_PATH, SKILLS_PATH
 
 from automation.agent.constants import EXTRA_REPOS_PATH, REPO_PATH, TMP_PATH, WORKSPACE_PATH
@@ -46,8 +47,10 @@ WORKSPACE_ARTIFACT_SUBTREES = [
     *_tree(f"{WORKSPACE_PATH}/conversation_history"),
 ]
 
+PLUGIN_ROOTS_READ_ONLY = [FilesystemPermission(operations=["write"], paths=_tree(PLUGINS_PATH), mode="deny")]
+
 # Disk-mode fence for the file tools: the first matching rule wins and an unmatched path is allowed. Sandbox runs have
-# none, since bash is unconstrained there.
+# only ``PLUGIN_ROOTS_READ_ONLY``, since bash is unconstrained there.
 WORKSPACE_FENCE_PERMISSIONS = [
     FilesystemPermission(
         operations=["read", "write"],
@@ -59,7 +62,11 @@ WORKSPACE_FENCE_PERMISSIONS = [
         paths=[*_tree(REPO_PATH), *_tree(EXTRA_REPOS_PATH), *_tree(TMP_PATH)],
         mode="allow",
     ),
-    FilesystemPermission(operations=["read"], paths=[*_tree(SKILLS_PATH), *WORKSPACE_ARTIFACT_SUBTREES], mode="allow"),
+    FilesystemPermission(
+        operations=["read"],
+        paths=[*_tree(SKILLS_PATH), *_tree(PLUGINS_PATH), *WORKSPACE_ARTIFACT_SUBTREES],
+        mode="allow",
+    ),
     FilesystemPermission(operations=["read", "write"], paths=_tree(WORKSPACE_PATH), mode="deny"),
 ]
 
@@ -261,15 +268,18 @@ class RepoFilesystemBackend(DAIVFilesystemBackend):
         return resolved
 
 
-_SKILLS_READ_ONLY = "the skills directory is read-only"
+class ReadOnlyFilesystemBackend(DAIVFilesystemBackend):
+    """Refuses the file tools' write, edit and delete, naming the ``contents`` they can't change; uploads go
+    through."""
 
+    contents: ClassVar[str]
 
-class SkillsCacheBackend(DAIVFilesystemBackend):
-    """The worker-wide skills cache, read by every later run: only ``SkillsMiddleware``'s uploads add to it, so the
-    file tools' write, edit and delete are refused."""
+    @property
+    def _refusal(self) -> str:
+        return f"the {self.contents} directory is read-only"
 
     def write(self, file_path: str, content: str) -> WriteResult:
-        return WriteResult(error=f"Error writing file '{file_path}': {_SKILLS_READ_ONLY}")
+        return WriteResult(error=f"Error writing file '{file_path}': {self._refusal}")
 
     def edit(
         self,
@@ -278,14 +288,30 @@ class SkillsCacheBackend(DAIVFilesystemBackend):
         new_string: str,
         replace_all: bool = False,  # noqa: FBT001, FBT002
     ) -> EditResult:
-        return EditResult(error=f"Error editing file '{file_path}': {_SKILLS_READ_ONLY}")
+        return EditResult(error=f"Error editing file '{file_path}': {self._refusal}")
 
     def delete(self, file_path: str) -> DeleteResult:
-        return DeleteResult(error=f"Error deleting '{file_path}': {_SKILLS_READ_ONLY}")
+        return DeleteResult(error=f"Error deleting '{file_path}': {self._refusal}")
+
+
+class SkillsCacheBackend(ReadOnlyFilesystemBackend):
+    """The worker-wide skills cache, read by every later run: only ``SkillsMiddleware``'s uploads add to it."""
+
+    contents = "skills"
+
+
+class PluginRootsBackend(ReadOnlyFilesystemBackend):
+    """The run's plugin roots, which ``DiskPluginRoots`` unpacks."""
+
+    contents = "plugins"
 
 
 def build_disk_workspace_backend(
-    clone_dir: Path, *, skills_cache: Path = SKILLS_CACHE_PATH, extra_clones: Mapping[str, Path] | None = None
+    clone_dir: Path,
+    *,
+    plugins_dir: Path | None = None,
+    skills_cache: Path = SKILLS_CACHE_PATH,
+    extra_clones: Mapping[str, Path] | None = None,
 ) -> CompositeBackend:
     """Build the disk-backed composite that serves the unified ``/workspace`` namespace.
 
@@ -293,6 +319,7 @@ def build_disk_workspace_backend(
       - ``/workspace/repo/``   → the local git clone (``clone_dir``), with its ``.git`` refused
       - each ``extra_clones`` workspace path → that sibling clone, its ``.git`` refused too
       - ``/workspace/skills/`` → the shared global skills cache (``SKILLS_CACHE_PATH``), read-only to the file tools
+      - ``/workspace/plugins/`` → the run's own plugin roots (``plugins_dir``), read-only to the file tools
       - everything else (the ``/workspace/tmp`` scratchpad and the offloaded artifact dirs derived from
         ``artifacts_root``) → a per-run scratch backend rooted at ``scratch/`` beside the clone, inside the
         ``set_runtime_ctx`` tempdir that is auto-removed at run end. Rooted at the clone's parent instead, a path such
@@ -306,6 +333,8 @@ def build_disk_workspace_backend(
     skills_backend = SkillsCacheBackend(root_dir=skills_cache, virtual_mode=True)
     scratch_backend = DAIVFilesystemBackend(root_dir=clone_dir.parent / "scratch", virtual_mode=True)
     routes: dict[str, BackendProtocol] = {f"{REPO_PATH}/": repo_backend, f"{SKILLS_PATH}/": skills_backend}
+    if plugins_dir is not None:
+        routes[f"{PLUGINS_PATH}/"] = PluginRootsBackend(root_dir=plugins_dir, virtual_mode=True)
     for workspace_path, extra_clone in (extra_clones or {}).items():
         routes[f"{workspace_path}/"] = RepoFilesystemBackend(root_dir=extra_clone, virtual_mode=True)
     return CompositeBackend(default=scratch_backend, routes=routes, artifacts_root=WORKSPACE_PATH)

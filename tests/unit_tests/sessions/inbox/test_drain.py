@@ -656,6 +656,20 @@ class TestActingUser:
 
         assert (await Session.objects.aget(pk=session.pk)).mcp_overrides == {"grafana": "on"}
 
+    async def test_the_newest_of_each_selection_among_the_queued_messages_wins(self, enqueue, admin_user):
+        session = await amake_session(user=admin_user, plugin_overrides={"old": "off"})
+        for selection in (
+            {"plugin_overrides": {"devkit": "off"}},
+            {"plugin_overrides": {}, "mcp_overrides": {"grafana": "on"}},
+            {},
+        ):
+            await amake_event(session, EventKind.CHAT_MESSAGE, author=admin_user, payload=chat_payload(**selection))
+
+        await Drain(session.thread_id).astart()
+
+        stored = await Session.objects.aget(pk=session.pk)
+        assert (stored.mcp_overrides, stored.plugin_overrides) == ({"grafana": "on"}, {})
+
     async def test_a_person_without_an_account_acts_as_no_one(self, enqueue, admin_user):
         session = await amake_session(user=admin_user)
         await amake_event(

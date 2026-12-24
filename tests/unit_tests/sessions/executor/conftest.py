@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
 from asgiref.sync import sync_to_async
 from langchain_core.messages import AIMessage, HumanMessage
+from plugins.runs import RunPlugin
 from sandbox_envs.spec import SandboxSpec
 from sessions.executor.lock import NoLock
 from sessions.executor.result import parse_agent_result
@@ -116,6 +117,7 @@ def agent_stack(
     against ``SITE_URL``.
     ``delegator_for`` stubs ``SessionJobDelegator.afor``; the delegator it returns is the one a run that may delegate
     hands over.
+    ``plugins_for`` stubs ``RunPlugin.for_user``: nobody has a plugin.
     ``fast_forward`` stubs bringing a warm checkout up to the remote branch; it reports nothing tried.
     """
     last_checkpoint = None if checkpointed is None else SimpleNamespace(checkpoint={"channel_values": checkpointed})
@@ -175,6 +177,7 @@ def agent_stack(
         patch.object(site_settings, "snapshot", return_value=stack.site) as snapshot,
         patch("automation.agent.agent_settings.resolve_agent_settings", stack.resolve),
         patch("automation.agent.graph.create_daiv_agent", new=AsyncMock(return_value=agent)) as create_agent,
+        patch.object(RunPlugin, "for_user", return_value=()) as plugins_for,
         patch("mcp_connectors.services.build_runtime_servers", return_value=[]) as build_servers,
         patch("automation.agent.mcp.toolkits.list_mcp_tools", new=AsyncMock(return_value=[])) as list_tools,
         patch("automation.agent.utils.build_langsmith_config", return_value={"configurable": {}}) as langsmith,
@@ -210,6 +213,7 @@ def agent_stack(
         stack.snapshot = snapshot
         stack.create_agent = create_agent
         stack.build_servers = build_servers
+        stack.plugins_for = plugins_for
         stack.list_tools = list_tools
         stack.langsmith = langsmith
         stack.build_result = build_result

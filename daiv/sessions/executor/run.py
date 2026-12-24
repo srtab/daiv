@@ -69,6 +69,7 @@ if TYPE_CHECKING:
     from langgraph.checkpoint.base import BaseCheckpointSaver
     from langgraph.graph.state import CompiledStateGraph
     from langgraph.types import StateSnapshot
+    from plugins.runs import RunPlugin
 
     from automation.agent.agent_settings import AgentSettings
     from automation.agent.context import RepoHandle, RuntimeCtx
@@ -658,6 +659,15 @@ async def _list_mcp_tools(spec: RunSpec) -> list[BaseTool]:
     return await list_mcp_tools(await sync_to_async(build_runtime_servers)(spec.acting_user_id, spec.mcp_overrides))
 
 
+async def _run_plugins(spec: RunSpec) -> tuple[RunPlugin, ...]:
+    from mcp_connectors.selection import effective_selection
+    from plugins.runs import RunPlugin
+
+    pool = await sync_to_async(RunPlugin.for_user)(spec.acting_user_id)
+    selected = effective_selection(spec.plugin_overrides, pool, warn=True)
+    return tuple(plugin for plugin in pool if plugin.name in selected)
+
+
 @asynccontextmanager
 async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> AsyncGenerator[AgentRun]:
     # Deferred so importing this module never loads the agent stack.
@@ -686,6 +696,7 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
         thread_id, checkpoints = str(uuid.uuid4()), nullcontext(InMemorySaver())
     else:
         thread_id, checkpoints = spec.thread_id, open_checkpointer()
+    plugins = await _run_plugins(spec)
     extra_rows = await aload_extra_repos(spec.thread_id) if spec.thread_id is not None else []
     hints = await SubmoduleHints.aload(spec, extra_rows)
     main_ref = spec.ref
@@ -714,6 +725,7 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
                 submodule_pins=hints.pins,
                 sandbox_spec=sandbox_spec,
                 acting_user_id=spec.acting_user_id,
+                plugins=plugins,
                 references=spec.references,
                 defer_clone=bool(checkpointed.get("session_id")),
                 **spec.context_options,
@@ -740,6 +752,7 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
             session_links = await _abuild_session_links(spec.thread_id)
             if workspace.session is not None and not skips_sandbox(spec.input_messages, ctx, settings):
                 ctx = await acquire_sandbox(workspace.session, ctx, checkpointed)
+            await workspace.aplace_plugins(ctx.plugins)
             await workspace.aresolve_browser(site)
             fast_forward = await _fast_forward(spec, ctx, workspace)
             await _move_to_default_branch(

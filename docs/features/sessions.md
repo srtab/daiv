@@ -420,6 +420,10 @@ Each session pins three choices, set before your first message and fixed afterwa
 
 A chat, a hand-off or a scheduled run that you left on the default keeps the model and thinking level of its first run, even when the repository or the site changes its default later. If that run used no thinking level, only the model is kept, and the level follows the default until a run uses one. A session that a webhook, the [jobs API](jobs-api.md) or [MCP](mcp-endpoint.md) started without a model follows the default at each run.
 
+### Tools
+
+The plug in the message row opens the **Tools** menu, where you switch [plugins](../customization/plugins.md#switch-plugins-for-a-chat-a-hand-off-or-a-schedule) and [MCP servers](../customization/mcp-tools.md) on or off for this session. Unlike the three choices above, you can change them at any time: a change applies from the session's next run, and a session you reopen shows the switches it keeps.
+
 ## Expired sessions
 
 The agent's working state expires after the time set by `DJANGO_REDIS_CHECKPOINT_TTL_MINUTES` ([Redis](../reference/env-variables.md#redis) lists its default). DAIV saves a copy of each session's conversation when a run ends, so an expired session keeps its transcript and your next message picks up where it left off: DAIV restores the conversation from that copy before the run. If DAIV cannot restore the saved conversation, the run fails instead of starting without it. DAIV keeps saved conversations for as long as their session exists, and nothing prunes them automatically.
@@ -466,7 +470,7 @@ Switching **Mode** never removes repositories. While the list holds more reposit
 | Ref | The branch each run reads from, and the target of any merge request it opens. Defaults to the repository's default branch |
 | Sandbox environment | The [sandbox environment](sandbox-environments.md) the run executes in. **Auto** lets DAIV choose for each repository |
 | Agent model and **Effort** | The model and thinking level for every run, from the [model picker](#pick-a-model-and-effort) in the message row. Left alone, each run uses its repository's defaults |
-| **MCP servers** | The [MCP servers](../customization/mcp-tools.md) the runs can use, behind the plug in the message row. The number beside the plug is how many are on |
+| **Tools** | The [plugins](../customization/plugins.md#switch-plugins-for-a-chat-a-hand-off-or-a-schedule) and [MCP servers](../customization/mcp-tools.md) the runs load, behind the plug in the message row. Every session the hand-off starts keeps the selection |
 
 DAIV notifies you on outcomes that need you: found issues, needs attention, needs input and failed. To silence a run, pass `muted` through the [jobs API](jobs-api.md) or the [MCP endpoint](mcp-endpoint.md). For a scheduled run, use the schedule's **Mute notifications** setting.
 

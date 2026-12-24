@@ -41,6 +41,7 @@ from accounts.models import User
 from codebase.authorization import runnable_repo_ids
 from tests.unit_tests.chat.chat_pages import render_new_chat
 from tests.unit_tests.htmltree import VOID_TAGS, ElementStack
+from tests.unit_tests.plugins.helpers import install, plugin_json, skill
 from tests.unit_tests.sessions.conftest import (
     create_archive,
     delegate_messages,
@@ -508,7 +509,7 @@ def test_the_page_polls_only_without_a_bus(member_client, member_user, settings,
 
 @pytest.mark.django_db
 def test_detail_seeds_the_mcp_servers_menu_with_the_effective_selection(member_client, member_user):
-    """The reloaded MCP servers menu is seeded with the effective selection (defaults with the
+    """The reloaded Tools menu is seeded with the effective selection (defaults with the
     session's stored overrides applied), not with the raw ``mcp_overrides`` keys."""
     from mcp_connectors.models import MCPServer
 
@@ -553,6 +554,32 @@ def test_new_chat_seeds_the_slash_command_catalog(member_client):
         resp = member_client.get(reverse("session_new_chat"))
     assert resp.status_code == 200
     assert any(row["name"] == "help" and row["kind"] == "command" for row in resp.context["slash_command_rows"])
+
+
+@pytest.mark.django_db
+def test_detail_seeds_the_tools_menu_with_the_plugins_the_session_left_on(member_client, member_user):
+    files = {"skills/hello/SKILL.md": skill()}
+    install(member_user, files, name="always")
+    install(member_user, files, name="picked", status="on-demand")
+    install(member_user, files, name="off", status="disabled")
+    session = _create_session(user=member_user, plugin_overrides={"always": "off", "picked": "on", "off": "on"})
+
+    with patch("sessions.page_state.ahydrate_thread", _null_hydration()):
+        resp = member_client.get(reverse("session_detail", kwargs={"thread_id": session.thread_id}))
+
+    assert resp.context["plugins_selected"] == ["picked"]
+    assert [row["name"] for row in resp.context["plugin_rows"]] == ["always", "picked"]
+
+
+@pytest.mark.django_db
+def test_the_catalog_ends_with_the_viewers_plugin_skills(member_client, member_user, admin_user):
+    install(member_user, plugin_json(name="mine") | {"skills/hello/SKILL.md": skill("Says hello")})
+    install(admin_user, plugin_json(name="theirs") | {"skills/hello/SKILL.md": skill("Says hello")})
+
+    rows = member_client.get(reverse("session_new_chat")).context["slash_command_rows"]
+
+    assert rows[-1] == {"name": "mine:hello", "description": "Says hello", "kind": "skill", "plugin": "mine"}
+    assert "theirs:hello" not in {row["name"] for row in rows}
 
 
 @pytest.mark.django_db

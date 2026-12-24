@@ -53,6 +53,10 @@ msgstr "Personalizada global"
 msgid "Per-repo"
 msgstr "Por repositório"
 
+msgctxt "skill"
+msgid "Plugin"
+msgstr "Plugin"
+
 msgid "source"
 msgstr "origem"
 

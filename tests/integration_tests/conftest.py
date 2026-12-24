@@ -29,6 +29,7 @@ def _discover_custom_slugs() -> set[str]:
         DEFERRED_CACHE_FROZEN_MODELS,
         DEFERRED_CACHE_INLINE_MODELS,
         DEFERRED_FROZEN_CANDIDATES,
+        EVAL_SUITE_MODELS,
         FAST_MODEL_NAMES,
     )
 
@@ -36,6 +37,7 @@ def _discover_custom_slugs() -> set[str]:
     for spec in (
         *CODING_MODEL_NAMES,
         *FAST_MODEL_NAMES,
+        *EVAL_SUITE_MODELS,
         *DEFERRED_FROZEN_CANDIDATES,
         *DEFERRED_CACHE_INLINE_MODELS,
         *DEFERRED_CACHE_FROZEN_MODELS,

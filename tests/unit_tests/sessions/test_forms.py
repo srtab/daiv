@@ -17,6 +17,7 @@ from automation.agent.validators import AgentOverrideError
 from codebase.authorization import RepositoryAccessDenied
 from tests.unit_tests.conftest import no_site_model
 from tests.unit_tests.mcp_connectors.helpers import only_servers
+from tests.unit_tests.plugins.helpers import install, plugin_json
 
 pytestmark = pytest.mark.django_db
 
@@ -172,3 +173,33 @@ def test_run_form_diffs_only_a_submitted_selection(member_user, submitted, expec
 
     assert form.is_valid(), form.errors
     assert form.cleaned_data["mcp_overrides"] == expected
+
+
+@pytest.mark.parametrize(
+    ("submitted", "expected"),
+    [
+        ('{"always": false, "picked": true}', {"always": "off", "picked": "on", "paused": "off"}),
+        ('{"always": false, "picked": false}', {"always": "off", "paused": "off"}),
+        ('{"picked": false}', {"paused": "off"}),
+        (None, {"picked": "on", "paused": "off"}),
+    ],
+    ids=["retuned", "all-off", "installed-since-the-page", "absent-keeps-the-stored"],
+)
+def test_run_form_diffs_only_submitted_plugin_switches(member_user, submitted, expected):
+    install(member_user, plugin_json(name="always"))
+    install(member_user, plugin_json(name="picked"), status="on-demand")
+    install(member_user, plugin_json(name="paused"), status="disabled")
+    extra = {} if submitted is None else {"plugins": submitted}
+
+    stored = {"picked": "on", "paused": "off"}
+    form = _RunFieldsForm(data=_form_data(**extra), user=member_user, plugin_overrides=stored)
+
+    assert form.is_valid(), form.errors
+    assert form.cleaned_data["plugin_overrides"] == expected
+
+
+def test_run_form_refuses_malformed_plugin_switches(member_user):
+    form = _RunFieldsForm(data=_form_data(plugins='{"devkit": "on"}'), user=member_user)
+
+    assert not form.is_valid()
+    assert form.errors["plugins"] == ["Malformed plugin selection."]

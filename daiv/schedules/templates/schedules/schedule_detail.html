@@ -12,7 +12,7 @@
 <script defer src="{% static 'automation/js/agent-picker.js' %}"></script>
 <script defer src="{% static 'schedules/js/subscriber-picker.js' %}"></script>
 <script defer src="{% static 'schedules/js/template-gallery.js' %}"></script>
-<script defer src="{% static 'mcp_connectors/js/mcp-selection.js' %}"></script>
+<script defer src="{% static 'mcp_connectors/js/tools-menu.js' %}"></script>
 <script defer src="{% static 'core/js/unsaved-edits.js' %}"></script>
 <script defer src="{% static 'schedules/js/schedule-page.js' %}"></script>
 <script defer src="{% static 'schedules/js/schedule-countdown.js' %}"></script>
@@ -27,13 +27,21 @@
 {% translate "Save your changes first" as save_first %}
 {{ mcp_server_rows|json_script:"schedule-mcp-servers" }}
 {{ mcp_servers_selected|json_script:"schedule-mcp-selected" }}
+{{ plugin_rows|json_script:"schedule-plugins" }}
+{{ plugins_selected|json_script:"schedule-plugins-selected" }}
 {{ countdown_formats|json_script:"schedule-countdown-formats" }}
 
 <div x-data="schedulePage({
          dirty: {{ form.is_bound|yesno:'true,false' }},
          repos: {{ form.repos.value|default:'[]' }},
-         catalog: JSON.parse(document.getElementById('schedule-mcp-servers').textContent),
-         selected: JSON.parse(document.getElementById('schedule-mcp-selected').textContent),
+         servers: {
+             catalog: JSON.parse(document.getElementById('schedule-mcp-servers').textContent),
+             selected: JSON.parse(document.getElementById('schedule-mcp-selected').textContent),
+         },
+         plugins: {
+             catalog: JSON.parse(document.getElementById('schedule-plugins').textContent),
+             selected: JSON.parse(document.getElementById('schedule-plugins-selected').textContent),
+         },
      })"
      @daiv:schedule-repos-changed.window="repos = $event.detail.repos">
 
@@ -265,7 +273,7 @@
         {% endif %}
     </div>
 
-    {% include "core/_sheet_backdrop.html" with show_expr="sheet === 'mcp'" %}
+    {% include "core/_sheet_backdrop.html" with show_expr="sheet === 'tools'" %}
 </div>
 
 {% include "schedules/_template_gallery.html" %}
