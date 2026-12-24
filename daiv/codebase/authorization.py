@@ -293,6 +293,14 @@ def is_catalogued(repo_id: str) -> bool:
     return RepositoryCatalog.objects.filter(provider=_provider(), slug=repo_id).exists()
 
 
+def catalogued_repo_id(path: str) -> str | None:
+    """The repository in DAIV's catalog that ``path`` names, spelled as the platform does: both platforms ignore the
+    case of a path, and a person may type another one."""
+    found = RepositoryCatalog.objects.filter(provider=_provider(), slug__iexact=path).order_by("slug")
+    slugs = list(found.values_list("slug", flat=True))
+    return path if path in slugs else next(iter(slugs), None)
+
+
 def can_run(user: User, repo_id: str) -> bool:
     """Whether ``user`` may run on ``repo_id``: see :func:`runnable_repo_ids`."""
     return repo_id in runnable_repo_ids(user, [repo_id])

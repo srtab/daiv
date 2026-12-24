@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 19:35+0000\n"
+"POT-Creation-Date: 2026-12-23 21:59+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -21,8 +21,24 @@ msgstr ""
 msgid "Plugins"
 msgstr "Plugins"
 
+msgid "Git repository"
+msgstr "Repositório git"
+
+msgctxt "noun"
+msgid "Archive"
+msgstr "Arquivo"
+
 msgid "Enter an https, ssh or git@host:path URL."
 msgstr "Introduza um URL https, ssh ou git@host:caminho."
+
+msgid "An archive URL starts with https://."
+msgstr "O URL de um arquivo começa por https://."
+
+msgid "A SHA-256 is 64 hexadecimal characters."
+msgstr "Um SHA-256 tem 64 caracteres hexadecimais."
+
+msgid "Source"
+msgstr "Origem"
 
 msgid "Repository URL"
 msgstr "URL do repositório"
@@ -38,6 +54,12 @@ msgstr "Subdiretório"
 
 msgid "Repository root"
 msgstr "Raiz do repositório"
+
+msgid "Archive URL"
+msgstr "URL do arquivo"
+
+msgid "SHA-256"
+msgstr "SHA-256"
 
 msgid "Skill"
 msgstr "Competência"
@@ -82,8 +104,8 @@ msgstr "Executáveis"
 msgid "name"
 msgstr "nome"
 
-msgid "repository URL"
-msgstr "URL do repositório"
+msgid "repository or archive URL"
+msgstr "URL do repositório ou do arquivo"
 
 msgid "branch, tag or commit"
 msgstr "ramo, tag ou commit"
@@ -91,14 +113,26 @@ msgstr "ramo, tag ou commit"
 msgid "subdirectory"
 msgstr "subdiretório"
 
+msgid "archive SHA-256"
+msgstr "SHA-256 do arquivo"
+
+msgid "platform"
+msgstr "plataforma"
+
+msgid "platform repository id"
+msgstr "id do repositório na plataforma"
+
+msgid "platform repository"
+msgstr "repositório na plataforma"
+
 msgid "plugin"
 msgstr "plugin"
 
 msgid "plugins"
 msgstr "plugins"
 
-msgid "commit"
-msgstr "commit"
+msgid "commit or archive SHA-256"
+msgstr "commit ou SHA-256 do arquivo"
 
 msgid "archive SHA-384"
 msgstr "SHA-384 do arquivo"
@@ -152,15 +186,32 @@ msgstr "As suas competências acrescentam menos de 100 tokens a cada pedido enqu
 msgid "Remove the user name and password."
 msgstr "Remova o nome de utilizador e a palavra-passe."
 
-msgid "Use an https git repository URL."
-msgstr "Use um URL https de um repositório git."
+#, python-format
+msgid "Remove the user name and password. DAIV uses its own access to %(host)s."
+msgstr "Remova o nome de utilizador e a palavra-passe. O DAIV usa o seu próprio acesso a %(host)s."
+
+msgid "Use a git repository URL, or an https archive with its SHA-256."
+msgstr "Use o URL de um repositório git, ou um arquivo https com o seu SHA-256."
 
 msgid "Not found. Check the URL, or ask for access to the repository."
 msgstr "Não encontrado. Verifique o URL, ou peça acesso ao repositório."
 
 #, python-format
+msgid "DAIV couldn’t fetch with its access to %(host)s; ask an admin."
+msgstr "O DAIV não conseguiu obter o plugin com o seu acesso a %(host)s; fale com um administrador."
+
+msgid "The archive’s SHA-256 doesn’t match the one you gave."
+msgstr "O SHA-256 do arquivo não corresponde ao que indicou."
+
+#, python-format
 msgid "It’s larger than %(size)s or %(files)s files, the most a plugin may hold."
 msgstr "Tem mais de %(size)s ou de %(files)s ficheiros, o máximo que um plugin pode ter."
+
+#, python-format
+msgid "The fetch took longer than %(seconds)d second. Try again, or ask an admin to raise the limit."
+msgid_plural "The fetch took longer than %(seconds)d seconds. Try again, or ask an admin to raise the limit."
+msgstr[0] "A obtenção demorou mais de %(seconds)d segundo. Tente novamente, ou peça a um administrador que aumente o limite."
+msgstr[1] "A obtenção demorou mais de %(seconds)d segundos. Tente novamente, ou peça a um administrador que aumente o limite."
 
 msgid "It holds a link, a special file, or a path that leads outside the plugin’s folder."
 msgstr "Contém uma ligação, um ficheiro especial ou um caminho que leva para fora da pasta do plugin."
@@ -172,6 +223,12 @@ msgstr "O seu plugin.json não é válido: %(problem)s."
 #, python-format
 msgid "You already have a plugin named %(name)s."
 msgstr "Já tem um plugin chamado %(name)s."
+
+#, python-format
+msgid "You have %(max)d plugin, the most allowed. Remove it first."
+msgid_plural "You have %(max)d plugins, the most allowed. Remove one first."
+msgstr[0] "Tem %(max)d plugin, o máximo permitido. Remova-o primeiro."
+msgstr[1] "Tem %(max)d plugins, o máximo permitido. Remova um primeiro."
 
 msgid "This review expired. Fetch the plugin again."
 msgstr "Esta revisão expirou. Obtenha o plugin novamente."
@@ -278,6 +335,12 @@ msgstr "a chave de opção “%(key)s” só pode ter letras, algarismos e traç
 msgid "the name “%(name)s” holds a space or a character that Claude Code doesn’t allow"
 msgstr "o nome “%(name)s” tem um espaço ou um carácter que o Claude Code não permite"
 
+#, python-format
+msgid "the name is longer than %(max)d character"
+msgid_plural "the name is longer than %(max)d characters"
+msgstr[0] "o nome tem mais de %(max)d carácter"
+msgstr[1] "o nome tem mais de %(max)d caracteres"
+
 msgid "Its frontmatter isn’t valid YAML"
 msgstr "O seu frontmatter não é YAML válido"
 
@@ -328,24 +391,6 @@ msgstr "O DAIV não suporta canais"
 msgid "DAIV doesn’t support bin/"
 msgstr "O DAIV não suporta bin/"
 
-#, python-format
-msgid "The fetch took longer than %(seconds)d second. Try again, or ask an admin to raise the limit."
-msgid_plural "The fetch took longer than %(seconds)d seconds. Try again, or ask an admin to raise the limit."
-msgstr[0] "A obtenção demorou mais de %(seconds)d segundo. Tente novamente, ou peça a um administrador que aumente o limite."
-msgstr[1] "A obtenção demorou mais de %(seconds)d segundos. Tente novamente, ou peça a um administrador que aumente o limite."
-
-#, python-format
-msgid "You have %(max)d plugin, the most allowed. Remove it first."
-msgid_plural "You have %(max)d plugins, the most allowed. Remove one first."
-msgstr[0] "Tem %(max)d plugin, o máximo permitido. Remova-o primeiro."
-msgstr[1] "Tem %(max)d plugins, o máximo permitido. Remova um primeiro."
-
-#, python-format
-msgid "the name is longer than %(max)d character"
-msgid_plural "the name is longer than %(max)d characters"
-msgstr[0] "o nome tem mais de %(max)d carácter"
-msgstr[1] "o nome tem mais de %(max)d caracteres"
-
 msgid "Hidden from the model"
 msgstr "Oculto do modelo"
 
@@ -374,6 +419,10 @@ msgstr "Ignoradas"
 msgid "DAIV installs the rest. These parts don’t load."
 msgstr "O DAIV instala o resto. Estas partes não são carregadas."
 
+#, python-format
+msgid "Repository: <span class=\"font-mono break-all\">%(path)s</span> on %(platform)s"
+msgstr "Repositório: <span class=\"font-mono break-all\">%(path)s</span> no %(platform)s"
+
 msgid "Commit"
 msgstr "Commit"
 
@@ -387,6 +436,17 @@ msgstr "As execuções que começarem a partir de agora não o carregam, nem aos
 msgid "Cancel"
 msgstr "Cancelar"
 
+msgid "optional"
+msgstr "opcional"
+
+#, python-format
+msgid "Repositories on <span class=\"font-mono\">%(platform_host)s</span> are fetched with DAIV’s access. Other hosts must be public."
+msgstr "Os repositórios em <span class=\"font-mono\">%(platform_host)s</span> são obtidos com o acesso do DAIV. Os de outros servidores têm de ser públicos."
+
+#, python-format
+msgid "Repositories on <span class=\"font-mono\">%(platform_host)s</span> are fetched with your access. Other hosts must be public."
+msgstr "Os repositórios em <span class=\"font-mono\">%(platform_host)s</span> são obtidos com o seu acesso. Os de outros servidores têm de ser públicos."
+
 msgid "Personal"
 msgstr "Pessoal"
 
@@ -399,9 +459,6 @@ msgstr "O que acrescenta"
 #, python-format
 msgid "Nothing in %(name)s loads in DAIV. Every part is skipped."
 msgstr "Nada em %(name)s é carregado no DAIV. Todas as partes são ignoradas."
-
-msgid "Source"
-msgstr "Origem"
 
 msgid "About"
 msgstr "Sobre"
@@ -426,9 +483,6 @@ msgstr "Cole o endereço onde está. O DAIV obtém o plugin e mostra-lhe o que a
 msgid "Paste where it lives. DAIV fetches it and shows you what it adds before anything installs. It installs for you only."
 msgstr "Cole o endereço onde está. O DAIV obtém o plugin e mostra-lhe o que acrescenta antes de instalar seja o que for. É instalado apenas para si."
 
-msgid "optional"
-msgstr "opcional"
-
 msgid "Fetch plugin"
 msgstr "Obter plugin"
 
@@ -447,8 +501,8 @@ msgstr[1] "%(counter)s plugins"
 msgid "No plugins yet"
 msgstr "Ainda não há plugins"
 
-msgid "Install one from a git repository."
-msgstr "Instale um a partir de um repositório git."
+msgid "Install one from a git repository or an archive."
+msgstr "Instale um a partir de um repositório git ou de um arquivo."
 
 #, python-format
 msgid "Review %(name)s"

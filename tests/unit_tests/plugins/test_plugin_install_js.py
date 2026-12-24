@@ -81,7 +81,9 @@ process.stdout.write(JSON.stringify({ states, requests, focused, announced, dela
 """
 
 
-def drive(steps: list[str], answers: list[Any], *, component: str = "pluginSource", args: tuple[str, ...] = ()) -> dict:
+def drive(
+    steps: list[str], answers: list[Any], *, component: str = "pluginSource", args: tuple[str, ...] = ("git",)
+) -> dict:
     return run_node(
         HARNESS,
         {"source": str(PLUGIN_INSTALL_JS), "component": component, "args": args, "answers": answers, "steps": steps},
@@ -145,7 +147,7 @@ class TestSource:
         assert result["states"][-1]["fetching"]
 
     def test_a_refusal_it_opens_with_takes_focus(self):
-        assert drive([], [], args=("This review expired.",))["focused"] == ["refusal"]
+        assert drive([], [], args=("git", "This review expired."))["focused"] == ["refusal"]
 
     def test_going_back_to_the_page_unlocks_it(self):
         done = {"status": "done", "name": "hookify", "url": "/install/1/"}

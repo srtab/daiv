@@ -16,6 +16,7 @@ from codebase.authorization import (
     assert_catalogued,
     can_run,
     can_view,
+    catalogued_repo_id,
     get_access_level,
     is_catalogued,
     lazy_repo_ids,
@@ -910,3 +911,13 @@ class TestLazyRepoIdSubqueries:
             readable = lazy_repo_ids(user, min_level=RepoAccessLevel.READ)
 
         assert (list(writable), list(readable)) == (["a/write"], ["a/write"])
+
+
+@pytest.mark.django_db
+def test_a_catalogued_repository_is_found_in_any_case():
+    _catalog("Group/Repo")
+    _catalog("group/other", provider="github")
+    assert catalogued_repo_id("group/repo") == "Group/Repo"
+    assert catalogued_repo_id("group/other") is None
+    _catalog("group/repo")
+    assert catalogued_repo_id("group/repo") == "group/repo"

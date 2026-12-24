@@ -8,8 +8,10 @@ from django.core.files.storage import default_storage
 import pytest
 from plugins.conf import settings
 
+from codebase.conf import settings as codebase_settings
 from core.ssrf import PublicResolver
-from tests.unit_tests.plugins.git_server import GitServer
+from tests.unit_tests.plugins.fake_platform import FakePlatform
+from tests.unit_tests.plugins.git_server import PLATFORM_HOST, GitServer
 
 PROXY_VARIABLES = ("http_proxy", "https_proxy", "no_proxy", "all_proxy")
 
@@ -34,6 +36,16 @@ def git_server(tmp_path, work_root, monkeypatch):
     monkeypatch.setattr(PublicResolver, "resolve", classmethod(lambda cls, host, timeout=None: ["127.0.0.1"]))
     yield server
     server.close()
+
+
+@pytest.fixture
+def git_platform(platform, git_server, monkeypatch):
+    """The connected platform, GitLab and GitHub in turn, serving ``git_server``'s repositories at a loopback name
+    that only git's own lookup resolves."""
+    monkeypatch.setattr(codebase_settings, f"{platform.name}_URL", f"https://{PLATFORM_HOST}:{git_server.port}")
+    fake = FakePlatform(git_server, platform)
+    monkeypatch.setattr("plugins.platform.RepoClient.create_instance", lambda: fake)
+    return fake
 
 
 @pytest.fixture

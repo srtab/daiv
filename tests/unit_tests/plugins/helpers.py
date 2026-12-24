@@ -3,8 +3,10 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+import pytest
 from plugins.manifest import MANIFEST_PATH, Manifest, ManifestReader
 from plugins.models import Plugin, PluginVersion
+from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.runs import RunPlugin
 from plugins.sources import PluginFile
 from plugins.storage import PluginArchive
@@ -13,6 +15,16 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+
+def refusal(call, *args: Any, **kwargs: Any) -> Reason:
+    with pytest.raises(PluginRefusedError) as raised:
+        call(*args, **kwargs)
+    return raised.value.reason
+
+
+def refused_code(call, *args: Any, **kwargs: Any) -> Code:
+    return refusal(call, *args, **kwargs).code
 
 
 def skill(description: str = "Does it", **frontmatter: str) -> str:

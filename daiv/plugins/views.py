@@ -11,19 +11,22 @@ from django.utils.translation import gettext
 from django.views import View
 from django.views.generic import TemplateView
 
+from codebase.clients.addresses import PlatformAddresses
 from core.mixins import Breadcrumb, BreadcrumbMixin
 from plugins.forms import PluginSourceForm
 from plugins.manifest import Manifest
 from plugins.models import Plugin
 from plugins.pages import VersionPage
+from plugins.platform import RecordedRepository
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.services import Fetch, FetchStatus, PluginService
-from plugins.sources import GitSource
+from plugins.sources import PluginSource
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from accounts.models import User
+    from plugins.sources import ArchiveSource, GitSource
 
 
 class PersonMixin(LoginRequiredMixin):
@@ -83,12 +86,17 @@ class PluginInstallView(BreadcrumbMixin, PersonMixin, TemplateView):
         ]
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        initial, refusal = {}, ""
+        source, refusal = Fetch.NO_SOURCE, ""
         if fetch_id := self.request.GET.get("fetch"):
             state = Fetch(self.person.pk, fetch_id).read()
-            initial = state["source"] if state else {}
+            source = PluginSource.from_dict(state["source"]) if state else source
             refusal = FetchResponses.refusal(state)
-        return super().get_context_data(form=PluginSourceForm(initial=initial), refusal=refusal, **kwargs)
+        return super().get_context_data(
+            form=PluginSourceForm.of(source),
+            platform_host=PlatformAddresses.connected().web.netloc,
+            refusal=refusal,
+            **kwargs,
+        )
 
     def post(self, request: HttpRequest) -> JsonResponse:
         form = PluginSourceForm(request.POST)
@@ -120,8 +128,12 @@ class PluginReviewView(BreadcrumbMixin, PersonMixin, TemplateView):
         state = fetch.read()
         if state is None or state["status"] != FetchStatus.REVIEWED:
             return redirect(FetchResponses.refused_url(fetch))
-        page = VersionPage(Manifest.from_dict(state["manifest"]), GitSource(**state["source"]), state["commit"])
-        return self.render_to_response(self.get_context_data(page=page, token=state["token"], fetch_id=fetch_id))
+        source = PluginSource.from_dict(state["source"])
+        repository = RecordedRepository(**state["repository"]) if state.get("repository") else None
+        page = VersionPage(Manifest.from_dict(state["manifest"]), source, state["commit"], repository)
+        return self.render_to_response(
+            self.get_context_data(page=page, form=PluginSourceForm.of(source), token=state["token"], fetch_id=fetch_id)
+        )
 
     def post(self, request: HttpRequest, fetch_id: str) -> JsonResponse:
         try:
@@ -131,7 +143,7 @@ class PluginReviewView(BreadcrumbMixin, PersonMixin, TemplateView):
         return FetchResponses.started(fetch)
 
     @staticmethod
-    def _posted_source(request: HttpRequest) -> GitSource:
+    def _posted_source(request: HttpRequest) -> GitSource | ArchiveSource:
         """The source the review showed, only to fill in the source form again: the token no longer vouches for it."""
         form = PluginSourceForm(request.POST)
         try:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import datetime
 import http.server
 import os
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 HOST = "git.example.com"
+PLATFORM_HOST = "localhost"
 GIT = shutil.which("git") or "git"
 GIT_ENV = {
     "PATH": os.environ["PATH"],
@@ -43,11 +45,12 @@ class Repository:
     """A repository the server serves, with a worktree to commit from."""
 
     def __init__(self, root: Path, name: str) -> None:
+        self.name = name
         self.bare = root / f"{name}.git"
         self.worktree = root.parent / f"{name}-worktree"
         git(root, "init", "--quiet", "--bare", "--initial-branch=main", str(self.bare))
         self.set_filter(allowed=True)
-        self.worktree.mkdir()
+        self.worktree.mkdir(parents=True)
         git(self.worktree, "init", "--quiet", "--initial-branch=main")
         git(self.worktree, "remote", "add", "origin", str(self.bare))
 
@@ -106,7 +109,8 @@ class GitServer:
     """Serves ``root`` through ``git http-backend``.
 
     ``requests`` holds each request's path and headers. ``redirect_to`` answers every request with a 301, or only one
-    for a path without ``.git`` when ``redirect_bare`` is set, as GitLab does. ``stall`` holds each answer until the
+    for a path without ``.git`` when ``redirect_bare`` is set, as GitLab does. ``tokens`` holds the token each private
+    repository asks for. ``stall`` holds each answer until the
     server stops.
     """
 
@@ -115,6 +119,7 @@ class GitServer:
         self.root.mkdir()
         self.ca_file = folder / "ca.pem"
         self.requests: list[tuple[str, dict[str, str]]] = []
+        self.tokens: dict[str, str] = {}
         self.redirect_to = ""
         self.redirect_bare = False
         self.stall = False
@@ -136,8 +141,8 @@ class GitServer:
     def repository(self, name: str = "p") -> Repository:
         return Repository(self.root, name)
 
-    def url(self, name: str = "p") -> str:
-        return f"https://{HOST}:{self.port}/{name}.git"
+    def url(self, name: str = "p", host: str = HOST) -> str:
+        return f"https://{host}:{self.port}/{name}.git"
 
     def _tls_context(self, folder: Path) -> ssl.SSLContext:
         key = ec.generate_private_key(ec.SECP384R1())
@@ -152,7 +157,9 @@ class GitServer:
             .serial_number(x509.random_serial_number())
             .not_valid_before(now - datetime.timedelta(days=1))
             .not_valid_after(now + datetime.timedelta(days=1))
-            .add_extension(x509.SubjectAlternativeName([x509.DNSName(HOST)]), critical=False)
+            .add_extension(
+                x509.SubjectAlternativeName([x509.DNSName(HOST), x509.DNSName(PLATFORM_HOST)]), critical=False
+            )
             .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
             .sign(key, hashes.SHA384())
         )
@@ -181,6 +188,12 @@ class GitServer:
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
+                if not self._is_allowed():
+                    self.send_response(401)
+                    self.send_header("WWW-Authenticate", 'Basic realm="GitLab"')
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 if server.stall:
                     server.stalled.set()
                     server._stop.wait(60)
@@ -188,6 +201,11 @@ class GitServer:
                 self._backend(body)
 
             do_GET = do_POST = _answer  # noqa: N815
+
+            def _is_allowed(self) -> bool:
+                token = server.tokens.get(self.path.lstrip("/").partition(".git")[0])
+                credential = base64.b64encode(f"oauth2:{token}".encode()).decode()
+                return token is None or self.headers.get("Authorization") == f"Basic {credential}"
 
             def _backend(self, body: bytes) -> None:
                 parts = urlsplit(self.path)

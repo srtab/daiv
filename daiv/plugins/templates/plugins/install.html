@@ -30,23 +30,31 @@
 {{ refusal|json_script:"plugin-refusal" }}
 <form method="post" action="{% url 'plugins:install' %}" novalidate
       class="panel schedule-card mt-8" aria-labelledby="plugin-source-title"
-      x-data="pluginSource(JSON.parse(document.getElementById('plugin-refusal').textContent))"
+      x-data="pluginSource('{{ form.kind.value }}', JSON.parse(document.getElementById('plugin-refusal').textContent))"
       @submit.prevent="start()">
     {% csrf_token %}
-    <h2 id="plugin-source-title" class="schedule-card__title">{% translate "Source" %}</h2>
-    <fieldset class="plugin-source" :disabled="fetching">
-        <legend class="sr-only">{% translate "Source" %}</legend>
-        {% for field in form %}
-        <div class="plugin-source__field{% if field.name == 'url' %} plugin-source__field--wide{% endif %}">
-            <label for="{{ field.id_for_label }}" class="field-label">{{ field.label }}{% if not field.field.required %} <span class="text-text-faint">· {% translate "optional" %}</span>{% endif %}</label>
-            <input type="text" id="{{ field.id_for_label }}" name="{{ field.html_name }}" value="{{ field.value|default:'' }}"
-                   maxlength="{{ field.field.max_length|unlocalize }}" placeholder="{{ field.field.widget.attrs.placeholder }}"
-                   autocomplete="off" spellcheck="false" class="font-mono"
-                   aria-describedby="{{ field.id_for_label }}_error"
-                   :aria-invalid="Boolean(errors.{{ field.name }})">
-            <p id="{{ field.id_for_label }}_error" class="field-error" x-show="errors.{{ field.name }}" x-text="errors.{{ field.name }}" x-cloak></p>
+    <div class="schedule-card__head">
+        <h2 id="plugin-source-title" class="schedule-card__title">{% translate "Source" %}</h2>
+        <div class="segmented-nav" role="radiogroup" aria-labelledby="plugin-source-title">
+            {% for value, label in form.kind.field.choices %}
+            <label class="segmented-nav__item">
+                <input type="radio" name="kind" value="{{ value }}" x-model="kind" class="sr-only" :disabled="fetching"
+                       {% if form.kind.value == value %}checked{% endif %}>
+                {{ label }}
+            </label>
+            {% endfor %}
         </div>
-        {% endfor %}
+    </div>
+    <fieldset class="plugin-source" :disabled="fetching" x-show="kind === 'git'"{% if form.kind.value != "git" %} x-cloak{% endif %}>
+        <legend class="sr-only">{% translate "Git repository" %}</legend>
+        {% include "plugins/_source_field.html" with field=form.url wide=True help_host=platform_host %}
+        {% include "plugins/_source_field.html" with field=form.ref optional=True %}
+        {% include "plugins/_source_field.html" with field=form.subdirectory optional=True %}
+    </fieldset>
+    <fieldset class="plugin-source" :disabled="fetching" x-show="kind === 'archive'"{% if form.kind.value != "archive" %} x-cloak{% endif %}>
+        <legend class="sr-only">{% translate "Archive" context "noun" %}</legend>
+        {% include "plugins/_source_field.html" with field=form.archive_url wide=True %}
+        {% include "plugins/_source_field.html" with field=form.sha256 wide=True %}
     </fieldset>
 
     <div class="notice notice--fail mt-5" tabindex="-1" x-ref="refusal" :hidden="!refusal" x-cloak data-testid="plugin-refusal-notice">

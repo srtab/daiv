@@ -11,27 +11,18 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from plugins.reasons import Code, PluginRefusedError
+from plugins.reasons import Code
 from plugins.sources import GitSource, PluginFetcher, _GitError
 
 from core.ssrf import PublicResolver
 from tests.unit_tests.plugins.git_server import HOST, git
+from tests.unit_tests.plugins.helpers import refusal, refused_code
 
 FILES = {"plugins/x/a.md": "a", "plugins/x/scripts/run.sh": "#!/bin/sh\n", "other/b.bin": b"b" * 5000}
 
 
 def fetch(server, ref="", subdirectory="", **kwargs):
     return PluginFetcher(GitSource.parse(server.url(), ref, subdirectory), **kwargs).fetch()
-
-
-def refusal(call, *args, **kwargs):
-    with pytest.raises(PluginRefusedError) as raised:
-        call(*args, **kwargs)
-    return raised.value.reason
-
-
-def refused_code(call, *args, **kwargs):
-    return refusal(call, *args, **kwargs).code
 
 
 def running_fetches(server) -> list[str]:
