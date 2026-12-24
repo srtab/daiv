@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
     from automation.agent.workspace.sandbox_backend import SandboxFileBackend
     from automation.agent.workspace.session import SandboxSession
+    from core.sandbox.schemas import RunCommandResult
 
 logger = logging.getLogger("daiv.tools")
 
@@ -110,10 +111,10 @@ class SandboxPluginRoots(PluginRoots):
     async def _areconcile(self, plugins: Sequence[RunPlugin]) -> Sequence[RunPlugin]:
         if self._session.acquisition is not SandboxAcquisition.WARM:
             return plugins
-        response = await self._backend.run_commands(
-            [self._clear_command(plugins), *(self._restore_command(plugin) for plugin in plugins)], fail_fast=False
-        )
-        cleared, *restored = response.results
+        cleared, *restored = await self._arun([
+            self._clear_command(plugins),
+            *(self._restore_command(plugin) for plugin in plugins),
+        ])
         if cleared.exit_code != 0:
             raise RuntimeError(f"Clearing the plugin roots failed (exit {cleared.exit_code}): {cleared.output}")
         return [plugin for plugin, result in zip(plugins, restored, strict=True) if result.exit_code != 0]
@@ -136,12 +137,8 @@ class SandboxPluginRoots(PluginRoots):
     async def _aunpack(self, plugins: Sequence[RunPlugin]) -> Sequence[RunPlugin]:
         """Unpack the uploaded archives of ``plugins`` in one call; return the plugins that unpacked."""
         try:
-            # No per-command limit: the sandbox skips every command after one that hits it. The request's own
-            # timeout still bounds the call.
-            response = await self._backend.run_commands(
-                [self._unpack_command(plugin) for plugin in plugins], fail_fast=False, timeout=0
-            )
-            results = list(zip(plugins, response.results, strict=True))
+            unpacks = await self._arun([self._unpack_command(plugin) for plugin in plugins])
+            results = list(zip(plugins, unpacks, strict=True))
         except Exception:
             # Safe to continue: the run goes on without these plugins.
             logger.exception("Could not unpack the plugins %s", ", ".join(repr(plugin.name) for plugin in plugins))
@@ -160,6 +157,13 @@ class SandboxPluginRoots(PluginRoots):
                 result.output,
             )
         return unpacked
+
+    async def _arun(self, commands: list[str]) -> list[RunCommandResult]:
+        """Run ``commands`` in one call, each whether or not the others fail; return a result for each."""
+        # No per-command limit: the sandbox skips every command after one that hits it. The request's own
+        # timeout still bounds the call.
+        response = await self._backend.run_commands(commands, fail_fast=False, timeout=0)
+        return response.results
 
     @staticmethod
     def _compressed(plugin: RunPlugin) -> bytes:

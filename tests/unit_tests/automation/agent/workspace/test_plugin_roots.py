@@ -163,8 +163,7 @@ class TestSandbox:
         roots = await container.start_run(demo, other, third)
 
         assert roots.placed == (demo, other, third)
-        reconcile, *unpacks = container.calls
-        assert (reconcile[0], unpacks) == (4, [(2, 0)])
+        assert container.calls == [(4, 0), (2, 0)]
 
     async def test_two_plugins_of_the_same_files_are_both_placed(self, container):
         """Without a ``plugin.json`` a plugin is named after its folder, so two can share one archive."""
