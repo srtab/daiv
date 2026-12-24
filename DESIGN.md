@@ -640,13 +640,13 @@ width `sm` names is the content's, less the gutters.
 
 Links to a page's views, each its own URL: a skill page's tabs, the Insights views and periods, the
 Memory page's Repositories and Settings and the Sandbox environments page's Environments and
-Settings (both for admins only), and a list's always-set filter choice of four options or fewer
-(Mine/Everyone, Memory's status, the Users role, §Filter bar). A page's view tabs sit at the header's
-right end, or in a row of their own under the header (`mt-6`) when the header has actions. The
-current link carries `aria-current`, which puts it on `surface-3` in `text-strong`; a count beside a
-label goes in `.segmented-nav__count`. The same row serves a form's choice (§Form Fields) and
-toggle buttons (`aria-pressed`). Tabs that switch in place without a URL use `.details-tabs`
-(§Session sidebar) instead.
+Settings (both for admins only), the Users page's Users and Sign-in, and a list's always-set filter
+choice of four options or fewer (Mine/Everyone, Memory's status, the Users role, §Filter bar). A
+page's view tabs sit at the header's right end, or in a row of their own under the header (`mt-6`)
+when the header has actions. The current link carries `aria-current`, which puts it on `surface-3`
+in `text-strong`; a count beside a label goes in `.segmented-nav__count`. The same row serves a
+form's choice (§Form Fields) and toggle buttons (`aria-pressed`). Tabs that switch in place without
+a URL use `.details-tabs` (§Session sidebar) instead.
 
 ```html
 <nav aria-label="Skill" class="segmented-nav">
