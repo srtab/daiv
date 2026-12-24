@@ -11,9 +11,10 @@ from automation.agent.deferred.conf import settings as deferred_settings
 from automation.agent.deferred.dispatch import CALL_TOOL_NAME, dispatch_view, make_call_tool, record_dispatch
 from automation.agent.deferred.index import DeferredToolsIndex
 from automation.agent.deferred.inline import inline_block_builder, with_inline_definitions
-from automation.agent.deferred.prompt import build_deferred_tools_block
+from automation.agent.deferred.prompt import build_deferred_tools_block, deferred_tool_lines
 from automation.agent.deferred.search_tool import TOOL_SEARCH_NAME, make_tool_search
 from automation.agent.deferred.state import DeferredToolsState
+from automation.agent.sent_prompt import LinesFact
 from automation.agent.usage_tracking import chat_model_name
 
 if TYPE_CHECKING:
@@ -22,6 +23,8 @@ if TYPE_CHECKING:
     from langchain.agents.middleware.types import ModelRequest, ModelResponse, ToolCallRequest
     from langchain_core.tools import BaseTool
     from langgraph.types import Command
+
+    from automation.agent.sent_prompt import Fact
 
 logger = logging.getLogger("daiv.tools")
 
@@ -180,6 +183,10 @@ class DeferredToolsMiddleware(AgentMiddleware):
                 for message in messages
             ]
         return response
+
+    async def prompt_facts(self, request: ModelRequest) -> list[Fact]:
+        lines = deferred_tool_lines(self._get_index())
+        return [LinesFact(key="deferred_tools", value=lines, statement="The list of deferred tools")]
 
     async def awrap_tool_call(
         self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]]

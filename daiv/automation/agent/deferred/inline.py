@@ -29,6 +29,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langchain_openai import ChatOpenAI
 
 from automation.agent.chat_models import ChatOpenRouter
+from automation.agent.claude_model import ChatClaude
 from automation.agent.deferred.conf import settings as deferred_settings
 
 if TYPE_CHECKING:
@@ -63,7 +64,8 @@ def inline_block_builder(model: object) -> Callable[[ToolEntry], dict[str, Any] 
         return None
     prefixes = tuple(deferred_settings.INLINE_TOOLS_MODELS)
     if (
-        type(model) is ChatAnthropic
+        isinstance(model, ChatAnthropic)
+        and type(model) in (ChatAnthropic, ChatClaude)
         and model.model.startswith(prefixes)
         and _supports_mid_conversation_system_messages(model)
     ):

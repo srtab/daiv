@@ -24,6 +24,7 @@ from automation.agent.constants import SKILLS_TOOL_NAME
 from automation.agent.context import RuntimeCtx  # noqa: TC001
 from automation.agent.middlewares.file_system import WRITE_TOOL_NAMES
 from automation.agent.middlewares.summarization import COMPACTION_WINDOW_FRACTION
+from automation.agent.sent_prompt import Fact, LinesFact
 from automation.agent.synthetic import is_person_message
 from automation.agent.usage_tracking import chat_model_name, resolve_context_window
 from automation.agent.utils import extract_body_from_frontmatter
@@ -317,6 +318,15 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
             return f"(No skills available yet. You can create skills in {' or '.join(paths)})"
 
         return AVAILABLE_SKILLS_TEMPLATE.format(skills_list=skills)
+
+    async def prompt_facts(self, request: ModelRequest) -> list[Fact]:
+        skills = request.state.get("skills_metadata") or []
+        lines = "\n".join(f"{skill['name']}: {' '.join(skill['description'].split())}" for skill in skills)
+        warnings = self._format_skills_load_warnings(request.state.get("skills_load_errors") or []).strip()
+        return [
+            LinesFact(key="skills", value=lines, statement="The list of available skills"),
+            Fact(key="skill_warnings", value=warnings, statement=warnings or "Every skill loaded without a warning."),
+        ]
 
     @override
     async def awrap_tool_call(

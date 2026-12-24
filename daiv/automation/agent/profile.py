@@ -2,7 +2,7 @@
 
 Carries DAIV's customizations to upstream ``deepagents.create_deep_agent``:
 suppression of upstream's ``BASE_AGENT_PROMPT`` (DAIV ships its own system
-prompt via ``dynamic_daiv_system_prompt`` and the upstream content would
+prompt via ``DAIVSystemPromptMiddleware`` and the upstream content would
 otherwise be appended verbatim, causing duplicate identity/Core-Behavior/
 Doing-Tasks sections), filesystem and task tool description overrides, exclusion
 of upstream's ``AnthropicPromptCachingMiddleware`` (DAIV ships its own

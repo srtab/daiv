@@ -13,6 +13,7 @@ from langchain_core.tools import BaseTool, tool
 from langgraph.typing import StateT  # noqa: TC002
 
 from automation.agent.context import RuntimeCtx  # noqa: TC001
+from automation.agent.sent_prompt import Fact
 from automation.agent.workspace.bash_policy.command_parser import CommandParseError, parse_command
 from automation.agent.workspace.bash_policy.command_policy import (
     CommandPolicy,
@@ -136,15 +137,15 @@ def _explain_sandbox_timeout(result: RunCommandResult, timeout: int, max_timeout
     return result.model_copy(update={"output": f"{result.output}\n{advice}"})
 
 
-_NO_NETWORK_LINE = (
-    "- The sandbox has no general network access: package installs and downloads fail, so verify with what is "
-    "already installed.\n"
+_NO_NETWORK = (
+    "The sandbox has no general network access: package installs and downloads fail, so verify with what is "
+    "already installed."
 )
 
 
 def sandbox_system_prompt(*, networked: bool) -> str:
     """The bash and scratchpad sections of the system prompt; *networked* is the run's sandbox network setting."""
-    network = "" if networked else _NO_NETWORK_LINE
+    network = "" if networked else f"- {_NO_NETWORK}\n"
     return f"""\
 ## Bash tool
 
@@ -436,6 +437,17 @@ class SandboxMiddleware(AgentMiddleware):
         Returns:
             The model response from the handler.
         """
-        sandbox = cast("RuntimeCtx", request.runtime.context).sandbox
-        prompt = sandbox_system_prompt(networked=sandbox is not None and sandbox.egress is not None)
+        prompt = sandbox_system_prompt(networked=self._networked(request))
         return await handler(request.override(system_prompt=request.system_prompt + "\n\n" + prompt))
+
+    async def prompt_facts(self, request: ModelRequest) -> list[Fact]:
+        networked = self._networked(request)
+        statement = (
+            "The sandbox has network access: package installs and downloads can work." if networked else _NO_NETWORK
+        )
+        return [Fact(key="sandbox_network", value=str(networked), statement=statement)]
+
+    @staticmethod
+    def _networked(request: ModelRequest) -> bool:
+        sandbox = cast("RuntimeCtx", request.runtime.context).sandbox
+        return sandbox is not None and sandbox.egress is not None

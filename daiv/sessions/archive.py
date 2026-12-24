@@ -35,7 +35,15 @@ logger = logging.getLogger("daiv.sessions")
 
 # Never session_id (its container is reaped) or memory_contents/skills_metadata (AGENTS.md and the skills would stop
 # reloading); a channel left out resets on restore.
-ARCHIVED_CHANNELS = ("messages", "merge_request", "diff_stats", "todos", "loaded_tool_names", "_summarization_event")
+ARCHIVED_CHANNELS = (
+    "messages",
+    "merge_request",
+    "diff_stats",
+    "todos",
+    "loaded_tool_names",
+    "_summarization_event",
+    "sent_prompt",
+)
 
 
 class ArchiveRestoreError(Exception):

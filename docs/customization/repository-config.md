@@ -142,7 +142,7 @@ slash_commands:
 | `pipeline_watch` | `enabled` | `true` | [Pipeline watch](../features/pipeline-watch.md): set it to `false` to stop DAIV watching CI on the merge requests it publishes. |
 | `pipeline_watch` | `max_attempts` | site-wide | [Pipeline watch](../features/pipeline-watch.md): the maximum number of fix attempts before DAIV hands the merge request back. DAIV caps it at the site-wide limit. |
 | `orchestration` | `enabled` | `true` | [Orchestration](../features/orchestration.md): let the agent delegate sub-jobs to other repositories, or to new sessions on this one. |
-| `memory` | `enabled` | `true` | Repository memory: capture observations from finished runs, consolidate them, and add them to the system prompt of later runs. Set it to `false` to opt this repository out. |
+| `memory` | `enabled` | `true` | Repository memory: capture observations from finished runs, consolidate them, and give them to later runs. Set it to `false` to opt this repository out. |
 
 `pipeline_watch.enabled` and `memory.enabled` apply only while the matching site-wide setting is on too: **Pipeline Watch** and **Memory** in [Site configuration](../reference/site-configuration.md). The other toggles apply to the repository alone.
 

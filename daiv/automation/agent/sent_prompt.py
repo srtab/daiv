@@ -1,0 +1,174 @@
+"""The system prompt and tools a session's first model call sent, and the facts they state.
+
+Claude ties each thinking block to the system prompt, the tools and the messages before it, and every provider's prompt
+cache starts at the first byte, so a prompt rendered anew for each run costs a resumed session both.
+``StablePromptMiddleware`` sends the kept prompt on every later call and tells the agent which facts changed since.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import zlib
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, NamedTuple
+
+from langchain_core.messages import SystemMessage
+from langchain_core.tools import BaseTool
+from langchain_core.utils.function_calling import convert_to_openai_tool
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+
+    from langchain.agents.middleware import ModelRequest
+
+SENT_PROMPT_KEY = "sent_prompt"
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def _lines(text: str) -> list[str]:
+    return [line for line in text.splitlines() if line.strip()]
+
+
+@dataclass(frozen=True, kw_only=True)
+class Fact:
+    """Something the system prompt or a tool description states that can change during a session.
+
+    ``value`` is what is compared, and ``statement`` is what the agent reads once it no longer knows the value.
+    """
+
+    key: str
+    value: str
+    statement: str
+
+    @property
+    def digest(self) -> str:
+        return _digest(self.value)
+
+    @property
+    def record(self) -> str:
+        """What the sent prompt keeps of the fact, to compare a later run's with."""
+        return self.digest
+
+    def changed_from(self, record: str | None) -> bool:
+        return record != self.record
+
+    def announcement(self, record: str | None) -> str:
+        """What the agent reads, given the ``record`` of what its system prompt says."""
+        return self.statement
+
+
+class LinesFact(Fact):
+    """A text whose lines stand on their own, in any order: the agent reads only the lines added to and removed from
+    what its system prompt says. ``statement`` names the text, in the singular."""
+
+    @property
+    def digest(self) -> str:
+        return _digest("\n".join(sorted(set(_lines(self.value)))))
+
+    @property
+    def record(self) -> str:
+        return self.value
+
+    def changed_from(self, record: str | None) -> bool:
+        return set(_lines(record or "")) != set(_lines(self.value))
+
+    def announcement(self, record: str | None) -> str:
+        before, now = _lines(record or ""), _lines(self.value)
+        changes = {
+            "Added": [line for line in now if line not in before],
+            "Removed": [line for line in before if line not in now],
+        }
+        parts = ["\n".join([f"{label}:", *lines]) for label, lines in changes.items() if lines]
+        if not parts:
+            return f"{self.statement} is again as the system prompt or the tool's own description gives it."
+        return "\n".join([f"{self.statement} is no longer what you were given at the start.", *parts])
+
+
+class SentTool(NamedTuple):
+    name: str
+    description: str
+    parameters: str
+
+    @classmethod
+    def of(cls, tool: BaseTool) -> SentTool:
+        parameters = convert_to_openai_tool(tool)["function"].get("parameters")
+        return cls(tool.name, tool.description, _digest(json.dumps(parameters, sort_keys=True)))
+
+    @property
+    def fact(self) -> Fact:
+        return LinesFact(
+            key=f"tool:{self.name}", value=self.description, statement=f"The description of the `{self.name}` tool"
+        )
+
+
+def session_tools(request: ModelRequest) -> list[SentTool]:
+    """The tools every call of the session binds: not the deferred ones some models get appended once loaded."""
+    loaded = request.state.get("loaded_tool_names") or ()
+    return [SentTool.of(tool) for tool in request.tools if isinstance(tool, BaseTool) and tool.name not in loaded]
+
+
+@dataclass(frozen=True)
+class SentPrompt:
+    system: tuple[dict[str, Any], ...]
+    tools: tuple[SentTool, ...]
+    facts: Mapping[str, str]
+
+    @classmethod
+    def of(cls, request: ModelRequest, facts: Iterable[Fact]) -> SentPrompt:
+        blocks = request.system_message.content_blocks if request.system_message else []
+        return cls(
+            system=tuple({key: value for key, value in block.items() if key != "cache_control"} for block in blocks),
+            tools=tuple(session_tools(request)),
+            facts={fact.key: fact.record for fact in facts},
+        )
+
+    @classmethod
+    def for_request(cls, request: ModelRequest) -> SentPrompt | None:
+        """The thread's sent prompt, or ``None`` when it has none or the session's tools are no longer those it was
+        sent with: the prompt explains the tools, so it can't outlive them."""
+        if not (state := request.state.get(SENT_PROMPT_KEY)):
+            return None
+        kept = json.loads(zlib.decompress(base64.b64decode(state)))
+        sent = cls(tuple(kept["system"]), tuple(SentTool(*tool) for tool in kept["tools"]), kept["facts"])
+        return sent if sent._signature(sent.tools) == sent._signature(session_tools(request)) else None
+
+    @staticmethod
+    def _signature(tools: Iterable[SentTool]) -> set[tuple[str, str]]:
+        return {(tool.name, tool.parameters) for tool in tools}
+
+    @property
+    def records(self) -> dict[str, str]:
+        """The record of every fact the prompt and the tool descriptions state."""
+        return {**self.facts, **{tool.fact.key: tool.fact.record for tool in self.tools}}
+
+    def dump(self) -> str:
+        """The value of the ``sent_prompt`` channel. Every checkpoint holds it whole, hence the compression."""
+        # The facts repeat parts of the prompt: next to it, they fall inside zlib's 32 KB window.
+        kept = {"tools": self.tools, "system": self.system, "facts": self.facts}
+        return base64.b64encode(zlib.compress(json.dumps(kept).encode(), level=9)).decode()
+
+    def replay(self, request: ModelRequest) -> ModelRequest:
+        """``request`` with this prompt and these tools, keeping the cache breakpoints the request's own carry."""
+        composed = request.system_message.content_blocks if request.system_message else []
+        marks: dict[int, Any] = {
+            i: block["cache_control"] for i, block in enumerate(composed) if "cache_control" in block
+        }
+        blocks: list[str | dict] = [
+            {**block, "cache_control": marks[i]} if i in marks else dict(block) for i, block in enumerate(self.system)
+        ]
+        by_name = {tool.name: tool for tool in request.tools if isinstance(tool, BaseTool)}
+        sent = [self._described(by_name[tool.name], tool.description) for tool in self.tools]
+        names = {tool.name for tool in self.tools}
+        others = [tool for tool in request.tools if not (isinstance(tool, BaseTool) and tool.name in names)]
+        return request.override(
+            system_message=SystemMessage(content=blocks) if blocks else None, tools=[*sent, *others]
+        )
+
+    @staticmethod
+    def _described(tool: BaseTool, description: str) -> BaseTool:
+        return tool if tool.description == description else tool.model_copy(update={"description": description})

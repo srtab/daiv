@@ -137,12 +137,12 @@ def test_loop_breaker_registered_before_prompt_caching():
 
 def test_repository_memory_middleware_registered_after_dynamic_prompt():
     # RepositoryMemoryMiddleware appends to the system prompt, so it must be registered AFTER
-    # dynamic_daiv_system_prompt — otherwise it would append to a half-built prompt. rindex targets
-    # the registration entry (last occurrence), not the function definition/import.
+    # DAIVSystemPromptMiddleware — otherwise it would append to a half-built prompt. rindex targets
+    # the registration entry (last occurrence), not the class definition.
     src = inspect.getsource(graph_module)
-    prompt = src.rindex("dynamic_daiv_system_prompt")
+    prompt = src.rindex("DAIVSystemPromptMiddleware(")
     memory_mw = src.index("RepositoryMemoryMiddleware(")
-    assert prompt < memory_mw, "RepositoryMemoryMiddleware must be registered after dynamic_daiv_system_prompt"
+    assert prompt < memory_mw, "RepositoryMemoryMiddleware must be registered after DAIVSystemPromptMiddleware"
 
 
 def test_graph_uses_daiv_filesystem_middleware():

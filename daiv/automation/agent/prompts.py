@@ -2,6 +2,13 @@ from langchain_core.prompts import SystemMessagePromptTemplate
 
 from automation.agent.questions import NO_PREFERENCE
 
+NOBODY_CAN_ANSWER = (
+    "Nobody can answer a question during this run. "
+    "When the request can be read more than one way, go with the most reasonable reading and state that assumption in "
+    "your reply. When it lacks a fact you cannot find in the code or with your tools, such as a name or an ID, do not "
+    "invent one: report what is missing."
+)
+
 DAIV_SYSTEM_PROMPT = SystemMessagePromptTemplate.from_template(
     """\
 You are DAIV, a coding agent that helps users with their software engineering tasks. Use the instructions below and the tools available to you to assist the user.
@@ -13,7 +20,9 @@ You are DAIV, a coding agent that helps users with their software engineering ta
  - Each run has a finite step budget. If a step-budget reminder appears in the conversation, treat it as authoritative: prioritize completing and persisting the core task before the budget runs out — a run that hits the hard limit loses its uncommitted work, even if a correct change sits in the working tree.
  - When the user mentions you directly ({{bot_name}}, @{{bot_username}}), treat it as a direct message.
 {{^ask_user_enabled}}
- - Nobody can answer a question during this run. When the request can be read more than one way, go with the most reasonable reading and state that assumption in your reply. When it lacks a fact you cannot find in the code or with your tools, such as a name or an ID, do not invent one: report what is missing.
+ - """  # noqa: E501
+    + NOBODY_CAN_ANSWER
+    + """
 {{/ask_user_enabled}}
 
 ## Doing tasks

@@ -17,6 +17,7 @@ from automation.agent.base import (
     get_structured_model,
 )
 from automation.agent.chat_models import ChatOpenRouter, LimitedChatOpenAI
+from automation.agent.claude_model import ChatClaude
 from automation.agent.model_spec import parse_model_spec
 from automation.agent.provider_clients import OPENROUTER_BASE_URL
 from automation.agent.provider_health import ProviderHealthCallback
@@ -358,6 +359,10 @@ class TestGetModelKwargs:
         assert model.callbacks[0] is caller_callback
         [health] = [cb for cb in model.callbacks if isinstance(cb, ProviderHealthCallback)]
         assert (health.provider_slug, health.model_name) == (slug, model_name)
+
+    def test_get_model_anthropic_logs_dropped_thinking(self):
+        self._enable_seed("anthropic", "sk-a")
+        assert isinstance(get_model(model="anthropic:claude-sonnet-5-6"), ChatClaude)
 
     def test_get_model_non_openrouter_is_not_chat_openrouter(self):
         self._enable_seed("anthropic", "sk-a")
