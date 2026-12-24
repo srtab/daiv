@@ -35,7 +35,18 @@
 <section class="panel-list {% if user.is_admin %}mt-4{% else %}mt-8{% endif %}" aria-label="{% translate 'Plugins' %}">
     <div class="list-summary">
         <p class="label-caps text-text-muted">
-            {% blocktranslate count counter=page_obj.paginator.count %}{{ counter }} plugin{% plural %}{{ counter }} plugins{% endblocktranslate %}
+            {% blocktranslate count counter=summary.total %}{{ counter }} plugin{% plural %}{{ counter }} plugins{% endblocktranslate %}
+        </p>
+        <p class="list-summary__counts">
+            {% if summary.active %}
+            <span class="list-summary__count"><span class="status-dot status-dot-success"></span>{% blocktranslate with count=summary.active %}{{ count }} active{% endblocktranslate %}</span>
+            {% endif %}
+            {% if summary.on_demand %}
+            <span class="list-summary__count"><span class="status-dot status-dot-running"></span>{% blocktranslate with count=summary.on_demand %}{{ count }} on-demand{% endblocktranslate %}</span>
+            {% endif %}
+            {% if summary.disabled %}
+            <span class="list-summary__count"><span class="status-dot status-dot-pending"></span>{% blocktranslate with count=summary.disabled %}{{ count }} disabled{% endblocktranslate %}</span>
+            {% endif %}
         </p>
     </div>
     <div>

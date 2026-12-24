@@ -29,7 +29,7 @@
   <script defer src="{% static 'chat/js/transcript-blocks.js' %}"></script>
   <script defer src="{% static 'sessions/js/prompt-box.js' %}"></script>
   <script defer src="{% static 'automation/js/agent-picker.js' %}"></script>
-  <script defer src="{% static 'mcp_connectors/js/mcp-selection.js' %}"></script>
+  <script defer src="{% static 'mcp_connectors/js/tools-menu.js' %}"></script>
   <script defer src="{% static 'chat/js/chat-stream.js' %}"></script>
   {% if session %}
   <script defer src="{% static 'sessions/js/session-sync.js' %}"></script>
@@ -44,6 +44,8 @@
   {{ diff_stats|json_script:"chat-initial-diff-stats" }}
   {{ mcp_server_rows|json_script:"chat-mcp-servers" }}
   {{ mcp_servers_selected|json_script:"chat-mcp-selected" }}
+  {{ plugin_rows|json_script:"chat-plugins" }}
+  {{ plugins_selected|json_script:"chat-plugins-selected" }}
   {{ slash_command_rows|json_script:"chat-slash-commands" }}
   {{ context_usage|json_script:"chat-context-usage" }}
   {{ session_spend|json_script:"chat-session-spend" }}

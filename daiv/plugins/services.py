@@ -19,6 +19,7 @@ from django.db import transaction
 from django.db.models import Q
 
 from accounts.models import Role
+from core.models import LoadStatus
 from plugins.archives import ArchiveFetcher
 from plugins.conf import settings
 from plugins.manifest import Manifest, ManifestReader
@@ -236,15 +237,17 @@ class PluginService:
         self._enqueue(review_plugin_task, fetch)
         return fetch
 
-    def start_install(self, token: str) -> Fetch:
-        """Fetch what ``token``'s review showed again, in a worker, and install it.
+    def start_install(self, token: str, status: LoadStatus = LoadStatus.ACTIVE) -> Fetch:
+        """Fetch what ``token``'s review showed again, in a worker, and install it with ``status``.
 
         Raises :class:`PluginRefusedError` when the token isn't valid for the person, or they have a fetch going.
         """
         from plugins.tasks import install_plugin_task
 
         reviewed = ReviewToken.read(self.user.pk, token)
-        fetch = Fetch.start(self.user.pk, reviewed.source, reviewed.scope, reviewed=reviewed.as_dict())
+        fetch = Fetch.start(
+            self.user.pk, reviewed.source, reviewed.scope, reviewed=reviewed.as_dict(), load_status=status.value
+        )
         self._enqueue(install_plugin_task, fetch)
         return fetch
 
@@ -279,17 +282,17 @@ class PluginService:
 
         self._run(fetch, review)
 
-    def run_install(self, fetch: Fetch, reviewed: ReviewedVersion) -> None:
+    def run_install(self, fetch: Fetch, reviewed: ReviewedVersion, status: LoadStatus = LoadStatus.ACTIVE) -> None:
         """**Install**'s fetch: stores the plugin when it finds the reviewed version again."""
 
         def install() -> None:
-            plugin = self.install(reviewed)
+            plugin = self.install(reviewed, status)
             fetch.finish(FetchStatus.INSTALLED, plugin_id=plugin.pk)
 
         self._run(fetch, install)
 
-    def install(self, reviewed: ReviewedVersion) -> Plugin:
-        """Fetch the reviewed commit again and store it as the plugin of whom the review was for.
+    def install(self, reviewed: ReviewedVersion, status: LoadStatus = LoadStatus.ACTIVE) -> Plugin:
+        """Fetch the reviewed commit again and store it, with ``status``, as the plugin of whom the review was for.
 
         Raises :class:`PluginRefusedError` when it isn't the reviewed version, or its owner can't hold it anymore.
         """
@@ -310,7 +313,9 @@ class PluginService:
             self._check_name(manifest.name, scope)
             self._check_limit(scope)
             archive.store()
-            plugin = Plugin.objects.install(self.user, scope, manifest.name, reviewed.source, reviewed.repository)
+            plugin = Plugin.objects.install(
+                self.user, scope, manifest.name, reviewed.source, reviewed.repository, status
+            )
             plugin.active_version = PluginVersion.objects.create(
                 plugin=plugin,
                 commit=fetched.commit,

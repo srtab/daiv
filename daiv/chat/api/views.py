@@ -1,7 +1,7 @@
 import logging
 import time
 import uuid
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 
 from django.contrib import messages
 from django.http import Http404, HttpRequest
@@ -10,10 +10,11 @@ from django.utils.translation import gettext as _
 from ag_ui.core import RunAgentInput  # noqa: TC002
 from ag_ui.core.events import CustomEvent, EventType, RunFinishedEvent, RunStartedEvent
 from asgiref.sync import sync_to_async
-from mcp_connectors.selection import build_selection_pool, diff_selection, parse_server_names
+from mcp_connectors.selection import build_selection_pool, diff_selection, parse_plugin_names, parse_server_names
 from ninja import Router, Schema
 from ninja.errors import HttpError
 from ninja.security import django_auth
+from plugins.models import Plugin
 from pydantic import BaseModel, Field, StringConstraints, TypeAdapter, ValidationError
 from sandbox_envs.selection import aresolve_repo_envs, resolve_env_for_run
 from sessions.admission import AdmissionError, RepoAccessError, aassert_repo_access, aresolve_environment
@@ -221,7 +222,7 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
     except AgentOverrideError as err:
         raise HttpError(400, str(err)) from err
 
-    submitted_overrides = await _amcp_overrides(user, forwarded.get("mcp_servers"))
+    submitted = await _atools_selection(user, forwarded.get("mcp_servers"), forwarded.get("plugins"))
 
     env_header = request.headers.get(HEADER_SANDBOX_ENV)
     try:
@@ -250,7 +251,7 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
         sandbox_environment=env_obj,
         agent_model=agent_model,
         agent_thinking_level=agent_thinking_level,
-        mcp_overrides=submitted_overrides or {},
+        **submitted,
         extra_repos=targets[1:],
     )
     # Ownership: an existing session must be visible to the caller. A webhook-origin
@@ -314,7 +315,6 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
     prompt = _extract_last_user_message(input_data)
     user_message_id = _extract_last_user_message_id(input_data)
     message_id = user_message_id or run_id
-    retuned = submitted_overrides is not None and not created and submitted_overrides != session.mcp_overrides
     if (
         forwarded.get("queue") is True
         or await _waiting_to_start(session)
@@ -322,11 +322,7 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
         or not await SessionLock.try_claim(thread_id, run_id)
     ):
         queued = await _queue_message(
-            thread_id,
-            user=user,
-            prompt=prompt,
-            message_id=message_id,
-            mcp_overrides=submitted_overrides if retuned else None,
+            thread_id, user=user, prompt=prompt, message_id=message_id, tools_selection={} if created else submitted
         )
         if "text/event-stream" in (request.headers.get("accept") or ""):
             return sse_response(_queued_frames(thread_id, run_id, queued))
@@ -336,12 +332,12 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
     try:
         await ChatClaim(thread_id, run_id).atake()
 
-        # The Tools selection is not pinned — ``build_runtime_servers`` re-resolves it every run — so
-        # any turn may retune it. Gated on the claim so a rejected duplicate remembers nothing.
-        effective_overrides = session.mcp_overrides
-        if retuned:
-            effective_overrides = submitted_overrides
-            await ChatSessionService.set_mcp_overrides(thread_id, submitted_overrides)
+        # The Tools selection is not pinned — every run re-resolves it — so any turn may retune it.
+        # Gated on the claim so a rejected duplicate remembers nothing.
+        stored = {"mcp_overrides": session.mcp_overrides, "plugin_overrides": session.plugin_overrides}
+        tools_selection = stored | submitted
+        if tools_selection != stored:
+            await ChatSessionService.set_tools_selection(thread_id, **submitted)
 
         # Only emit the resolved-env hint when:
         # - The client sent Auto (empty/missing header) AND we resolved something for them, AND
@@ -368,7 +364,7 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
             sandbox_environment_id=(str(session.sandbox_environment_id) if session.sandbox_environment_id else None),
             agent_model=session.agent_model or None,
             agent_thinking_level=session.agent_thinking_level or None,
-            mcp_overrides=effective_overrides,
+            **tools_selection,
             external_refs=session.external_references(),
             auto_resolved_env=auto_resolved_env,
         )
@@ -408,6 +404,26 @@ async def _amcp_overrides(user, raw: object) -> dict[str, str] | None:
     return diff_selection(set(names), await sync_to_async(build_selection_pool)(user.pk))
 
 
+async def _aplugin_overrides(user, raw: object) -> dict[str, str] | None:
+    """:func:`_amcp_overrides`, for the plugins switched on."""
+    if raw is None:
+        return None
+    try:
+        names = parse_plugin_names(raw)
+    except ValueError as err:
+        raise HttpError(400, str(err)) from err
+    return diff_selection(set(names), [plugin async for plugin in Plugin.objects.pool_for(user.pk)])
+
+
+async def _atools_selection(user, mcp_servers: object, plugins: object) -> dict[str, dict[str, str]]:
+    """The session fields a turn's Tools selection sets: only those whose switches were sent."""
+    submitted = {
+        "mcp_overrides": await _amcp_overrides(user, mcp_servers),
+        "plugin_overrides": await _aplugin_overrides(user, plugins),
+    }
+    return {field: overrides for field, overrides in submitted.items() if overrides is not None}
+
+
 class HandOffIn(Schema):
     prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     repos: list[dict]
@@ -415,6 +431,7 @@ class HandOffIn(Schema):
     agent_thinking_level: str = ""
     sandbox_environment_id: str | None = None
     mcp_servers: list[str] | None = None
+    plugins: Any = None
 
 
 class HandOffFailure(Schema):
@@ -446,6 +463,7 @@ async def create_hand_off(request: HttpRequest, payload: HandOffIn):
     user = request.auth  # ty: ignore[missing-attribute]
     overrides = await _amcp_overrides(user, payload.mcp_servers)
     switches = {name: state == "on" for name, state in overrides.items()} if overrides is not None else None
+    plugin_overrides = await _aplugin_overrides(user, payload.plugins)
     try:
         result = await asubmit_jobs(
             user=user,
@@ -460,6 +478,7 @@ async def create_hand_off(request: HttpRequest, payload: HandOffIn):
             trigger_type=SessionOrigin.UI_JOB,
             references=None,
             mcp_overrides=switches,
+            plugin_overrides=plugin_overrides,
         )
     except AdmissionError as err:
         return admission_refusal(err)
@@ -536,12 +555,10 @@ async def _waiting_to_start(session: Session) -> bool:
     return session_activity(session, unfinished).waiting
 
 
-async def _queue_message(thread_id: str, *, user, prompt: str, message_id: str, mcp_overrides: dict | None) -> dict:
+async def _queue_message(thread_id: str, *, user, prompt: str, message_id: str, tools_selection: dict) -> dict:
     """Hold a message sent while the session is busy as a ``chat_message`` event for its next run, with the Tools
     selection it was sent with, which the session takes when that run does."""
-    payload: dict = {"text": prompt, "agui_message_id": message_id}
-    if mcp_overrides is not None:
-        payload["mcp_overrides"] = mcp_overrides
+    payload: dict = {"text": prompt, "agui_message_id": message_id, **tools_selection}
     result = await Inbox(thread_id).apost(
         kind=EventKind.CHAT_MESSAGE,
         source_key=kinds.SourceKey.chat(message_id),

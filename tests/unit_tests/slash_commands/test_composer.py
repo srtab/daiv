@@ -86,10 +86,16 @@ class TestPlugins:
 
         assert rows[: len(rows) - 3] == composer_command_rows(NOBODY)
         assert rows[-3:] == [
-            {"name": "demo:hello", "description": "Says hello", "kind": "skill"},
-            {"name": "demo:typed", "description": "Only people", "kind": "skill"},
-            {"name": "demo:greet", "description": "Greets", "kind": "command"},
+            {"name": "demo:hello", "description": "Says hello", "kind": "skill", "plugin": "demo"},
+            {"name": "demo:typed", "description": "Only people", "kind": "skill", "plugin": "demo"},
+            {"name": "demo:greet", "description": "Greets", "kind": "command", "plugin": "demo"},
         ]
+
+    def test_an_on_demand_plugin_has_rows_and_a_disabled_one_none(self, member_user):
+        install(member_user, self.FILES, name="picked", status="on-demand")
+        install(member_user, self.FILES, name="off", status="disabled")
+
+        assert {row.get("plugin") for row in composer_command_rows(member_user)} == {None, "picked"}
 
     def test_another_persons_rows_and_a_removed_plugins_are_absent(self, member_user, admin_user):
         plugin = install(member_user, self.FILES)

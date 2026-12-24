@@ -21,7 +21,8 @@ DESCRIPTION_CHARS = 240
 
 def composer_command_rows(user: User) -> list[dict[str, str]]:
     """Catalog for the chat composer's "/" autocomplete: the GLOBAL-scope slash commands,
-    the global skills, then the skills and commands of the plugins ``user``'s runs load.
+    the global skills, then the skills and commands of every plugin ``user``'s runs may load. A plugin's rows name it
+    under ``plugin``, so the composer can leave out those of a plugin that is switched off.
 
     Per-repo skills live in the sandbox and cannot be listed at page render, as with ``/help``.
     """
@@ -33,14 +34,15 @@ def composer_command_rows(user: User) -> list[dict[str, str]]:
         key=lambda row: row["name"],
     )
 
-    skills = [("skill", name, description) for name, description in list_global_skills().items()]
+    skills = [_row(name, description, "skill") for name, description in list_global_skills().items()]
     parts = [
-        (part.kind.value, part.name, part.description)
+        _row(part.name, part.description, part.kind.value) | {"plugin": plugin.name}
         for plugin in RunPlugin.for_user(user.pk)
         for part in plugin.manifest.parts
         if not part.hidden_from_people
     ]
-    return commands + [
-        {"name": name, "description": Truncator(description).chars(DESCRIPTION_CHARS), "kind": kind}
-        for kind, name, description in [*skills, *parts]
-    ]
+    return [*commands, *skills, *parts]
+
+
+def _row(name: str, description: str, kind: str) -> dict[str, str]:
+    return {"name": name, "description": Truncator(description).chars(DESCRIPTION_CHARS), "kind": kind}

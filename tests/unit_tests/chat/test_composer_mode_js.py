@@ -168,6 +168,10 @@ if (payload.touchMcp) {
   chat.mcpCatalog = [{ name: "github", available: true, is_default: false }];
   chat.toggleMcp("github");
 }
+if (payload.touchPlugins) {
+  chat.pluginCatalog = [{ name: "devkit", available: true, is_default: false }];
+  chat.togglePlugin("devkit");
+}
 chat.draftMessage = "do it";
 const first = chat.submit();
 const busy = { handingOff: chat.handingOff, canSend: chat.canSend() };
@@ -206,6 +210,14 @@ def test_a_touched_tools_selection_is_sent_with_the_hand_off():
 
     assert out["sent"][0]["body"]["mcp_servers"] == ["github"]
     assert "sandbox_environment_id" not in out["sent"][0]["body"]
+
+
+def test_touched_plugin_switches_are_sent_with_the_hand_off():
+    out = _run(HAND_OFF, {"repos": TWO, "touchPlugins": True, "status": 202, "response": {"batch_id": "b-1"}})
+
+    body = out["sent"][0]["body"]
+    assert body["plugins"] == ["devkit"]
+    assert "mcp_servers" not in body
 
 
 def test_a_second_send_during_a_hand_off_is_ignored():

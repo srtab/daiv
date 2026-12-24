@@ -69,6 +69,7 @@ if TYPE_CHECKING:
     from langgraph.checkpoint.base import BaseCheckpointSaver
     from langgraph.graph.state import CompiledStateGraph
     from langgraph.types import StateSnapshot
+    from plugins.runs import RunPlugin
 
     from automation.agent.agent_settings import AgentSettings
     from automation.agent.context import RepoHandle, RuntimeCtx
@@ -606,11 +607,19 @@ async def _list_mcp_tools(spec: RunSpec) -> list[BaseTool]:
     return await list_mcp_tools(await sync_to_async(build_runtime_servers)(spec.acting_user_id, spec.mcp_overrides))
 
 
+async def _run_plugins(spec: RunSpec) -> tuple[RunPlugin, ...]:
+    from mcp_connectors.selection import effective_selection
+    from plugins.runs import RunPlugin
+
+    pool = await sync_to_async(RunPlugin.for_user)(spec.acting_user_id)
+    selected = effective_selection(spec.plugin_overrides, pool, warn=True)
+    return tuple(plugin for plugin in pool if plugin.name in selected)
+
+
 @asynccontextmanager
 async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> AsyncGenerator[AgentRun]:
     # Deferred so importing this module never loads the agent stack.
     from langgraph.checkpoint.memory import InMemorySaver
-    from plugins.runs import RunPlugin
     from sandbox_envs.services import build_sandbox_spec
 
     from automation.agent.agent_settings import resolve_agent_settings
@@ -635,7 +644,7 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
         thread_id, checkpoints = str(uuid.uuid4()), nullcontext(InMemorySaver())
     else:
         thread_id, checkpoints = spec.thread_id, open_checkpointer()
-    plugins = await sync_to_async(RunPlugin.for_user)(spec.acting_user_id)
+    plugins = await _run_plugins(spec)
     extra_rows = await aload_extra_repos(spec.thread_id) if spec.thread_id is not None else []
     hints = await SubmoduleHints.aload(spec, extra_rows)
     main_ref = spec.ref

@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.http import HttpRequest, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.translation import gettext, ngettext_lazy
@@ -16,6 +16,8 @@ from django_filters.views import FilterView
 from accounts.owners import OwnerPicker
 from codebase.clients.addresses import PlatformAddresses
 from core.mixins import Breadcrumb, BreadcrumbMixin
+from core.models import LoadStatus
+from core.utils import safe_next
 from plugins.filters import PluginFilter
 from plugins.forms import PluginSourceForm
 from plugins.manifest import Manifest
@@ -82,7 +84,8 @@ class PluginListView(PersonMixin, FilterView):
         rows = [(plugin, VersionPage.of(plugin), plugin.is_owned_by(self.person)) for plugin in context["object_list"]]
         owner = self.filterset.owner_user
         picker = OwnerPicker(self.person, owner, items="plugins", count_label=self.PERSONAL_LABEL)
-        return context | {"rows": rows, "owner_picker": picker}
+        summary = self.object_list.status_counts()
+        return context | {"rows": rows, "owner_picker": picker, "summary": summary, "statuses": LoadStatus}
 
 
 class PluginInstallView(BreadcrumbMixin, PersonMixin, TemplateView):
@@ -152,14 +155,19 @@ class PluginReviewView(BreadcrumbMixin, PersonMixin, TemplateView):
                 page=page,
                 form=PluginSourceForm.of(source, scope, for_admin=self.person.is_admin),
                 plugin=Plugin(name=page.manifest.name, scope=scope),
+                status=LoadStatus.ACTIVE,
+                statuses=LoadStatus,
                 token=state["token"],
                 fetch_id=fetch_id,
             )
         )
 
-    def post(self, request: HttpRequest, fetch_id: str) -> JsonResponse:
+    def post(self, request: HttpRequest, fetch_id: str) -> HttpResponse:
+        status = request.POST.get("status")
+        if status not in LoadStatus.values:
+            return HttpResponseBadRequest("invalid status")
         try:
-            fetch = PluginService(self.person).start_install(request.POST.get("token", ""))
+            fetch = PluginService(self.person).start_install(request.POST.get("token", ""), LoadStatus(status))
         except PluginRefusedError as refused:
             source, scope = self._posted(request)
             fetch = Fetch.refuse(self.person.pk, source, refused.reason, scope)
@@ -218,9 +226,11 @@ class PluginInstalledView(PersonMixin, View):
             return redirect("plugins:list")
         fetch.forget()
         plugin = Plugin.objects.owned_get(self.person, state["plugin_id"])
-        messages.success(
-            request, gettext("Installed %(name)s. Runs that start from now on can use it.") % {"name": plugin.name}
-        )
+        if plugin.status == LoadStatus.DISABLED:
+            installed = gettext("Installed %(name)s. No run loads it while it’s disabled.")
+        else:
+            installed = gettext("Installed %(name)s. Runs that start from now on can use it.")
+        messages.success(request, installed % {"name": plugin.name})
         return redirect("plugins:detail", pk=plugin.pk)
 
 
@@ -240,9 +250,27 @@ class PluginDetailView(BreadcrumbMixin, PersonMixin, TemplateView):
             plugin=self.plugin,
             page=page,
             owned=self.plugin.is_owned_by(self.person),
+            statuses=LoadStatus,
             current_group=page.group(self.request.GET.get("parts", "")),
             **kwargs,
         )
+
+
+class PluginStatusView(PersonMixin, View):
+    http_method_names = ["post"]
+
+    def post(self, request: HttpRequest, pk: int) -> HttpResponse:
+        plugin = Plugin.objects.owned_get(self.person, pk)
+        status = request.POST.get("status")
+        if status not in LoadStatus.values:
+            return HttpResponseBadRequest("invalid status")
+        plugin.status = status
+        plugin.save(update_fields=["status", "modified"])
+        messages.success(
+            request,
+            gettext("Set %(name)s to %(status)s.") % {"name": plugin.name, "status": plugin.get_status_display()},
+        )
+        return redirect(safe_next(request, reverse("plugins:list")))
 
 
 class PluginRemoveView(PersonMixin, View):

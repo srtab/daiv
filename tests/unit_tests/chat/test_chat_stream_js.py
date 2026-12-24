@@ -1181,6 +1181,12 @@ def test_a_message_queued_mid_run_carries_the_tools_selection_once_touched(touch
     assert [body["forwardedProps"] for body in out["sent"]] == [expected]
 
 
+def test_a_message_carries_the_plugin_switches_once_touched():
+    out = _send_mid_run({"streaming": True, "_pluginsTouched": True, "pluginsSelected": ["devkit"]})
+
+    assert [body["forwardedProps"] for body in out["sent"]] == [{"queue": True, "plugins": ["devkit"]}]
+
+
 STALE_THREAD = "You can't answer this session now. Reload the page to see why."
 BUSY_THREAD = "Another run is already in progress for this thread. Wait for it to finish, or try again."
 
@@ -1877,3 +1883,31 @@ def test_the_slash_menu_follows_a_plugins_prefix():
     )
 
     assert matches == [["demo:hello", "demo:db:migrate"], ["demo:db:migrate"], ["Équipe.x:olá"], [], []]
+
+
+def test_the_slash_menu_follows_the_plugin_switches():
+    body = """
+const chat = registry.chat({ endpoint: "/api/chat" });
+chat.slashCatalog = [
+  { name: "help", kind: "command", description: "" },
+  { name: "always:hello", kind: "skill", description: "", plugin: "always" },
+  { name: "picked:hello", kind: "skill", description: "", plugin: "picked" },
+];
+chat.pluginCatalog = [
+  { name: "always", is_default: true, available: true },
+  { name: "picked", is_default: false, available: true },
+];
+chat.pluginsSelected = ["always"];
+const offered = (draft) => { chat.draftMessage = draft; return chat.slashMatches.map((row) => row.name); };
+const before = [offered("/"), offered("/hello")];
+chat.togglePlugin("always");
+chat.togglePlugin("picked");
+process.stdout.write(JSON.stringify([...before, offered("/"), offered("/hello")]));
+"""
+
+    assert run_chat_stream(body, {}, extra_globals=GLOBALS) == [
+        ["help", "always:hello"],
+        ["always:hello"],
+        ["help", "picked:hello"],
+        ["picked:hello"],
+    ]

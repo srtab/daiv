@@ -55,7 +55,6 @@
         <h3 class="plugin-group">{{ group.title }} <span class="plugin-count">{{ group.parts|length }}</span></h3>
         {% include "plugins/_plugin_parts.html" %}
         {% endfor %}
-        {% include "plugins/_tokens_line.html" %}
     </section>
     {% endif %}
 
@@ -80,9 +79,11 @@
         <div class="min-w-0"><p class="notice__title">{% blocktranslate with name=manifest.name %}Nothing in {{ name }} loads in DAIV. Every part is skipped.{% endblocktranslate %}</p></div>
     </div>
     {% endif %}
+
+    {% include "plugins/_card_loads.html" with form_id="plugin-review-form" %}
 </div>
 
-<form method="post" action="{% url 'plugins:review' fetch_id %}" x-data="pluginReview()" @submit.prevent="install()">
+<form id="plugin-review-form" method="post" action="{% url 'plugins:review' fetch_id %}" x-data="pluginReview()" @submit.prevent="install()">
     {% csrf_token %}
     <input type="hidden" name="token" value="{{ token }}">
     {% for field in form %}

@@ -21,7 +21,8 @@ as far as the next reader is concerned.
 | Model spec | A `provider:model` string naming one model on one provider | — |
 | Skill | A packaged set of instructions the agent loads (`SKILL.md`): built-in, or from a repository's `.agents/skills/` | — |
 | Plugin | A package of skills, commands and other parts in Claude Code's plugin format that a person installs from a git repository or an https archive (`Plugin`); each install keeps one immutable version (`PluginVersion`) | extension, add-on |
-| Personal plugin, global plugin | A plugin one person installed for themselves, loaded only in the runs that act for them; and one an admin installed for everyone, owned by the admins as one group and loaded in every run (`PluginScope`) | user plugin; admin plugin, shared plugin |
+| Personal plugin, global plugin | A plugin one person installed for themselves, which only the runs that act for them can load; and one an admin installed for everyone, owned by the admins as one group, which every run can load (`PluginScope`) | user plugin; admin plugin, shared plugin |
+| Status (of a plugin or an MCP server) | When it loads: Active, in every run; On-demand, only where a session or schedule switches it on; Disabled, never (`LoadStatus`). A session or schedule stores only the switches that deviate from it | state, enabled flag |
 | Shadowed | Said of a personal plugin or MCP server that does not load because a global one has its name | overridden, hidden |
 | Subagent | A specialised agent the main agent delegates to, built-in or from `.agents/subagents/` | worker |
 | Detector | A `/code-review` subagent (`cr-*`) that checks one concern | reviewer |

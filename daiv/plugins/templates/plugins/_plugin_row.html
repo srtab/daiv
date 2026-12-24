@@ -1,6 +1,6 @@
 {% load i18n icon_tags l10n %}
 <div id="plugin-{{ plugin.pk|unlocalize }}"
-     class="schedule-row mcp-row"
+     class="schedule-row mcp-row{% if plugin.status == 'disabled' %} schedule-row--muted{% endif %}"
      x-data="{ open: false }"
      :class="{ 'schedule-row--raised': open }">
     <a href="{% url 'plugins:detail' plugin.pk %}"
@@ -24,7 +24,7 @@
         {% blocktranslate context "plugin" asvar shadowed with name=plugin.name %}Shadowed by global {{ name }}{% endblocktranslate %}
         {% include "core/_row_state.html" with tone="waiting" label=shadowed %}
         {% else %}
-        <div class="mcp-row__state"></div>
+        {% include "core/_row_state.html" with tone=plugin.tone label=plugin.get_status_display %}
         {% endif %}
     </div>
 
@@ -38,12 +38,26 @@
                     class="card__menu-btn">
                 {% icon "ellipsis-horizontal" "h-4 w-4" %}
             </button>
-            <div x-show="open" @click.outside="open = false" x-cloak data-surface class="card__menu-panel top-full">
-                <button type="button" class="card__menu-item card__menu-item--danger"
-                        @click="open = false; $refs.removeDialog.showModal()">
-                    {% icon "trash" "h-4 w-4 shrink-0" %}
-                    {% translate "Remove" %}
-                </button>
+            <div x-show="open" @click.outside="open = false" x-cloak data-surface class="card__menu-panel top-full mcp-row__menu">
+                <form method="post" action="{% url 'plugins:set_status' plugin.pk %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <p class="mcp-row__menu-label">{% translate "Set status" %}</p>
+                    {% for choice in statuses %}
+                    <button type="submit" name="status" value="{{ choice.value }}" class="card__menu-item"
+                            aria-pressed="{% if plugin.status == choice %}true{% else %}false{% endif %}"{% if plugin.status == choice %} disabled{% endif %}>
+                        <span class="status-dot status-dot-{{ choice.tone }}"></span>
+                        {{ choice.label }}
+                    </button>
+                    {% endfor %}
+                </form>
+                <div class="mcp-row__menu-section">
+                    <button type="button" class="card__menu-item card__menu-item--danger"
+                            @click="open = false; $refs.removeDialog.showModal()">
+                        {% icon "trash" "h-4 w-4 shrink-0" %}
+                        {% translate "Remove" %}
+                    </button>
+                </div>
             </div>
         </div>
         {% else %}

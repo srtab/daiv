@@ -25,7 +25,7 @@ DAIV has two roles. New users are members.
 | **Schedule templates**: create, edit and delete them | No | Yes |
 | **Skills**: open the skills dashboard | No | Yes |
 | Add and change the global MCP servers every user gets | No | Yes |
-| Install and remove the global [plugins](../customization/plugins.md#install-a-plugin-for-everyone) every run loads | No | Yes |
+| Install and remove the global [plugins](../customization/plugins.md#install-a-plugin-for-everyone), and set when they load | No | Yes |
 | See every member's personal plugins | No | Yes |
 | Create and change global sandbox environments | No | Yes |
 | Consolidate a repository's memory on demand | No | Yes |

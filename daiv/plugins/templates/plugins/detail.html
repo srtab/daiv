@@ -1,9 +1,18 @@
 {% extends "base_app.html" %}
-{% load i18n icon_tags %}
+{% load i18n icon_tags static %}
 
 {% block title %}{{ plugin.name }} — DAIV{% endblock %}
 
 {% block container_width %}max-w-6xl{% endblock %}
+
+{% block main_padding_bottom %}pb-4{% endblock %}
+
+{% block alpine_plugins %}
+{% if owned %}
+<script defer src="{% static 'core/js/unsaved-edits.js' %}"></script>
+<script defer src="{% static 'plugins/js/plugin-page.js' %}"></script>
+{% endif %}
+{% endblock alpine_plugins %}
 
 {% block breadcrumb %}
 {% include "core/_breadcrumb.html" %}
@@ -16,7 +25,10 @@
         <div class="schedule-head__identity">
             <span class="schedule-head__tile">{% icon "cube" "h-5 w-5" %}</span>
             <div class="min-w-0 grow">
-                <h1 class="min-w-0 break-words text-2xl font-bold tracking-tight text-text-strong">{{ plugin.name }}</h1>
+                <div class="schedule-head__line">
+                    <h1 class="min-w-0 break-words text-2xl font-bold tracking-tight text-text-strong">{{ plugin.name }}</h1>
+                    <span class="status-badge status-badge-{{ plugin.tone }} schedule-head__badge"><span class="status-dot status-dot-{{ plugin.tone }}"></span>{{ plugin.get_status_display }}</span>
+                </div>
                 <p class="schedule-head__meta">{{ plugin.get_scope_display }} · {{ page.label }}{% if page.groups %} · {{ page.counts_line }}{% endif %}</p>
             </div>
         </div>
@@ -44,7 +56,7 @@
     {% endif %}
 </div>
 
-<div class="schedule-page">
+<div class="schedule-page"{% if owned %} x-data="pluginPage()"{% endif %}>
     <div class="schedule-page__form">
         <div class="schedule-page__fields">
             {% if owned and plugin.is_shadowed %}
@@ -58,6 +70,15 @@
                 <p>{% blocktranslate with owner=plugin.user.name|default:plugin.user.email %}{{ owner }}’s personal plugin. Only {{ owner }} can change it.{% endblocktranslate %}</p>
             </div>
             {% endif %}
+            {% if owned %}
+            <form id="plugin-status-form" method="post" action="{% url 'plugins:set_status' plugin.pk %}" x-ref="form" hidden>
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{% url 'plugins:detail' plugin.pk %}">
+            </form>
+            {% include "plugins/_card_loads.html" with status=plugin.status form_id="plugin-status-form" %}
+            {% else %}
+            {% include "plugins/_card_loads.html" with status=plugin.status %}
+            {% endif %}
             {% if current_group %}
             <section class="panel schedule-card" aria-labelledby="plugin-adds-title">
                 <div class="schedule-card__head">
@@ -69,7 +90,6 @@
                     </nav>
                 </div>
                 {% include "plugins/_plugin_parts.html" with group=current_group %}
-                {% include "plugins/_tokens_line.html" %}
             </section>
             {% else %}
             <div class="notice">
@@ -79,6 +99,17 @@
             {% endif %}
             {% include "plugins/_plugin_skipped.html" %}
         </div>
+        {% if owned %}
+        {% translate "Unsaved changes" as unsaved %}
+        <div class="sr-only" role="status" x-text="dirty ? '{{ unsaved|escapejs }}' : ''"></div>
+        <div class="save-bar" x-show="dirty" x-cloak>
+            <span class="save-bar__status"><span class="save-bar__dot"></span>{{ unsaved }}</span>
+            <div class="save-bar__actions">
+                <button type="button" class="btn-secondary btn-sm" @click="discard()">{% translate "Discard" %}</button>
+                <button type="submit" form="plugin-status-form" class="btn-accent btn-sm">{% translate "Save changes" %}</button>
+            </div>
+        </div>
+        {% endif %}
     </div>
 
     <div class="schedule-page__rail">

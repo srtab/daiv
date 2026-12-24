@@ -11,8 +11,15 @@ from __future__ import annotations
 from django import forms
 from django.utils.translation import gettext_lazy as _
 
-from mcp_connectors.selection import diff_selection, effective_selection, parse_server_names, pool_from_rows
+from mcp_connectors.selection import (
+    diff_selection,
+    effective_selection,
+    parse_plugin_names,
+    parse_server_names,
+    pool_from_rows,
+)
 from mcp_connectors.services import deduped_pool_rows
+from plugins.models import Plugin
 from sandbox_envs.models import SandboxEnvironment
 
 from core.models import ThinkingLevelChoices
@@ -62,20 +69,25 @@ class MCPSelectionField(forms.JSONField):
     non-list-of-str and returns ``None`` for an absent value, which ``clean()`` reads as "leave the
     stored selection alone" — collapsing it to ``[]`` would let an unpopulated input (Alpine
     blocked, a scripted POST, a surface that doesn't render the picker) disable every server.
-    ``prepare_value`` returns the list itself, not a JSON string: ``ComposerServers.form_context`` reads
+    ``prepare_value`` returns the list itself, not a JSON string: ``ComposerTools.form_context`` reads
     ``BoundField.value()`` and expects a list."""
 
     widget = forms.HiddenInput
     default_error_messages = {"invalid": _("Malformed MCP selection.")}
+    parse_names = staticmethod(parse_server_names)
 
     def to_python(self, value):
         parsed = super().to_python(value)
         if parsed in (None, ""):
             return None
         try:
-            return parse_server_names(parsed)
+            return self.parse_names(parsed)
         except ValueError as err:
             raise forms.ValidationError(self.error_messages["invalid"], code="invalid") from err
+
+    def bound_data(self, data, initial):
+        """A rejected form posted without a selection shows the stored one again, which a valid one keeps."""
+        return initial if data in (None, "") else super().bound_data(data, initial)
 
     def prepare_value(self, value):
         if isinstance(value, str):
@@ -88,10 +100,18 @@ class MCPSelectionField(forms.JSONField):
         return list(value) if value else []
 
 
+class PluginSelectionField(MCPSelectionField):
+    """The plugins switched on, as :class:`MCPSelectionField` holds servers."""
+
+    default_error_messages = {"invalid": _("Malformed plugin selection.")}
+    parse_names = staticmethod(parse_plugin_names)
+
+
 class AgentRunFieldsMixin(forms.Form):
     prompt = forms.CharField(label=_("Prompt"), required=True)
     repos = RepoListField(required=True)
     mcp_servers = MCPSelectionField(required=False)
+    plugins = PluginSelectionField(required=False)
     agent_model = forms.CharField(
         label=_("Agent model"),
         required=False,
@@ -110,23 +130,28 @@ class AgentRunFieldsMixin(forms.Form):
         label=_("Sandbox environment"),
     )
 
-    def __init__(self, *args, user=None, owner=None, mcp_overrides=None, **kwargs):
+    def __init__(self, *args, user=None, owner=None, mcp_overrides=None, plugin_overrides=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.user = user
         if "sandbox_environment" in self.fields and user is not None:
             self.fields["sandbox_environment"].queryset = SandboxEnvironment.objects.visible_to(user)
 
         # Pool is scoped to the run/schedule OWNER, not the editing admin, so an admin
-        # editing a member's schedule sees the member's USER-scoped servers.
+        # editing a member's schedule sees the member's USER-scoped servers and personal plugins.
         self.mcp_owner = owner or user
-        self.mcp_rows = deduped_pool_rows(getattr(self.mcp_owner, "pk", None))
+        owner_id = getattr(self.mcp_owner, "pk", None)
+        self.mcp_rows = deduped_pool_rows(owner_id)
         self.mcp_pool = pool_from_rows(self.mcp_rows)
-        # ``mcp_overrides`` is for the instance-less forms (a copied schedule prefills from its
-        # source); ``ModelForm`` subclasses fall back to the row being edited. Resolved once and
-        # unconditionally: ``clean()`` reads it too, and a bound form has to agree with an unbound one.
-        self.stored_mcp_overrides = mcp_overrides or getattr(getattr(self, "instance", None), "mcp_overrides", {}) or {}
-        if "mcp_servers" in self.fields and not self.is_bound:
+        self.plugin_pool = list(Plugin.objects.pool_for(owner_id))
+        # The overrides arguments are for the instance-less forms (a copied schedule prefills from its
+        # source); ``ModelForm`` subclasses fall back to the row being edited.
+        instance = getattr(self, "instance", None)
+        self.stored_mcp_overrides = mcp_overrides or getattr(instance, "mcp_overrides", {}) or {}
+        self.stored_plugin_overrides = plugin_overrides or getattr(instance, "plugin_overrides", {}) or {}
+        if "mcp_servers" in self.fields:
             self.fields["mcp_servers"].initial = sorted(effective_selection(self.stored_mcp_overrides, self.mcp_pool))
+        if "plugins" in self.fields:
+            self.fields["plugins"].initial = sorted(effective_selection(self.stored_plugin_overrides, self.plugin_pool))
 
     def clean(self):
         cleaned = super().clean() or {}
@@ -157,5 +182,9 @@ class AgentRunFieldsMixin(forms.Form):
         submitted = cleaned.get("mcp_servers")
         cleaned["mcp_overrides"] = (
             diff_selection(set(submitted), self.mcp_pool) if submitted is not None else self.stored_mcp_overrides
+        )
+        plugins = cleaned.get("plugins")
+        cleaned["plugin_overrides"] = (
+            diff_selection(set(plugins), self.plugin_pool) if plugins is not None else self.stored_plugin_overrides
         )
         return cleaned

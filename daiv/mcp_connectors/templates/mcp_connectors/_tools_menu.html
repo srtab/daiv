@@ -1,0 +1,120 @@
+{% load i18n icon_tags l10n %}
+{% comment %}
+The composer's Tools trigger and menu, plugins and MCP servers in one list: a popover above the composer box from 1100px,
+a bottom sheet below.
+
+Reads `tools_groups` and `tools_count` from the page's context, and `tools-menu.js` merged into its Alpine component. It belongs inside `.chat-composer__tools`, and the page draws the scrim.
+
+Parameters:
+- subtitle (required)     — what a change affects. Translate at the call site.
+- alt_subtitle (optional) — shown instead of `subtitle` while the Alpine expression `alt_when` is true.
+{% endcomment %}
+{% if tools_groups %}
+<div class="composer-sheet-anchor tools-menu-anchor" x-cloak @keydown.escape.window.capture="closeToolsMenu()">
+  <button type="button"
+          x-ref="toolsTrigger"
+          class="composer-trigger"
+          @click.stop="toggleToolsMenu()"
+          :aria-expanded="sheet === 'tools'"
+          aria-haspopup="dialog"
+          :aria-label="toolsTriggerLabel()"
+          :title="toolsTriggerLabel()">
+    {% icon "plug" "h-3.5 w-3.5" %}
+    <span x-text="toolsOnCount"></span>
+    <span class="composer-trigger__dot" x-show="toolsDirty" x-cloak></span>
+  </button>
+
+  <div data-surface class="composer-sheet tools-menu"
+       x-ref="toolsMenu"
+       x-show="sheet === 'tools'"
+       x-cloak
+       @click.outside="closeSheet()"
+       role="dialog"
+       aria-labelledby="tools-menu-title"
+       aria-describedby="tools-menu-subtitle"
+       tabindex="-1">
+    <div class="tools-menu__head">
+      <h2 id="tools-menu-title" class="tools-menu__title">{% translate "Tools" %}</h2>
+      <a href="{% url 'plugins:list' %}" target="_blank" rel="noopener" class="tools-menu__link"
+         title="{% translate 'Opens the Plugins page in a new tab' %}">
+        {% translate "Plugins" %}{% icon "arrow-top-right-on-square" "h-3 w-3" %}
+      </a>
+      <a href="{% url 'mcp_connectors:list' %}" target="_blank" rel="noopener" class="tools-menu__link"
+         title="{% translate 'Opens the MCP servers page in a new tab' %}">
+        {% translate "MCP servers" %}{% icon "arrow-top-right-on-square" "h-3 w-3" %}
+      </a>
+      <button type="button" class="composer-sheet__close tools-menu__close" @click="closeToolsMenu()" aria-label="{% translate 'Close' %}">
+        {% icon "x-mark" "h-4 w-4" %}
+      </button>
+      <p id="tools-menu-subtitle" class="tools-menu__subtitle">
+        <span{% if alt_subtitle %} x-show="!({{ alt_when }})"{% endif %}>{{ subtitle }}</span>
+        {% if alt_subtitle %}<span x-show="{{ alt_when }}" x-cloak>{{ alt_subtitle }}</span>{% endif %}
+      </p>
+    </div>
+
+    {% if tools_count > 8 %}
+    <div class="tools-menu__filter">
+      {% icon "magnifying-glass" "tools-menu__filter-icon" %}
+      <input type="search"
+             x-ref="toolsFilter"
+             x-model="toolsQuery"
+             @keydown.enter.prevent
+             placeholder="{% translate 'Filter by name…' %}"
+             aria-label="{% translate 'Filter plugins and servers' %}">
+    </div>
+    {% endif %}
+
+    <div class="tools-menu__list scrollbar-thin">
+      {% for group in tools_groups %}
+      <section class="tools-menu__group" aria-label="{{ group.label }}" x-show="toolsGroupMatches({{ group.is_default|yesno:'true,false' }})">
+        <h3 class="tools-menu__label">
+          {{ group.label }}
+          <span class="tools-menu__count" x-text="toolsGroupCountLabel({{ group.is_default|yesno:'true,false' }}, {{ group.rows|length|unlocalize }})"></span>
+        </h3>
+        {% for row in group.rows %}
+        {% comment %}Enter on a checkbox submits its form, which would send the message.{% endcomment %}
+        {% if row.plugin %}
+        <label class="tools-menu__row" x-show="toolMatches('{{ row.name|escapejs }}')">
+          {% include "mcp_connectors/_tools_menu_plugin.html" %}
+          <span class="toggle-switch">
+            <input type="checkbox" role="switch" class="toggle-switch__input"
+                   :checked="isPluginOn('{{ row.name|escapejs }}')"
+                   @change="togglePlugin('{{ row.name|escapejs }}')"
+                   @keydown.enter.prevent>
+            <span class="toggle-switch__track"></span>
+          </span>
+        </label>
+        {% elif row.available %}
+        <label class="tools-menu__row" x-show="toolMatches('{{ row.name|escapejs }}')">
+          {% include "mcp_connectors/_tools_menu_server.html" with server=row.server %}
+          <span class="toggle-switch">
+            <input type="checkbox" role="switch" class="toggle-switch__input"
+                   :checked="isMcpOn('{{ row.name|escapejs }}')"
+                   @change="toggleMcp('{{ row.name|escapejs }}')"
+                   @keydown.enter.prevent>
+            <span class="toggle-switch__track"></span>
+          </span>
+        </label>
+        {% else %}
+        <div class="tools-menu__row" x-show="toolMatches('{{ row.name|escapejs }}')">
+          {% include "mcp_connectors/_tools_menu_server.html" with server=row.server %}
+          {% if row.can_manage %}
+          <a href="{% url 'mcp_connectors:detail' row.server.pk %}" target="_blank" rel="noopener" class="tools-menu__link"
+             aria-label="{% blocktranslate with name=row.name %}Fix {{ name }}{% endblocktranslate %}">{% translate "Fix" %}</a>
+          {% endif %}
+        </div>
+        {% endif %}
+        {% endfor %}
+      </section>
+      {% endfor %}
+      <p class="tools-menu__none" x-show="!toolsGroupMatches(true) && !toolsGroupMatches(false)" x-cloak>{% translate "Nothing matches" %}</p>
+    </div>
+
+    {% comment %}Both buttons hide themselves, so focus moves to the menu instead of dropping to the page.{% endcomment %}
+    <div class="tools-menu__foot" x-show="toolsCanClear || toolsDirty">
+      <button type="button" class="tools-menu__link" x-show="toolsCanClear" @click="switchAllToolsOff(); $refs.toolsMenu.focus()">{% translate "Turn all off" %}</button>
+      <button type="button" class="tools-menu__link tools-menu__link--end" x-show="toolsDirty" @click="resetTools(); $refs.toolsMenu.focus()">{% translate "Back to defaults" %}</button>
+    </div>
+  </div>
+</div>
+{% endif %}

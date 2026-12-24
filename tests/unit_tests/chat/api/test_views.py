@@ -2,6 +2,7 @@ import asyncio
 import uuid
 from contextlib import nullcontext
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from django.utils import timezone
@@ -29,6 +30,7 @@ from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from daiv.api import api
 from tests.unit_tests.conftest import no_site_model
+from tests.unit_tests.plugins.helpers import install, plugin_json
 from tests.unit_tests.sessions.conftest import active_holder, grant_access, subscribe
 from tests.unit_tests.sessions.inbox.conftest import amake_event
 
@@ -2228,3 +2230,99 @@ async def test_a_subscriber_stops_its_run_only_while_they_write_it(
     )
 
     assert response.status_code == status
+
+
+@pytest.fixture
+async def member_plugins(authed):
+    """The caller's two plugins: ``always``, active, and ``picked``, on demand."""
+    _, _, user = authed
+    await sync_to_async(install)(user, plugin_json(name="always"))
+    await sync_to_async(install)(user, plugin_json(name="picked"), status="on-demand")
+
+
+async def _send(client: TestAsyncClient, raw: str, thread_id: str, captured_runs: list, **forwarded) -> Any:
+    from django.core.cache import cache
+
+    await cache.aclear()  # isolate from the shared per-user job-throttle bucket
+    response = await client.post(
+        "/chat/completions",
+        json=_run_agent_input(threadId=thread_id, forwardedProps=forwarded),
+        headers=_auth_headers(raw, **{"X-Repo-ID": "a/b", "X-Ref": "main"}),
+    )
+    await asyncio.gather(*captured_runs)
+    return response
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_first_turn_stores_its_plugin_switches_beside_its_servers(
+    client: TestAsyncClient, authed, fake_redis, captured_runs, patched_streamer, ondemand_global_mcp, member_plugins
+):
+    _, raw, _ = authed
+
+    response = await _send(client, raw, "t-plugins", captured_runs, plugins=["picked", "b"], mcp_servers=["b"])
+
+    assert response.status_code == 200
+    session = await Session.objects.aget(thread_id="t-plugins")
+    assert (session.plugin_overrides, session.mcp_overrides) == ({"always": "off", "picked": "on"}, {"b": "on"})
+    assert patched_streamer.call_args.kwargs["plugin_overrides"] == {"always": "off", "picked": "on"}
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_later_turn_changes_only_the_switches_it_sends(
+    client: TestAsyncClient, authed, fake_redis, captured_runs, patched_streamer, member_plugins
+):
+    _, raw, user = authed
+    await Session.objects.acreate(
+        origin=SessionOrigin.CHAT,
+        thread_id="t-plugins",
+        user=user,
+        repo_id="a/b",
+        ref="main",
+        mcp_overrides={"b": "off"},
+        plugin_overrides={"always": "off"},
+    )
+
+    async def after(**forwarded) -> tuple[dict, dict]:
+        await Session.objects.filter(thread_id="t-plugins").aupdate(active_run_id=None)
+        assert (await _send(client, raw, "t-plugins", captured_runs, **forwarded)).status_code == 200
+        session = await Session.objects.aget(thread_id="t-plugins")
+        assert patched_streamer.call_args.kwargs["plugin_overrides"] == session.plugin_overrides
+        return session.plugin_overrides, session.mcp_overrides
+
+    assert await after() == ({"always": "off"}, {"b": "off"})
+    assert await after(plugins=["always", "picked"]) == ({"picked": "on"}, {"b": "off"})
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("value", [123, "devkit", {"devkit": "on"}, [["x"]], [""], [None]])
+async def test_malformed_plugin_switches_start_no_run(client: TestAsyncClient, authed, patched_streamer, value):
+    _, raw, _ = authed
+
+    response = await _send(client, raw, "t-plugins-bad", [], plugins=value)
+
+    assert response.status_code == 400
+    assert not await Session.objects.filter(thread_id="t-plugins-bad").aexists()
+    patched_streamer.assert_not_called()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_message_sent_during_a_run_keeps_its_plugin_switches_for_the_next(
+    client: TestAsyncClient, authed, fake_redis, patched_streamer, member_plugins
+):
+    _, raw, user = authed
+    await Session.objects.acreate(
+        origin=SessionOrigin.CHAT,
+        thread_id="t-plugins-busy",
+        user=user,
+        repo_id="a/b",
+        ref="main",
+        active_run_id="someone-elses-run",
+    )
+
+    response = await _send(client, raw, "t-plugins-busy", [], plugins=[])
+
+    assert response.json()["queued"]
+    assert (await Session.objects.aget(thread_id="t-plugins-busy")).plugin_overrides == {}
+    event = await InboxEvent.objects.aget(session_id="t-plugins-busy")
+    assert event.payload["plugin_overrides"] == {"always": "off"}
+    assert "mcp_overrides" not in event.payload

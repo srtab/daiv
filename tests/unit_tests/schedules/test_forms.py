@@ -11,6 +11,7 @@ from core.models import Provider, ProviderType
 from schedules.forms import ScheduledJobCreateForm, ScheduledJobUpdateForm, ScheduleTemplateForm
 from schedules.models import DispatchError, Frequency, Intent, ScheduledJob, ScheduleTemplate
 from tests.unit_tests.mcp_connectors.helpers import only_servers
+from tests.unit_tests.plugins.helpers import install, plugin_json
 
 
 @pytest.fixture
@@ -466,3 +467,24 @@ class TestTheHandOffLimit:
 
         assert not form.is_valid()
         assert form.errors["repos"] == ["At most 3 repositories allowed per submission."]
+
+
+def test_schedule_form_offers_the_owners_plugins_and_stores_their_switches(member_user, admin_user):
+    install(member_user, plugin_json(name="hers"), status="on-demand")
+    install(admin_user, plugin_json(name="admins"))
+
+    form = ScheduledJobCreateForm(data=_valid_data(plugins='["hers", "admins"]'), owner=member_user, user=admin_user)
+
+    assert [plugin.name for plugin in form.plugin_pool] == ["hers"]
+    assert form.save(commit=False).plugin_overrides == {"hers": "on"}
+
+
+def test_a_rejected_form_without_plugin_switches_shows_the_stored_ones(member_user):
+    install(member_user, plugin_json(name="active"))
+    install(member_user, plugin_json(name="on-demand"), status="on-demand")
+    job = ScheduledJob(user=member_user, plugin_overrides={"active": "off", "on-demand": "on"})
+
+    form = ScheduledJobUpdateForm(data=_valid_data(prompt=""), instance=job, owner=member_user, user=member_user)
+
+    assert not form.is_valid()
+    assert form["plugins"].value() == ["on-demand"]

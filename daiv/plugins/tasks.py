@@ -4,6 +4,7 @@ from django.tasks import task
 
 from accounts.models import User
 from core.constants import TASK_QUEUE_INTERACTIVE
+from core.models import LoadStatus
 from plugins.services import Fetch, PluginService, ReviewedVersion
 
 
@@ -22,4 +23,5 @@ def install_plugin_task(user_id: int, fetch_id: str) -> None:
     if (taken := Fetch.take(user_id, fetch_id)) is None:
         return
     fetch, state = taken
-    PluginService(User.objects.get(pk=user_id)).run_install(fetch, ReviewedVersion.from_dict(state["reviewed"]))
+    status = LoadStatus(state.get("load_status", LoadStatus.ACTIVE))
+    PluginService(User.objects.get(pk=user_id)).run_install(fetch, ReviewedVersion.from_dict(state["reviewed"]), status)

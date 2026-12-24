@@ -16,6 +16,7 @@ from sessions.services import BatchSubmitFailure, BatchSubmitResult
 from chat.api.views import HandOffIn, create_hand_off
 from daiv.api import api
 from tests.unit_tests.mcp_connectors.helpers import only_servers
+from tests.unit_tests.plugins.helpers import install, plugin_json
 
 TWO = [{"repo_id": "a/b", "ref": "main"}, {"repo_id": "a/c", "ref": ""}]
 
@@ -119,6 +120,31 @@ async def test_a_touched_tools_selection_reaches_admission_as_switches(client, a
     await _post(client, raw, mcp_servers=selected)
 
     assert await aresolve_mcp_overrides(user, submit.await_args.kwargs["mcp_overrides"]) == stored
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_hand_offs_plugin_switches_are_deviations_from_each_status(client, authed, submit):
+    _, raw, user = authed
+    await sync_to_async(install)(user, plugin_json(name="always"))
+    await sync_to_async(install)(user, plugin_json(name="picked"), status="on-demand")
+
+    await _post(client, raw)
+    untouched = submit.await_args.kwargs["plugin_overrides"]
+    await _post(client, raw, plugins=["picked"])
+
+    assert untouched is None
+    assert submit.await_args.kwargs["plugin_overrides"] == {"always": "off", "picked": "on"}
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("value", ["devkit", {"devkit": "on"}, [1], [""]])
+async def test_a_hand_off_with_malformed_plugin_switches_starts_nothing(client, authed, submit, value):
+    _, raw, _ = authed
+
+    response = await _post(client, raw, plugins=value)
+
+    assert response.status_code == 400
+    submit.assert_not_awaited()
 
 
 def _repos(count: int) -> list[dict]:
