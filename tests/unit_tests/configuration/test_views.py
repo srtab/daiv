@@ -1843,6 +1843,11 @@ class TestMemorySettings:
         for name, default in self.MODELS.items():
             assert response.context["form"].fields[name].widget.default_model == default
 
+    def test_only_the_page_title_names_the_section(self, admin_client, group_url):
+        assert self._page(admin_client.get(self.URL)).select("form h2.schedule-card__title") == []
+        titled = self._page(admin_client.get(group_url("titling"))).select("form h2.schedule-card__title")
+        assert [heading.get_text(strip=True) for heading in titled] == ["Titling"]
+
     def test_an_environment_variable_shows_its_value_locked(self, admin_client, monkeypatch):
         SiteConfiguration.objects.update_or_create(pk=1, defaults={"memory_max_lines": 150})
         monkeypatch.setenv("DAIV_MEMORY_MAX_LINES", "99")

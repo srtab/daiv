@@ -1,7 +1,8 @@
 {% load configuration_tags i18n icon_tags %}
 {% comment %}
 The page also includes `_settings_group_scripts.html` and sets `main_padding_bottom` to `pb-4`, which the save bar
-sits in. Context comes from `SettingsGroupView`.
+sits in. Context comes from `SettingsGroupView`; `untitled` drops the heading, and the switch in it, where the page's
+own title already names the group.
 {% endcomment %}
 <div x-data="configPage({ dirty: {{ form.is_bound|yesno:'true,false' }} })">
 {% translate "Unsaved changes" as unsaved %}
@@ -31,6 +32,7 @@ sits in. Context comes from `SettingsGroupView`.
     {% with toggle_bf=form|get_field:active_group.toggle_field %}
     <section class="panel"
              {% if toggle_bf %}x-data="{ enabled: {{ toggle_bf.value|default:'false'|lower }}, refused: {{ form.is_bound|yesno:'true,false' }} }"{% endif %}>
+        {% if not untitled %}
         <div class="flex items-center gap-2.5 {% if not toggle_bf %}pb-5{% endif %}">
             <div class="icon-tile icon-tile--sm">
                 {% icon active_group.icon "h-3.5 w-3.5 text-text-muted" %}
@@ -53,6 +55,7 @@ sits in. Context comes from `SettingsGroupView`.
             </div>
             {% endif %}
         </div>
+        {% endif %}
 
         {# The browser goes to the refused field right after `invalid`, before `x-show` would have shown it. #}
         <div {% if toggle_bf %}x-show="enabled || refused" x-cloak
