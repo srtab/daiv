@@ -212,6 +212,16 @@ async def test_agrep_propagates_error(backend, client):
     assert "LITERAL" not in result.error
 
 
+async def test_agrep_keeps_the_matches_that_come_with_an_error(backend, client):
+    client.fs_grep.return_value = FsGrepResponse(
+        matches=[FsGrepMatch(path="/workspace/a.py", line=n, text="x") for n in (1, 2)],
+        error=_err(FsErrorCode.EXEC_FAILED, "skipped 1 file that could not be read"),
+    )
+    result = await backend.agrep("x", path="/workspace", max_count=1)
+    assert [m["line"] for m in result.matches] == [1]
+    assert result.error == "Grep 'x': skipped 1 file that could not be read"
+
+
 async def test_aglob_returns_paths_and_propagates_error(backend, client):
     client.fs_glob.return_value = FsGlobResponse(matches=[FsEntry(path="/workspace/a.py", is_dir=False)])
     ok = await backend.aglob("*.py", path="/workspace")
@@ -877,6 +887,35 @@ class TestSandboxReadPagination:
         assert result.start_line is None
         assert result.next_offset is None
         assert "over empty content" in caplog.text
+
+    async def test_page_of_one_blank_line_keeps_its_window(self, caplog):
+        import logging
+
+        backend = self._bound_backend(FsReadResponse(content="", encoding="utf-8", total_lines=3, end_line=2))
+
+        with caplog.at_level(logging.WARNING, logger="daiv.tools"):
+            result = await backend.aread("/workspace/repo/f.py", offset=1, limit=1)
+
+        assert (result.start_line, result.end_line, result.total_lines, result.next_offset) == (2, 2, 3, 2)
+        assert caplog.text == ""
+
+    async def test_negative_offset_reads_from_the_first_line(self):
+        backend = self._bound_backend(FsReadResponse(content="a", encoding="utf-8", total_lines=3, end_line=1))
+
+        result = await backend.aread("/workspace/repo/f.py", offset=-5, limit=1)
+
+        assert backend._session.client.fs_read.call_args.args[1].offset == 0
+        assert (result.start_line, result.next_offset) == (1, 1)
+
+    @pytest.mark.parametrize("limit", [0, -1])
+    async def test_read_of_no_lines_is_flagged_without_asking_the_sandbox(self, limit):
+        backend = self._bound_backend(None)
+
+        result = await backend.aread("/workspace/repo/f.py", limit=limit)
+
+        assert result.no_lines_requested
+        assert result.error is None
+        backend._session.client.fs_read.assert_not_called()
 
     async def test_window_without_a_total_still_advertises_a_resume_offset(self):
         """Half-populated metadata must not read as EOF: an over-advertised offset self-corrects on
