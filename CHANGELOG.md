@@ -98,7 +98,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix a DAIV restart leaving a running chat turn shown as running for about 30 minutes, and the web process waiting for open pages until Docker killed it ([#1947](https://github.com/srtab/daiv/pull/1947))
 - Fix a run on a merge request that pushed nothing, such as a `/code-review`, counting as changed code in Home, Insights, the jobs API and MCP ([#1934](https://github.com/srtab/daiv/pull/1934))
 - Fix a dev server the agent started for a browser check holding its command until the sandbox timed it out ([#1958](https://github.com/srtab/daiv/pull/1958))
-- Fix saving a Site Configuration page replacing the stored value of a setting its environment variable locks, and clearing the thinking level stored beside a locked model: both now apply again once you remove the variable
+- Fix saving a Site Configuration page replacing the stored value of a setting its environment variable locks, and clearing the thinking level stored beside a locked model: both now apply again once you remove the variable ([#2018](https://github.com/srtab/daiv/pull/2018))
 - Fix a stored secret on a Site Configuration page being impossible to replace, and an OAuth client ID and secret being impossible to change together ([#1927](https://github.com/srtab/daiv/pull/1927))
 - Fix every signed-out visit to a public page saving a 30-day session in Redis and setting a session cookie ([#1918](https://github.com/srtab/daiv/pull/1918))
 - Fix the deployment guide's Nginx configuration sending a second `Strict-Transport-Security` header next to the one DAIV sends ([#1918](https://github.com/srtab/daiv/pull/1918))
