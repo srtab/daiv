@@ -1981,7 +1981,7 @@
 <ol>
 <li>Sign in as an admin.</li>
 <li>Open <code>/dashboard/configuration/</code>. DAIV redirects you to the first group, <strong>General</strong>, at <code>/dashboard/configuration/general/</code>.</li>
-<li>Select a group. Each group is a page at <code>/dashboard/configuration/&lt;group_key&gt;/</code>, and an unknown key returns a 404. Two groups open the <strong>Settings</strong> view of another page instead, and their address here redirects there: <strong>Memory</strong> opens the <strong>Memory</strong> page's, at <code>/dashboard/memory/settings/</code>, and <strong>Sandbox</strong> opens the <strong>Sandbox environments</strong> page's, at <code>/dashboard/sandbox-envs/settings/</code>.</li>
+<li>Select a group. Each group is a page at <code>/dashboard/configuration/&lt;group_key&gt;/</code>, and an unknown key returns a 404. Three groups open a view of another page instead, and their address here redirects there: <strong>Memory</strong> opens the <strong>Memory</strong> page's <strong>Settings</strong> view, at <code>/dashboard/memory/settings/</code>, <strong>Sandbox</strong> opens the <strong>Sandbox environments</strong> page's <strong>Settings</strong> view, at <code>/dashboard/sandbox-envs/settings/</code>, and <strong>Authentication</strong> opens the <strong>Users</strong> page's <strong>Sign-in</strong> view, at <code>/accounts/users/sign-in/</code>.</li>
 <li>Change the fields. A bar at the bottom of the page shows <strong>Unsaved changes</strong>.</li>
 <li>Select <strong>Save changes</strong>. DAIV shows "Configuration saved." To go back to the saved values instead, select <strong>Discard</strong>.</li>
 </ol>
@@ -2076,7 +2076,7 @@
 <tr>
 <td><strong>Authentication</strong></td>
 <td>Integrations</td>
-<td>OAuth login with your Git platform: the login toggle, open signup, the OAuth client ID and secret and, for GitLab, the instance URLs. See <a href="#turn-on-oauth-login">Turn on OAuth login</a>.</td>
+<td>Set in the <strong>Users</strong> page's <strong>Sign-in</strong> view: see <a href="#turn-on-oauth-login">Turn on OAuth login</a>. OAuth login with your Git platform: the login toggle, open signup, the OAuth client ID and secret and, for GitLab, the instance URLs.</td>
 </tr>
 </tbody>
 </table>
@@ -2239,14 +2239,15 @@
 <h2 id="turn-on-oauth-login">Turn on OAuth login</h2>
 <p>OAuth login lets users sign in with their Git platform account. You need an OAuth app on that platform: see <a href="../../getting-started/accounts/#create-the-oauth-app">Create the OAuth app</a>.</p>
 <ol>
-<li>In <strong>Configuration</strong>, open <strong>Authentication</strong>.</li>
-<li>Turn on the toggle next to the group title. It is the <strong>Enable OAuth login</strong> setting, and DAIV hides the group's other fields while it is off.</li>
+<li>In the sidebar, select <strong>Settings</strong> → <strong>Users</strong>.</li>
+<li>At the top of the page, select <strong>Sign-in</strong>.</li>
+<li>Turn on the toggle next to <strong>Authentication</strong>. It is the <strong>Enable OAuth login</strong> setting, and DAIV hides the other fields while it is off.</li>
 <li>Enter the <strong>OAuth client ID</strong> and the <strong>Auth Client Secret</strong>. Enter both: DAIV rejects a save that sets only one.</li>
 <li>On GitLab, set <strong>GitLab URL</strong> to the address your users' browsers open. If DAIV reaches GitLab at a different address, such as one inside a Docker network, set <strong>GitLab server URL</strong> to it. GitHub installs do not show these two fields.</li>
 <li>Optionally, turn on <strong>Open social signup</strong> to let anyone who authenticates through the Git platform create an account. When it is off, only users an admin created can sign in.</li>
-<li>Select <strong>Save changes</strong>.</li>
+<li>Select <strong>Save changes</strong>. DAIV shows "Settings saved."</li>
 </ol>
-<p>The <code>CODEBASE_CLIENT</code> setting decides which fields the group shows and which provider DAIV offers. DAIV creates no accounts through standard email signup, which is off.</p>
+<p>The <code>CODEBASE_CLIENT</code> setting decides which fields the view shows and which provider DAIV offers. DAIV creates no accounts through standard email signup, which is off.</p>
 <h2 id="set-up-telegram">Set up Telegram</h2>
 <p>You need a bot token from <a href="https://t.me/botfather">@BotFather</a>, and a <code>DAIV_EXTERNAL_URL</code> that Telegram can reach.</p>
 <div class="admonition warning">
@@ -2312,7 +2313,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 13:40:14 UTC">December 24, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 15:40:30 UTC">December 24, 2026</span>
   </span>
 
     

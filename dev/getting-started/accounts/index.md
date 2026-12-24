@@ -16,6 +16,7 @@ DAIV has two roles. New users are members.
 | Revoke API keys                                                                                                                                                                                                                    | Their own                                                                         | Any user's key                  |
 | Manage notification channels                                                                                                                                                                                                       | Their own                                                                         | Their own                       |
 | **Users**: create, edit and delete users                                                                                                                                                                                           | No                                                                                | Yes                             |
+| Decide who can sign in with the Git platform, in the **Users** page's **Sign-in** view (see [Turn on OAuth login](https://docs.daivagent.com/dev/reference/site-configuration/#turn-on-oauth-login))                               | No                                                                                | Yes                             |
 | **Service accounts**: create, rename, deactivate and delete them, and manage their API keys and personal MCP servers                                                                                                               | No                                                                                | Yes                             |
 | **Configuration**: edit the site configuration                                                                                                                                                                                     | No                                                                                | Yes                             |
 | **Schedule templates**: create, edit and delete them                                                                                                                                                                               | No                                                                                | Yes                             |
@@ -120,7 +121,7 @@ To create the app on GitLab:
 1. Select **Save application**.
 1. Copy the **Application ID** and the **Secret**.
 
-Enter the client ID and secret under **Configuration** → **Authentication**, where DAIV calls the secret **Auth Client Secret**: [Turn on OAuth login](https://docs.daivagent.com/dev/reference/site-configuration/#turn-on-oauth-login) gives the steps, and [Authentication](https://docs.daivagent.com/dev/reference/env-variables/#authentication) lists the variables that override the same fields and lock them.
+Enter the client ID and secret in the **Users** page's **Sign-in** view, where DAIV calls the secret **Auth Client Secret**: [Turn on OAuth login](https://docs.daivagent.com/dev/reference/site-configuration/#turn-on-oauth-login) gives the steps, and [Authentication](https://docs.daivagent.com/dev/reference/env-variables/#authentication) lists the variables that override the same fields and lock them.
 
 ## The first admin
 
@@ -146,7 +147,7 @@ Use this path when OAuth login is off. The [`bootstrap_admin`](https://docs.daiv
 
 ## Manage users
 
-Admins manage users under **Admin** → **Users**, at `/accounts/users/`. The list searches by name or email address and filters by role or to [service accounts](#service-accounts), with a count beside each filter. Each row shows the user's role and whether the account is **Active** or **Inactive**. Select a row to open the user.
+Admins manage users under **Admin** → **Users**, at `/accounts/users/`. The page opens on its **Users** view, beside a **Sign-in** view that [turns on OAuth login](https://docs.daivagent.com/dev/reference/site-configuration/#turn-on-oauth-login) and opens signup. The list searches by name or email address and filters by role or to [service accounts](#service-accounts), with a count beside each filter. Each row shows the user's role and whether the account is **Active** or **Inactive**. Select a row to open the user.
 
 ### Create a user
 
