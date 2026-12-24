@@ -16,7 +16,9 @@ from langchain_core.prompts import PromptTemplate
 from langgraph.errors import GraphBubbleUp
 from langgraph.runtime import Runtime  # noqa: TC002
 from langgraph.types import Command
+from plugins.runs import PLUGINS_PATH
 from skills.constants import SKILLS_CACHE_PATH, SKILLS_PATH
+from skills.models import SkillInvocation
 from skills.services import global_skill_files, record_invocation
 
 from automation.agent.configured_models import ConfiguredModels
@@ -24,6 +26,7 @@ from automation.agent.constants import SKILLS_TOOL_NAME
 from automation.agent.context import RuntimeCtx  # noqa: TC001
 from automation.agent.middlewares.file_system import WRITE_TOOL_NAMES
 from automation.agent.middlewares.summarization import COMPACTION_WINDOW_FRACTION
+from automation.agent.plugin_skills import PluginSkills
 from automation.agent.sent_prompt import Fact, LinesFact
 from automation.agent.synthetic import is_person_message
 from automation.agent.usage_tracking import chat_model_name, resolve_context_window
@@ -182,6 +185,17 @@ SKILLS_SYSTEM_PROMPT = f"""\
 {{skills_list}}"""  # noqa: E501
 
 
+PLUGIN_SKILLS_LOCATION = (
+    f"**Plugin Skills**, named `<plugin>:<skill>`: `{PLUGINS_PATH}/<plugin>/`, read-only. "
+    f"The `{SKILLS_TOOL_NAME}` tool's result gives each one's root."
+)
+
+UNLISTED_SKILLS_NOTE = (
+    "Some plugin skills are left out of <available_skills>, for users alone to start. When the user's message "
+    f"invokes a `/<plugin>:<skill>` that is not listed, call the `{SKILLS_TOOL_NAME}` tool with that name anyway; "
+    "never invoke an unlisted skill on your own."
+)
+
 AVAILABLE_SKILLS_TEMPLATE = PromptTemplate.from_template(
     """<available_skills>
   {{#skills_list}}
@@ -208,6 +222,9 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
     ``ConfiguredModels.skill_choice``); ``None`` when unset or, for the model, when it cannot be built. A repository's
     skill files come from the branch the run works on, which anyone who opens a merge request controls, so their
     ``metadata.model`` and ``metadata.thinking_level`` are ignored. ``SkillModelMiddleware`` serves the calls on them.
+
+    ``plugin_skills`` are added to the loaded skills wherever these are read, over one of the same name, and stay out of
+    the state.
     """
 
     state_schema = DAIVSkillsState
@@ -221,9 +238,11 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         copy_global_skills: bool = True,
         provisioning_errors: Sequence[str] = (),
         configured_models: ConfiguredModels | None = None,
+        plugin_skills: PluginSkills | None = None,
         **kwargs,
     ) -> None:
         super().__init__(*args, **kwargs)
+        self._plugin_skills = PluginSkills() if plugin_skills is None else plugin_skills
         self._models = configured_models or ConfiguredModels("skill")
         self.system_prompt_template = SKILLS_SYSTEM_PROMPT
         self.tools = [self._skill_tool_generator()]
@@ -303,6 +322,15 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         return skills.errors
 
     @override
+    def _format_skills_locations(self) -> str:
+        locations = super()._format_skills_locations()
+        return f"{locations}\n{PLUGIN_SKILLS_LOCATION}" if self._plugin_skills else locations
+
+    @override
+    def _format_skills_load_warnings(self, errors: list[str]) -> str:
+        return super()._format_skills_load_warnings([*self._plugin_skills.warnings, *errors])
+
+    @override
     def _format_skills_list(self, skills: list[SkillMetadata]) -> str:
         """
         Format the skills list for the system prompt.
@@ -313,6 +341,10 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         Returns:
             The formatted skills list.
         """
+        listed = self._list_skills(self._plugin_skills.listed_with(skills))
+        return f"{listed}\n\n{UNLISTED_SKILLS_NOTE}" if self._plugin_skills.has_unlisted else listed
+
+    def _list_skills(self, skills: list[SkillMetadata]) -> str:
         if not skills:
             paths = [f"{source_path}" for source_path in self.sources]
             return f"(No skills available yet. You can create skills in {' or '.join(paths)})"
@@ -353,8 +385,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
             )
         return await handler(request)
 
-    @staticmethod
-    def _calls_read_only_skill_this_turn(state: dict) -> bool:
+    def _calls_read_only_skill_this_turn(self, state: dict) -> bool:
         """Whether the turn being executed also calls a read-only skill.
 
         The skill tool's mode update lands only after every call of the turn has run, so a write
@@ -368,6 +399,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
             skill["name"]
             for skill in state.get("skills_metadata", [])
             if skill.get("metadata", {}).get("mode") == SKILL_MODE_READ_ONLY
+            and self._plugin_skills.get(skill["name"]) is None
         }
         return any(
             call["name"] == SKILLS_TOOL_NAME and call["args"].get("skill") in read_only_skills
@@ -423,43 +455,53 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
             Tool to execute a skill.
             """
             available_skills = runtime.state["skills_metadata"]
+            plugin_skill = self._plugin_skills.get(skill)
 
-            loaded_skill = next(
-                (skill_metadata for skill_metadata in available_skills if skill_metadata["name"] == skill), None
-            )
-
-            if loaded_skill is None:
-                available_skills_names = [skill_metadata["name"] for skill_metadata in available_skills]
-                return f"error: Skill '{skill}' not found. Available skills: {', '.join(available_skills_names)}."
-
-            responses = await self._backend.adownload_files([loaded_skill["path"]])
-            if responses[0].error:
-                return f"error: Failed to launch skill '{skill}': {responses[0].error}."
-
-            body = extract_body_from_frontmatter(responses[0].content.decode("utf-8").strip())
-
-            try:
-                # Positional args like $1, $2
-                for i, a in enumerate(shlex.split(skill_args or ""), start=1):
-                    body = body.replace(f"${i}", a).replace(f"{SKILL_ARGUMENTS_PLACEHOLDER}[{i}]", a)
-            except ValueError:
-                logger.warning(
-                    "[%s] Failed to apply positional arguments, falling back to named arguments",
-                    self.name,
-                    exc_info=True,
+            if plugin_skill is not None:
+                loaded_skill = plugin_skill.metadata
+                skill_root = plugin_skill.root
+                body, error = await plugin_skill.aload(self._backend, skill_args)
+                if error:
+                    return f"error: Failed to launch skill '{skill}': {error}."
+            else:
+                loaded_skill = next(
+                    (skill_metadata for skill_metadata in available_skills if skill_metadata["name"] == skill), None
                 )
 
-            # Named args, only $ARGUMENTS supported
-            if skill_args and (arg_str := skill_args.strip()):
-                body = (
-                    body.replace(SKILL_ARGUMENTS_PLACEHOLDER, arg_str)
-                    if SKILL_ARGUMENTS_PLACEHOLDER in body
-                    else f"{body}\n\n{SKILL_ARGUMENTS_PLACEHOLDER}: {arg_str}"
-                )
+                if loaded_skill is None:
+                    available_skills_names = [
+                        skill_metadata["name"] for skill_metadata in self._plugin_skills.listed_with(available_skills)
+                    ]
+                    return f"error: Skill '{skill}' not found. Available skills: {', '.join(available_skills_names)}."
+
+                skill_root = str(Path(loaded_skill["path"]).parent)
+                responses = await self._backend.adownload_files([loaded_skill["path"]])
+                if responses[0].error:
+                    return f"error: Failed to launch skill '{skill}': {responses[0].error}."
+
+                body = extract_body_from_frontmatter(responses[0].content.decode("utf-8").strip())
+
+                try:
+                    # Positional args like $1, $2
+                    for i, a in enumerate(shlex.split(skill_args or ""), start=1):
+                        body = body.replace(f"${i}", a).replace(f"{SKILL_ARGUMENTS_PLACEHOLDER}[{i}]", a)
+                except ValueError:
+                    logger.warning(
+                        "[%s] Failed to apply positional arguments, falling back to named arguments",
+                        self.name,
+                        exc_info=True,
+                    )
+
+                # Named args, only $ARGUMENTS supported
+                if skill_args and (arg_str := skill_args.strip()):
+                    body = (
+                        body.replace(SKILL_ARGUMENTS_PLACEHOLDER, arg_str)
+                        if SKILL_ARGUMENTS_PLACEHOLDER in body
+                        else f"{body}\n\n{SKILL_ARGUMENTS_PLACEHOLDER}: {arg_str}"
+                    )
 
             # Skill names can collide between the global tree and per-repo .agents/skills/,
             # so inject the resolved root for relative references inside SKILL.md.
-            skill_root = str(Path(loaded_skill["path"]).parent)
             body = (
                 f"<skill_root>{skill_root}</skill_root>\n"
                 f"Relative paths in this skill resolve under the skill root above.\n\n{body}"
@@ -475,7 +517,12 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
             if skill_mode:
                 update["active_skill_mode"] = skill_mode
 
-            await record_invocation(name=skill, skill_path=loaded_skill["path"], runtime=runtime)
+            await record_invocation(
+                name=skill,
+                skill_path=loaded_skill["path"],
+                runtime=runtime,
+                source=SkillInvocation.Source.PLUGIN if plugin_skill is not None else None,
+            )
 
             return Command(update=update)
 

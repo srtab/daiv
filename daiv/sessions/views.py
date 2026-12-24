@@ -28,7 +28,7 @@ from django.views.generic.detail import SingleObjectMixin
 
 from asgiref.sync import async_to_sync
 from django_filters.views import FilterView
-from mcp_connectors.composer import ComposerServers
+from mcp_connectors.composer import ComposerTools
 from sandbox_envs.models import SandboxEnvironment
 
 from automation.picker.context import AgentPicker
@@ -613,10 +613,14 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
         ctx["agent_picker"] = self._agent_picker(session)
 
         ctx.update(
-            ComposerServers.chat_context(self.request.user, session.mcp_overrides if session is not None else {})
+            ComposerTools.chat_context(
+                self.request.user,
+                session.mcp_overrides if session is not None else {},
+                session.plugin_overrides if session is not None else {},
+            )
         )
 
-        ctx["slash_command_rows"] = composer_command_rows()
+        ctx["slash_command_rows"] = composer_command_rows(self.request.user)
         show_raw = sessions_settings.SHOW_RAW_TOOL_DATA
         ctx["transcript_labels_payload"] = {
             "icons": transcript_icons(),

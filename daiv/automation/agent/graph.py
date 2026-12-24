@@ -56,6 +56,7 @@ from automation.agent.middlewares.tool_media import ToolImageNoticeMiddleware, T
 from automation.agent.middlewares.truncated_response import TruncatedResponseMiddleware
 from automation.agent.middlewares.web_fetch import WebFetchMiddleware
 from automation.agent.middlewares.web_search import WebSearchMiddleware
+from automation.agent.plugin_skills import PluginSkills
 from automation.agent.profile import register as _register_harness_profile
 from automation.agent.prompts import (
     AGENTS_MEMORY_SYSTEM_PROMPT,
@@ -355,6 +356,7 @@ async def create_daiv_agent(
             copy_global_skills=not workspace.provisions_skills,
             provisioning_errors=workspace.skills_provisioning_errors,
             configured_models=skill_models,
+            plugin_skills=PluginSkills.of(workspace.plugins),
         ),
         *([WebSearchMiddleware()] if settings.web_search_enabled else []),
         *([WebFetchMiddleware()] if settings.web_fetch_enabled else []),

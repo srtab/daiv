@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from django.utils.text import Truncator
 
+from plugins.runs import RunPlugin
 from skills.services import list_global_skills
 
 from codebase.base import Scope
 from slash_commands.registry import slash_command_registry
+
+if TYPE_CHECKING:
+    from accounts.models import User
 
 # The menu clamps the subtitle to two lines; skill descriptions are written to trigger a
 # model and run to GlobalSkill's 1024-char limit, so the untrimmed catalog ships kilobytes
@@ -13,9 +19,10 @@ from slash_commands.registry import slash_command_registry
 DESCRIPTION_CHARS = 240
 
 
-def composer_command_rows() -> list[dict[str, str]]:
-    """Catalog for the chat composer's "/" autocomplete: the GLOBAL-scope slash commands
-    followed by the global skills.
+def composer_command_rows(user: User) -> list[dict[str, str]]:
+    """Catalog for the chat composer's "/" autocomplete: the GLOBAL-scope slash commands,
+    the global skills, then the skills and commands of every plugin ``user``'s runs may load. A plugin's rows name it
+    under ``plugin``, so the composer can leave out those of a plugin that is switched off.
 
     Per-repo skills live in the sandbox and cannot be listed at page render, as with ``/help``.
     """
@@ -27,7 +34,15 @@ def composer_command_rows() -> list[dict[str, str]]:
         key=lambda row: row["name"],
     )
 
-    return commands + [
-        {"name": name, "description": Truncator(description).chars(DESCRIPTION_CHARS), "kind": "skill"}
-        for name, description in list_global_skills().items()
+    skills = [_row(name, description, "skill") for name, description in list_global_skills().items()]
+    parts = [
+        _row(part.name, part.description, part.kind.value) | {"plugin": plugin.name}
+        for plugin in RunPlugin.for_user(user.pk)
+        for part in plugin.manifest.parts
+        if not part.hidden_from_people
     ]
+    return [*commands, *skills, *parts]
+
+
+def _row(name: str, description: str, kind: str) -> dict[str, str]:
+    return {"name": name, "description": Truncator(description).chars(DESCRIPTION_CHARS), "kind": kind}

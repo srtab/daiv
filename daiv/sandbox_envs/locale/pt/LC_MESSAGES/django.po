@@ -431,6 +431,10 @@ msgstr "Adicionar host"
 msgid "Browser"
 msgstr "Navegador"
 
+#, python-format
+msgid "The site's <a href=\"%(settings_url)s\" class=\"link\">Browser setting</a> is off, so this has no effect yet."
+msgstr "A <a href=\"%(settings_url)s\" class=\"link\">definição Navegador</a> do site está desligada, por isso isto ainda não tem efeito."
+
 msgid "The site's Browser setting is off, so this has no effect yet."
 msgstr "A definição Navegador do site está desligada, por isso isto ainda não tem efeito."
 
@@ -478,6 +482,12 @@ msgstr "Ambientes sandbox"
 
 msgid "Reusable sandbox configurations for agent runs."
 msgstr "Configurações de sandbox reutilizáveis para execuções do agente."
+
+msgid "Environments"
+msgstr "Ambientes"
+
+msgid "Settings"
+msgstr "Definições"
 
 msgid "Global environments"
 msgstr "Ambientes globais"

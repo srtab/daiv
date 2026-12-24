@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 09:43+0000\n"
+"POT-Creation-Date: 2026-12-24 01:04+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -163,6 +163,16 @@ msgstr "revogada"
 
 msgid "API Keys"
 msgstr "Chaves API"
+
+msgid "Any owner"
+msgstr "Qualquer proprietário"
+
+msgid "Owner: you"
+msgstr "Proprietário: eu"
+
+#, python-format
+msgid "Owner: %(name)s"
+msgstr "Proprietário: %(name)s"
 
 msgid "inactive"
 msgstr "inativo"
@@ -373,6 +383,15 @@ msgstr "Copiar"
 
 msgid "Copied!"
 msgstr "Copiado!"
+
+msgid "Search members..."
+msgstr "Pesquisar membros..."
+
+msgid "Type 2 or more letters to search every member."
+msgstr "Escreva 2 ou mais letras para pesquisar todos os membros."
+
+msgid "Global"
+msgstr "Global"
 
 #, python-format
 msgid "Revoke key '%(name)s'?"

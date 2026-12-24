@@ -115,6 +115,7 @@ class ScheduledJobCreateForm(AgentRunFieldsMixin, forms.ModelForm):
     def save(self, commit: bool = True) -> ScheduledJob:
         instance = super().save(commit=False)
         instance.mcp_overrides = self.cleaned_data.get("mcp_overrides", {})
+        instance.plugin_overrides = self.cleaned_data.get("plugin_overrides", {})
         instance.time_zone = timezone.get_current_timezone_name()
         compute_next_run_or_raise(instance)
         if commit:

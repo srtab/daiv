@@ -15,6 +15,8 @@ LOGGING: dict = {
     "loggers": {
         "": {"level": LOGGING_LEVEL, "handlers": ["console"]},
         "daiv": {"level": "DEBUG", "handlers": ["console"], "propagate": False},
+        # At INFO httpx logs every URL with its query, where a signed URL holds its credential.
+        "httpx": {"level": "WARNING"},
         "asyncio": {"handlers": ["console"], "filters": ["suppress_cancelled_error"], "propagate": False},
         "concurrent.futures": {"handlers": ["console"], "filters": ["suppress_cancelled_error"], "propagate": False},
     },

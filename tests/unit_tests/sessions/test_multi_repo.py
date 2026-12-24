@@ -195,6 +195,26 @@ async def test_mcp_overrides_land_on_a_new_session_and_change_on_its_continuatio
     assert (await Session.objects.aget(pk=thread_id)).mcp_overrides == {"grafana": "off"}
 
 
+async def test_a_hand_offs_plugin_switches_land_on_every_session_it_starts(member_user, enqueue):
+    result = await asubmit_jobs(
+        user=member_user,
+        prompt="p",
+        repos=[RepoTarget("g/app"), RepoTarget("g/mod")],
+        shared=False,
+        thread_id=None,
+        agent_model="",
+        agent_thinking_level="",
+        environment=None,
+        muted=None,
+        trigger_type=SessionOrigin.UI_JOB,
+        references=None,
+        plugin_overrides={"devkit": "off"},
+    )
+
+    sessions = Session.objects.filter(pk__in=[run.session_id for run in result.runs])
+    assert [session.plugin_overrides async for session in sessions] == [{"devkit": "off"}, {"devkit": "off"}]
+
+
 async def test_continuation_queues_behind_an_active_run(member_user, enqueue):
     thread_id = await _new_session(member_user)
     enqueue.reset_mock()

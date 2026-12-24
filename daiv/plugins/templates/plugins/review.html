@@ -1,0 +1,111 @@
+{% extends "base_app.html" %}
+{% load i18n icon_tags static %}
+
+{% block title %}{% blocktranslate with name=page.manifest.name %}Review {{ name }}{% endblocktranslate %} — DAIV{% endblock %}
+
+{% block container_width %}max-w-3xl{% endblock %}
+
+{% block main_padding_bottom %}pb-4{% endblock %}
+
+{% block alpine_plugins %}
+<script defer src="{% static 'plugins/js/plugin-install.js' %}"></script>
+{% endblock alpine_plugins %}
+
+{% block breadcrumb %}
+{% include "core/_breadcrumb.html" %}
+{% endblock breadcrumb %}
+
+{% block app_content %}
+{% with manifest=page.manifest %}
+<div class="page-header">
+    <div class="page-header__title">
+        <div class="schedule-head__identity">
+            <span class="schedule-head__tile">{% icon "cube" "h-5 w-5" %}</span>
+            <div class="min-w-0 grow">
+                <div class="schedule-head__line">
+                    <h1 class="min-w-0 break-words text-2xl font-bold tracking-tight text-text-strong">{% blocktranslate with name=manifest.name %}Review {{ name }}{% endblocktranslate %}</h1>
+                    <span class="meta-pill font-mono">{{ page.label }}</span>
+                </div>
+                {% if manifest.description %}<p class="plugin-head__about">{{ manifest.description }}</p>{% endif %}
+                {% if manifest.author or manifest.homepage %}
+                <p class="plugin-head__about">
+                    {% if manifest.author %}{% blocktranslate with author=manifest.author %}By {{ author }}{% endblocktranslate %}{% endif %}
+                    {% if manifest.author and manifest.homepage %}·{% endif %}
+                    {% include "plugins/_plugin_homepage.html" %}
+                </p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="mt-8 space-y-6">
+    <section class="panel schedule-card" aria-labelledby="plugin-source-title">
+        <h2 id="plugin-source-title" class="schedule-card__title">{% translate "Source" %}</h2>
+        {% include "plugins/_plugin_source.html" %}
+    </section>
+
+    {% if page.groups %}
+    <section class="panel schedule-card" aria-labelledby="plugin-adds-title">
+        <div class="schedule-card__head">
+            <h2 id="plugin-adds-title" class="schedule-card__title">{% translate "What it adds" %}</h2>
+            <span class="plugin-count">{{ page.counts_line }}</span>
+        </div>
+        {% for group in page.groups %}
+        <h3 class="plugin-group">{{ group.title }} <span class="plugin-count">{{ group.parts|length }}</span></h3>
+        {% include "plugins/_plugin_parts.html" %}
+        {% endfor %}
+    </section>
+    {% endif %}
+
+    {% include "plugins/_plugin_skipped.html" %}
+
+    {% if plugin.shadows or plugin.is_shadowed %}
+    <div class="notice notice--found" data-testid="plugin-name-notice">
+        {% icon "exclamation-triangle" "notice__icon" %}
+        <div class="min-w-0"><p class="notice__title">
+            {% if plugin.shadows %}
+            {% blocktranslate with name=manifest.name %}Members’ own plugins named {{ name }} stop loading while this one is installed.{% endblocktranslate %}
+            {% else %}
+            {% blocktranslate with name=manifest.name %}A global plugin named {{ name }} is installed. Yours won’t load while it is.{% endblocktranslate %}
+            {% endif %}
+        </p></div>
+    </div>
+    {% endif %}
+
+    {% if not page.groups %}
+    <div class="notice notice--found" data-testid="plugin-nothing-loads">
+        {% icon "exclamation-triangle" "notice__icon" %}
+        <div class="min-w-0"><p class="notice__title">{% blocktranslate with name=manifest.name %}Nothing in {{ name }} loads in DAIV. Every part is skipped.{% endblocktranslate %}</p></div>
+    </div>
+    {% endif %}
+
+    {% include "plugins/_card_loads.html" with form_id="plugin-review-form" %}
+</div>
+
+<form id="plugin-review-form" method="post" action="{% url 'plugins:review' fetch_id %}" x-data="pluginReview()" @submit.prevent="install()">
+    {% csrf_token %}
+    <input type="hidden" name="token" value="{{ token }}">
+    {% for field in form %}
+    <input type="hidden" name="{{ field.html_name }}" value="{{ field.value|default:'' }}">
+    {% endfor %}
+    <div class="notice notice--fail mt-6" tabindex="-1" x-ref="refusal" :hidden="!refusal" x-cloak>
+        {% icon "exclamation-triangle" "notice__icon" %}
+        <div class="min-w-0"><p class="notice__title" x-text="refusal"></p></div>
+    </div>
+    <div class="save-bar">
+        <span class="save-bar__status" role="status">
+            <span x-show="!installing">{% translate "Nothing installs until you select Install." %}</span>
+            <span x-show="installing" x-cloak>{% translate "Installing…" %}</span>
+        </span>
+        <div class="save-bar__actions">
+            <a href="{% url 'plugins:list' %}" class="btn-secondary btn-sm" x-show="!installing">{% translate "Cancel" %}</a>
+            <button type="submit" class="btn-accent btn-sm" :disabled="installing" :data-busy="installing">
+                <span x-show="!installing">{% translate "Install" %}</span>
+                <span x-show="installing" x-cloak>{% translate "Installing…" %}</span>
+            </button>
+        </div>
+    </div>
+</form>
+{% endwith %}
+{% endblock app_content %}

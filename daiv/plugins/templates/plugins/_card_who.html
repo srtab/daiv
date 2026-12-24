@@ -1,0 +1,22 @@
+{% load i18n %}
+<section class="panel schedule-card" aria-labelledby="plugin-who-title">
+    <h2 id="plugin-who-title" class="schedule-card__title">{% translate "Who it’s for" %}</h2>
+    <div class="choice-cards choice-cards--2" role="radiogroup" aria-labelledby="plugin-who-title"
+         aria-describedby="plugin-who-error" :aria-invalid="Boolean(errors.scope)">
+        <label class="choice-card">
+            <input type="radio" name="scope" value="user" class="choice-card__input" :disabled="fetching"{% if form.scope.value == "user" %} checked{% endif %}>
+            <span>
+                <span class="choice-card__title">{% translate "Just me" %}</span>
+                <span class="choice-card__desc">{% translate "Loads only in runs you start." %}</span>
+            </span>
+        </label>
+        <label class="choice-card">
+            <input type="radio" name="scope" value="global" class="choice-card__input" :disabled="fetching"{% if form.scope.value == "global" %} checked{% endif %}>
+            <span>
+                <span class="choice-card__title">{% translate "Everyone" %}</span>
+                <span class="choice-card__desc">{% translate "A global plugin, loaded in every member’s runs." %}</span>
+            </span>
+        </label>
+    </div>
+    <p id="plugin-who-error" class="field-error" x-show="errors.scope" x-text="errors.scope" x-cloak></p>
+</section>
