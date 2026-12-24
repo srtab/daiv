@@ -9,7 +9,7 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
-from automation.agent.chat_models import ChatOpenRouter
+from automation.agent.chat_models import ChatOpenRouter, LimitedChatOpenAI
 from automation.agent.deferred import inline as inline_module
 from automation.agent.deferred.index import DeferredToolsIndex
 from automation.agent.deferred.inline import (
@@ -79,6 +79,12 @@ class TestInlineBlockBuilder:
     @pytest.mark.parametrize("model", ["gpt-6-sol", "gpt-6-luna", "gpt-5.6-luna"])
     def test_openai_responses_model_gets_additional_tools(self, model):
         chat_model = ChatOpenAI(model=model, api_key="sk-not-used", use_responses_api=True)
+        assert inline_block_builder(chat_model) is inline_module._openai_block
+
+    def test_a_provider_with_a_call_limit_gets_them_too(self):
+        chat_model = LimitedChatOpenAI(
+            model="gpt-6-luna", api_key="sk-not-used", provider_slug="gateway", max_concurrent_calls=4
+        )
         assert inline_block_builder(chat_model) is inline_module._openai_block
 
     def test_gpt_6_gets_additional_tools_without_the_responses_flag(self):

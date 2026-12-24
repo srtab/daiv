@@ -1,9 +1,12 @@
-"""Tests for the OpenRouter chat model subclass.
+"""Tests for the chat model subclasses.
 
-Covers only DAIV's custom behavior (per project convention): reasoning capture
+For ``ChatOpenRouter``, covers only DAIV's custom behavior (per project convention): reasoning capture
 (streaming and not) and round-trip, the ``is_anthropic`` family flag, and the
 OpenRouter base-URL default. The upstream ChatOpenAI machinery is not re-tested.
 """
+
+import asyncio
+from unittest import mock
 
 import pytest
 from langchain_anthropic import ChatAnthropic
@@ -11,19 +14,25 @@ from langchain_core.load import dumpd, load
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 
+from automation.agent import model_call_slots
 from automation.agent.chat_models import (
     DETAILS_KEY,
     FALLBACK_KEY,
     FINISH_STAMPED_KEYS,
     ChatOpenRouter,
+    LimitedChatOpenAI,
     no_tool_calls_choice,
 )
+from automation.agent.model_call_slots import ModelCallSlot
 from automation.agent.provider_clients import OPENROUTER_BASE_URL
 from automation.agent.usage_tracking import REPORTED_COST_KEY
+from tests.unit_tests.automation.agent.model_call_line import FakeCallLine
 from tests.unit_tests.automation.agent.openai_stream import (
     MODEL,
     astream_message,
     chunk,
+    fake_astream,
+    fake_stream,
     finishing_chunks,
     openrouter_usage,
     stream_chunks,
@@ -494,3 +503,78 @@ class TestChatOpenRouterDefaults:
         # Load-bearing: AnthropicPromptCachingMiddleware detects OpenRouter-Anthropic
         # models via isinstance(model, ChatOpenAI).
         assert issubclass(ChatOpenRouter, ChatOpenAI)
+
+
+class TestLimitedChatOpenAI:
+    @pytest.fixture
+    def line(self, monkeypatch) -> FakeCallLine:
+        line = FakeCallLine()
+        monkeypatch.setattr(model_call_slots, "redis_connections", line)
+        monkeypatch.setattr(model_call_slots, "POLL_INTERVAL_S", 0.01)
+        return line
+
+    @pytest.fixture
+    def model(self, line) -> LimitedChatOpenAI:
+        """A model whose server answers only while a call is in the line."""
+        model = LimitedChatOpenAI(model="qwen4-35b", api_key="x", provider_slug="vllm", max_concurrent_calls=1)
+        reply = {"model": "qwen4-35b", "choices": [{"message": {"role": "assistant", "content": "hi"}}]}
+
+        def answer(result):
+            assert line.calls, "the request went out while its call was not in the line"
+            return result
+
+        raw = mock.Mock(parse=lambda: reply)
+        chunks = finishing_chunks("qwen4-35b", 1)
+        model.client = mock.Mock(create=lambda **_: answer(fake_stream(chunks)))
+        model.client.with_raw_response.create = lambda **_: answer(raw)
+        model.async_client = mock.Mock(create=mock.AsyncMock(side_effect=lambda **_: answer(fake_astream(chunks))))
+        model.async_client.with_raw_response.create = mock.AsyncMock(side_effect=lambda **_: answer(raw))
+        return model
+
+    def test_sync_calls_hold_a_slot_until_they_end(self, model, line):
+        assert model.invoke("go").content == "hi"
+        assert line.calls == []
+
+        stream = model.stream("go")
+        assert next(stream).content == "hi"
+        assert len(line.calls) == 1
+        list(stream)
+        assert line.calls == []
+
+    async def test_async_calls_hold_a_slot_until_they_end(self, model, line):
+        assert (await model.ainvoke("go")).content == "hi"
+        assert line.calls == []
+
+        stream = model.astream("go")
+        assert (await anext(stream)).content == "hi"
+        assert len(line.calls) == 1
+        async for _ in stream:
+            pass
+        assert line.calls == []
+
+    async def test_an_abandoned_stream_releases_its_slot(self, model, line):
+        stream = model.astream("go")
+        await anext(stream)
+
+        await stream.aclose()
+        async with asyncio.timeout(5):
+            while line.calls:
+                await asyncio.sleep(0)
+
+    async def test_the_wait_does_not_count_toward_the_stream_timeout(self, model, line):
+        model.stream_chunk_timeout = 0.05
+        async with ModelCallSlot("vllm", 1).aheld():
+            call = asyncio.create_task(anext(model.astream("go")))
+            await asyncio.sleep(0.2)
+            assert len(line.calls) == 2
+            assert not call.done()
+
+        assert (await call).content == "hi"
+
+    def test_a_short_slot_wait_goes_ahead_over_the_limit(self, model, line, monkeypatch):
+        monkeypatch.setattr(model_call_slots, "SHORT_WAIT_S", 0.05)
+        line.calls = ["earlier"]
+        model.short_slot_wait = True
+
+        assert model.invoke("go").content == "hi"
+        assert line.calls == ["earlier"]

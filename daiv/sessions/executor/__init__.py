@@ -3,7 +3,7 @@ and ``run.stream_run`` streams it, and either does the rest. The order inside a 
 step sits where it does:
 
 1. ``lock.hold_session_lock`` claims the session's execution slot under the spec's ``LockPolicy`` (``execute_run``
-   heartbeats it from a background task, a stream between its events, step 4), so a chat turn and a job on one
+   heartbeats it from a background task, a stream as it supervises its events, step 4), so a chat turn and a job on one
    session take turns instead of overlapping. A ``Held`` slot was claimed by the caller, which also releases it; the
    executor only heartbeats it. Any error here — a ``Wait`` that gives up (``lock.SessionLockTimeoutError``) or
    another failure inside the claim — reaches ``hooks.on_failure`` without the slot, which was never claimed, so the
@@ -37,10 +37,11 @@ step sits where it does:
    (a session run through ``sessions.live.publisher.ainvoke_live`` under its slot's holder id, so its page streams it;
    a one-shot run plainly), or handed to ``stream_run``'s stream factory, whose events are yielded as they come; its
    first tool call stamps the ``Run``'s ``agent_acted_at`` first (``acted.stamp_first_tool_call``), which tells the
-   inbox the agent may have acted on the run's request (``sessions.inbox.complete``). Between its events, at
-   most every ``run.STREAM_HEARTBEAT_INTERVAL_S``, a stream heartbeats its slot and asks ``should_stop``: a slot a stale
-   takeover reassigned raises ``lock.SessionLockLostError``, a stop request ``run.RunStoppedError``, and either one
-   closes the stream (the trigger's generator), abandoning the graph run inside it. An invoke asks ``should_stop``, by
+   inbox the agent may have acted on the run's request (``sessions.inbox.complete``). After an event, at most every
+   ``run.STREAM_HEARTBEAT_INTERVAL_S``, and every ``run.STOP_POLL_INTERVAL_S`` while none comes, a stream heartbeats its
+   slot and asks ``should_stop``: a slot a stale takeover reassigned raises ``lock.SessionLockLostError``, a stop
+   request ``run.RunStoppedError``, and either one closes the stream (the trigger's generator), abandoning the graph run
+   inside it. An invoke asks ``should_stop``, by
    default whether its ``Run`` was asked to stop, and whether its worker is shutting down (``core.worker_shutdown``,
    which also ends a ``Wait`` for the slot) once the slot is held, before step 2, and then every
    ``run.STOP_POLL_INTERVAL_S``: a stop request skips steps
