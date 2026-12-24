@@ -56,7 +56,14 @@ _SETTINGS_SECTION_URL_NAMES: dict[str, set[str]] = {
         "schedule_template_update",
         "schedule_template_delete",
     },
-    "users": {"user_list", "user_create", "user_update", "user_delete", "service_account_create"},
+    "users": {
+        "user_list",
+        "user_sign_in_settings",
+        "user_create",
+        "user_update",
+        "user_delete",
+        "service_account_create",
+    },
     "configuration": {"site_configuration", "site_configuration_index"},
     "skills": {
         "skills:list",

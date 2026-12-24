@@ -271,6 +271,20 @@ class TestUserListView:
         response = member_client.get(reverse("user_list"))
         assert response.status_code == 403
 
+    @pytest.mark.parametrize("open_view", ["user_list", "user_sign_in_settings"])
+    def test_the_page_offers_its_two_views_and_creates_accounts_from_the_first(self, admin_client, open_view):
+        page = BeautifulSoup(admin_client.get(reverse(open_view)).content, "html.parser")
+
+        tabs = page.select("main nav[aria-label='Users'] a")
+        assert [(tab.get_text(strip=True), tab["href"], tab.has_attr("aria-current")) for tab in tabs] == [
+            ("Users", reverse("user_list"), open_view == "user_list"),
+            ("Sign-in", reverse("user_sign_in_settings"), open_view == "user_sign_in_settings"),
+        ]
+        assert ["users" in tabs[0].span["style"], "lock-closed" in tabs[1].span["style"]] == [True, True]
+        assert [link["href"] for link in page.select(".page-header__actions a")] == (
+            [reverse("service_account_create"), reverse("user_create")] if open_view == "user_list" else []
+        )
+
     def test_each_filter_counts_what_it_lists_under_the_search(
         self, admin_client, admin_user, member_user, service_account
     ):

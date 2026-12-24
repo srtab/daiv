@@ -656,6 +656,9 @@ msgstr "Utilizadores"
 msgid "Manage who has access to DAIV, and the service accounts integrations run as."
 msgstr "Faça a gestão de quem tem acesso ao DAIV e das contas de serviço com que as integrações correm."
 
+msgid "Sign-in"
+msgstr "Início de sessão"
+
 msgid "Search users"
 msgstr "Pesquisar utilizadores"
 

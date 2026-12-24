@@ -389,6 +389,9 @@ msgstr "Apenas para fornecedores do tipo OpenAI. Quantas chamadas ao modelo o DA
 msgid "Disable only for self-hosted endpoints behind an internal/self-signed CA. Insecure — prefer mounting the CA into the daiv containers."
 msgstr "Desative apenas para endpoints auto-alojados por detrás de uma CA interna/autoassinada. Inseguro — prefira montar a CA nos contentores do daiv."
 
+msgid "Sign-in"
+msgstr "Início de sessão"
+
 msgid "Configuration"
 msgstr "Configuração"
 
