@@ -34,6 +34,16 @@
   {% endif %}
 </div>
 
+{% if not memory_enabled %}
+<div class="notice notice--found mt-4">
+  {% icon "exclamation-triangle" "notice__icon" %}
+  <div>
+    <p class="notice__title">{% translate "Memory is off" %}</p>
+    <p class="notice__body">{% translate "DAIV isn't learning from runs or consolidating, and later runs don't get this repository's memory." %}</p>
+  </div>
+</div>
+{% endif %}
+
 <section class="mt-8">
   <h2 class="schedule-card__title">{% translate "Consolidated document" %}</h2>
   {% if memory and memory.content.strip %}

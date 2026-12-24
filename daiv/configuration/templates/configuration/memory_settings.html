@@ -1,5 +1,5 @@
 {% extends "memory/memory_page.html" %}
-{% load i18n %}
+{% load i18n icon_tags %}
 
 {% block title %}{% translate "Settings" %} — {{ block.super }}{% endblock %}
 
@@ -10,6 +10,16 @@
 {% endblock alpine_plugins %}
 
 {% block memory_view %}
+{% if not memory_enabled %}
+<div class="notice notice--found mt-4">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    <div>
+        <p class="notice__title">{% translate "Memory is off" %}</p>
+        {% url 'memory:list' as switch_url %}
+        <p class="notice__body">{% blocktranslate %}These settings take effect once you turn it on in <a href="{{ switch_url }}" class="link">Repositories</a>.{% endblocktranslate %}</p>
+    </div>
+</div>
+{% endif %}
 <div class="mt-8">
     {% include "configuration/_settings_group.html" %}
 </div>

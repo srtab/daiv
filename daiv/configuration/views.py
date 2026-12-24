@@ -1,4 +1,5 @@
 import logging
+from dataclasses import replace
 from functools import cached_property
 from typing import Any, ClassVar
 
@@ -338,10 +339,19 @@ class MovedGroupView(AdminRequiredMixin, RedirectView):
 
 
 class MemorySettingsView(SettingsGroupView):
-    """The Memory page's Settings view."""
+    """The Memory page's Settings view: the group without its switch, which the Repositories view holds."""
 
     template_name = "configuration/memory_settings.html"
     group_key = "memory"
+
+    @cached_property
+    def group(self) -> FieldGroup:
+        group = super().group
+        fields = tuple(name for name in group.fields if name != group.toggle_field)
+        return replace(group, fields=fields, toggle_field="")
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        return {**super().get_context_data(**kwargs), "memory_enabled": site_settings.memory_enabled}
 
 
 def _mono(text: str) -> str:

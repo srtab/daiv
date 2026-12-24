@@ -47,7 +47,7 @@ Admins [set the thresholds and the interval](#change-the-memory-settings). [Envi
 
 ## Read a repository's memory
 
-**Memory**, in the sidebar's **Settings** menu under **Agent setup**, lists the repositories you can read that have memory activity. Each row shows how many observations the repository has in total, when it was last consolidated, how many observations are pending, and whether it has a document (**Document** or **No document**). The line above the rows counts the repositories listed, with and without a document. Search by repository name, or filter by **All**, **Document**, **No document** or **Pending**. For admins this list is the page's **Repositories** view, beside a **Settings** view that [changes the memory settings](#change-the-memory-settings).
+**Memory**, in the sidebar's **Settings** menu under **Agent setup**, lists the repositories you can read that have memory activity. Each row shows how many observations the repository has in total, when it was last consolidated, how many observations are pending, and whether it has a document (**Document** or **No document**). The line above the rows counts the repositories listed, with and without a document. Search by repository name, or filter by **All**, **Document**, **No document** or **Pending**. For admins this list is the page's **Repositories** view, under the [site-wide switch](#turn-memory-on-or-off) and beside a **Settings** view that [changes the memory settings](#change-the-memory-settings).
 
 Select a repository to open its page:
 
@@ -78,21 +78,27 @@ From a shell, [`consolidate_memory`](../reference/management-commands.md#consoli
 
 ## Change the memory settings
 
-Admins change how DAIV remembers repositories, for the whole site, in the **Memory** page's **Settings** view. It holds the site-wide switch, the extraction and consolidation models, the consolidation thresholds and interval, and the document's size limits. [Environment variables](../reference/env-variables.md#memory) describes each setting, with its default and the `DAIV_MEMORY_*` variable that sets the same value. A setting whose variable is set is locked in the view.
+Admins change how DAIV remembers repositories, for the whole site, in the **Memory** page's **Settings** view. It holds the extraction and consolidation models, the consolidation thresholds and interval, and the document's size limits. The [switch that turns memory on or off](#turn-memory-on-or-off) is in the **Repositories** view. [Environment variables](../reference/env-variables.md#memory) describes each setting, with its default and the `DAIV_MEMORY_*` variable that sets the same value. A setting whose variable is set is locked in the view.
 
 1. In the sidebar, select **Settings** → **Memory**.
 2. At the top of the page, select **Settings**.
-3. Change the fields. While the switch beside **Memory** is off, the other fields are hidden and keep their values.
+3. Change the fields. While memory is off, what you save takes effect once an admin turns it on.
 4. Select **Save changes**. DAIV shows "Settings saved."
 
-## Turn memory off
+## Turn memory on or off
 
 Memory has two switches, and a repository's memory works only while both are on:
 
-- The site-wide switch, which an admin [changes in the **Memory** page's **Settings** view](#change-the-memory-settings) or with `DAIV_MEMORY_ENABLED`.
+- The site-wide switch, at the top of the **Memory** page for admins. `DAIV_MEMORY_ENABLED` sets the same value, and the switch is locked while the variable is set.
 - A repository's `memory.enabled` in `.daiv.yml`. [Repository configuration](../customization/repository-config.md#feature-toggles) describes it. A repository can opt out, but it cannot switch memory on where the site has it off.
 
-While memory is off, DAIV extracts and consolidates nothing, and later runs get no document. The document and observations stay, and the dashboard shows them. While the site-wide switch is off, the **Memory** page says so, with a link to the **Settings** view for admins.
+While memory is off, DAIV extracts and consolidates nothing, and later runs get no document. The document and observations stay, and the dashboard shows them. DAIV does not return to a run that finished while memory was off, though a later run in the same session still reads the whole session. While the site-wide switch is off, the **Memory** page and each repository's page say so.
+
+As an admin, change the site-wide switch:
+
+1. In the sidebar, select **Settings** → **Memory**.
+2. Select the switch at the top of the page. Turning memory on takes effect at once.
+3. To turn memory off, select **Turn off** in the dialog.
 
 ## Size limit
 

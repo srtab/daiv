@@ -1009,7 +1009,7 @@ class TestPerGroupSaveIsolation:
         ("group", "locked", "env_value", "kept", "stored"),
         [
             ("memory", "memory_max_lines", "99", "memory_max_lines", None),
-            ("memory", "memory_enabled", "false", "memory_enabled", True),
+            ("web_search", "web_search_enabled", "false", "web_search_enabled", True),
             ("agent", "agent_thinking_level", "off", "agent_thinking_level", "high"),
             (
                 "agent",
@@ -1035,6 +1035,25 @@ class TestPerGroupSaveIsolation:
 
         config.refresh_from_db()
         assert getattr(config, kept) == stored
+
+    @pytest.mark.parametrize("switch", ["on", ""], ids=["switch-on", "switch-off"])
+    def test_a_refused_value_shows_its_error_whatever_the_switch(self, admin_client, group_url, switch):
+        SiteConfiguration.objects.update_or_create(
+            pk=1, defaults={"web_search_max_results": 5, "web_search_enabled": True}
+        )
+
+        response = admin_client.post(
+            group_url("web_search"), {"web_search_enabled": switch, "web_search_max_results": "-1"}
+        )
+
+        errors = BeautifulSoup(response.content, "html.parser").select(".field-error")
+        assert [error.parent.select_one("input")["name"] for error in errors] == ["web_search_max_results"]
+        settings = errors[0].find_parent(attrs={"x-show": True})
+        assert settings["x-show"] == "enabled || refused"
+        assert "refused: true" in settings.find_parent("section")["x-data"]
+        assert "refused = true" in settings["@invalid.capture"]
+        config = SiteConfiguration.objects.get(pk=1)
+        assert (config.web_search_enabled, config.web_search_max_results) == (True, 5)
 
     def test_a_save_beside_an_env_locked_setting_still_writes_the_others(self, admin_client, group_url, monkeypatch):
         config = SiteConfiguration.objects.get_instance()
@@ -1809,12 +1828,11 @@ class TestMemorySettings:
     def _page(response) -> BeautifulSoup:
         return BeautifulSoup(response.content, "html.parser")
 
-    def test_shows_the_nine_settings_with_their_labels_help_and_defaults(self, admin_client):
+    def test_shows_the_eight_settings_with_their_labels_help_and_defaults(self, admin_client):
         response = admin_client.get(self.URL)
 
         page = self._page(response)
         text = " ".join(page.select_one("form section").get_text(" ", strip=True).split())
-        assert page.select_one('input[type="checkbox"][name="memory_enabled"]').has_attr("checked")
         for name in (*self.LIMITS, *self.MODELS):
             field = SiteConfiguration._meta.get_field(name)
             assert page.select_one(f'form [name="{name}"]') is not None, name
@@ -1839,30 +1857,43 @@ class TestMemorySettings:
     ):
         save_concurrently(agent_model_name="openai:gpt-5.4")
 
-        response = admin_client.post(self.URL, {"memory_enabled": "on", "memory_max_lines": "150"}, follow=True)
+        response = admin_client.post(self.URL, {"memory_max_lines": "150"}, follow=True)
 
         assert response.redirect_chain == [(self.URL, 302)]
         assert [str(message) for message in response.context["messages"]] == ["Settings saved."]
         config = SiteConfiguration.objects.get(pk=1)
         assert (config.memory_max_lines, config.agent_model_name) == (150, "openai:gpt-5.4")
 
-    @pytest.mark.parametrize("switch", ["on", ""], ids=["switch-on", "switch-off"])
-    def test_a_refused_value_shows_its_error_and_stores_nothing(self, admin_client, switch):
-        SiteConfiguration.objects.update_or_create(pk=1, defaults={"memory_max_lines": 150, "memory_enabled": True})
+    @pytest.mark.parametrize("enabled", [True, False], ids=["on", "off"])
+    def test_the_settings_stay_in_reach_and_the_switch_out_of_them(self, admin_client, enabled):
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={"memory_enabled": enabled})
 
-        response = admin_client.post(
-            self.URL, {"memory_enabled": switch, "memory_max_lines": "0", "memory_max_bytes": "4096"}
+        page = self._page(admin_client.get(self.URL))
+
+        assert page.select('[name="memory_enabled"]') == []
+        assert page.select_one('input[name="memory_max_lines"]').find_parent(attrs={"x-show": True}) is None
+        notices = page.select("main .notice--found")
+        assert [link["href"] for notice in notices for link in notice.select("a")] == (
+            [] if enabled else [reverse("memory:list")]
         )
 
-        page = self._page(response)
-        errors = page.select(".field-error")
-        assert [error.parent.select_one("input")["name"] for error in errors] == ["memory_max_lines"]
-        settings = errors[0].find_parent(attrs={"x-show": True})
-        assert settings["x-show"] == "enabled || refused"
-        assert "refused: true" in settings.find_parent("section")["x-data"]
-        assert "refused = true" in settings["@invalid.capture"]
+    def test_a_save_never_changes_the_switch(self, admin_client):
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={"memory_enabled": True})
+
+        admin_client.post(self.URL, {"memory_enabled": "", "memory_max_lines": "150"})
+
         config = SiteConfiguration.objects.get(pk=1)
-        assert (config.memory_enabled, config.memory_max_lines, config.memory_max_bytes) == (True, 150, None)
+        assert (config.memory_enabled, config.memory_max_lines) == (True, 150)
+
+    def test_a_refused_value_shows_its_error_and_stores_nothing(self, admin_client):
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={"memory_max_lines": 150})
+
+        response = admin_client.post(self.URL, {"memory_max_lines": "0", "memory_max_bytes": "4096"})
+
+        errors = self._page(response).select(".field-error")
+        assert [error.parent.select_one("input")["name"] for error in errors] == ["memory_max_lines"]
+        config = SiteConfiguration.objects.get(pk=1)
+        assert (config.memory_max_lines, config.memory_max_bytes) == (150, None)
 
     @pytest.mark.parametrize("url", [URL, OLD_URL], ids=["settings", "old-address"])
     def test_a_member_can_neither_open_nor_save_it(self, member_client, url):

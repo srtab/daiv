@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-24 01:02+0000\n"
+"POT-Creation-Date: 2026-12-24 11:22+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -315,6 +315,13 @@ msgstr "Armazenado:"
 
 msgid "Settings"
 msgstr "Definições"
+
+msgid "Memory is off"
+msgstr "A memória está desligada"
+
+#, python-format
+msgid "These settings take effect once you turn it on in <a href=\"%(switch_url)s\" class=\"link\">Repositories</a>."
+msgstr "Estas definições têm efeito quando a ligar em <a href=\"%(switch_url)s\" class=\"link\">Repositórios</a>."
 
 msgid "Reorder"
 msgstr "Reordenar"

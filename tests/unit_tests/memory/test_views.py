@@ -13,12 +13,14 @@ from memory.models import MemoryObservation, ObservationCategory, ObservationSta
 
 from codebase.authorization import can_view, viewable_repo_ids
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
+from core.models import SiteConfiguration
 
 
 def _ss(memory_enabled=True):
     """Stub of the site-settings singleton for the memory views."""
     ss = MagicMock()
     ss.memory_enabled = memory_enabled
+    ss.is_env_locked.return_value = False
     return ss
 
 
@@ -71,19 +73,145 @@ def test_members_get_no_view_tabs(member_client):
     assert _view_tabs(member_client.get(reverse("memory:list"))) == []
 
 
+def _store_switch(enabled: bool | None) -> None:
+    SiteConfiguration.objects.update_or_create(pk=1, defaults={"memory_enabled": enabled})
+
+
+def _switch_row(client):
+    page = BeautifulSoup(client.get(reverse("memory:list")).content, "html.parser")
+    return page.select_one('[data-testid="memory-switch"]')
+
+
+@pytest.mark.django_db
+def test_an_admin_turns_memory_off_after_a_question(admin_client):
+    row = _switch_row(admin_client)
+
+    switch = row.select_one('button[role="switch"]')
+    assert (switch["aria-checked"], switch["type"]) == ("true", "button")
+    assert "Memory is on" in row.get_text()
+    assert "notice--found" not in row["class"]
+    question = row.select_one("dialog form")
+    assert (question["method"], question["action"]) == ("post", reverse("memory:turn_off"))
+
+
+@pytest.mark.django_db
+def test_an_admin_turns_memory_on_at_once(admin_client):
+    _store_switch(False)
+
+    row = _switch_row(admin_client)
+
+    switch = row.select_one('button[role="switch"]')
+    assert (switch["aria-checked"], switch["type"]) == ("false", "submit")
+    assert switch.find_parent("form")["action"] == reverse("memory:turn_on")
+    assert "Memory is off" in row.get_text()
+    assert "notice--found" in row["class"]
+    assert row.select_one("dialog") is None
+
+
+@pytest.mark.django_db
+def test_a_member_gets_no_row_while_memory_is_on(member_client):
+    assert _switch_row(member_client) is None
+
+
+@pytest.mark.django_db
+def test_a_member_sees_that_memory_is_off_without_the_switch(member_client):
+    _store_switch(False)
+
+    row = _switch_row(member_client)
+    assert "Memory is off" in row.get_text()
+    assert row.select("button, form, dialog") == []
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("enabled", [True, False], ids=["on", "off"])
+def test_an_environment_variable_locks_the_switch_and_says_so(admin_client, member_client, monkeypatch, enabled):
+    _store_switch(not enabled)
+    monkeypatch.setenv("DAIV_MEMORY_ENABLED", str(enabled).lower())
+
+    row = _switch_row(admin_client)
+
+    switch = row.select_one('button[role="switch"]')
+    assert (switch["aria-checked"], switch.has_attr("disabled")) == (str(enabled).lower(), True)
+    assert "Set by DAIV_MEMORY_ENABLED" in row.get_text()
+    assert row.select("form, dialog") == []
+    member_row = _switch_row(member_client)
+    assert member_row is None or "DAIV_MEMORY_ENABLED" not in member_row.get_text()
+
+
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    ("client_fixture", "linked"),
-    [("admin_client", ["memory:settings"]), ("member_client", [])],
-    ids=["admin", "member"],
+    ("stored", "action", "enabled", "message"),
+    [
+        (None, "memory:turn_off", False, "Memory turned off."),
+        (False, "memory:turn_on", True, "Memory turned on."),
+        (False, "memory:turn_off", False, "Memory turned off."),
+    ],
+    ids=["off", "on", "already-off"],
 )
-def test_the_disabled_notice_links_only_admins_to_the_settings(request, client_fixture, linked):
-    with patch("memory.views.site_settings", _ss(memory_enabled=False)):
-        response = request.getfixturevalue(client_fixture).get(reverse("memory:list"))
+def test_the_switch_saves_at_once_and_only_itself(admin_client, monkeypatch, stored, action, enabled, message):
+    _store_switch(stored)
+    read = SiteConfiguration.objects.get_instance
 
-    notice = BeautifulSoup(response.content, "html.parser").select_one("main .notice")
-    assert "disabled site-wide" in notice.get_text()
-    assert [link["href"] for link in notice.select("a")] == [reverse(name) for name in linked]
+    def read_before_another_admins_save():
+        config = read()
+        SiteConfiguration.objects.update(memory_max_lines=150)
+        return config
+
+    monkeypatch.setattr(SiteConfiguration.objects, "get_instance", read_before_another_admins_save)
+
+    response = admin_client.post(reverse(action), follow=True)
+
+    assert response.redirect_chain == [(reverse("memory:list"), 302)]
+    assert [str(m) for m in response.context["messages"]] == [message]
+    config = SiteConfiguration.objects.get(pk=1)
+    assert (config.memory_enabled, config.memory_max_lines) == (enabled, 150)
+
+
+@pytest.mark.django_db
+def test_the_switch_changes_nothing_behind_an_environment_variable(admin_client, monkeypatch):
+    _store_switch(True)
+    monkeypatch.setenv("DAIV_MEMORY_ENABLED", "true")
+
+    response = admin_client.post(reverse("memory:turn_off"), follow=True)
+
+    assert [m.level_tag for m in response.context["messages"]] == ["error"]
+    assert SiteConfiguration.objects.get(pk=1).memory_enabled is True
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("action", ["memory:turn_on", "memory:turn_off"])
+def test_only_an_admins_post_moves_the_switch(admin_client, member_client, client, action):
+    _store_switch(action == "memory:turn_off")
+    before = SiteConfiguration.objects.get(pk=1).memory_enabled
+
+    assert member_client.post(reverse(action)).status_code == 403
+    assert client.post(reverse(action)).status_code == 302
+    assert admin_client.get(reverse(action)).status_code == 405
+    assert SiteConfiguration.objects.get(pk=1).memory_enabled is before
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("enabled", "shown"), [(True, "captured automatically"), (False, "while memory is off")], ids=["on", "off"]
+)
+def test_the_empty_list_promises_memory_only_while_it_is_on(member_client, enabled, shown):
+    _store_switch(enabled)
+
+    page = BeautifulSoup(member_client.get(reverse("memory:list")).content, "html.parser")
+
+    assert shown in page.select_one(".empty-state").get_text()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("enabled", [True, False], ids=["on", "off"])
+def test_a_repositorys_page_says_when_memory_is_off(member_client, enabled):
+    RepositoryMemory.objects.create(repo_id="group/proj", content="x")
+    _store_switch(enabled)
+
+    page = BeautifulSoup(member_client.get(reverse("memory:detail", args=["group/proj"])).content, "html.parser")
+
+    titles = [title.get_text() for title in page.select("main .notice__title")]
+    assert titles == ([] if enabled else ["Memory is off"])
 
 
 @pytest.mark.django_db

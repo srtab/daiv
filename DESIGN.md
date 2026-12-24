@@ -807,6 +807,9 @@ page, a provider or schedule failure) adds `notice--banner`: a larger box, icon 
 </div>
 ```
 
+A control at the box's right end sits in `.notice__action`. `notice--quiet` drops the box for the good
+state of a row that turns `notice--found` in the bad one, so the row keeps its place (§Switches).
+
 ### Form Fields
 
 Inputs, selects, textareas and checkboxes are styled globally in `@layer base` inside
@@ -834,6 +837,23 @@ a line saying what it does, the choice is a row of choice cards instead (§Choic
     <label class="segmented-nav__item"><input type="radio" name="scope" value="global" class="sr-only"> Everyone</label>
 </div>
 ```
+
+### Switches
+
+A setting that is on or off is a `.toggle-switch`. In a form it is a checkbox, which waits for the
+form's save like every other field. A switch saves at once only when it stands alone, on a view
+with no save bar, and it is then a button that posts to the URL of the state it asks for
+(`memory/_switch.html`):
+
+```html
+<button type="submit" class="toggle-switch" role="switch" aria-checked="false" aria-label="…">
+    <span class="toggle-switch__track"></span>
+</button>
+```
+
+Text beside it says the state and what it means. A direction that loses something asks first, in a
+§Confirm Dialog; the other doesn't. When an environment variable sets the value, the switch is
+`disabled` and the text names the variable.
 
 ### Choice cards
 
