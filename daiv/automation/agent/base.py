@@ -417,6 +417,10 @@ def get_model_kwargs(*, resolved: ResolvedProvider, thinking_level: ThinkingLeve
         # Unsorted, the pool includes open-weight models' priority endpoints (~2x the price), and
         # cache-sticky routing can keep a whole run on one.
         kw["extra_body"] = {"provider": {"sort": "price"}}
+        if resolved.model_name.startswith(CLAUDE_THINKING_MODELS):
+            # langchain has no profile for these names, so create_agent would force a tool call, which newer
+            # Claude models reject.
+            kw["profile"] = {"structured_output": True}
         _apply_openrouter_thinking(kw, thinking_level, resolved.model_name)
 
     elif row.provider_type == ProviderType.GOOGLE_GENAI:

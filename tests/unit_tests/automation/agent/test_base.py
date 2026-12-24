@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 import openai
 import pytest
+from langchain.agents import create_agent
 from langchain_core.callbacks import UsageMetadataCallbackHandler
 from pydantic import BaseModel
 
@@ -644,6 +645,20 @@ class TestGetStructuredModel:
 
         assert payload["tool_choice"] == {"type": "tool", "name": "_Answer"}
         assert "output_config" not in payload
+
+    @pytest.mark.parametrize("model_name", ["anthropic/claude-sonnet-5.6", "anthropic/claude-opus-5.6"])
+    def test_an_agent_on_openrouter_does_not_force_claude_to_call_a_tool(self, model_name):
+        Provider.objects.create(slug="or", display_name="O", provider_type=ProviderType.OPENROUTER, api_key="k")
+        agent = create_agent(model=get_model(model=f"or:{model_name}"), tools=[], response_format=_Answer)
+
+        with (
+            patch.object(ChatOpenRouter, "_generate", side_effect=RuntimeError("sent")) as generate,
+            pytest.raises(RuntimeError, match="sent"),
+        ):
+            agent.invoke({"messages": [("user", "hi")]})
+
+        assert generate.call_args.kwargs["response_format"]["type"] == "json_schema"
+        assert "tool_choice" not in generate.call_args.kwargs
 
 
 @pytest.mark.parametrize("model_spec", [name for name in ModelName if "/claude-" in name])
