@@ -15,6 +15,7 @@ from django.urls import reverse
 import pytest
 from bs4 import BeautifulSoup
 from configuration.forms import WEB_FETCH_AUTH_HEADERS_FORMSET_PREFIX as PREFIX
+from configuration.views import SiteConfigurationGroupView
 
 from accounts.models import Role, User
 from core.models import Provider, ProviderType, SiteConfiguration, WebFetchAuthHeader
@@ -67,10 +68,25 @@ def url():
 
 @pytest.fixture
 def group_url():
-    def _build(group_key: str) -> str:
-        return reverse("site_configuration", kwargs={"group_key": group_key})
+    """The address of the page that edits a group, in Configuration or not."""
+    return SiteConfigurationGroupView.url_for
 
-    return _build
+
+@pytest.fixture
+def save_concurrently(monkeypatch):
+    """Store the given values as another admin's save would, while the request under test is being validated."""
+    from configuration.forms import SiteConfigurationForm
+
+    is_valid = SiteConfigurationForm.is_valid
+
+    def _arrange(**values):
+        def is_valid_after_a_concurrent_save(form):
+            SiteConfiguration.objects.update(**values)
+            return is_valid(form)
+
+        monkeypatch.setattr(SiteConfigurationForm, "is_valid", is_valid_after_a_concurrent_save)
+
+    return _arrange
 
 
 @pytest.fixture
@@ -135,16 +151,6 @@ class TestGetContent:
         content = response.content.decode()
         assert 'placeholder="20/hour"' in content
 
-    def test_renders_memory_group(self, client, admin_user, group_url):
-        # The memory group mixes an agent picker, a toggle, and number fields; smoke-test that
-        # it renders so a mis-wired widget/icon surfaces as a failure instead of a 500.
-        client.force_login(admin_user)
-        response = client.get(group_url("memory"))
-        assert response.status_code == 200
-        content = response.content.decode()
-        assert "Memory" in content
-        assert 'placeholder="10240"' in content  # memory_max_bytes default
-
     def test_renders_internal_networks_group(self, client, admin_user, group_url):
         client.force_login(admin_user)
         response = client.get(group_url("internal_networks"))
@@ -168,11 +174,12 @@ class TestSectionPicker:
 
     def test_offers_every_section(self, client, admin_user, url):
         # Both lists render every group: a sheet holding a subset would strand the missing
-        # sections at widths where the sidebar is hidden.
+        # sections at widths where the sidebar is hidden. A moved group links to its own page.
         client.force_login(admin_user)
         page = BeautifulSoup(client.get(url).content, "html.parser")
+        moved = {"memory": reverse("memory:settings")}
         targets = [
-            reverse("site_configuration", kwargs={"group_key": group.key})
+            moved.get(group.key) or reverse("site_configuration", kwargs={"group_key": group.key})
             for group in SiteConfiguration.get_field_groups()
         ]
         for section_list in ("aside[aria-label='Configuration sections']", ".popover\\:hidden .picker-popover"):
@@ -307,22 +314,23 @@ class TestPostSave:
         response = client.get(group_url("providers"))
         rows = {form.instance.slug: form for form in response.context["providers_formset"].forms}
         content = response.content.decode()
-        for name in ("send_reasoning_effort", "max_output_tokens", "response_timeout_seconds"):
+        for name in ("send_reasoning_effort", "max_output_tokens", "response_timeout_seconds", "max_concurrent_calls"):
             assert f'name="{rows["openai"][name].html_name}"' in content
             assert f'name="{rows["anthropic"][name].html_name}"' not in content
 
+    @pytest.mark.parametrize("field", ["max_output_tokens", "max_concurrent_calls"])
     @pytest.mark.parametrize(("value", "advanced_open"), [("0", "true"), ("64000", "false")])
-    def test_advanced_opens_on_an_error_inside_it(self, client, admin_user, group_url, value, advanced_open):
+    def test_advanced_opens_on_an_error_inside_it(self, client, admin_user, group_url, field, value, advanced_open):
         client.force_login(admin_user)
         mgmt = _providers_mgmt()
         idx = next(key.split("-")[1] for key, slug in mgmt.items() if key.endswith("-slug") and slug == "openai")
         # The bad base URL keeps the row in error either way, so only the Advanced field decides.
-        mgmt |= {f"providers-{idx}-base_url": "not a url", f"providers-{idx}-max_output_tokens": value}
+        mgmt |= {f"providers-{idx}-base_url": "not a url", f"providers-{idx}-{field}": value}
 
         response = client.post(group_url("providers"), mgmt)
 
         soup = BeautifulSoup(response.content, "html.parser")
-        row = soup.find(attrs={"name": f"providers-{idx}-max_output_tokens"}).find_parent(attrs={"data-row": True})
+        row = soup.find(attrs={"name": f"providers-{idx}-{field}"}).find_parent(attrs={"data-row": True})
         assert f"open: true, advancedOpen: {advanced_open}" in row["x-data"]
 
     def test_renders_when_an_api_key_cannot_be_decrypted(self, client, admin_user, group_url):
@@ -1001,7 +1009,7 @@ class TestPerGroupSaveIsolation:
         ("group", "locked", "env_value", "kept", "stored"),
         [
             ("memory", "memory_max_lines", "99", "memory_max_lines", None),
-            ("memory", "memory_enabled", "false", "memory_enabled", True),
+            ("web_search", "web_search_enabled", "false", "web_search_enabled", True),
             ("agent", "agent_thinking_level", "off", "agent_thinking_level", "high"),
             (
                 "agent",
@@ -1027,6 +1035,25 @@ class TestPerGroupSaveIsolation:
 
         config.refresh_from_db()
         assert getattr(config, kept) == stored
+
+    @pytest.mark.parametrize("switch", ["on", ""], ids=["switch-on", "switch-off"])
+    def test_a_refused_value_shows_its_error_whatever_the_switch(self, admin_client, group_url, switch):
+        SiteConfiguration.objects.update_or_create(
+            pk=1, defaults={"web_search_max_results": 5, "web_search_enabled": True}
+        )
+
+        response = admin_client.post(
+            group_url("web_search"), {"web_search_enabled": switch, "web_search_max_results": "-1"}
+        )
+
+        errors = BeautifulSoup(response.content, "html.parser").select(".field-error")
+        assert [error.parent.select_one("input")["name"] for error in errors] == ["web_search_max_results"]
+        settings = errors[0].find_parent(attrs={"x-show": True})
+        assert settings["x-show"] == "enabled || refused"
+        assert "refused: true" in settings.find_parent("section")["x-data"]
+        assert "refused = true" in settings["@invalid.capture"]
+        config = SiteConfiguration.objects.get(pk=1)
+        assert (config.web_search_enabled, config.web_search_max_results) == (True, 5)
 
     def test_a_save_beside_an_env_locked_setting_still_writes_the_others(self, admin_client, group_url, monkeypatch):
         config = SiteConfiguration.objects.get_instance()
@@ -1752,16 +1779,8 @@ class TestAgentGroupSubagentModels:
 
         assert self._explore_default(admin_client) == "gpt-5.4-mini"
 
-    def test_saving_keeps_a_model_entry_saved_while_the_request_ran(self, admin_client, monkeypatch):
-        from configuration.forms import SiteConfigurationForm
-
-        is_valid = SiteConfigurationForm.is_valid
-
-        def is_valid_after_a_concurrent_save(form):
-            SiteConfiguration.objects.update(agent_skill_models={"plan": "openai:gpt-5.4"})
-            return is_valid(form)
-
-        monkeypatch.setattr(SiteConfigurationForm, "is_valid", is_valid_after_a_concurrent_save)
+    def test_saving_keeps_a_model_entry_saved_while_the_request_ran(self, admin_client, save_concurrently):
+        save_concurrently(agent_skill_models={"plan": "openai:gpt-5.4"})
 
         admin_client.post(AGENT_GROUP_URL, {"agent_recursion_limit": 100})
 
@@ -1785,6 +1804,123 @@ class TestAgentGroupSubagentModels:
         config = SiteConfiguration.objects.get_instance()
         assert config.agent_subagent_models == {"cr-security": "openai:gpt-5.4"}
         assert config.agent_skill_models == {"plan": "openai:gpt-5.4"}
+
+
+@pytest.mark.django_db
+class TestMemorySettings:
+    URL = reverse("memory:settings")
+    OLD_URL = reverse("site_configuration", kwargs={"group_key": "memory"})
+
+    LIMITS = {
+        "memory_consolidation_min_pending": "10",
+        "memory_consolidation_max_pending_age_days": "7",
+        "memory_consolidation_min_interval_hours": "24",
+        "memory_max_lines": "200",
+        "memory_max_bytes": "10240",
+    }
+    MODELS = {
+        "memory_extraction_model_name": "openrouter:openai/gpt-6-luna",
+        "memory_extraction_fallback_model_name": "openrouter:anthropic/claude-haiku-5.5",
+        "memory_consolidation_model_name": "",
+    }
+
+    @staticmethod
+    def _page(response) -> BeautifulSoup:
+        return BeautifulSoup(response.content, "html.parser")
+
+    def test_shows_the_eight_settings_with_their_labels_help_and_defaults(self, admin_client):
+        response = admin_client.get(self.URL)
+
+        page = self._page(response)
+        text = " ".join(page.select_one("form section").get_text(" ", strip=True).split())
+        for name in (*self.LIMITS, *self.MODELS):
+            field = SiteConfiguration._meta.get_field(name)
+            assert page.select_one(f'form [name="{name}"]') is not None, name
+            assert field.verbose_name.capitalize() in text
+            assert str(field.help_text) in text
+        for name, default in self.LIMITS.items():
+            assert page.select_one(f'input[name="{name}"]')["placeholder"] == default
+        for name, default in self.MODELS.items():
+            assert response.context["form"].fields[name].widget.default_model == default
+
+    def test_only_the_page_title_names_the_section(self, admin_client, group_url):
+        assert self._page(admin_client.get(self.URL)).select("form h2.schedule-card__title") == []
+        titled = self._page(admin_client.get(group_url("titling"))).select("form h2.schedule-card__title")
+        assert [heading.get_text(strip=True) for heading in titled] == ["Titling"]
+
+    def test_an_environment_variable_shows_its_value_locked(self, admin_client, monkeypatch):
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={"memory_max_lines": 150})
+        monkeypatch.setenv("DAIV_MEMORY_MAX_LINES", "99")
+
+        field = self._page(admin_client.get(self.URL)).select_one('input[name="memory_max_lines"]')
+
+        assert field["value"] == "99"
+        assert field.has_attr("disabled")
+
+    def test_a_save_is_confirmed_there_and_keeps_another_admins_concurrent_change(
+        self, admin_client, save_concurrently
+    ):
+        save_concurrently(agent_model_name="openai:gpt-5.4")
+
+        response = admin_client.post(self.URL, {"memory_max_lines": "150"}, follow=True)
+
+        assert response.redirect_chain == [(self.URL, 302)]
+        assert [str(message) for message in response.context["messages"]] == ["Settings saved."]
+        config = SiteConfiguration.objects.get(pk=1)
+        assert (config.memory_max_lines, config.agent_model_name) == (150, "openai:gpt-5.4")
+
+    @pytest.mark.parametrize("enabled", [True, False], ids=["on", "off"])
+    def test_the_settings_stay_in_reach_and_the_switch_out_of_them(self, admin_client, enabled):
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={"memory_enabled": enabled})
+
+        page = self._page(admin_client.get(self.URL))
+
+        assert page.select('[name="memory_enabled"]') == []
+        assert page.select_one('input[name="memory_max_lines"]').find_parent(attrs={"x-show": True}) is None
+        notices = page.select("main .notice--found")
+        assert [link["href"] for notice in notices for link in notice.select("a")] == (
+            [] if enabled else [reverse("memory:list")]
+        )
+
+    def test_a_save_never_changes_the_switch(self, admin_client):
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={"memory_enabled": True})
+
+        admin_client.post(self.URL, {"memory_enabled": "", "memory_max_lines": "150"})
+
+        config = SiteConfiguration.objects.get(pk=1)
+        assert (config.memory_enabled, config.memory_max_lines) == (True, 150)
+
+    def test_a_refused_value_shows_its_error_and_stores_nothing(self, admin_client):
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={"memory_max_lines": 150})
+
+        response = admin_client.post(self.URL, {"memory_max_lines": "0", "memory_max_bytes": "4096"})
+
+        errors = self._page(response).select(".field-error")
+        assert [error.parent.select_one("input")["name"] for error in errors] == ["memory_max_lines"]
+        config = SiteConfiguration.objects.get(pk=1)
+        assert (config.memory_max_lines, config.memory_max_bytes) == (150, None)
+
+    @pytest.mark.parametrize("url", [URL, OLD_URL], ids=["settings", "old-address"])
+    def test_a_member_can_neither_open_nor_save_it(self, member_client, url):
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={"memory_max_lines": 150})
+
+        opened = member_client.get(url)
+        saved = member_client.post(url, {"memory_max_lines": "10"})
+
+        assert (opened.status_code, saved.status_code) == (403, 403)
+        assert SiteConfiguration.objects.get(pk=1).memory_max_lines == 150
+
+    def test_the_old_address_opens_it(self, admin_client):
+        response = admin_client.get(self.OLD_URL, follow=True)
+
+        assert response.request["PATH_INFO"] == self.URL
+        assert response.status_code == 200
+
+    def test_a_page_opened_at_the_old_address_still_saves(self, admin_client):
+        response = admin_client.post(self.OLD_URL, {"memory_max_lines": "150"}, follow=True)
+
+        assert response.request["PATH_INFO"] == self.URL
+        assert SiteConfiguration.objects.get(pk=1).memory_max_lines == 150
 
 
 @pytest.mark.django_db

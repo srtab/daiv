@@ -3,7 +3,7 @@
 <div data-row
      class="provider-row {% if not row.instance.is_enabled and is_saved %}provider-row--disabled{% endif %}"
      :class="{ 'provider-row--open': open }"
-     x-data="{ open: {{ open_default }}, advancedOpen: {% if row.errors.extra_headers or row.errors.max_output_tokens or row.errors.response_timeout_seconds or is_built_in and row.errors.display_name %}true{% else %}false{% endif %} }"
+     x-data="{ open: {{ open_default }}, advancedOpen: {% if row.errors.extra_headers or row.errors.max_output_tokens or row.errors.response_timeout_seconds or row.errors.max_concurrent_calls or is_built_in and row.errors.display_name %}true{% else %}false{% endif %} }"
      @invalid.capture="if (!open || !advancedOpen) { open = advancedOpen = true; setTimeout(() => $event.target.reportValidity(), 50) }">
 
   {% if is_saved %}{{ row.id }}{% endif %}

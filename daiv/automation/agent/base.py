@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from langchain.chat_models import init_chat_model
 
-from automation.agent.chat_models import ChatOpenRouter
+from automation.agent.chat_models import ChatOpenRouter, LimitedChatOpenAI
 from automation.agent.model_spec import HTTPX_CLIENT_PROVIDER_TYPES, ResolvedProvider, parse_model_spec
 from automation.agent.provider_clients import MissingApiKeyError, build_sdk_client_kwargs
 from automation.agent.provider_health import ProviderHealthCallback
@@ -24,7 +24,9 @@ if TYPE_CHECKING:
 
     import openai
     from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.runnables import Runnable
     from langchain_openai import ChatOpenAI
+    from pydantic import BaseModel
 
     from core.models import Provider
 
@@ -41,6 +43,7 @@ class _ClaudeModel(NamedTuple):
     adaptive: bool = True  # 4.6 deprecates ``budget_tokens`` for adaptive thinking; 4.7+ rejects it
     no_sampling: bool = True
     xhigh: bool = True
+    thinks_by_default: bool = False
 
 
 # Both spellings are spelled out (deriving one would mint wrong slugs) and matched as prefixes,
@@ -48,15 +51,15 @@ class _ClaudeModel(NamedTuple):
 _CLAUDE_MODELS = (
     _ClaudeModel("claude-sonnet-4-5", "anthropic/claude-sonnet-4.5", adaptive=False, no_sampling=False, xhigh=False),
     _ClaudeModel("claude-sonnet-4-6", "anthropic/claude-sonnet-4.6", no_sampling=False, xhigh=False),
-    _ClaudeModel("claude-sonnet-5", "anthropic/claude-sonnet-5"),
+    _ClaudeModel("claude-sonnet-5", "anthropic/claude-sonnet-5", thinks_by_default=True),
     _ClaudeModel("claude-opus-4-5", "anthropic/claude-opus-4.5", adaptive=False, no_sampling=False, xhigh=False),
     _ClaudeModel("claude-opus-4-6", "anthropic/claude-opus-4.6", no_sampling=False, xhigh=False),
     _ClaudeModel("claude-opus-4-7", "anthropic/claude-opus-4.7"),
     _ClaudeModel("claude-opus-4-8", "anthropic/claude-opus-4.8"),
-    _ClaudeModel("claude-opus-5", "anthropic/claude-opus-5"),
+    _ClaudeModel("claude-opus-5", "anthropic/claude-opus-5", thinks_by_default=True),
     _ClaudeModel("claude-haiku-4-5", "anthropic/claude-haiku-4.5", adaptive=False, no_sampling=False, xhigh=False),
-    _ClaudeModel("claude-haiku-5", "anthropic/claude-haiku-5"),
-    _ClaudeModel("claude-fable-5", "anthropic/claude-fable-5"),
+    _ClaudeModel("claude-haiku-5", "anthropic/claude-haiku-5", thinks_by_default=True),
+    _ClaudeModel("claude-fable-5", "anthropic/claude-fable-5", thinks_by_default=True),
 )
 
 
@@ -68,6 +71,7 @@ CLAUDE_THINKING_MODELS = _claude_names(_CLAUDE_MODELS)
 CLAUDE_ADAPTIVE_THINKING_MODELS = _claude_names(m for m in _CLAUDE_MODELS if m.adaptive)
 CLAUDE_NO_TEMPERATURE_MODELS = _claude_names(m for m in _CLAUDE_MODELS if m.no_sampling)
 CLAUDE_XHIGH_EFFORT_MODELS = _claude_names(m for m in _CLAUDE_MODELS if m.xhigh)
+CLAUDE_DEFAULT_THINKING_MODELS = _claude_names(m for m in _CLAUDE_MODELS if m.thinks_by_default)
 
 OPENAI_GPT6_MODELS = ("gpt-6", "openai/gpt-6")
 
@@ -89,6 +93,7 @@ OPENAI_THINKING_MODELS = (
 NO_TEMPERATURE_MODELS = (*CLAUDE_NO_TEMPERATURE_MODELS, *OPENAI_GPT6_MODELS)
 
 ANTHROPIC_STRUCTURED_OUTPUTS_BETA = "structured-outputs-2025-11-13"
+ANTHROPIC_THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01"
 
 
 # Shared by Anthropic's ``output_config.effort`` and OpenAI's ``reasoning_effort``: neither
@@ -123,12 +128,25 @@ def _anthropic_thinking_tokens(*, thinking_level: ThinkingLevel, max_tokens: int
     raise ValueError(f"Unsupported thinking level: {thinking_level}")
 
 
+def _set_adaptive_thinking(kw: dict, **config: str) -> None:
+    """Turn on adaptive thinking, and let the API drop replayed thinking whose history changed.
+
+    From 5.5 on, Claude ties each thinking block to the system prompt, tools and messages before it, and 5.6 rejects one
+    that no longer matches. DAIV renders the prompt and tools anew for each run, so a resumed session can replay such
+    blocks: the call goes on without their reasoning instead of failing.
+    """
+    kw["thinking"] = {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}, **config}
+    kw["betas"].append(ANTHROPIC_THINKING_BINDING_BETA)
+
+
 def _apply_anthropic_thinking(kw: dict, thinking_level: ThinkingLevel | None, model_name: str) -> None:
     if not thinking_level or not model_name.startswith(CLAUDE_THINKING_MODELS):
         # OTPM rate-limits scale with max_tokens (see Anthropic rate-limit docs); set
         # a fair default to avoid throttling. Callers can override via kwargs.
         if "max_tokens" not in kw:
             kw["max_tokens"] = CLAUDE_MAX_TOKENS
+        if model_name.startswith(CLAUDE_DEFAULT_THINKING_MODELS):
+            _set_adaptive_thinking(kw)
         return
     max_tokens, budget = _anthropic_thinking_tokens(
         thinking_level=thinking_level, max_tokens=kw.get("max_tokens", CLAUDE_MAX_TOKENS)
@@ -142,7 +160,7 @@ def _apply_anthropic_thinking(kw: dict, thinking_level: ThinkingLevel | None, mo
     if model_name.startswith(CLAUDE_ADAPTIVE_THINKING_MODELS):
         # ``display`` defaults to "omitted" on 4.7+, leaving DAIV no reasoning to show. ``effort``
         # (langchain's ``output_config.effort`` shorthand) wins over with_structured_output's ``format``.
-        kw["thinking"] = {"type": "adaptive", "display": "summarized"}
+        _set_adaptive_thinking(kw, display="summarized")
         effort = _EFFORT_BY_LEVEL[thinking_level]
         if effort == "xhigh" and not model_name.startswith(CLAUDE_XHIGH_EFFORT_MODELS):
             effort = "max"  # 4.6 has no ``xhigh``; ``max`` is its only level above ``high``
@@ -314,9 +332,13 @@ def _lower_cap_to_model_limit(chat_model: ChatOpenAI) -> None:
         chat_model.max_tokens = min(chat_model.max_tokens, limit)
 
 
-def get_model(*, model: str, thinking_level: ThinkingLevel | None = None, **kwargs) -> BaseChatModel:
+def get_model(
+    *, model: str, thinking_level: ThinkingLevel | None = None, short_slot_wait: bool = False, **kwargs
+) -> BaseChatModel:
     """
     Get the model instance to use for the agent.
+
+    ``short_slot_wait``: on a provider with a call limit, go ahead over it after a short wait (``model_call_slots``).
 
     Returns:
         BaseChatModel: The model instance
@@ -338,13 +360,37 @@ def get_model(*, model: str, thinking_level: ThinkingLevel | None = None, **kwar
             # base-URL default). init_chat_model can't return a subclass, so instantiate
             # directly.
             return ChatOpenRouter(**model_kwargs)
-        chat_model = init_chat_model(**model_kwargs)
-        if resolved.row.provider_type == ProviderType.OPENAI:
-            _lower_cap_to_model_limit(chat_model)
+        if resolved.row.provider_type != ProviderType.OPENAI:
+            return init_chat_model(**model_kwargs)
+        if limit := resolved.row.max_concurrent_calls:
+            model_kwargs.pop("model_provider")
+            chat_model = LimitedChatOpenAI(
+                **model_kwargs,
+                provider_slug=resolved.row.slug,
+                max_concurrent_calls=limit,
+                short_slot_wait=short_slot_wait,
+            )
+        else:
+            chat_model = init_chat_model(**model_kwargs)
+        _lower_cap_to_model_limit(chat_model)
         return chat_model
     except Exception:
         _close_insecure_http_clients(model_kwargs)
         raise
+
+
+def get_structured_model(schema: type[BaseModel], *, model: str, short_slot_wait: bool = False) -> Runnable:
+    """The model named by ``model``, answering with an instance of ``schema``.
+
+    Newer Claude models can't be forced to call a tool and may skip it, so Claude gets the schema as its output format.
+    Other models on an Anthropic-compatible endpoint may not support that and keep langchain's default.
+    ``short_slot_wait`` is :func:`get_model`'s.
+    """
+    chat_model = get_model(model=model, short_slot_wait=short_slot_wait)
+    resolved = parse_model_spec(model)
+    if resolved.row.provider_type == ProviderType.ANTHROPIC and resolved.model_name.startswith(CLAUDE_THINKING_MODELS):
+        return chat_model.with_structured_output(schema, method="json_schema")
+    return chat_model.with_structured_output(schema)
 
 
 def get_model_kwargs(*, resolved: ResolvedProvider, thinking_level: ThinkingLevel | None = None, **kwargs) -> dict:
@@ -402,6 +448,10 @@ def get_model_kwargs(*, resolved: ResolvedProvider, thinking_level: ThinkingLeve
         # Unsorted, the pool includes open-weight models' priority endpoints (~2x the price), and
         # cache-sticky routing can keep a whole run on one.
         kw["extra_body"] = {"provider": {"sort": "price"}}
+        if resolved.model_name.startswith(CLAUDE_THINKING_MODELS):
+            # langchain has no profile for these names, so create_agent would force a tool call, which newer
+            # Claude models reject.
+            kw["profile"] = {"structured_output": True}
         _apply_openrouter_thinking(kw, thinking_level, resolved.model_name)
 
     elif row.provider_type == ProviderType.GOOGLE_GENAI:

@@ -1,0 +1,129 @@
+{% load configuration_tags i18n icon_tags %}
+{% comment %}
+The page also includes `_settings_group_scripts.html` and sets `main_padding_bottom` to `pb-4`, which the save bar
+sits in. Context comes from `SettingsGroupView`; `untitled` drops the heading.
+{% endcomment %}
+<div x-data="configPage({ dirty: {{ form.is_bound|yesno:'true,false' }} })">
+{% translate "Unsaved changes" as unsaved %}
+<div class="sr-only" role="status" x-text="dirty ? '{{ unsaved|escapejs }}' : ''"></div>
+
+<div class="space-y-8">
+{% for warning in group_warnings %}
+<div class="notice notice--found">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    <p>{{ warning }}</p>
+</div>
+{% endfor %}
+{% if form.non_field_errors %}
+<div class="notice notice--fail" role="alert">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    <div>
+        {% for error in form.non_field_errors %}
+        <p>{{ error }}</p>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+<form method="post" autocomplete="off" x-ref="form">
+    {% csrf_token %}
+
+    {% with toggle_bf=form|get_field:active_group.toggle_field %}
+    <section class="panel"
+             {% if toggle_bf %}x-data="{ enabled: {{ toggle_bf.value|default:'false'|lower }}, refused: {{ form.is_bound|yesno:'true,false' }} }"{% endif %}>
+        {% if not untitled %}
+        <div class="flex items-center gap-2.5 {% if not toggle_bf %}pb-5{% endif %}">
+            <div class="icon-tile icon-tile--sm">
+                {% icon active_group.icon "h-3.5 w-3.5 text-text-muted" %}
+            </div>
+            <h2 class="schedule-card__title">{{ active_group.title }}</h2>
+            {% if toggle_bf %}
+            <div class="ml-auto flex items-center gap-2.5">
+                {% if toggle_bf.field.is_env_locked %}
+                {% include "core/_env_lock_badge.html" %}
+                {% endif %}
+                <label class="toggle-switch {% if toggle_bf.field.is_env_locked %}opacity-50 pointer-events-none{% endif %}">
+                    <input type="hidden" name="{{ toggle_bf.name }}" value="">
+                    <input type="checkbox" name="{{ toggle_bf.name }}" value="on"
+                           {% if toggle_bf.value %}checked{% endif %}
+                           {% if toggle_bf.field.is_env_locked %}disabled{% endif %}
+                           x-model="enabled" @change="refused = false"
+                           class="toggle-switch__input">
+                    <span class="toggle-switch__track"></span>
+                </label>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        {# The browser goes to the refused field right after `invalid`, before `x-show` would have shown it. #}
+        <div {% if toggle_bf %}x-show="enabled || refused" x-cloak
+             @invalid.capture="refused = true; $el.style.display = ''"
+             x-transition:enter="transition duration-(--motion-slow) ease-(--ease-enter)"
+             x-transition:enter-start="opacity-0 -translate-y-2"
+             x-transition:enter-end="opacity-100 translate-y-0"
+             x-transition:leave="transition duration-(--motion-fast) ease-(--ease-exit)"
+             x-transition:leave-start="opacity-100 translate-y-0"
+             x-transition:leave-end="opacity-0 -translate-y-2"
+             {% endif %}class="space-y-5 {% if toggle_bf %}pt-5{% endif %}">
+            {% for field_name in active_group.fields %}
+                {% if field_name != active_group.toggle_field %}
+                {% with bf=form|get_field:field_name %}
+                {# ``is_rendered_inline`` is set by the form for thinking-level fields whose UI #}
+                {# is provided by the paired model picker's effort dots — skip the loop's row. #}
+                {% if bf and not bf.field.is_rendered_inline %}
+                {% include bf.field.template_name with field=bf %}
+                {% endif %}
+                {% endwith %}
+                {% endif %}
+                {% if field_name == "sandbox_browser_enabled" and sandbox_status.clock_warning %}
+                <div class="notice notice--found">
+                    {% icon "exclamation-triangle" "notice__icon" %}
+                    <p>{% blocktranslate trimmed with clock_warning=sandbox_status.clock_warning %}The sandbox service reports: {{ clock_warning }}{% endblocktranslate %}</p>
+                </div>
+                {% endif %}
+            {% endfor %}
+            {% if sandbox_status %}
+                {% include "configuration/_sandbox_docker.html" %}
+            {% endif %}
+            {% if sandbox_status.runtime %}
+                {% include "configuration/_sandbox_runtime.html" %}
+            {% endif %}
+            {% if subagent_models_form %}
+                {% include "configuration/_agent_subagent_models_section.html" %}
+            {% endif %}
+            {% if active_group.key == "web_fetch" %}
+                {% include "configuration/_web_fetch_auth_headers_section.html" %}
+            {% endif %}
+            {% if active_group.key == "providers" %}
+                {% include "configuration/_providers_section.html" %}
+            {% endif %}
+            {% if active_group.key == "telegram" %}
+                {% include "configuration/_telegram_bot_username.html" %}
+            {% endif %}
+        </div>
+    </section>
+    {% endwith %}
+
+    <div class="save-bar" x-show="dirty" x-cloak>
+        <span class="save-bar__status"><span class="save-bar__dot"></span>{{ unsaved }}</span>
+        <div class="save-bar__actions">
+            <a href="{{ request.path }}" x-ref="discard" class="btn-secondary btn-sm">{% translate "Discard" %}</a>
+            <button type="submit" class="btn-accent btn-sm">{% translate "Save changes" %}</button>
+        </div>
+    </div>
+</form>
+</div>
+
+<dialog x-ref="leaveDialog" class="confirm-dialog" aria-labelledby="leave-dialog-title" aria-describedby="leave-dialog-body">
+    <h2 id="leave-dialog-title" class="confirm-dialog__title">{% translate "Leave without saving?" %}</h2>
+    <p id="leave-dialog-body" class="confirm-dialog__body">
+        {% blocktranslate trimmed with section=active_group.title %}Your changes to {{ section }} will be lost.{% endblocktranslate %}
+    </p>
+    <form method="dialog" class="confirm-dialog__actions">
+        <button type="submit" value="cancel" class="confirm-dialog__button" autofocus>{% translate "Keep editing" %}</button>
+        <button type="button" class="confirm-dialog__button confirm-dialog__button--danger"
+                @click="$el.closest('dialog').close(); leave()">{% translate "Leave" %}</button>
+    </form>
+</dialog>
+</div>
