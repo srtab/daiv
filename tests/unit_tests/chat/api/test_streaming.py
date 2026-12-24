@@ -1326,6 +1326,37 @@ class TestChatAfterRunMatrix:
         assert (events[-1].code, streamer.withdrawn) == ("run_withdrawn", True)
         assert calls == [("withdraw",), _RELEASE]
 
+    @pytest.mark.parametrize(
+        ("answer_first", "code", "recorded"),
+        [
+            (False, "run_withdrawn", ("withdraw",)),
+            (True, "run_cancelled", ("finalize", False, CANCELLED_BY_USER_MESSAGE)),
+        ],
+        ids=["unanswered", "answering"],
+    )
+    async def test_a_stop_from_another_process_ends_a_silent_turn(self, answer_first, code, recorded):
+        silent = asyncio.Event()
+
+        async def _hang(_input):
+            if answer_first:
+                yield _answer_started()
+            silent.set()
+            await asyncio.Event().wait()
+            yield
+
+        agent = MagicMock(graph_stream=None)
+        agent.run = _hang
+
+        with (
+            _recorded_turn(agent, cancel=AsyncMock(side_effect=silent.is_set)) as calls,
+            patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
+        ):
+            async with asyncio.timeout(5):
+                events = [event async for event in _streamer().events()]
+
+        assert (events[-1].type, events[-1].code) == (EventType.RUN_ERROR, code)
+        assert calls == [recorded, _RELEASE]
+
     async def test_a_turn_that_cannot_be_withdrawn_is_recorded_as_stopped(self):
         streamer = _streamer()
 
