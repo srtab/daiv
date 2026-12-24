@@ -6,11 +6,18 @@ OpenRouter base-URL default. The upstream ChatOpenAI machinery is not re-tested.
 """
 
 import pytest
+from langchain_anthropic import ChatAnthropic
 from langchain_core.load import dumpd, load
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 
-from automation.agent.chat_models import DETAILS_KEY, FALLBACK_KEY, FINISH_STAMPED_KEYS, ChatOpenRouter
+from automation.agent.chat_models import (
+    DETAILS_KEY,
+    FALLBACK_KEY,
+    FINISH_STAMPED_KEYS,
+    ChatOpenRouter,
+    no_tool_calls_choice,
+)
 from automation.agent.provider_clients import OPENROUTER_BASE_URL
 from automation.agent.usage_tracking import REPORTED_COST_KEY
 from tests.unit_tests.automation.agent.openai_stream import (
@@ -38,6 +45,24 @@ OPAQUE_BLOCKS = [
     },
     {"type": "reasoning.text", "text": "Then compare one sibling.", "provider_extension": ["a", "b"]},
 ]
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        pytest.param(ChatAnthropic(model="claude-sonnet-5-5", api_key="x"), {"type": "none"}, id="anthropic"),
+        pytest.param(ChatOpenAI(model="gpt-5.4", api_key="x"), "none", id="openai"),
+        pytest.param(ChatOpenAI(model="gpt-5.4", api_key="x", use_responses_api=True), "none", id="openai-responses"),
+        pytest.param(ChatOpenRouter(model="z-ai/glm-5.2", api_key="x"), "none", id="openrouter"),
+    ],
+)
+def test_no_tool_calls_choice_forbids_tools_on_the_wire(model, expected):
+    tool = {"name": "ls", "description": "List", "parameters": {"type": "object", "properties": {}}}
+    bound = model.bind_tools([tool], tool_choice=no_tool_calls_choice(model))
+
+    payload = model._get_request_payload([HumanMessage(content="hi")], **bound.kwargs)
+
+    assert payload["tool_choice"] == expected
 
 
 class TestChatOpenRouterReasoning:

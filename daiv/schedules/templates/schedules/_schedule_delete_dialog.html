@@ -1,0 +1,8 @@
+{% load i18n %}
+{% url 'schedule_delete' schedule.pk as url %}
+{% blocktranslate with name=schedule.name asvar title %}Delete {{ name }}?{% endblocktranslate %}
+{% translate "DAIV starts no new runs, and a run in progress finishes. This can’t be undone." as body %}
+{% translate "Delete schedule" as confirm %}
+{% with pk=schedule.pk|stringformat:"s" %}
+{% include "schedules/_delete_dialog.html" with dialog_id="delete-schedule-"|add:pk %}
+{% endwith %}

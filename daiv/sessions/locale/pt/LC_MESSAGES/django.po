@@ -1081,9 +1081,6 @@ msgstr "Entradas de revisão"
 msgid "Unknown person"
 msgstr "Pessoa desconhecida"
 
-msgid "Describe what the agent should do in each run..."
-msgstr "Descreva o que o agente deve fazer em cada execução..."
-
 msgid "No artifacts match these filters."
 msgstr "Nenhum artefacto corresponde a estes filtros."
 

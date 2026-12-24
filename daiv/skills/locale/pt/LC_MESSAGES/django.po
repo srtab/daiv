@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 19:38+0000\n"
+"POT-Creation-Date: 2026-12-23 00:24+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -224,6 +224,12 @@ msgstr[1] ""
 msgid "No custom skills uploaded yet."
 msgstr "Ainda não foram carregadas competências personalizadas."
 
+msgid "The skill is moved to a recycle bin for 24 hours before being permanently removed."
+msgstr "A competência é movida para a reciclagem durante 24 horas antes de ser removida permanentemente."
+
+msgid "Delete skill"
+msgstr "Eliminar competência"
+
 msgid "Model entry"
 msgstr "Entrada de modelo"
 
@@ -248,18 +254,18 @@ msgstr "Competências personalizadas"
 msgid "Built-in skills"
 msgstr "Competências incorporadas"
 
-msgid "Delete skill"
-msgstr "Eliminar competência"
-
-msgid "The skill is moved to a recycle bin for 24 hours before being permanently removed."
-msgstr "A competência é movida para a reciclagem durante 24 horas antes de ser removida permanentemente."
-
 #, python-format
 msgid "Are you sure you want to delete <strong>%(name)s</strong>?"
 msgstr "Tem a certeza de que pretende eliminar <strong>%(name)s</strong>?"
 
 msgid "Cancel"
 msgstr "Cancelar"
+
+msgid "Show more"
+msgstr "Mostrar mais"
+
+msgid "Show less"
+msgstr "Mostrar menos"
 
 msgid "(unknown)"
 msgstr "(desconhecido)"
@@ -323,9 +329,3 @@ msgstr "Competência '%(name)s' eliminada."
 
 #~ msgid "Recent activity"
 #~ msgstr "Atividade recente"
-
-#~ msgid "Show more"
-#~ msgstr "Mostrar mais"
-
-#~ msgid "Show less"
-#~ msgstr "Mostrar menos"

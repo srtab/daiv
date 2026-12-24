@@ -1,0 +1,11 @@
+{% load i18n icon_tags %}
+<div class="relative min-w-0 flex-1">
+    <span x-show="{{ item }}.has_existing_value && !{{ item }}.value" x-cloak class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-text-faint">
+        {% icon "lock-closed" "h-3.5 w-3.5" %}
+    </span>
+    <input x-model="{{ item }}.value"
+           :type="{{ type }}"
+           :placeholder="{{ item }}.has_existing_value ? '{% translate 'keep existing'|escapejs %}' : '{% translate 'value'|escapejs %}'"
+           :class="{ '!pl-9': {{ item }}.has_existing_value && !{{ item }}.value }"
+           class="w-full">
+</div>

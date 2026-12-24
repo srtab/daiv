@@ -1,0 +1,2 @@
+{% comment %}The error of `field`, under the id its control's `aria-describedby` names.{% endcomment %}
+{% if field.errors %}<p id="{{ field.auto_id }}_error" class="field-error">{{ field.errors.0 }}</p>{% endif %}

@@ -112,6 +112,19 @@ def classify_provider_error(exc: BaseException) -> ProviderFailureKind | None:
     return None
 
 
+def is_model_call_error(exc: BaseException) -> bool:
+    """Whether a model call raised ``exc``, including for a cause ``classify_provider_error`` cannot name."""
+    import anthropic
+    import openai
+    from langchain_openai import StreamChunkTimeoutError
+
+    return any(
+        isinstance(candidate, openai.OpenAIError | anthropic.AnthropicError | StreamChunkTimeoutError)
+        or type(candidate).__module__.startswith(_GOOGLE_MODULES)
+        for candidate in _chain(exc)
+    )
+
+
 def tag_provider_failure(exc: BaseException, failure: ProviderFailure) -> None:
     with contextlib.suppress(AttributeError, TypeError):
         setattr(exc, TAG_ATTR, failure)

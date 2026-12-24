@@ -61,11 +61,11 @@ The login page is at `/accounts/login/`. A user signs in with any of these metho
 
 DAIV emails a one-time code that signs a user in without a password. Admin-created users and the first admin use this method.
 
-1. On the login page, enter your email address and select **Continue with email**.
+1. On the login page, enter the email address of your DAIV account and select **Continue with email**. DAIV sends no code to any other address.
 2. Read the code in the email DAIV sends. The code expires after 5 minutes and accepts 3 attempts.
 3. Enter the code and select **Verify & sign in**.
 
-Without an SMTP server, set `EMAIL_BACKEND` to `django.core.mail.backends.console.EmailBackend` and read the code from the app's log with `docker compose logs app`. [Environment variables](../reference/env-variables.md#authentication) lists the email settings.
+Without an SMTP server, set `EMAIL_BACKEND` to `django.core.mail.backends.console.EmailBackend` and read the code from the app's log with `docker compose logs app`. [Environment variables](../reference/env-variables.md#authentication) lists the email settings. When DAIV can't reach the mail server, the sign-in page says so for any address. When the server refuses the email, for example because it needs a username and password, the page asks for the code as usual, so that nobody can tell which addresses have an account. The app's log holds the error in both cases.
 
 ### Sign in with GitHub or GitLab
 
@@ -79,7 +79,11 @@ To turn on Git platform sign-in, [create the OAuth app](#create-the-oauth-app), 
 
 ### Sign in with a passkey
 
-A passkey is Touch ID, Face ID, Windows Hello or a security key. After a user signs in, they add one in the sidebar, under **Settings** → **Passkeys**. On the login page they then select **Sign in with a passkey**. Email sign-in stays available, so a lost passkey does not lock the user out.
+A passkey is Touch ID, Face ID, Windows Hello or a security key. After a user signs in, they add one in the sidebar, under **Settings** → **You** → **Passkeys**. On the login page they then select **Sign in with a passkey**. Email sign-in stays available, so a lost passkey does not lock the user out.
+
+Before a user adds, renames or removes a passkey, DAIV asks them to confirm who they are with an emailed code, with their password if they have one, or with a passkey they already have. A confirmation lasts 5 minutes. A user whose GitLab account has an unconfirmed email address must sign in with an email code once before they can manage passkeys.
+
+DAIV sends the code only to the email address on the user's DAIV account, never to a second address on their GitHub account or one an admin replaced. The code needs working email: when DAIV can't send it, the page says so and the app's log holds the error. A user with a password or a passkey can confirm with that instead.
 
 ### Create the OAuth app
 
@@ -142,7 +146,7 @@ Use this path when OAuth login is off. The [`bootstrap_admin`](../reference/mana
 
 ## Manage users
 
-Admins manage users under **Admin** → **Users**, at `/accounts/users/`. The list searches by name or email address and filters by role or to [service accounts](#service-accounts).
+Admins manage users under **Admin** → **Users**, at `/accounts/users/`. The list searches by name or email address and filters by role or to [service accounts](#service-accounts), with a count beside each filter. Each row shows the user's role and whether the account is **Active** or **Inactive**. Select a row to open the user.
 
 ### Create a user
 
@@ -158,6 +162,8 @@ DAIV emails the user a welcome message with a sign-in link. The new account has 
 2. Change **Name**, **Email**, **Role** or **Active**. Change **Role** to promote a member to admin or demote an admin to member.
 3. Select **Save changes**.
 
+After you change **Email**, DAIV no longer accepts the old address for sign-in by email code, to confirm access to passkeys, or to match a Git platform account that has not signed in before. A code DAIV already sent to the old address stops working.
+
 DAIV keeps at least one active admin. You cannot deactivate your own account, and you cannot demote or delete the last active admin: promote another user first.
 
 ### Deactivate a user
@@ -168,7 +174,7 @@ Deactivate a user when you may want to restore their access later.
 2. Clear **Active**.
 3. Select **Save changes**.
 
-An inactive user cannot sign in, and their API keys and MCP tokens stop working at once, not at the next sync. DAIV keeps their history and the runs they own.
+An inactive user cannot sign in, and DAIV links no Git platform account to them. Their API keys and MCP tokens stop working at once, not at the next sync. DAIV keeps their history and the runs they own.
 
 ### Delete a user
 
@@ -178,8 +184,8 @@ Delete a user only when you will never restore their access. Deactivating keeps 
     Deleting removes the user's account, their API keys and the data associated with them. Their [spend records](../features/spend.md) stay, under the name they had, so past totals do not change. You cannot delete your own account.
 
 1. Under **Admin** → **Users**, select the user.
-2. Select **Delete user**.
-3. On the confirmation page, select **Delete user**.
+2. Open the **More actions** menu and select **Delete user**.
+3. In the dialog, select **Delete user**.
 
 ## Service accounts
 
@@ -203,7 +209,7 @@ A service account gets no notifications: the people who hear its runs get them i
 
 They get the [notifications](../features/notifications.md#what-produces-a-notification) of its runs and of the runs of the [schedules it owns](../features/scheduled-jobs.md#subscribers), a batch summary over the runs they hear, and the notices that DAIV [paused](../features/sessions.md#the-session-inbox) one of its sessions or that the [CI watch](../features/pipeline-watch.md#notifications) gave up on one of its merge requests. Every active admin gets the notice that one of its schedules [can't run](../features/scheduled-jobs.md#when-a-schedule-cant-run). Its sessions show in their [Needs you](../features/sessions.md#home), and its session's page tells an admin who heard it as an admin **You got this as an admin.** DAIV fixes who hears a run when the run ends: someone subscribed, promoted or given access later does not hear it, and someone unsubscribed or demoted later still gets its notifications. Only a [waiting question](#when-a-waiting-question-moves-to-the-admins) changes hands afterwards, in **Needs you**.
 
-Only admins manage service accounts. Under **Admin** → **Users**, a service account's row shows a **Service account** pill in place of the role, and how many repositories it lists, how many API keys it can use and when it was created in place of an email. The **Service account** filter lists only service accounts, and the **Member** filter lists only people.
+Only admins manage service accounts. Under **Admin** → **Users**, a service account's row shows **Service account** in place of the role, and how many repositories it lists, how many API keys it can use and when it was created in place of an email. The **Service account** filter lists only service accounts, and the **Member** filter lists only people.
 
 ### Create a service account
 
@@ -217,7 +223,7 @@ DAIV opens the service account's page. Add the repositories it may work on there
 
 ### Rename a service account
 
-1. Under **Admin** → **Users**, select **Manage** on the service account's row.
+1. Under **Admin** → **Users**, open the menu on the service account's row and select **Manage**.
 2. In the title of its page, change the name.
 3. Press **Enter**, or leave the field.
 
@@ -280,7 +286,7 @@ To create a key:
 
 DAIV shows the whole key only once. Each row in **API keys** shows when the key expires. In its last 14 days, a key's row reads **Expires in** and the days left. Once a key expires, DAIV rejects it and marks its row **Expired**: create the next key before then.
 
-To revoke a key, select **Revoke** on its row and confirm. DAIV rejects the key at once and keeps it in the list, marked **Revoked**.
+To revoke a key, select **Revoke** on its row, then **Revoke** in the dialog. DAIV rejects the key at once and keeps it in the list, marked **Revoked**.
 
 ### When a service account's key is about to expire
 
@@ -341,7 +347,7 @@ A service account's runs load every global MCP server and its own personal serve
     Deleting removes the service account, its API keys, its MCP servers, its schedules and its repository list with its subscribers. Its sessions stay without an owner, and its [spend records](../features/spend.md) stay under its name.
 
 1. On the service account's page, open the **More actions** menu and select **Delete**.
-2. On the confirmation page, select **Delete service account**.
+2. In the dialog, select **Delete service account**.
 
 ## Account pages
 
@@ -355,7 +361,7 @@ Every signed-in user, member or admin, has these pages. All but **Home** are und
 | **Passkeys** | `/accounts/mfa/` | Add and remove the passkeys you sign in with. |
 | **Preferences** | `/accounts/preferences/` | Choose the language of DAIV's pages, emails and notifications for you. See [Choose your language](#choose-your-language). |
 
-API keys authenticate calls to the [Jobs API](../features/jobs-api.md) and the [MCP endpoint](../features/mcp-endpoint.md). A member sees only their own keys, and an admin sees every user's keys in the list.
+API keys authenticate calls to the [Jobs API](../features/jobs-api.md) and the [MCP endpoint](../features/mcp-endpoint.md). The list shows your own keys, each with its state: **Active**, **Expires in** and the days left in its last 14 days, **Expired** or **Revoked**. A member sees only their own keys. An admin can select **Everyone** to list every user's keys with their owners, where **Owner inactive** marks a key DAIV rejects because its owner is deactivated, and **Mine** to go back.
 
 ### Choose your language
 

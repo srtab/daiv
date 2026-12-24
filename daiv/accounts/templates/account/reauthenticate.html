@@ -1,20 +1,9 @@
-{% extends "base_app.html" %}
+{% extends "account/reauthenticate_base.html" %}
 {% load i18n icon_tags %}
 
-{% block title %}{% translate "Confirm access" %} — DAIV{% endblock %}
+{% block reauthentication_lede %}{% translate "Enter your password before changing your security settings." %}{% endblock %}
 
-{% block container_width %}max-w-3xl{% endblock %}
-
-{% block app_content %}
-<div class="page-header">
-    <div class="page-header__title">
-        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Confirm access" %}</h1>
-        <p class="page-lede">
-            {% translate "Enter your password before changing your security settings." %}
-        </p>
-    </div>
-</div>
-
+{% block reauthentication_form %}
 <form method="post" action="{% url 'account_reauthenticate' %}"
       class="panel mt-8">
     {% csrf_token %}
@@ -40,15 +29,4 @@
         <a href="{% url 'mfa_list_webauthn' %}" class="btn-secondary">{% translate "Cancel" %}</a>
     </div>
 </form>
-
-{% if reauthentication_alternatives %}
-<div class="mt-6">
-    <p class="mb-3 text-[13px] font-medium text-text">{% translate "Other ways to confirm" %}</p>
-    <div class="flex flex-wrap items-center gap-3">
-        {% for alt in reauthentication_alternatives %}
-        <a href="{{ alt.url }}" class="btn-secondary">{{ alt.description }}</a>
-        {% endfor %}
-    </div>
-</div>
-{% endif %}
-{% endblock app_content %}
+{% endblock reauthentication_form %}

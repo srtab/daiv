@@ -5,7 +5,7 @@ import logging
 import re
 from dataclasses import dataclass
 from functools import cache, cached_property
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 from urllib.parse import urlparse
 
 from django import forms
@@ -92,6 +92,67 @@ class _NetworkListField(forms.CharField):
                     params={"value": entry},
                 ) from None
         return "\n".join(networks) or None
+
+
+_MEMORY_UNITS = {"MiB": 1024**2, "GiB": 1024**3, "bytes": 1}
+
+
+class _MemoryAmount(NamedTuple):
+    """An amount of memory as typed: a number and one of ``_MEMORY_UNITS``."""
+
+    number: str
+    unit: str
+
+
+class _MemoryInput(forms.Widget):
+    """A number and its unit, for a setting stored in bytes. A stored value shows in the largest unit that holds it
+    whole, down to bytes, so posting it back never changes it."""
+
+    template_name = "configuration/fields/memory_widget.html"
+
+    def __init__(self, attrs: dict | None = None):
+        super().__init__(attrs)
+        self.default_bytes: int | None = None
+
+    @staticmethod
+    def _split(value: int) -> _MemoryAmount:
+        unit = next(unit for unit in ("GiB", "MiB", "bytes") if value % _MEMORY_UNITS[unit] == 0)
+        return _MemoryAmount(str(value // _MEMORY_UNITS[unit]), unit)
+
+    def get_context(self, name: str, value: Any, attrs: dict | None) -> dict[str, Any]:
+        context = super().get_context(name, value, attrs)
+        default = self._split(self.default_bytes) if self.default_bytes else _MemoryAmount("", "MiB")
+        if isinstance(value, int):
+            value = self._split(value)
+        amount = value or _MemoryAmount("", default.unit)
+        context["widget"] |= {
+            "number": amount.number,
+            "unit": amount.unit,
+            "units": ["MiB", "GiB", *(["bytes"] if amount.unit == "bytes" else [])],
+            "placeholder": default.number,
+        }
+        return context
+
+    def value_from_datadict(self, data: Mapping[str, Any], files: Any, name: str) -> _MemoryAmount | None:
+        """A post without a unit is in bytes, as the setting is stored."""
+        if name not in data:
+            return None
+        return _MemoryAmount(data[name].strip(), data.get(f"{name}_unit", "bytes"))
+
+
+class _MemoryField(forms.IntegerField):
+    """Bytes, typed as a whole number of MiB or GiB."""
+
+    widget = _MemoryInput
+
+    def to_python(self, value: Any) -> int | None:
+        if not isinstance(value, _MemoryAmount):
+            return super().to_python(value)
+        if (number := super().to_python(value.number)) is None:
+            return None
+        if value.unit not in _MEMORY_UNITS:
+            raise forms.ValidationError(_("Choose MiB or GiB."), code="invalid_unit")
+        return number * _MEMORY_UNITS[value.unit]
 
 
 class _TimeZoneInput(forms.TextInput):
@@ -270,7 +331,18 @@ class SiteConfigurationForm(forms.ModelForm):
             "auth_gitlab_url",
             "auth_gitlab_server_url",
         ]
-        field_classes: ClassVar[dict[str, type[forms.Field]]] = {"allowed_internal_networks": _NetworkListField}
+        field_classes: ClassVar[dict[str, type[forms.Field]]] = {
+            "allowed_internal_networks": _NetworkListField,
+            "sandbox_browser_memory_bytes": _MemoryField,
+        }
+        help_texts: ClassVar[dict[str, StrOrPromise]] = {
+            "sandbox_browser_memory_bytes": _(
+                "Memory limit of each run's browser, separate from the environment's. At least 256 MiB."
+            )
+        }
+        error_messages: ClassVar[dict[str, dict[str, StrOrPromise]]] = {
+            "sandbox_browser_memory_bytes": {"min_value": _("Enter at least 256 MiB.")}
+        }
         widgets: ClassVar[dict[str, type[forms.Widget]]] = {"time_zone": _TimeZoneInput, "language": LanguageSelect}
 
     def __init__(
@@ -394,6 +466,11 @@ class SiteConfigurationForm(forms.ModelForm):
                 raw = effective.get_secret_value() if hasattr(effective, "get_secret_value") else str(effective)
                 field_obj.secret_hint = mask_secret(raw)  # type: ignore[attr-defined]
 
+        # A locked model's picker posts no level, which an enabled field would read as cleared.
+        for model_field, thinking_field in _PAIRED_THINKING_FIELDS.items():
+            if self.fields[model_field].disabled:
+                self.fields[thinking_field].disabled = True
+
     def _offer_shipped_languages(self) -> None:
         """Offer only the shipped languages, with no blank choice, and show English while none is saved."""
         self.fields["language"].choices = language_choices()  # type: ignore[attr-defined]
@@ -417,6 +494,8 @@ class SiteConfigurationForm(forms.ModelForm):
                 widget.default_model = default_str
                 if widget.paired_thinking_field:
                     widget.default_thinking = field_defaults.get(widget.paired_thinking_field, "")
+            elif isinstance(widget, _MemoryInput):
+                widget.default_bytes = int(default_str)
             elif isinstance(widget, (forms.TextInput, forms.NumberInput)):
                 widget.attrs.setdefault("placeholder", default_str)
             elif isinstance(widget, forms.Select) and hasattr(field_obj, "choices"):
@@ -457,8 +536,8 @@ class SiteConfigurationForm(forms.ModelForm):
         The picker bound to the partner model field already renders the hidden
         ``<input>`` for the thinking value, so showing the standalone Select on
         top of that would duplicate the POST key and confuse the UI. The form
-        field stays in ``cleaned_data`` (and ``save`` still writes it) — only
-        the rendering is suppressed.
+        field stays in ``cleaned_data`` (and ``save`` still writes it, unless its
+        model is locked) — only the rendering is suppressed.
         """
         for model_field, thinking_field in _PAIRED_THINKING_FIELDS.items():
             if model_field not in self.fields or thinking_field not in self.fields:
@@ -588,9 +667,12 @@ class SiteConfigurationForm(forms.ModelForm):
     # ------------------------------------------------------------------
 
     def save(self, commit: bool = True) -> SiteConfiguration:
-        """Saves only this form's columns, so it never undoes another writer's concurrent save of the others."""
+        """Saves only the columns this form can edit, so it never undoes another writer's concurrent save of the others,
+        nor replaces the stored value of a locked setting."""
         instance = super().save(commit=False)
-        update_fields = [name for name in self.fields if name not in self.SECRET_FIELDS]
+        update_fields = [
+            name for name, field in self.fields.items() if name not in self.SECRET_FIELDS and not field.disabled
+        ]
 
         for field_name in self.SECRET_FIELDS:
             if field_name in self.env_locked_fields:

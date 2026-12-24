@@ -39,6 +39,7 @@ Parameters:
     {% if variant == "field" %}
     {% translate "Auto" as auto_label %}
     <button type="button"
+            x-ref="trigger"
             @click.stop="toggle()"
             :aria-expanded="open"
             :title="_isAutoSelected() ? ({{ auto_label_expr|default:"''" }}) || '{{ auto_label|escapejs }}' : pillLabel.scopeTag ? pillLabel.scopeTag + ' · ' + pillLabel.name : pillLabel.name"
@@ -49,6 +50,7 @@ Parameters:
     </button>
     {% else %}
     <button type="button"
+            x-ref="trigger"
             @click.stop="toggle()"
             :aria-expanded="open"
             :title="pillLabel.scopeTag ? pillLabel.scopeTag + ' · ' + pillLabel.name : pillLabel.name"
@@ -63,7 +65,7 @@ Parameters:
               class="env-pill__scope-tag"
               :class="'env-pill__scope-tag--' + pillLabel.scope"
               x-text="pillLabel.scopeTag"></span>
-        <span class="env-pill__caret" aria-hidden="true">▾</span>
+        {% icon "chevron-down" "env-pill__caret" %}
     </button>
     {% endif %}
 

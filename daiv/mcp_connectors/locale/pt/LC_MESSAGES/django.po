@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 19:38+0000\n"
+"POT-Creation-Date: 2026-12-24 00:10+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -83,8 +83,8 @@ msgstr "Ative pelo menos uma ferramenta ou defina o servidor como Desativado."
 msgid "At least one item is required when a filter mode other than 'none' is set."
 msgstr "É necessário pelo menos um item quando está definido um modo de filtro diferente de 'none'."
 
-msgid "🔒 keep existing"
-msgstr "🔒 manter existente"
+msgid "Keep existing value"
+msgstr "Manter o valor existente"
 
 msgid "Header name cannot be empty."
 msgstr "O nome do cabeçalho não pode estar vazio."
@@ -234,6 +234,10 @@ msgstr "Transporte"
 msgid "Server URL"
 msgstr "URL do servidor"
 
+#, python-format
+msgid "To reach an internal host, add its network to <a href=\"%(internal_networks_url)s\" class=\"link\" target=\"_blank\" rel=\"noopener\">Internal networks</a>."
+msgstr "Para alcançar um host interno, adicione a rede dele a <a href=\"%(internal_networks_url)s\" class=\"link\" target=\"_blank\" rel=\"noopener\">Redes internas</a>."
+
 msgid "Headers"
 msgstr "Cabeçalhos"
 
@@ -365,6 +369,12 @@ msgstr "agora mesmo"
 msgid "Not reachable"
 msgstr "Inacessível"
 
+msgid "This permanently removes the server and its stored headers. This cannot be undone."
+msgstr "Isto remove permanentemente o servidor e os seus cabeçalhos armazenados. Não é possível anular esta ação."
+
+msgid "Delete"
+msgstr "Eliminar"
+
 msgid "Header name"
 msgstr "Nome do cabeçalho"
 
@@ -464,9 +474,6 @@ msgstr "Atualizar ferramentas"
 
 msgid "More actions"
 msgstr "Mais ações"
-
-msgid "Delete"
-msgstr "Eliminar"
 
 msgid "About"
 msgstr "Sobre"
@@ -587,11 +594,8 @@ msgid "Delete MCP server"
 msgstr "Eliminar servidor MCP"
 
 #, python-format
-msgid "Delete %(name)s?"
-msgstr "Eliminar %(name)s?"
-
-msgid "This permanently removes the server and its stored headers. This cannot be undone."
-msgstr "Isto remove permanentemente o servidor e os seus cabeçalhos armazenados. Não é possível anular esta ação."
+msgid "Are you sure you want to delete <strong>%(name)s</strong>?"
+msgstr "Tem a certeza de que pretende eliminar <strong>%(name)s</strong>?"
 
 msgid "Cancel"
 msgstr "Cancelar"

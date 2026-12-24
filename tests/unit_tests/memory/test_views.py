@@ -90,6 +90,37 @@ def test_list_unions_repos_from_both_tables(client, member_user):
 
 
 @pytest.mark.django_db
+def test_list_summary_counts_every_filtered_repository_not_the_page(client, member_user, monkeypatch):
+    monkeypatch.setattr("memory.views.MEMORY_LIST_PAGE_SIZE", 1)
+    for name in ("a", "b"):
+        RepositoryMemory.objects.create(repo_id=f"group/{name}", content="# Memory")
+    MemoryObservation.objects.create(repo_id="group/c", category=ObservationCategory.PITFALL, content="x" * 20)
+    RepositoryMemory.objects.create(repo_id="other/d", content="# Memory")
+    client.force_login(member_user)
+
+    soup = BeautifulSoup(client.get(reverse("memory:list"), {"q": "group/"}).content, "html.parser")
+
+    summary = " ".join(soup.select_one(".list-summary").get_text(" ", strip=True).split())
+    assert summary == "3 repositories 2 with a document 1 without a document"
+    assert len(soup.select(".schedule-row")) == 1
+
+
+@pytest.mark.django_db
+def test_list_row_links_the_repository_and_states_its_memory(client, member_user):
+    MemoryObservation.objects.create(repo_id="group/proj", category=ObservationCategory.PITFALL, content="x" * 20)
+    client.force_login(member_user)
+
+    row = BeautifulSoup(client.get(reverse("memory:list")).content, "html.parser").select_one(".schedule-row")
+
+    assert row.select_one(".schedule-row__link")["href"] == reverse("memory:detail", args=["group/proj"])
+    assert row.select_one(".schedule-row__link")["aria-label"] == "Open group/proj"
+    meta = " ".join(row.select_one(".schedule-row__meta").get_text().split())
+    assert meta == "1 observation · Never consolidated"
+    assert row.select_one(".mcp-row__tools").get_text(strip=True) == "1 pending"
+    assert row.select_one(".mcp-row__state").get_text(strip=True) == "No document"
+
+
+@pytest.mark.django_db
 def test_list_empty_state(client, member_user):
     client.force_login(member_user)
     resp = client.get(reverse("memory:list"))

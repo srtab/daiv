@@ -3,7 +3,7 @@
 
 {% block title %}{% translate "Add passkey" %} — DAIV{% endblock %}
 
-{% block container_width %}max-w-3xl{% endblock %}
+{% block container_width %}max-w-6xl{% endblock %}
 
 {% block app_content %}
 <div class="page-header">
@@ -16,7 +16,7 @@
 </div>
 
 <form method="post" action="{% url 'mfa_add_webauthn' %}"
-      class="panel mt-8">
+      class="panel mt-8 max-w-3xl">
     {% csrf_token %}
     <div id="passkey_error"{% if not form.non_field_errors and not form.credential.errors %} hidden{% endif %}
          class="notice notice--fail mb-4">
@@ -52,7 +52,7 @@
         {% endif %}
     </div>
     <div class="mt-6 flex items-center gap-3">
-        <button type="button" id="mfa_webauthn_add" class="btn-accent">
+        <button type="button" id="mfa_webauthn_add" class="btn-accent gap-2">
             {% icon "key" "h-4 w-4" %}
             {% translate "Add passkey" %}
         </button>

@@ -35,14 +35,14 @@
 </div>
 
 <section class="mt-8">
-  <h2 class="text-lg font-semibold text-text-strong">{% translate "Consolidated document" %}</h2>
+  <h2 class="schedule-card__title">{% translate "Consolidated document" %}</h2>
   {% if memory and memory.content.strip %}
   <div class="prose-dark panel mt-3">
     {{ memory.content|render_markdown }}
   </div>
   {% else %}
   <div class="empty-state mt-3">
-    <div class="empty-state__icon">{% icon "cpu-chip" "h-6 w-6 text-text-muted" %}</div>
+    <div class="empty-state__icon">{% icon "light-bulb" "h-6 w-6 text-text-muted" %}</div>
     <p class="empty-state__body">
     {% blocktranslate count n=total_observations %}No consolidated document yet — {{ n }} observation so far.{% plural %}No consolidated document yet — {{ n }} observations so far.{% endblocktranslate %}
     </p>
@@ -51,7 +51,7 @@
 </section>
 
 <section class="mt-8">
-  <h2 class="text-lg font-semibold text-text-strong">{% translate "Observations" %}</h2>
+  <h2 class="schedule-card__title">{% translate "Observations" %}</h2>
 
   {% translate "Status" as status_label %}
   {% translate "Category" as category_label %}
@@ -75,7 +75,7 @@
         {% endif %}
         <span class="ml-auto font-mono text-xs tabular-nums text-text-faint">{{ obs.created_at|naturaltime }}</span>
       </div>
-      <p class="mt-1.5 text-sm text-text">{{ obs.content }}</p>
+      <p class="mt-1.5 wrap-anywhere text-sm text-text">{{ obs.content }}</p>
       {% if obs.run %}
       <a href="{% url 'session_detail' thread_id=obs.run.session_id %}#run-{{ obs.run.pk }}"
          class="link mt-1 inline-block text-xs">{% translate "View source run" %}</a>

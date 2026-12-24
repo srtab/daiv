@@ -1,7 +1,7 @@
 {% extends "base_app.html" %}
 {% load i18n icon_tags static %}
 
-{% block title %}{% if object.is_service_account %}{% translate "Delete Service Account" %}{% else %}{% translate "Delete User" %}{% endif %} — DAIV{% endblock %}
+{% block title %}{% if object.is_service_account %}{% translate "Delete service account" %}{% else %}{% translate "Delete user" %}{% endif %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-3xl{% endblock %}
 

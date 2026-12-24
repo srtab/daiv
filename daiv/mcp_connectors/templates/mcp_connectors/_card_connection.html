@@ -20,7 +20,9 @@
             {{ form.url }}
         </div>
         {% for error in form.transport.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
-        {% for error in form.url.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+        {% url "site_configuration" group_key="internal_networks" as internal_networks_url %}
+        {% for error in form.url.errors %}<p class="field-error">{{ error }}{% if form.address_blocked and user.is_admin %}
+            {% blocktranslate %}To reach an internal host, add its network to <a href="{{ internal_networks_url }}" class="link" target="_blank" rel="noopener">Internal networks</a>.{% endblocktranslate %}{% endif %}</p>{% endfor %}
     </div>
     {% endif %}
 
