@@ -662,9 +662,11 @@ class SiteConfigurationForm(forms.ModelForm):
     # ------------------------------------------------------------------
 
     def save(self, commit: bool = True) -> SiteConfiguration:
-        """Saves only this form's columns, so it never undoes another writer's concurrent save of the others."""
+        """Saves only the columns this form can edit, so it never undoes another writer's concurrent save of the others,
+        nor replaces the stored value of a locked setting."""
         instance = super().save(commit=False)
-        update_fields = [name for name in self.fields if name not in self.SECRET_FIELDS]
+        uneditable = self._uneditable_fields()
+        update_fields = [name for name in self.fields if name not in self.SECRET_FIELDS and name not in uneditable]
 
         for field_name in self.SECRET_FIELDS:
             if field_name in self.env_locked_fields:
@@ -684,6 +686,14 @@ class SiteConfigurationForm(forms.ModelForm):
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
+
+    def _uneditable_fields(self) -> set[str]:
+        """The env-locked fields, and the thinking level of each locked model: its locked picker posts none."""
+        return self.env_locked_fields | {
+            thinking_field
+            for model_field, thinking_field in _PAIRED_THINKING_FIELDS.items()
+            if model_field in self.env_locked_fields
+        }
 
     @staticmethod
     def _secret_label(name: str) -> StrOrPromise | None:

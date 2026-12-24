@@ -996,6 +996,70 @@ class TestPerGroupSaveIsolation:
         config.refresh_from_db()
         assert config.sandbox_api_key == "sk-db-original"
 
+    @pytest.mark.parametrize(
+        ("group", "field", "env_value", "stored"),
+        [
+            ("memory", "memory_max_lines", "99", 150),
+            ("memory", "memory_enabled", "false", True),
+            ("memory", "memory_max_lines", "99", None),
+            ("sandbox", "sandbox_timeout", "120", 300.0),
+            ("agent", "agent_model_name", "anthropic:claude-opus-4-6", "anthropic:claude-sonnet-4-6"),
+            ("agent", "agent_thinking_level", "off", "high"),
+            ("agent", "agent_thinking_level", "high", ""),
+            ("agent", "agent_fallback_thinking_level", "low", "high"),
+        ],
+    )
+    def test_a_save_keeps_the_stored_value_of_an_env_locked_setting(
+        self, client, admin_user, group_url, monkeypatch, group, field, env_value, stored
+    ):
+        _enable_seed_provider("anthropic")
+        config = SiteConfiguration.objects.get_instance()
+        setattr(config, field, stored)
+        config.save()
+
+        monkeypatch.setenv(f"DAIV_{field.upper()}", env_value)
+        client.force_login(admin_user)
+        response = client.post(group_url(group), {})
+        assert response.status_code == 302
+
+        config.refresh_from_db()
+        assert getattr(config, field) == stored
+
+    def test_a_save_beside_an_env_locked_setting_still_writes_the_others(
+        self, client, admin_user, group_url, monkeypatch
+    ):
+        config = SiteConfiguration.objects.get_instance()
+        config.memory_max_lines = 150
+        config.save()
+
+        monkeypatch.setenv("DAIV_MEMORY_MAX_LINES", "99")
+        client.force_login(admin_user)
+        response = client.post(group_url("memory"), {"memory_max_lines": "10", "memory_max_bytes": "4096"})
+        assert response.status_code == 302
+
+        config.refresh_from_db()
+        assert (config.memory_max_lines, config.memory_max_bytes) == (150, 4096)
+
+    @pytest.mark.parametrize("prefix", ["agent", "agent_fallback", "agent_max"])
+    def test_a_save_keeps_the_thinking_level_beside_an_env_locked_model(
+        self, client, admin_user, group_url, monkeypatch, prefix
+    ):
+        """The locked picker posts no level, which must not read as one the admin cleared."""
+        _enable_seed_provider("anthropic")
+        config = SiteConfiguration.objects.get_instance()
+        setattr(config, f"{prefix}_thinking_level", "high")
+        config.save()
+
+        monkeypatch.setenv(f"DAIV_{prefix.upper()}_MODEL_NAME", "anthropic:claude-opus-4-6")
+        client.force_login(admin_user)
+        page = client.get(group_url("agent"))
+        assert f'name="{prefix}_thinking_level"' not in page.content.decode()
+        response = client.post(group_url("agent"), {})
+        assert response.status_code == 302
+
+        config.refresh_from_db()
+        assert getattr(config, f"{prefix}_thinking_level") == "high"
+
     def test_cross_group_clear_secret_is_scoped_to_active_group(self, client, admin_user, group_url):
         """``clear_<secret>`` only takes effect when ``<secret>`` belongs to the active group."""
         config = SiteConfiguration.objects.get_instance()
@@ -1325,16 +1389,12 @@ class TestAgentPickerWidget:
         assert response.status_code == 200
         assert "agent_fallback_thinking_level" in response.context["form"].errors
 
-    def test_an_env_locked_off_seeds_the_picker_and_saves_as_off(self, client, admin_user, group_url, monkeypatch):
+    def test_an_env_locked_off_seeds_the_picker(self, client, admin_user, group_url, monkeypatch):
         monkeypatch.setenv("DAIV_AGENT_THINKING_LEVEL", "OFF")
         client.force_login(admin_user)
 
         page = client.get(group_url("agent"))
         assert page.context["form"].fields["agent_model_name"].widget.initial_thinking == "off"
-
-        response = client.post(group_url("agent"), {})
-        assert response.status_code == 302
-        assert SiteConfiguration.objects.get_instance().agent_thinking_level == ""
 
     def test_a_stored_off_seeds_the_picker_with_off(self, db):
         from configuration.forms import SiteConfigurationForm
