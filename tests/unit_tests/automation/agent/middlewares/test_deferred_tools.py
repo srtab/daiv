@@ -10,7 +10,8 @@ from langchain_openai import ChatOpenAI
 from pydantic.errors import PydanticInvalidForJsonSchema
 
 from automation.agent.chat_models import ChatOpenRouter
-from automation.agent.deferred.inline import LOADED_TOOLS_ARTIFACT_KEY
+from automation.agent.deferred.definitions import LOADED_TOOLS_ARTIFACT_KEY, LoadResult
+from automation.agent.deferred.index import DeferredToolsIndex
 from automation.agent.middlewares.deferred_tools import DeferredToolsMiddleware, inline_tool_definitions_middleware
 
 
@@ -752,6 +753,25 @@ class TestInlineToolDefinitions:
         assert sent.messages == self._history()
         assert [t.name for t in sent.tools] == ["tool_search", "gh_issue"]
 
+    async def test_a_result_compaction_hid_still_gives_the_definition(self):
+        old = DeferredToolsIndex([_make_tool("gh_issue", "Open an issue, as first loaded")])
+        deferred = DeferredToolsMiddleware(always_loaded=set(), extra_tools=[_make_tool("gh_issue", "Open an issue")])
+        await deferred.awrap_model_call(_request(), AsyncMock())
+        [inline] = inline_tool_definitions_middleware([deferred])
+        *opening, result = self._history()
+        result.artifact = LoadResult.artifact(old.deferred_entries())
+        request = ModelRequest(
+            model=ChatAnthropic(model="claude-opus-5-5", api_key="sk-ant-x"),
+            messages=[HumanMessage("summary")],
+            state={"loaded_tool_names": {"gh_issue"}, "messages": [*opening, result]},
+        )
+        model_call = AsyncMock()
+
+        await inline.awrap_model_call(request, model_call)
+
+        [_, declared] = model_call.await_args.args[0].messages
+        assert declared.content[0]["tool"]["definition"]["description"] == "Open an issue, as first loaded"
+
     async def test_nothing_loaded_sends_the_history_untouched(self):
         sent = await self._send(ChatAnthropic(model="claude-opus-5-5", api_key="sk-ant-x"))
 
@@ -829,6 +849,45 @@ class TestDispatchStrategy:
         _, response = await self._send(self._glm(), reply=reply)
 
         assert response.result[-1].content.endswith("then run it with call_tool.")
+
+    @pytest.mark.parametrize(
+        ("model", "refused"),
+        [
+            pytest.param(ChatOpenRouter(model="z-ai/glm-5.2", api_key="sk-x"), True, id="dispatch-model"),
+            pytest.param(ChatOpenRouter(model="moonshotai/kimi-k3", api_key="sk-x"), False, id="tool-in-the-array"),
+        ],
+    )
+    async def test_a_call_with_an_outdated_definition_is_refused_unless_the_array_has_the_live_one(
+        self, model, refused
+    ):
+        def loaded(ticket: str) -> str:
+            return ticket
+
+        old = DeferredToolsIndex([StructuredTool.from_function(loaded, name="gh_issue", description="Open an issue")])
+        middleware = DeferredToolsMiddleware(always_loaded=set(), extra_tools=[_make_tool("gh_issue", "Open an issue")])
+        load = ToolMessage("Loaded.", tool_call_id="ts", artifact=LoadResult.artifact(old.deferred_entries()))
+        request = ModelRequest(
+            model=model,
+            messages=[HumanMessage("hi")],
+            state={"loaded_tool_names": {"gh_issue"}, "messages": [HumanMessage("hi"), load]},
+        )
+        name = "call_tool" if refused else "gh_issue"
+        call = self._call_tool_call("gh_issue") if refused else {"name": name, "args": {}, "id": "c1"}
+
+        async def model_call(request):
+            return ModelResponse(result=[AIMessage(content="", tool_calls=[call])])
+
+        response = await middleware.awrap_model_call(request, model_call)
+
+        assert [m.text for m in response.result[1:]] == (
+            [
+                "Tool 'gh_issue' changed after you loaded it, so this call did not run. "
+                "Call tool_search with select=['gh_issue'] first, then run it with call_tool."
+            ]
+            if refused
+            else []
+        )
+        assert len(await middleware.prompt_facts(request)) == (2 if refused else 1)
 
     async def test_frozen_list_takes_precedence(self, monkeypatch, settings):
         monkeypatch.setattr(settings, "FROZEN_TOOLS_MODELS", ["z-ai/glm-"])

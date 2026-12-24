@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
     from langgraph.pregel import Pregel
 
+    from automation.agent.deferred.inline import InlineFormat
     from codebase.base import MergeRequest
 
 LINK = "https://daiv.example.com/s/1"
@@ -69,11 +70,19 @@ class _RecordingModel(GenericFakeChatModel):
         return super()._generate(messages, stop=stop, run_manager=run_manager)
 
 
-def _mcp_tool(name: str) -> StructuredTool:
-    async def call(query: str) -> str:
-        return query
+def mcp_tool(name: str, *, parameter: str = "query", description: str | None = None) -> StructuredTool:
+    """An MCP server's tool, which answers with the arguments it got."""
 
-    return StructuredTool.from_function(coroutine=call, name=name, description=f"What {name} does.")
+    async def call(**arguments: Any) -> tuple[list[dict[str, str]], None]:
+        return [{"type": "text", "text": f"{name} got {json.dumps(arguments)}"}], None
+
+    return StructuredTool(
+        name=name,
+        description=description or f"What {name} does.",
+        args_schema={"type": "object", "properties": {parameter: {"type": "string"}}, "required": [parameter]},
+        coroutine=call,
+        response_format="content_and_artifact",
+    )
 
 
 @dataclass
@@ -85,6 +94,8 @@ class AgentSession:
     saver: InMemorySaver = field(default_factory=InMemorySaver)
     thread_id: str = "t"
     today: date = date(2026, 12, 24)
+    inline: InlineFormat | None = None
+    """How the model takes the definition of a loaded tool in the conversation, if it does."""
 
     @property
     def config(self) -> dict[str, Any]:
@@ -104,9 +115,10 @@ class AgentSession:
         merge_request: MergeRequest | None = None,
         memory: str | None = "- fact one",
         ask: bool = True,
-        mcp: Sequence[str] = ("mcp_a",),
+        mcp: Sequence[str | StructuredTool] = ("mcp_a",),
         extra_repository: bool = False,
         networked: bool = False,
+        scope: Scope = Scope.GLOBAL,
         before: Callable[[Pregel], Any] | None = None,
     ) -> list[ModelCall]:
         """Run one turn and return its model calls."""
@@ -118,7 +130,7 @@ class AgentSession:
             bot_username="daiv",
             repos=(handle, make_repo_handle("group/lib")) if extra_repository else (handle,),
             sandbox=MagicMock(egress=MagicMock() if networked else None),
-            scope=Scope.GLOBAL,
+            scope=scope,
         )
         workspace = FakeWorkspace(
             backend=FilesystemBackend(root_dir=self.root, virtual_mode=True),
@@ -130,7 +142,8 @@ class AgentSession:
         script = iter(replies)
 
         def model(**kwargs: Any) -> _RecordingModel:
-            messages = (reply() if callable(reply) else reply for reply in script)
+            # A copy, because the model gives its reply an id, and one used twice would replace the first in the thread.
+            messages = (reply() if callable(reply) else reply.model_copy() for reply in script)
             return _RecordingModel(messages=messages, record=calls.append)
 
         with (
@@ -146,6 +159,7 @@ class AgentSession:
             patch("automation.agent.middlewares.git.aopen_branch_merge_request", AsyncMock(return_value=merge_request)),
             patch("django.utils.timezone.localdate", side_effect=lambda: self.today),
             patch.object(deferred_settings, "ENABLED", True),
+            patch("automation.agent.middlewares.deferred_tools.inline_format", return_value=self.inline),
         ):
             agent = await create_daiv_agent(
                 settings=agent_settings(site=site_snapshot(web_search_enabled=True, web_fetch_enabled=True)),
@@ -153,7 +167,7 @@ class AgentSession:
                 workspace=workspace,
                 artifact_store=FakeArtifactStore(),
                 checkpointer=self.saver,
-                mcp_tools=[_mcp_tool(name) for name in mcp],
+                mcp_tools=[mcp_tool(tool) if isinstance(tool, str) else tool for tool in mcp],
                 ask_user_enabled=ask,
                 auto_commit_changes=False,
                 session_links=SessionLinks(detail=LINK, merge_request=LINK),

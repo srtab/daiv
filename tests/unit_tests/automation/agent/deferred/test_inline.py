@@ -1,7 +1,7 @@
 import warnings
-from types import SimpleNamespace
 
 import pytest
+from langchain_anthropic import convert_to_anthropic_tool
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import StructuredTool
 from langchain_core.utils.function_calling import convert_to_openai_tool
@@ -11,11 +11,14 @@ from pydantic import BaseModel, Field
 from automation.agent.chat_models import ChatOpenRouter, LimitedChatOpenAI
 from automation.agent.claude_model import ChatClaude
 from automation.agent.deferred import inline as inline_module
+from automation.agent.deferred.definitions import LOADED_TOOLS_ARTIFACT_KEY, LoadResult
 from automation.agent.deferred.index import DeferredToolsIndex
 from automation.agent.deferred.inline import (
-    LOADED_TOOLS_ARTIFACT_KEY,
+    ANTHROPIC_FORMAT,
+    OPENAI_FORMAT,
+    InlineFormat,
     _supports_mid_conversation_system_messages,
-    inline_block_builder,
+    inline_format,
     with_inline_definitions,
 )
 
@@ -71,25 +74,25 @@ def _anthropic(model: str = "claude-opus-5-5") -> ChatClaude:
     return ChatClaude(model=model, api_key="sk-ant-not-used")
 
 
-class TestInlineBlockBuilder:
+class TestInlineFormat:
     @pytest.mark.parametrize("model", ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-opus-4-8"])
     def test_supported_anthropic_models_get_tool_additions(self, model):
-        assert inline_block_builder(_anthropic(model)) is inline_module._anthropic_block
+        assert inline_format(_anthropic(model)) is ANTHROPIC_FORMAT
 
     @pytest.mark.parametrize("model", ["gpt-6-sol", "gpt-6-luna", "gpt-5.6-luna"])
     def test_openai_responses_model_gets_additional_tools(self, model):
         chat_model = ChatOpenAI(model=model, api_key="sk-not-used", use_responses_api=True)
-        assert inline_block_builder(chat_model) is inline_module._openai_block
+        assert inline_format(chat_model) is OPENAI_FORMAT
 
     def test_a_provider_with_a_call_limit_gets_them_too(self):
         chat_model = LimitedChatOpenAI(
             model="gpt-6-luna", api_key="sk-not-used", provider_slug="gateway", max_concurrent_calls=4
         )
-        assert inline_block_builder(chat_model) is inline_module._openai_block
+        assert inline_format(chat_model) is OPENAI_FORMAT
 
     def test_gpt_6_gets_additional_tools_without_the_responses_flag(self):
         chat_model = ChatOpenAI(model="gpt-6-luna", api_key="sk-not-used")
-        assert inline_block_builder(chat_model) is inline_module._openai_block
+        assert inline_format(chat_model) is OPENAI_FORMAT
 
     @pytest.mark.parametrize(
         "model",
@@ -111,7 +114,7 @@ class TestInlineBlockBuilder:
         ],
     )
     def test_other_models_get_nothing(self, model):
-        assert inline_block_builder(model) is None
+        assert inline_format(model) is None
 
     @pytest.mark.parametrize("model", ["claude-sonnet-4-6"])
     def test_claude_model_langchain_would_hoist_gets_nothing(self, model):
@@ -120,31 +123,37 @@ class TestInlineBlockBuilder:
         # ``mid_conversation_system_messages=True`` and so no longer hoist, but claude-sonnet-4-6 still does.
         instance = _anthropic(model)
         assert not _supports_mid_conversation_system_messages(instance)
-        assert inline_block_builder(instance) is None
+        assert inline_format(instance) is None
 
     def test_unlisted_claude_model_gets_nothing(self, monkeypatch):
         monkeypatch.setattr(inline_module.deferred_settings, "INLINE_TOOLS_MODELS", ["claude-fable-5"])
-        assert inline_block_builder(_anthropic("claude-opus-5-5")) is None
+        assert inline_format(_anthropic("claude-opus-5-5")) is None
 
     def test_empty_setting_disables_it(self, monkeypatch):
         monkeypatch.setattr(inline_module.deferred_settings, "INLINE_TOOLS_MODELS", [])
-        assert inline_block_builder(_anthropic()) is None
+        assert inline_format(_anthropic()) is None
 
     def test_embed_valve_off_disables_it(self, monkeypatch):
         monkeypatch.setattr(inline_module.deferred_settings, "EMBED_SCHEMAS_IN_RESULTS", False)
-        assert inline_block_builder(_anthropic()) is None
+        assert inline_format(_anthropic()) is None
 
 
 class TestBlocks:
-    def test_anthropic_block_carries_the_full_definition(self):
+    def test_anthropic_block_carries_the_tool_as_langchain_would_bind_it(self):
         entry = _index("rt_digest").get("rt_digest")
-        block = inline_module._anthropic_block(entry)
 
-        assert block["type"] == "tool_addition"
-        assert block["tool"]["type"] == "tool_definition"
-        definition = block["tool"]["definition"]
-        assert definition["name"] == "rt_digest"
-        assert set(definition["input_schema"]["properties"]) == {"ticket", "note_window"}
+        assert ANTHROPIC_FORMAT.block(entry.definition) == {
+            "type": "tool_addition",
+            "tool": {"type": "tool_definition", "definition": convert_to_anthropic_tool(entry.tool)},
+        }
+
+    def test_anthropic_block_leaves_out_the_keys_an_inline_definition_rejects(self):
+        tool = _tool("rt_digest")
+        tool.extras = {"defer_loading": True, "cache_control": {"type": "ephemeral"}}
+
+        block = ANTHROPIC_FORMAT.block(DeferredToolsIndex([tool]).get("rt_digest").definition)
+
+        assert set(block["tool"]["definition"]) == {"name", "description", "input_schema"}
 
     def test_anthropic_block_skips_a_root_combinator_schema(self):
         tool = StructuredTool(
@@ -153,15 +162,11 @@ class TestBlocks:
             args_schema={"anyOf": [{"type": "object", "properties": {"a": {"type": "string"}}}]},
             func=lambda **kwargs: "ok",
         )
-        assert inline_module._anthropic_block(DeferredToolsIndex([tool]).get("rt_union")) is None
-
-    @pytest.mark.parametrize("build", [inline_module._anthropic_block, inline_module._openai_block])
-    def test_blocks_skip_a_tool_without_schema(self, build):
-        assert build(SimpleNamespace(openai_schema=None, anthropic_definition=None)) is None
+        assert ANTHROPIC_FORMAT.block(DeferredToolsIndex([tool]).get("rt_union").definition) is None
 
     def test_openai_block_is_a_responses_function(self):
         entry = _index("rt_digest").get("rt_digest")
-        block = inline_module._openai_block(entry)
+        block = OPENAI_FORMAT.block(entry.definition)
 
         assert block["type"] == "additional_tools"
         assert block["role"] == "developer"
@@ -174,7 +179,7 @@ class TestBlocks:
 class TestWithInlineDefinitions:
     def _insert(self, messages, loaded):
         index = _index("rt_digest", "rt_lookup", "zz_other")
-        return with_inline_definitions(messages, index, loaded, inline_module._anthropic_block)
+        return with_inline_definitions(messages, index, loaded, ANTHROPIC_FORMAT)
 
     def test_declares_right_after_the_loading_result_when_it_is_last(self):
         messages = _loaded_history()
@@ -268,7 +273,73 @@ class TestWithInlineDefinitions:
         messages = [HumanMessage("go"), *_load("ts", ["gone"])]
 
         assert self._insert(messages, {"gone"}) == messages
-        assert with_inline_definitions(messages, _index("gone"), {"gone"}, lambda entry: None) == messages
+        undeclarable = InlineFormat(block=lambda definition: None, redefines=True)
+        assert with_inline_definitions(messages, _index("gone"), {"gone"}, undeclarable) == messages
+
+
+class _TicketArgs(BaseModel):
+    ticket_id: str
+
+
+class TestStoredDefinitions:
+    """A result that keeps its definitions is declared from them, whatever the live tool has become."""
+
+    OLD = _tool("rt_digest")
+    NEW = _tool("rt_digest", _TicketArgs)
+
+    @staticmethod
+    def _load(call_id: str, tool: StructuredTool) -> list[AIMessage | ToolMessage]:
+        call, result = _load(call_id, [tool.name])
+        result.artifact = LoadResult.artifact(DeferredToolsIndex([tool]).deferred_entries())
+        return [call, result]
+
+    @staticmethod
+    def _parameters(message) -> set[str]:
+        [block] = message.content
+        definition = block["tool"]["definition"] if "tool" in block else block["tools"][0]
+        return set(definition.get("input_schema", definition.get("parameters"))["properties"])
+
+    def _insert(self, messages, live, *, inline=ANTHROPIC_FORMAT, history=()):
+        index = DeferredToolsIndex([live] if live else [])
+        return with_inline_definitions(messages, index, {"rt_digest"}, inline, history)
+
+    @pytest.mark.parametrize("inline", [ANTHROPIC_FORMAT, OPENAI_FORMAT])
+    @pytest.mark.parametrize("live", [NEW, None], ids=["changed", "removed"])
+    def test_the_history_keeps_its_bytes_when_the_live_tool_changes(self, live, inline):
+        messages = [HumanMessage("go"), *self._load("ts", self.OLD), _tool_call("c1", "rt_digest")]
+
+        before = self._insert(messages, self.OLD, inline=inline)
+
+        assert self._parameters(before[3]) == {"ticket", "note_window"}
+        assert self._insert(messages, live, inline=inline) == before
+
+    def test_loading_a_changed_tool_again_declares_it_again_after_that_result(self):
+        messages = [HumanMessage("go"), *self._load("ts1", self.OLD)]
+        reloaded = [*messages, *self._load("ts2", self.NEW)]
+
+        before, after = self._insert(messages, self.OLD), self._insert(reloaded, self.NEW)
+
+        assert after[: len(before)] == before
+        assert self._parameters(after[-1]) == {"ticket_id"}
+
+    def test_a_format_that_cannot_redefine_gets_the_latest_definition_only(self):
+        messages = [HumanMessage("go"), *self._load("ts1", self.OLD), *self._load("ts2", self.NEW)]
+
+        result = self._insert(messages, self.NEW, inline=OPENAI_FORMAT)
+
+        assert result[:-1] == messages
+        assert self._parameters(result[-1]) == {"ticket_id"}
+
+    def test_a_reload_after_compaction_leaves_the_declaration_where_it_was(self):
+        hidden = [HumanMessage("go"), *self._load("ts1", self.OLD)]
+        shown = [HumanMessage("summary"), _tool_call("c1", "rt_digest"), ToolMessage("digest", tool_call_id="c1")]
+        reload = self._load("ts2", self.OLD)
+
+        before = self._insert(shown, self.NEW, history=[*hidden, *shown[1:]])
+        after = self._insert([*shown, *reload], self.NEW, history=[*hidden, *shown[1:], *reload])
+
+        assert self._parameters(before[1]) == {"ticket", "note_window"}
+        assert after == [*before, *reload]
 
 
 class TestOnTheWire:
@@ -277,7 +348,7 @@ class TestOnTheWire:
     def _anthropic_messages(self, messages):
         model = _anthropic()
         prompt = [SystemMessage("You are DAIV."), *messages]
-        sent = with_inline_definitions(prompt, _index("rt_digest"), {"rt_digest"}, inline_module._anthropic_block)
+        sent = with_inline_definitions(prompt, _index("rt_digest"), {"rt_digest"}, ANTHROPIC_FORMAT)
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             return model._get_request_payload(sent)
@@ -314,7 +385,7 @@ class TestOnTheWire:
     )
     def test_openai_responses_sends_an_additional_tools_item(self, model):
         index = _index("rt_digest")
-        sent = with_inline_definitions(_loaded_history(), index, {"rt_digest"}, inline_block_builder(model))
+        sent = with_inline_definitions(_loaded_history(), index, {"rt_digest"}, inline_format(model))
 
         payload = model._get_request_payload(sent, tools=[index.get("rt_digest").openai_schema])
 
