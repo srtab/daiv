@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 23:14+0000\n"
+"POT-Creation-Date: 2026-12-24 00:10+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -558,6 +558,10 @@ msgid "Connect"
 msgstr "Ligar"
 
 #, python-format
+msgid "Finish the %(channel)s setup"
+msgstr "Terminar a configuração do %(channel)s"
+
+#, python-format
 msgid "%(channel)s username"
 msgstr "Nome de utilizador do %(channel)s"
 
@@ -584,8 +588,15 @@ msgstr "Canais de notificação"
 msgid "Configure how DAIV reaches you. More channels will appear here as they are added."
 msgstr "Configure como o DAIV o contacta. Mais canais aparecerão aqui à medida que forem adicionados."
 
+msgid "Off for everyone"
+msgstr "Desativado para todos"
+
 msgid "Not configured"
 msgstr "Não configurado"
+
+#, python-format
+msgid "Open %(channel)s settings"
+msgstr "Abrir as definições do %(channel)s"
 
 msgid "Verified"
 msgstr "Verificado"

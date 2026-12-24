@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Link admins from **Notification channels** to the settings of a channel that is off, or of Telegram that is on but not ready
 - Let admins send the thinking level as `reasoning_effort` to self-hosted and other OpenAI-compatible models, with **Send reasoning effort** on the provider (off by default) ([#1999](https://github.com/srtab/daiv/pull/1999))
 - Let admins cap the length of each reply from an OpenAI-typed provider, with **Maximum output tokens** (empty by default) ([#1999](https://github.com/srtab/daiv/pull/1999))
 - Let admins wait longer than the site-wide timeout for a slow OpenAI-typed provider, with **Response timeout (seconds)** (empty by default) ([#1999](https://github.com/srtab/daiv/pull/1999))
@@ -61,7 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Link a session's merge requests in the email, Rocket.Chat and Telegram messages about it, and show no link preview in Telegram ([#1954](https://github.com/srtab/daiv/pull/1954))
 - Keep the prompt cache when a model listed in `DEFERRED_TOOLS_DISPATCH_TOOLS_MODELS`, such as GLM, loads tools with `tool_search` ([#1943](https://github.com/srtab/daiv/pull/1943))
 - Record Umami events on the public pages when `DAIV_UMAMI_WEBSITE_ID` is set: clicks on links to other sites, plays of the homepage demo and opened FAQ answers ([#1929](https://github.com/srtab/daiv/pull/1929))
-- Let `web_fetch` and personal MCP servers reach the internal networks an admin lists in the **Internal networks** site setting or `DAIV_ALLOWED_INTERNAL_NETWORKS` ([#1924](https://github.com/srtab/daiv/pull/1924))
+- Let `web_fetch` and personal MCP servers reach the internal networks an admin lists in the **Internal networks** site setting or `DAIV_ALLOWED_INTERNAL_NETWORKS`, and link admins to that setting from the error on a refused personal server ([#1924](https://github.com/srtab/daiv/pull/1924))
 - Show a DAIV page for an address that does not exist or a server error, instead of Django's plain one ([#1918](https://github.com/srtab/daiv/pull/1918))
 - Set how many reverse proxies sit in front of DAIV with `DJANGO_TRUSTED_PROXY_COUNT` (default `1`), so the sign-in and OAuth client registration rate limits count each client on its own ([#1908](https://github.com/srtab/daiv/pull/1908))
 - Check out a repository's submodules and Git LFS content when its `.daiv.yml` turns them on, and publish changes inside a submodule as its own merge request ([#1876](https://github.com/srtab/daiv/pull/1876))

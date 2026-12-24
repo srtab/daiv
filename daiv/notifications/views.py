@@ -16,7 +16,7 @@ from django.views.decorators.http import require_POST
 from django.views.generic import ListView, TemplateView
 
 from core.site_settings import site_settings
-from notifications.channels.registry import enabled_channels
+from notifications.channels.registry import enabled_channels, registered_channels
 from notifications.channels.rocketchat import RocketChatChannel
 from notifications.channels.telegram import TelegramChannel
 from notifications.choices import ChannelType
@@ -53,17 +53,27 @@ _CHANNEL_CONNECT = {
 
 
 class UserChannelsView(LoginRequiredMixin, TemplateView):
+    """The caller's channels. An admin also sees the channels that are off, and a link to the settings of each one
+    that is off or not ready to connect."""
+
     template_name = "notifications/channels_page.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        is_admin = self.request.user.is_admin
         bindings_by_type = {b.channel_type: b for b in UserChannelBinding.objects.filter(user=self.request.user)}
         rows = []
-        for cls in enabled_channels():
+        for cls in registered_channels() if is_admin else enabled_channels():
             connect = _CHANNEL_CONNECT.get(cls.channel_type)
+            enabled = cls.is_enabled()
+            needs_setup = not enabled or not cls.connect_ready()
             rows.append({
                 "channel_type": cls.channel_type,
                 "display_name": cls.display_name,
+                "enabled": enabled,
+                "settings_url": (
+                    reverse("site_configuration", args=[cls.channel_type]) if is_admin and needs_setup else ""
+                ),
                 "binding": bindings_by_type.get(cls.channel_type),
                 "connect_url": reverse(connect.connect_url_name) if connect else "",
                 "disconnect_url": reverse(connect.disconnect_url_name) if connect else "",

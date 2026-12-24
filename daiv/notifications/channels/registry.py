@@ -27,8 +27,13 @@ def get_channel(channel_type: str) -> NotificationChannel:
         raise UnknownChannelError(channel_type) from exc
 
 
+def registered_channels() -> list[type[NotificationChannel]]:
+    """Every channel DAIV has, on or off."""
+    return list(_registry.values())
+
+
 def enabled_channels() -> list[type[NotificationChannel]]:
-    return [cls for cls in _registry.values() if cls.is_enabled()]
+    return [cls for cls in registered_channels() if cls.is_enabled()]
 
 
 def enabled_channel_types() -> list[ChannelType]:

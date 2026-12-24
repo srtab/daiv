@@ -16,6 +16,10 @@
         {% translate "Connect" %}
       </button>
     </form>
+  {% elif row.settings_url %}
+    <a href="{{ row.settings_url }}" class="btn-secondary btn-sm">
+      {% blocktranslate with channel=row.display_name %}Finish the {{ channel }} setup{% endblocktranslate %}
+    </a>
   {% else %}
     <span class="text-xs text-text-faint">{{ row.connect_blocked_reason }}</span>
   {% endif %}

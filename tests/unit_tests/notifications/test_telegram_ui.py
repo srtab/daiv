@@ -117,6 +117,22 @@ class TestNotReadyRow:
         assert reverse("notifications:telegram_connect") not in content
         assert "Not ready" in content
 
+    def test_only_an_admin_gets_a_link_to_the_setup_in_place_of_the_message(
+        self, admin_client, member_client, site_settings_override
+    ):
+        site_settings_override(telegram_enabled=True, telegram_bot_username=None)
+        message = "Not ready — ask an administrator to finish the Telegram setup."
+        link = f'href="{reverse("site_configuration", args=["telegram"])}"'
+        as_admin = admin_client.get(URL).content.decode()
+        as_member = member_client.get(URL).content.decode()
+
+        assert link in as_admin
+        assert "Finish the Telegram setup" in as_admin
+        assert message not in as_admin
+        assert message in as_member
+        assert link not in as_member
+        assert "Finish the Telegram setup" not in as_member
+
 
 class TestDisabledChannel:
     def test_the_row_is_absent_when_telegram_is_disabled(self, member_client):
