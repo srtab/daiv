@@ -83,7 +83,7 @@ You need:
 
 - For Rocket.Chat, an administrator who has enabled it in **Settings** → **Configuration** → **Rocket Chat**, with the instance URL, the Rocket.Chat account's ID and auth token. See [Site configuration](https://docs.daivagent.com/dev/reference/site-configuration/#setting-groups).
 - For Telegram, an administrator who has enabled it in **Settings** → **Configuration** → **Telegram**, as described in [Set up Telegram](https://docs.daivagent.com/dev/reference/site-configuration/#set-up-telegram). Telegram delivery to chats that are already linked needs only outbound internet access, but connecting a new chat needs DAIV reachable from the internet over HTTPS. On an instance without public ingress, you cannot link new chats.
-- Until the channel is enabled, its row does not appear on your channels page.
+- Until the channel is enabled, its row does not appear on your channels page. Admins see its name there, marked **Off for everyone**, with a button that opens its settings, such as **Open Rocket Chat settings**.
 
 To open the channels page, select **Settings** → **Notification channels** in the sidebar (`/accounts/channels/`).
 
@@ -112,7 +112,7 @@ The link links whichever Telegram chat opens it first to your DAIV account. Do n
 
 You have nothing else to confirm, because messaging the bot is the verification.
 
-The link works for 10 minutes and stops working as soon as any chat is linked to your account. If it expires, the bot tells you, and you start again from the channels page. If the row shows `Not ready — ask an administrator to finish the Telegram setup.` instead of **Connect**, ask your administrator to finish the setup.
+The link works for 10 minutes and stops working as soon as any chat is linked to your account. If it expires, the bot tells you, and you start again from the channels page. If the row shows `Not ready — ask an administrator to finish the Telegram setup.` instead of **Connect**, ask your administrator to finish the setup. Admins see **Finish the Telegram setup** there, which opens **Settings** → **Configuration** → **Telegram**.
 
 A few rules apply to the link:
 
