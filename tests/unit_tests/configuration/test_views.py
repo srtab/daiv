@@ -19,6 +19,7 @@ from configuration.forms import WEB_FETCH_AUTH_HEADERS_FORMSET_PREFIX as PREFIX
 from accounts.models import Role, User
 from core.models import Provider, ProviderType, SiteConfiguration, WebFetchAuthHeader
 from core.sandbox.capabilities import BELOW_FLOOR_MESSAGE, NO_BROWSER_MESSAGE, SandboxStatus
+from core.site_settings import site_settings
 from schedules.models import Frequency, ScheduledJob
 from tests.unit_tests.chat.chat_pages import create_session
 from tests.unit_tests.conftest import choose_language
@@ -996,6 +997,49 @@ class TestPerGroupSaveIsolation:
         config.refresh_from_db()
         assert config.sandbox_api_key == "sk-db-original"
 
+    @pytest.mark.parametrize(
+        ("group", "locked", "env_value", "kept", "stored"),
+        [
+            ("memory", "memory_max_lines", "99", "memory_max_lines", None),
+            ("memory", "memory_enabled", "false", "memory_enabled", True),
+            ("agent", "agent_thinking_level", "off", "agent_thinking_level", "high"),
+            (
+                "agent",
+                "agent_model_name",
+                "anthropic:claude-opus-4-6",
+                "agent_model_name",
+                "anthropic:claude-sonnet-4-6",
+            ),
+            ("agent", "agent_model_name", "anthropic:claude-opus-4-6", "agent_thinking_level", ""),
+        ],
+    )
+    def test_a_save_keeps_the_stored_value_behind_an_env_lock(
+        self, admin_client, group_url, monkeypatch, group, locked, env_value, kept, stored
+    ):
+        _enable_seed_provider("anthropic")
+        config = SiteConfiguration.objects.get_instance()
+        setattr(config, kept, stored)
+        config.save()
+
+        monkeypatch.setenv(site_settings.get_env_var_name(locked), env_value)
+        response = admin_client.post(group_url(group), {})
+        assert response.status_code == 302
+
+        config.refresh_from_db()
+        assert getattr(config, kept) == stored
+
+    def test_a_save_beside_an_env_locked_setting_still_writes_the_others(self, admin_client, group_url, monkeypatch):
+        config = SiteConfiguration.objects.get_instance()
+        config.memory_max_lines = 150
+        config.save()
+
+        monkeypatch.setenv("DAIV_MEMORY_MAX_LINES", "99")
+        response = admin_client.post(group_url("memory"), {"memory_max_lines": "10", "memory_max_bytes": "4096"})
+        assert response.status_code == 302
+
+        config.refresh_from_db()
+        assert (config.memory_max_lines, config.memory_max_bytes) == (150, 4096)
+
     def test_cross_group_clear_secret_is_scoped_to_active_group(self, client, admin_user, group_url):
         """``clear_<secret>`` only takes effect when ``<secret>`` belongs to the active group."""
         config = SiteConfiguration.objects.get_instance()
@@ -1278,6 +1322,7 @@ class TestAgentPickerWidget:
         assert "agentPicker(" not in html
         assert "Locked by environment variable" in html
         assert "Fixed for this session" not in html
+        assert 'name="agent_thinking_level"' not in html
 
     def test_standalone_picker_does_not_carry_paired_thinking_state(self, db):
         """A non-paired field must not pick up a thinking-level partner. Pins
@@ -1325,16 +1370,12 @@ class TestAgentPickerWidget:
         assert response.status_code == 200
         assert "agent_fallback_thinking_level" in response.context["form"].errors
 
-    def test_an_env_locked_off_seeds_the_picker_and_saves_as_off(self, client, admin_user, group_url, monkeypatch):
+    def test_an_env_locked_off_seeds_the_picker(self, client, admin_user, group_url, monkeypatch):
         monkeypatch.setenv("DAIV_AGENT_THINKING_LEVEL", "OFF")
         client.force_login(admin_user)
 
         page = client.get(group_url("agent"))
         assert page.context["form"].fields["agent_model_name"].widget.initial_thinking == "off"
-
-        response = client.post(group_url("agent"), {})
-        assert response.status_code == 302
-        assert SiteConfiguration.objects.get_instance().agent_thinking_level == ""
 
     def test_a_stored_off_seeds_the_picker_with_off(self, db):
         from configuration.forms import SiteConfigurationForm

@@ -466,6 +466,11 @@ class SiteConfigurationForm(forms.ModelForm):
                 raw = effective.get_secret_value() if hasattr(effective, "get_secret_value") else str(effective)
                 field_obj.secret_hint = mask_secret(raw)  # type: ignore[attr-defined]
 
+        # A locked model's picker posts no level, which an enabled field would read as cleared.
+        for model_field, thinking_field in _PAIRED_THINKING_FIELDS.items():
+            if self.fields[model_field].disabled:
+                self.fields[thinking_field].disabled = True
+
     def _offer_shipped_languages(self) -> None:
         """Offer only the shipped languages, with no blank choice, and show English while none is saved."""
         self.fields["language"].choices = language_choices()  # type: ignore[attr-defined]
@@ -531,8 +536,8 @@ class SiteConfigurationForm(forms.ModelForm):
         The picker bound to the partner model field already renders the hidden
         ``<input>`` for the thinking value, so showing the standalone Select on
         top of that would duplicate the POST key and confuse the UI. The form
-        field stays in ``cleaned_data`` (and ``save`` still writes it) — only
-        the rendering is suppressed.
+        field stays in ``cleaned_data`` (and ``save`` still writes it, unless its
+        model is locked) — only the rendering is suppressed.
         """
         for model_field, thinking_field in _PAIRED_THINKING_FIELDS.items():
             if model_field not in self.fields or thinking_field not in self.fields:
@@ -662,9 +667,12 @@ class SiteConfigurationForm(forms.ModelForm):
     # ------------------------------------------------------------------
 
     def save(self, commit: bool = True) -> SiteConfiguration:
-        """Saves only this form's columns, so it never undoes another writer's concurrent save of the others."""
+        """Saves only the columns this form can edit, so it never undoes another writer's concurrent save of the others,
+        nor replaces the stored value of a locked setting."""
         instance = super().save(commit=False)
-        update_fields = [name for name in self.fields if name not in self.SECRET_FIELDS]
+        update_fields = [
+            name for name, field in self.fields.items() if name not in self.SECRET_FIELDS and not field.disabled
+        ]
 
         for field_name in self.SECRET_FIELDS:
             if field_name in self.env_locked_fields:
