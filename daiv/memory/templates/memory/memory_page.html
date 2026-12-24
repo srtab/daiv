@@ -1,5 +1,5 @@
 {% extends "base_app.html" %}
-{% load i18n %}
+{% load i18n icon_tags %}
 {# The Settings view's template is `configuration`'s, which this app may not import. #}
 
 {% block title %}{% translate "Memory" %} — DAIV{% endblock %}
@@ -17,8 +17,12 @@
   {% if user.is_admin %}
   {% with current=request.resolver_match.view_name %}
   <nav aria-label="{% translate 'Memory' %}" class="segmented-nav">
-    <a href="{% url 'memory:list' %}" class="segmented-nav__item"{% if current == "memory:list" %} aria-current="page"{% endif %}>{% translate "Repositories" %}</a>
-    <a href="{% url 'memory:settings' %}" class="segmented-nav__item"{% if current == "memory:settings" %} aria-current="page"{% endif %}>{% translate "Settings" %}</a>
+    <a href="{% url 'memory:list' %}" class="segmented-nav__item segmented-nav__item--icon"{% if current == "memory:list" %} aria-current="page"{% endif %}>
+      {% icon "repo" "h-4 w-4 shrink-0" %}{% translate "Repositories" %}
+    </a>
+    <a href="{% url 'memory:settings' %}" class="segmented-nav__item segmented-nav__item--icon"{% if current == "memory:settings" %} aria-current="page"{% endif %}>
+      {% icon "cog-6-tooth" "h-4 w-4 shrink-0" %}{% translate "Settings" %}
+    </a>
   </nav>
   {% endwith %}
   {% endif %}
