@@ -19,7 +19,7 @@ class _Date(AgentMiddleware):
 
 
 def _middleware(today: str) -> StablePromptMiddleware:
-    middleware = StablePromptMiddleware()
+    middleware = StablePromptMiddleware(model_guidance="")
     middleware.bind([AgentMiddleware(), _Date(today)])
     return middleware
 

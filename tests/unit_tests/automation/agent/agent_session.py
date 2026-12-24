@@ -59,6 +59,11 @@ class ModelCall:
 
 class _RecordingModel(GenericFakeChatModel):
     record: Any
+    model_name: str = ""
+
+    def _get_ls_params(self, stop: Any = None, **kwargs: Any) -> Any:
+        params = super()._get_ls_params(stop=stop, **kwargs)
+        return {**params, "ls_provider": "anthropic"} if self.model_name else params
 
     def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> Any:
         return self.bind(bound_tools=tools)
@@ -107,9 +112,10 @@ class AgentSession:
         mcp: Sequence[str] = ("mcp_a",),
         extra_repository: bool = False,
         networked: bool = False,
+        claude: str = "",
         before: Callable[[Pregel], Any] | None = None,
     ) -> list[ModelCall]:
-        """Run one turn and return its model calls."""
+        """Run one turn, on the direct Anthropic model ``claude`` if given, and return its model calls."""
         handle = make_repo_handle("group/repo", current_ref=branch, workspace_path="/workspace/repo")
         handle.client.git_platform = self.platform
         handle.repository.html_url = "https://git.example.com/group/repo"
@@ -131,7 +137,7 @@ class AgentSession:
 
         def model(**kwargs: Any) -> _RecordingModel:
             messages = (reply() if callable(reply) else reply for reply in script)
-            return _RecordingModel(messages=messages, record=calls.append)
+            return _RecordingModel(messages=messages, record=calls.append, model_name=claude)
 
         with (
             patch("automation.agent.graph.get_model", side_effect=model),

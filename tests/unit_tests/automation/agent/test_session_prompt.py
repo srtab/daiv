@@ -170,3 +170,23 @@ async def test_memory_that_failed_to_load_is_not_reported_as_removed(session):
     [second] = await session.run(memory=None)
 
     assert second.reminders == []
+
+
+async def test_a_run_on_a_model_with_other_guidance_writes_the_prompt_again(session):
+    [first] = await session.run(claude="claude-opus-5-6")
+    [guided] = await session.run(claude="claude-opus-4-7")
+    [guided_again] = await session.run(claude="claude-opus-4-7")
+    [back] = await session.run(claude="claude-opus-5-6")
+
+    assert "<use_parallel_tool_calls>" in guided.system
+    _assert_same_prefix(guided, guided_again)
+    assert back.system == first.system
+    assert guided.reminders == back.reminders == []
+
+
+async def test_a_prompt_written_again_for_another_model_offers_no_question_nobody_can_answer(session):
+    await session.run(claude="claude-opus-5-6")
+    [unattended] = await session.run(claude="claude-opus-4-7", ask=False)
+
+    assert ASK_USER_QUESTION_TOOL_NAME not in unattended.tool_names
+    assert "Nobody can answer a question during this run" in unattended.system

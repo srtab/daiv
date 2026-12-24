@@ -117,25 +117,33 @@ class SentPrompt:
     system: tuple[dict[str, Any], ...]
     tools: tuple[SentTool, ...]
     facts: Mapping[str, str]
+    model_guidance: str
 
     @classmethod
-    def of(cls, request: ModelRequest, facts: Iterable[Fact]) -> SentPrompt:
+    def of(cls, request: ModelRequest, facts: Iterable[Fact], *, model_guidance: str) -> SentPrompt:
         blocks = request.system_message.content_blocks if request.system_message else []
         return cls(
             system=tuple({key: value for key, value in block.items() if key != "cache_control"} for block in blocks),
             tools=tuple(session_tools(request)),
             facts={fact.key: fact.record for fact in facts},
+            model_guidance=model_guidance,
         )
 
     @classmethod
-    def for_request(cls, request: ModelRequest) -> SentPrompt | None:
-        """The thread's sent prompt, or ``None`` when it has none or the session's tools are no longer those it was
-        sent with: the prompt explains the tools, so it can't outlive them."""
+    def for_request(cls, request: ModelRequest, *, model_guidance: str) -> SentPrompt | None:
+        """The thread's sent prompt, or ``None`` when it has none or it no longer fits: the prompt explains the tools
+        and holds the guidance for the run's model, so it can't outlive either."""
         if not (state := request.state.get(SENT_PROMPT_KEY)):
             return None
         kept = json.loads(zlib.decompress(base64.b64decode(state)))
-        sent = cls(tuple(kept["system"]), tuple(SentTool(*tool) for tool in kept["tools"]), kept["facts"])
-        return sent if sent._signature(sent.tools) == sent._signature(session_tools(request)) else None
+        sent = cls(
+            system=tuple(kept["system"]),
+            tools=tuple(SentTool(*tool) for tool in kept["tools"]),
+            facts=kept["facts"],
+            model_guidance=kept["model_guidance"],
+        )
+        same_tools = sent._signature(sent.tools) == sent._signature(session_tools(request))
+        return sent if same_tools and sent.model_guidance == model_guidance else None
 
     @staticmethod
     def _signature(tools: Iterable[SentTool]) -> set[tuple[str, str]]:
@@ -149,7 +157,7 @@ class SentPrompt:
     def dump(self) -> str:
         """The value of the ``sent_prompt`` channel. Every checkpoint holds it whole, hence the compression."""
         # The facts repeat parts of the prompt: next to it, they fall inside zlib's 32 KB window.
-        kept = {"tools": self.tools, "system": self.system, "facts": self.facts}
+        kept = {"tools": self.tools, "system": self.system, "facts": self.facts, "model_guidance": self.model_guidance}
         return base64.b64encode(zlib.compress(json.dumps(kept).encode(), level=9)).decode()
 
     def replay(self, request: ModelRequest) -> ModelRequest:

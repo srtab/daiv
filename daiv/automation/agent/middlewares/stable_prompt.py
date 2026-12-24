@@ -63,13 +63,18 @@ class StablePromptMiddleware(AgentMiddleware):
 
     state_schema = StablePromptState
 
-    def __init__(self) -> None:
+    def __init__(self, *, model_guidance: str) -> None:
         super().__init__()
+        self._model_guidance = model_guidance
         self._sources: list[StatesFacts] = []
 
     def bind(self, stack: Iterable[AgentMiddleware]) -> None:
         """Read the prompt's facts from the middlewares of ``stack`` that state some."""
         self._sources = [middleware for middleware in stack if isinstance(middleware, StatesFacts)]
+
+    def kept(self, request: ModelRequest) -> SentPrompt | None:
+        """The sent prompt this run's calls repeat, ``None`` when the next one writes it anew."""
+        return SentPrompt.for_request(request, model_guidance=self._model_guidance)
 
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
@@ -77,7 +82,7 @@ class StablePromptMiddleware(AgentMiddleware):
         if self._is_summary_call():
             return await handler(request)
         facts = [*await self._prompt_facts(request), *(tool.fact for tool in session_tools(request))]
-        sent = SentPrompt.for_request(request)
+        sent = self.kept(request)
         records = sent.records if sent is not None else {fact.key: fact.record for fact in facts}
         if (reminder := self._reminder(facts, records, request.messages)) is None:
             return await handler(request)
@@ -89,11 +94,13 @@ class StablePromptMiddleware(AgentMiddleware):
     ) -> ModelCallResult:
         """Send ``request``, whose system prompt is complete, with the session's sent prompt; without one that fits,
         send it as it is and keep it."""
-        if (sent := SentPrompt.for_request(request)) is not None:
+        if (sent := self.kept(request)) is not None:
             return await handler(sent.replay(request))
         if request.state.get(SENT_PROMPT_KEY):
-            logger.info("[%s] The session's tools changed; its system prompt is written again", self.name)
-        sent = SentPrompt.of(request, await self._prompt_facts(request))
+            logger.info(
+                "[%s] The session's tools or model guidance changed; writing its system prompt again", self.name
+            )
+        sent = SentPrompt.of(request, await self._prompt_facts(request), model_guidance=self._model_guidance)
         response = await handler(sent.replay(request))
         return ExtendedModelResponse(model_response=response, command=Command(update={SENT_PROMPT_KEY: sent.dump()}))
 

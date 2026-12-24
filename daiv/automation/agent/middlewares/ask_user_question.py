@@ -15,7 +15,7 @@ from automation.agent.questions import (
     delivered_question_call,
     render_questions,
 )
-from automation.agent.sent_prompt import Fact, SentPrompt
+from automation.agent.sent_prompt import Fact
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -23,6 +23,8 @@ if TYPE_CHECKING:
     from langchain.agents.middleware import ModelRequest, ModelResponse
     from langchain.agents.middleware.types import ModelCallResult, ToolCallRequest
     from langgraph.types import Command
+
+    from automation.agent.middlewares.stable_prompt import StablePromptMiddleware
 
 ASK_USER_QUESTION_DESCRIPTION = (
     "Ask the user 1 to 4 questions and end your turn. Use it when the request is ambiguous in a way that changes "
@@ -55,12 +57,14 @@ class AskUserQuestionMiddleware(AgentMiddleware):
     Not ``return_direct``: that would also end the turn on an invalid call, which must loop back to the model.
 
     ``enabled`` is whether anybody can answer during this run. When nobody can, the tool refuses, and a session whose
-    prompt never offered it does without; one that did keeps it bound, so its tools stay as they were first sent.
+    prompt never offered it does without; one whose prompt ``stable_prompt`` still sends keeps it bound, so its tools
+    stay as they were first sent.
     """
 
-    def __init__(self, *, enabled: bool = True) -> None:
+    def __init__(self, *, enabled: bool = True, stable_prompt: StablePromptMiddleware | None = None) -> None:
         super().__init__()
         self._enabled = enabled
+        self._stable_prompt = stable_prompt
         self.tools = [ask_user_question]
 
     async def awrap_model_call(
@@ -68,7 +72,7 @@ class AskUserQuestionMiddleware(AgentMiddleware):
     ) -> ModelCallResult:
         if (call := delivered_question_call(request.messages)) is not None:
             return AIMessage(content=render_questions(call["args"]))
-        if not self._enabled and SentPrompt.for_request(request) is None:
+        if not self._enabled and (self._stable_prompt is None or self._stable_prompt.kept(request) is None):
             tools = [tool for tool in request.tools if getattr(tool, "name", None) != ASK_USER_QUESTION_TOOL_NAME]
             return await handler(request.override(tools=tools))
         section = ASK_USER_QUESTION_SYSTEM_PROMPT

@@ -29,8 +29,9 @@ code belongs to, and the `Workspace`, are [layering](layering.md)'s.
    and a budget cut that drops part of an entry without superseding it.
 5. **A session's prompt is written once.** `StablePromptMiddleware` keeps the system prompt and
    the tool descriptions the session's first model call sent, and every later call sends them
-   again, until `/clear` or a change in which tools are bound or their parameters. What changed
-   since reaches the agent as a message. A middleware whose prompt text can change during a
-   session states each such fact in `prompt_facts`. _Prevents_: a resumed session paying again
-   for a prompt the provider had cached, Claude losing the reasoning tied to the old prompt, and
-   an agent acting on a branch, date or instruction that is no longer true.
+   again, until `/clear`, a change in which tools are bound or their parameters, or a run whose
+   model has other built-in guidance (`profile.model_guidance`). What changed since reaches the
+   agent as a message. A middleware whose prompt text can change during a session states each
+   such fact in `prompt_facts`. _Prevents_: a resumed session paying again for a prompt the
+   provider had cached, Claude losing the reasoning tied to the old prompt, and an agent acting
+   on a branch, date or instruction that is no longer true.

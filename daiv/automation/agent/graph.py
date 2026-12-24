@@ -57,6 +57,7 @@ from automation.agent.middlewares.truncated_response import TruncatedResponseMid
 from automation.agent.middlewares.web_fetch import WebFetchMiddleware
 from automation.agent.middlewares.web_search import WebSearchMiddleware
 from automation.agent.plugin_skills import PluginSkills
+from automation.agent.profile import model_guidance
 from automation.agent.profile import register as _register_harness_profile
 from automation.agent.prompts import (
     AGENTS_MEMORY_SYSTEM_PROMPT,
@@ -267,7 +268,7 @@ async def create_daiv_agent(
     # The run's absolute repo root, shared with subagents so their filesystem path directives name
     # the same root the main agent's prompt does (``DAIVSystemPromptMiddleware`` derives the same value).
     working_directory = f"{agent_root}/"
-    stable_prompt = StablePromptMiddleware()
+    stable_prompt = StablePromptMiddleware(model_guidance=model_guidance(model))
     agents_memory = AgentsMemoryMiddleware(
         backend,
         agent_root,
@@ -372,7 +373,7 @@ async def create_daiv_agent(
         # Web search/fetch, git-platform, and MCP tools are all deferred behind tool_search; only the
         # file/bash/todo core in ALWAYS_LOADED_TOOLS is eagerly bound.
         *deferred_tools,
-        AskUserQuestionMiddleware(enabled=ask_user_enabled),
+        AskUserQuestionMiddleware(enabled=ask_user_enabled, stable_prompt=stable_prompt),
         # Before the caching middleware so the cache-control placement sees the final
         # message list, including any injected budget reminder.
         # finalize (not raise) on the parent: a raise would skip after_agent (publish/patch capture)

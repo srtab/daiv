@@ -23,8 +23,11 @@ of the empty base.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from deepagents import GeneralPurposeSubagentProfile, HarnessProfile, register_harness_profile
 from deepagents.middleware.subagents import TASK_TOOL_DESCRIPTION
+from deepagents.profiles.harness.harness_profiles import _harness_profile_for_model
 
 # Class-form exclusion (exact-type match) is *mandatory* for the prompt-cache
 # entry: DAIV's subclass shares upstream's ``__name__``, so a string-form
@@ -33,6 +36,9 @@ from deepagents.middleware.subagents import TASK_TOOL_DESCRIPTION
 from langchain_anthropic.middleware import AnthropicPromptCachingMiddleware as _UpstreamAnthropicPromptCachingMiddleware
 
 from automation.agent.middlewares.file_system import CUSTOM_TOOL_DESCRIPTIONS
+
+if TYPE_CHECKING:
+    from langchain_core.language_models import BaseChatModel
 
 _SINGLE_WRITER_NOTE = (
     "\n- Run at most one agent that can edit files at a time: they share your workspace. "
@@ -57,3 +63,8 @@ def register() -> None:
     register_harness_profile("anthropic", DAIV_HARNESS_PROFILE)
     register_harness_profile("openai", DAIV_HARNESS_PROFILE)
     register_harness_profile("google_genai", DAIV_HARNESS_PROFILE)
+
+
+def model_guidance(model: BaseChatModel) -> str:
+    """What ``create_deep_agent`` adds to the system prompt for ``model`` alone, empty for most models."""
+    return _harness_profile_for_model(model, None).system_prompt_suffix or ""
