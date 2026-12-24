@@ -62,8 +62,8 @@ def _middleware(*plugins: RunPlugin, unplaced=(), files: dict[str, str] = FILES)
     )
 
 
-def _prompt(middleware: SkillsMiddleware, *skills: dict) -> str:
-    request = ModelRequest(
+def _request(*skills: dict) -> ModelRequest:
+    return ModelRequest(
         model=Mock(),
         system_message=SystemMessage(content=""),
         messages=[],
@@ -71,7 +71,10 @@ def _prompt(middleware: SkillsMiddleware, *skills: dict) -> str:
         state={"skills_metadata": list(skills), "skills_load_errors": []},
         runtime=Mock(),
     )
-    return extract_text_content(middleware.modify_request(request).system_message.content)
+
+
+def _prompt(middleware: SkillsMiddleware, *skills: dict) -> str:
+    return extract_text_content(middleware.modify_request(_request(*skills)).system_message.content)
 
 
 async def _invoke(middleware: SkillsMiddleware, name: str, *skills: dict, args: str | None = None):
@@ -119,6 +122,40 @@ class TestListing:
         assert "<skill_load_warnings>" in prompt
         assert "demo" in prompt[prompt.index("<skill_load_warnings>") : prompt.index("</skill_load_warnings>")]
         assert "demo:hello" not in prompt
+
+
+class TestChangedPlugins:
+    """What a later run of a session tells the agent, whose prompt lists the first run's plugins."""
+
+    @staticmethod
+    async def _news(before: SkillsMiddleware, now: SkillsMiddleware) -> dict[str, str]:
+        records = {fact.key: fact.record for fact in await before.prompt_facts(_request(REPO_OTHER))}
+        return {
+            fact.key: fact.announcement(records[fact.key])
+            for fact in await now.prompt_facts(_request(REPO_OTHER))
+            if fact.changed_from(records[fact.key])
+        }
+
+    async def test_a_plugin_switched_on_adds_its_skills_and_says_where_they_are(self):
+        news = await self._news(_middleware(), _middleware(_plugin(FILES)))
+
+        assert set(news) == {"skills", "plugin_skills"}
+        assert "demo:hello: Says hello" in news["skills"].partition("Added:")[2]
+        assert "demo:secret" not in news["skills"]
+        assert "/workspace/plugins/<plugin>/" in news["plugin_skills"]
+        assert UNLISTED_SKILLS_NOTE in news["plugin_skills"]
+
+    async def test_a_plugin_switched_off_takes_its_skills_away(self):
+        news = await self._news(_middleware(_plugin(FILES)), _middleware())
+
+        assert "demo:hello: Says hello" in news["skills"].partition("Removed:")[2]
+        assert news["plugin_skills"] == "This run has no plugin skills."
+
+    async def test_a_plugin_that_was_not_placed_is_named(self):
+        news = await self._news(_middleware(), _middleware(unplaced=[_plugin(FILES)]))
+
+        assert set(news) == {"skill_warnings"}
+        assert "demo" in news["skill_warnings"]
 
 
 class TestInvocation:

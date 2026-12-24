@@ -352,11 +352,15 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         return AVAILABLE_SKILLS_TEMPLATE.format(skills_list=skills)
 
     async def prompt_facts(self, request: ModelRequest) -> list[Fact]:
-        skills = request.state.get("skills_metadata") or []
+        skills = self._plugin_skills.listed_with(request.state.get("skills_metadata") or [])
         lines = "\n".join(f"{skill['name']}: {' '.join(skill['description'].split())}" for skill in skills)
+        plugins = PLUGIN_SKILLS_LOCATION if self._plugin_skills else ""
+        if self._plugin_skills.has_unlisted:
+            plugins = f"{plugins}\n\n{UNLISTED_SKILLS_NOTE}"
         warnings = self._format_skills_load_warnings(request.state.get("skills_load_errors") or []).strip()
         return [
             LinesFact(key="skills", value=lines, statement="The list of available skills"),
+            Fact(key="plugin_skills", value=plugins, statement=plugins or "This run has no plugin skills."),
             Fact(key="skill_warnings", value=warnings, statement=warnings or "Every skill loaded without a warning."),
         ]
 
