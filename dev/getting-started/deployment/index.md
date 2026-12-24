@@ -32,7 +32,7 @@ DAIV needs these services. The samples below run all of them:
 
 Task queues
 
-Background work is split in two: `default` carries agent runs, which hold a worker for as long as the run lasts, while `interactive` carries short user-visible work: session titles, run classification and notification delivery. The `worker` and `worker-interactive` services each serve one of them, so a title never queues behind a run. A worker started with no queue argument serves every queue, which suits a small deployment that accepts that wait.
+Background work is split in two: `default` carries agent runs, which hold a worker for as long as the run lasts, while `interactive` carries short user-visible work: session titles, run classification and notification delivery. The `worker` and `worker-interactive` services each serve one of them, so a title never queues behind a run. `interactive` also fetches plugins, each for at most 120 seconds by default (`PLUGINS_FETCH_TIMEOUT_SECONDS`). A worker started with no queue argument serves every queue, which suits a small deployment that accepts that wait.
 
 ## Sandbox service
 

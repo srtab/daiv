@@ -1,0 +1,2384 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Install a Claude Code plugin from a private or public git repository or an https archive, for yourself or, as an admin, for everyone, review what it adds first, and use its skills and commands in runs.">
+      
+      
+        <meta name="author" content="Sandro Rodrigues">
+      
+      
+        <link rel="canonical" href="https://docs.daivagent.com/dev/customization/plugins/">
+      
+      
+        <link rel="prev" href="../mcp-tools/">
+      
+      
+        <link rel="next" href="../../reference/env-variables/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+  
+    
+      
+        <title>Plugins - DAIV</title>
+      
+    
+  
+
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+  
+
+
+  
+
+  <script defer src="https://cloud.umami.is/script.js" data-website-id="f2d8b948-0c1b-48e7-b0ca-e296f9d48863" data-domains="docs.daivagent.com" data-do-not-track="true" data-exclude-hash="true"></script>
+  <script type="module" src="../../assets/javascripts/analytics.js"></script>
+
+  
+    <script>"undefined"!=typeof __md_analytics&&__md_analytics()</script>
+  
+
+    
+    
+  <meta name="theme-color" content="#0d1117">
+  <link rel="preload" href="../../assets/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  
+    <meta name="robots" content="noindex">
+  
+
+  </head>
+  
+  
+    
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#plugins" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="DAIV" class="md-header__button md-logo" aria-label="DAIV" data-md-component="logo">
+      
+  <img src="../../assets/mark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            DAIV
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Plugins
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+    
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/srtab/daiv" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="DAIV" class="md-nav__button md-logo" aria-label="DAIV" data-md-component="logo">
+      
+  <img src="../../assets/mark.svg" alt="logo">
+
+    </a>
+    DAIV
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/srtab/daiv" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting Started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deployment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/platform-setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Platform setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/accounts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Accounts and roles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/llm-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    LLM providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Features
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Features
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../features/issue-addressing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Issue addressing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../features/pull-request-assistant/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pull request assistant
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../features/pipeline-watch/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pipeline watch
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../features/memory/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Repository memory
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../features/sessions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sessions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../features/jobs-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Jobs API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../features/scheduled-jobs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scheduled jobs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../features/orchestration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Orchestration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../features/mcp-endpoint/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCP endpoint
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../features/notifications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Notifications
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../features/merge-metrics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Merge metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../features/spend/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Spend
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../features/slash-commands/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Slash commands and skills
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../features/subagents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Subagents
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../features/sandbox/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sandbox
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../features/sandbox-environments/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sandbox environments
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../features/browser/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Browser
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Integrations
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Integrations
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../integrations/rt/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Request Tracker triage
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customization
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Customization
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../repository-config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Repository configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agent-skills/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent skills
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcp-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCP tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Plugins
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Plugins
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#install-a-plugin" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Install a plugin
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Install a plugin">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#which-repositories-daiv-can-fetch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which repositories DAIV can fetch
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#install-from-an-archive" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Install from an archive
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#install-a-plugin-for-everyone" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Install a plugin for everyone
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-a-global-and-a-personal-plugin-share-a-name" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a global and a personal plugin share a name
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#see-what-members-installed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        See what members installed
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-review-shows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the review shows
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#choose-when-a-plugin-loads" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choose when a plugin loads
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Choose when a plugin loads">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#switch-plugins-for-a-chat-a-hand-off-or-a-schedule" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Switch plugins for a chat, a hand-off or a schedule
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#use-a-plugins-skills-and-commands" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use a plugin's skills and commands
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Use a plugin&#39;s skills and commands">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-plugins-files-in-a-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The plugin's files in a run
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#parts-daiv-does-not-load" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Parts DAIV does not load
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-daiv-refuses-a-plugin" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why DAIV refuses a plugin
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#remove-a-plugin" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Remove a plugin
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#see-also" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        See also
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/env-variables/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Environment variables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/site-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Site configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/agent-architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/monitoring/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Monitoring
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/management-commands/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Management commands
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../community/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Community
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#install-a-plugin" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Install a plugin
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Install a plugin">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#which-repositories-daiv-can-fetch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which repositories DAIV can fetch
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#install-from-an-archive" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Install from an archive
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#install-a-plugin-for-everyone" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Install a plugin for everyone
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-a-global-and-a-personal-plugin-share-a-name" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a global and a personal plugin share a name
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#see-what-members-installed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        See what members installed
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-review-shows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the review shows
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#choose-when-a-plugin-loads" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choose when a plugin loads
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Choose when a plugin loads">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#switch-plugins-for-a-chat-a-hand-off-or-a-schedule" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Switch plugins for a chat, a hand-off or a schedule
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#use-a-plugins-skills-and-commands" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use a plugin's skills and commands
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Use a plugin&#39;s skills and commands">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-plugins-files-in-a-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The plugin's files in a run
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#parts-daiv-does-not-load" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Parts DAIV does not load
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-daiv-refuses-a-plugin" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why DAIV refuses a plugin
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#remove-a-plugin" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Remove a plugin
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#see-also" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        See also
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Navigation" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href="../.." class="md-path__link">
+        
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      <li class="md-path__item">
+        <a href="../repository-config/" class="md-path__link">
+          
+  <span class="md-ellipsis">
+    Customization
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/srtab/daiv/edit/main/docs/customization/plugins.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="plugins">Plugins</h1>
+<p>A Claude Code plugin packages skills, commands and other parts in one directory of a git repository or an archive. DAIV reads the same format as Claude Code, so a plugin needs no file written for DAIV. Before a plugin installs, DAIV shows you what it adds, what DAIV skips, and about how many tokens its skills add to a request.</p>
+<p>A plugin is personal or global:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Personal plugin</th>
+<th>Global plugin</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Who installs it</td>
+<td>Anyone, for themselves</td>
+<td>An admin, for everyone</td>
+</tr>
+<tr>
+<td>Which runs can load it</td>
+<td>The runs that act for its owner</td>
+<td>Every run</td>
+</tr>
+<tr>
+<td>Who sees it</td>
+<td>Its owner and the admins</td>
+<td>Everyone</td>
+</tr>
+<tr>
+<td>Who can set its status and remove it</td>
+<td>Its owner</td>
+<td>Any admin</td>
+</tr>
+</tbody>
+</table>
+<h2 id="install-a-plugin">Install a plugin</h2>
+<p>You need the URL of a git repository, or of <a href="#install-from-an-archive">an https archive</a>.</p>
+<ol>
+<li>In <strong>Settings → Plugins</strong>, select <strong>Install plugin</strong>. The form opens on <strong>Git repository</strong>.</li>
+<li>If you are an admin, under <strong>Who it’s for</strong>, select the first card to install it for yourself, or <a href="#install-a-plugin-for-everyone"><strong>Everyone</strong></a>. A member's plugin is always their own, so the form does not ask.</li>
+<li>In <strong>Repository URL</strong>, enter the repository's https URL, such as <code>https://git.example.com/team/plugins</code>. For a repository on the GitLab or GitHub instance DAIV is connected to, its ssh URL works too, such as <code>git@gitlab.example.com:team/plugins.git</code>.</li>
+<li>If you want another version than the default branch's, enter it in <strong>Branch, tag or commit</strong>. A commit is its full 40-character SHA.</li>
+<li>If the plugin is not at the repository's root, enter its directory in <strong>Subdirectory</strong>, such as <code>plugins/hookify</code>.</li>
+<li>Select <strong>Fetch plugin</strong>. DAIV fetches the repository in the background and opens the review. <strong>Cancel</strong> stops the fetch. DAIV fetches one plugin at a time for each person.</li>
+<li>Check what the plugin adds and skips. Under <strong>When it loads</strong>, keep <strong>Active</strong> or pick another <a href="#choose-when-a-plugin-loads">status</a>.</li>
+<li>Select <strong>Install</strong>. The plugin's page opens.</li>
+</ol>
+<p>DAIV runs nothing from the repository while it fetches it. It does not run hooks or git filters, and it stores a Git LFS file as its pointer.</p>
+<h3 id="which-repositories-daiv-can-fetch">Which repositories DAIV can fetch</h3>
+<p>The form names the host of the GitLab or GitHub instance DAIV is connected to. What DAIV fetches with credentials is the same on both platforms:</p>
+<table>
+<thead>
+<tr>
+<th>Repository</th>
+<th>How DAIV fetches it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>On that host, among the repositories DAIV works on, and you can read it</td>
+<td>With a short-lived token for that repository only. It can be private.</td>
+</tr>
+<tr>
+<td>Any other repository on that host</td>
+<td>Without credentials, so it must be public.</td>
+</tr>
+<tr>
+<td>On another host</td>
+<td>Without credentials over https, so it must be public.</td>
+</tr>
+</tbody>
+</table>
+<p>DAIV knows what you can read once you have signed in with your GitLab or GitHub account (<a href="../../getting-started/accounts/#repository-access">Repository access</a>). Until then, you can install only from public repositories. An admin can install from any repository DAIV works on.</p>
+<p>A private repository that DAIV does not work on answers <strong>Not found</strong>, even when you can read it. Give DAIV access to it first: on GitLab, add DAIV's user to the project as a Maintainer; on GitHub, add the repository to the App's installation. DAIV can fetch from it after its next repository access sync.</p>
+<p>On GitLab, the short-lived token is a <a href="../../reference/env-variables/#gitlab">project access token</a>. Where DAIV can't create one, it refuses the install instead of using a broader credential.</p>
+<p>When DAIV used its own access, the review and the plugin's page show the repository, such as <strong>Repository: team/plugins on GitLab</strong>.</p>
+<h3 id="install-from-an-archive">Install from an archive</h3>
+<p>An archive is a tar file, compressed or not, or a zip file, at an https URL. You also need its SHA-256, which <code>sha256sum plugin.tar.gz</code> prints.</p>
+<ol>
+<li>In <strong>Settings → Plugins</strong>, select <strong>Install plugin</strong>, then <strong>Archive</strong>.</li>
+<li>If you are an admin, under <strong>Who it’s for</strong>, select the first card to install it for yourself, or <a href="#install-a-plugin-for-everyone"><strong>Everyone</strong></a>.</li>
+<li>In <strong>Archive URL</strong>, enter the archive's URL, such as <code>https://example.com/plugin.tar.gz</code>.</li>
+<li>In <strong>SHA-256</strong>, enter its 64 hexadecimal characters.</li>
+<li>Select <strong>Fetch plugin</strong>, check the review, then select <strong>Install</strong>.</li>
+</ol>
+<p>DAIV downloads the archive without credentials, from the connected platform's host too, so its URL must be public. It follows redirects to other public https URLs. It unpacks the archive only when its SHA-256 is the one you entered.</p>
+<p>The URL can be a signed one. DAIV uses its query, the part after <code>?</code>, to download the archive, and leaves it out of the plugin's page and of what it stores with the plugin.</p>
+<p>When the archive holds a single directory and nothing beside it, that directory is the plugin's, as in the source archives GitLab and GitHub make. Otherwise the plugin is at the archive's root, as it is when that directory is the plugin's own <code>skills</code>, <code>commands</code> or <code>.claude-plugin</code>.</p>
+<h3 id="install-a-plugin-for-everyone">Install a plugin for everyone</h3>
+<p>An admin who selects <strong>Everyone</strong> installs a global plugin. While it is <strong>Active</strong>, it loads in every run: each member's, a service account's, and a run that acts for nobody, such as one a webhook starts for a person DAIV does not know.</p>
+<p>Every member can open a global plugin's page. The page shows its full source, the path of a private repository included.</p>
+<p>The admins hold global plugins together. Two global plugins can't have the same name, whichever admins install them, and any admin can set the status of one or remove it. A global plugin stays when the account of the admin who installed it is deleted.</p>
+<h3 id="when-a-global-and-a-personal-plugin-share-a-name">When a global and a personal plugin share a name</h3>
+<p>The global plugin applies and the personal one does not load, in runs, in the <strong>Tools</strong> menu and in the <code>/</code> list. This holds whatever the global plugin's status: while it is <strong>Disabled</strong>, neither loads. The personal plugin stays installed: its owner sees <strong>Shadowed by global</strong> and its name in the list, and can still remove it. It loads again, from its owner's next run, once an admin removes the global plugin.</p>
+<p>The review says so before you install either one.</p>
+<h2 id="see-what-members-installed">See what members installed</h2>
+<p>For an admin, <strong>Settings → Plugins</strong> lists every member's personal plugins beside the global ones, with each plugin's owner. The owner filter above the list narrows it to one person's plugins.</p>
+<p>An admin can open a member's plugin and read what it adds and where it comes from. Only its owner can set its status or remove it.</p>
+<h2 id="what-the-review-shows">What the review shows</h2>
+<p>The review reads the plugin at one commit, or one archive, and stores nothing until you select <strong>Install</strong>:</p>
+<ul>
+<li><strong>Source</strong> holds the repository URL, the branch, tag or commit you entered, the commit it named, the subdirectory, and the platform repository when DAIV used its own access. For an archive, it holds the URL without its query, and the SHA-256.</li>
+<li><strong>What it adds</strong> lists each skill and command with its full name, such as <code>/hookify:list</code>. <strong>Hidden from the model</strong> marks one that sets <code>disable-model-invocation: true</code>, and <strong>Not in the / list</strong> marks one that sets <code>user-invocable: false</code>.</li>
+<li>The token line estimates what the names and descriptions of its skills and commands add to a request, at four characters per token. Parts hidden from the model do not count.</li>
+<li><strong>Skipped</strong> lists each part DAIV does not load, with its path and the reason.</li>
+</ul>
+<p><strong>Install</strong> fetches the reviewed commit or archive again and installs it only when its files are the ones the review showed, even when the branch has moved since. A review is valid for one hour by default.</p>
+<p>The plugin's page then shows its version: the <code>version</code> in its <code>plugin.json</code>, or the first 12 characters of the commit or of the archive's SHA-256 when it has none.</p>
+<h2 id="choose-when-a-plugin-loads">Choose when a plugin loads</h2>
+<p>Each plugin has one status, which its owner sets:</p>
+<table>
+<thead>
+<tr>
+<th>Status</th>
+<th>When the plugin loads</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Active</strong></td>
+<td>In every run, unless a chat, a hand-off or a schedule switches it off</td>
+</tr>
+<tr>
+<td><strong>On-demand</strong></td>
+<td>Only in a chat, a hand-off or a schedule that switches it on</td>
+</tr>
+<tr>
+<td><strong>Disabled</strong></td>
+<td>Never. The plugin stays installed</td>
+</tr>
+</tbody>
+</table>
+<p>To change it, open the plugin's page, pick the status under <strong>When it loads</strong>, and select <strong>Save changes</strong>. In <strong>Settings → Plugins</strong>, the plugin's menu has the same choice under <strong>Set status</strong>. The change applies from each session's next run.</p>
+<p>Runs that the <a href="../../features/jobs-api/">jobs API</a>, the <a href="../../features/mcp-endpoint/">MCP endpoint</a> or a webhook starts go by the status alone, and so do the sessions a run <a href="../../features/orchestration/">delegates to</a>. They load every <strong>Active</strong> plugin and no <strong>On-demand</strong> one, whatever the session's switches say.</p>
+<h3 id="switch-plugins-for-a-chat-a-hand-off-or-a-schedule">Switch plugins for a chat, a hand-off or a schedule</h3>
+<p>The <strong>Tools</strong> menu, behind the plug in the message box, lists your plugins and <a href="../mcp-tools/">MCP servers</a> in one list, by name. <strong>On by default</strong> holds the <strong>Active</strong> ones and <strong>On demand</strong> the <strong>On-demand</strong> ones. The number beside the plug is how many are on, and a dot shows that your switches differ from the statuses.</p>
+<ol>
+<li>Select the plug.</li>
+<li>Switch a plugin on or off. With more than 8 entries, <strong>Filter by name…</strong> narrows the list.</li>
+<li>Send your message, hand off the task or save the schedule.</li>
+</ol>
+<p><strong>Turn all off</strong> switches off every plugin and server. <strong>Back to defaults</strong> sets each switch back to its status. The <code>/</code> list follows your switches before you send.</p>
+<p>What a switch affects depends on where you set it:</p>
+<ul>
+<li><strong>In a chat</strong>, it applies from the session's next run, and stays until you change it. A message you send during a run applies its switches to the next one.</li>
+<li><strong>In a hand-off</strong>, every session the hand-off starts keeps it.</li>
+<li><strong>In a schedule</strong>, every run of the schedule uses it, those <strong>Run now</strong> starts included. When an admin selects <strong>Run now</strong> on a member's schedule, the run does not load that member's personal plugins.</li>
+</ul>
+<p>The menu leaves out a <strong>Disabled</strong> plugin, a <a href="#when-a-global-and-a-personal-plugin-share-a-name">shadowed</a> one, and one whose parts DAIV all skips. DAIV ignores a switch for a plugin that is gone. A session or a schedule keeps its switch for a plugin while that plugin is <strong>Disabled</strong>, and follows it again afterwards.</p>
+<h2 id="use-a-plugins-skills-and-commands">Use a plugin's skills and commands</h2>
+<p>DAIV loads the global plugins that are <a href="#choose-when-a-plugin-loads">on</a>, and your own in the runs that act for you. A run that acts for someone else, or for a service account, does not load your personal plugins, even in a session you started.</p>
+<p>Each skill and command has its plugin's name in front, such as <code>hookify:list</code>. A command in a subdirectory has the directory too: <code>commands/db/migrate.md</code> in the plugin <code>acme</code> is <code>acme:db:migrate</code>.</p>
+<ul>
+<li><strong>To start one yourself</strong>, type <code>/</code> in the chat box and pick it from the list. The plugins that are on come after DAIV's own commands and skills, and typing <code>/hookify:</code> shows that plugin's. The list leaves out one that sets <code>user-invocable: false</code>.</li>
+<li><strong>To let the agent choose</strong>, describe the task. The agent sees the name and description of each skill and command, except one that sets <code>disable-model-invocation: true</code>: it starts that one only when you name it.</li>
+</ul>
+<p>What you type after the name fills <code>$ARGUMENTS</code>, and each word of it fills a numbered placeholder. As in Claude Code, counting starts at 0: <code>$0</code> and <code>$ARGUMENTS[0]</code> are the first word. DAIV's other skills count from 1. DAIV does not fill the named placeholders a skill declares in its <code>arguments</code> frontmatter.</p>
+<p>DAIV also fills these variables in the text:</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>${CLAUDE_PLUGIN_ROOT}</code></td>
+<td>The plugin's directory in the run, <code>/workspace/plugins/&lt;plugin&gt;</code>.</td>
+</tr>
+<tr>
+<td><code>${user_config.&lt;option&gt;}</code></td>
+<td>The option's <code>default</code>, of at most 16,384 characters, or nothing when it has none. For an option marked <code>sensitive</code>, a note that DAIV does not show it.</td>
+</tr>
+</tbody>
+</table>
+<p>Every other variable stays as written, <code>${CLAUDE_PLUGIN_DATA}</code> included. DAIV does not run a command written as <code>!`command`</code> and does not insert a file written as <code>@path</code>: the agent reads both as text.</p>
+<p>When a plugin's skill and a repository's skill have the same full name, the plugin's applies.</p>
+<h3 id="the-plugins-files-in-a-run">The plugin's files in a run</h3>
+<p>The agent reads the plugin's files at <code>/workspace/plugins/&lt;plugin&gt;/</code>, scripts and references included, and its file tools can't change them. In a run with a <a href="../../features/sandbox/">sandbox</a>, a command can run the plugin's scripts. A change a command makes to those files lasts until the session's next run, which restores them. A run without a sandbox reads the files but has no shell to run them.</p>
+<p>The sandbox image needs <code>tar</code>, <code>gzip</code>, <code>find</code> and <code>head</code>. When DAIV can't put a plugin in a run, the run goes on without it, the agent is told which plugin is missing, and DAIV logs the reason at ERROR.</p>
+<h2 id="parts-daiv-does-not-load">Parts DAIV does not load</h2>
+<p>DAIV lists these parts under <strong>Skipped</strong> and installs the rest of the plugin:</p>
+<ul>
+<li>Agents</li>
+<li>Hooks</li>
+<li>MCP servers, of every transport</li>
+<li>LSP servers</li>
+<li>Output styles, themes and workflows</li>
+<li>Monitors and channels</li>
+<li>The <code>bin/</code> directory</li>
+<li>A skill, command or agent whose frontmatter is not valid or is larger than 64 KB, or whose name Claude Code does not allow</li>
+<li>A command with the same name as a skill, and the second of two parts of one kind that share a name</li>
+</ul>
+<p>DAIV also refuses a plugin that declares a required <code>userConfig</code> option without a <code>default</code>, because it does not collect option values.</p>
+<h2 id="why-daiv-refuses-a-plugin">Why DAIV refuses a plugin</h2>
+<p>A refusal appears above <strong>Fetch plugin</strong>, with what you entered kept in the form.</p>
+<table>
+<thead>
+<tr>
+<th>Message</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Use a git repository URL, or an https archive with its SHA-256.</strong></td>
+<td>Enter an https URL, or an ssh URL on the connected platform's host. DAIV does not fetch from other hosts over ssh, <code>git://</code> or <code>http://</code>. The same message appears for a branch, tag or commit that starts with <code>-</code>, for a subdirectory that leaves the repository, and for a download that is neither a tar nor a zip file.</td>
+</tr>
+<tr>
+<td><strong>Remove the user name and password.</strong></td>
+<td>Take the credentials out of the URL. DAIV uses its own access to the connected platform.</td>
+</tr>
+<tr>
+<td><strong>DAIV couldn't fetch with its access to…</strong></td>
+<td>Ask an admin. DAIV can't create a token for the repository, or the platform refuses it or does not answer. DAIV logs the reason at ERROR.</td>
+</tr>
+<tr>
+<td><strong>DAIV is still fetching another plugin for you.</strong></td>
+<td>Wait for that fetch to end, then try again.</td>
+</tr>
+<tr>
+<td><strong>The archive's SHA-256 doesn't match the one you gave.</strong></td>
+<td>Check that the SHA-256 is of the file at that URL. If it is, the file changed since.</td>
+</tr>
+<tr>
+<td><strong>Not found.</strong></td>
+<td>Check the URL and the branch, tag or commit. DAIV also gives this answer for a private repository that you can't read or <a href="#which-repositories-daiv-can-fetch">DAIV does not work on</a>, for a git server that redirects to another URL than the same one with <code>.git</code> added, and for a host on an internal network that the site does not allow, except the connected platform's.</td>
+</tr>
+<tr>
+<td><strong>It's larger than…</strong></td>
+<td>The plugin holds more bytes or files than the site allows, or declares more parts than it allows files. Only the subdirectory you enter counts.</td>
+</tr>
+<tr>
+<td><strong>The fetch took longer than…</strong></td>
+<td>Try again, or ask an admin to raise the limit.</td>
+</tr>
+<tr>
+<td><strong>It holds a link, a special file, or a path that leads outside the plugin's folder.</strong></td>
+<td>Ask the plugin's author to fix it. A git submodule inside the plugin is refused too.</td>
+</tr>
+<tr>
+<td><strong>Its plugin.json isn't valid.</strong></td>
+<td>The message names the first problem. When it says no plugin was found, check the subdirectory.</td>
+</tr>
+<tr>
+<td><strong>You already have a plugin named…</strong></td>
+<td>Remove the one you have, then install the other.</td>
+</tr>
+<tr>
+<td><strong>You have…, the most allowed.</strong></td>
+<td>Remove a plugin first.</td>
+</tr>
+<tr>
+<td><strong>A global plugin named… is already installed.</strong></td>
+<td>Remove the global plugin, then install the other, or install yours for yourself only.</td>
+</tr>
+<tr>
+<td><strong>The instance has… global plugins, the most allowed.</strong></td>
+<td>Remove a global plugin first.</td>
+</tr>
+<tr>
+<td><strong>This review expired.</strong></td>
+<td>Fetch the plugin again. DAIV also gives this answer when the reviewed commit is gone from the repository, or you can no longer read the repository.</td>
+</tr>
+</tbody>
+</table>
+<p>An operator sets the limits on size, files, time and number of plugins with the <code>PLUGINS_</code> variables in <a href="../../reference/env-variables/#plugins">Environment variables</a>.</p>
+<h2 id="remove-a-plugin">Remove a plugin</h2>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>Removing a plugin deletes it from DAIV, its stored files included unless someone else has installed the same ones. To have it again, you install it again.</p>
+</div>
+<ol>
+<li>In <strong>Settings → Plugins</strong>, open the plugin's menu and select <strong>Remove</strong>. The plugin's page has the same menu.</li>
+<li>In the dialog, select <strong>Remove</strong>.</li>
+</ol>
+<p>Its skills and commands are gone from the <code>/</code> list of any page opened next, and from the next run that would load it. A run that is already going keeps it. You can then install a plugin of the same name.</p>
+<h2 id="see-also">See also</h2>
+<ul>
+<li><a href="../agent-skills/">Agent skills</a>: write the skills DAIV loads from a repository or for the whole site.</li>
+<li><a href="../mcp-tools/">MCP tools</a>: connect the agent to external services.</li>
+</ul>
+
+
+
+
+
+
+
+  
+    
+  
+  
+    
+  
+
+
+  <aside class="md-source-file">
+    
+      
+  <span class="md-source-file__fact">
+    <span class="md-icon" title="Last update">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
+    </span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 15:48:36 UTC">December 24, 2026</span>
+  </span>
+
+    
+    
+      
+  <span class="md-source-file__fact">
+    <span class="md-icon" title="Created">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.47 15.08 11 13V7h1.5v5.25l3.08 1.83c-.41.28-.79.62-1.11 1m-1.39 4.84c-.36.05-.71.08-1.08.08-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8c0 .37-.03.72-.08 1.08.69.1 1.33.32 1.92.64.1-.56.16-1.13.16-1.72 0-5.5-4.5-10-10-10S2 6.5 2 12s4.47 10 10 10c.59 0 1.16-.06 1.72-.16-.32-.59-.54-1.23-.64-1.92M18 15v3h-3v2h3v3h2v-3h3v-2h-3v-3z"/></svg>
+    </span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 22, 2026 20:24:24 UTC">December 22, 2026</span>
+  </span>
+
+    
+    
+    
+  </aside>
+
+
+  
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      <a href="https://daivagent.com/">DAIV website</a> · <a href="https://daivagent.com/blog/">Blog</a> · <a href="https://github.com/srtab/daiv">GitHub</a> · <a href="https://daivagent.com/privacy/">Privacy</a>
+    </div>
+  
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["search.highlight", "navigation.instant", "navigation.instant.prefetch", "navigation.instant.preview", "navigation.instant.progress", "navigation.tracking", "navigation.path", "content.code.annotate", "content.code.copy", "content.action.edit"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

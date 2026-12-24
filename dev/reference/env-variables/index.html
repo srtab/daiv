@@ -15,7 +15,7 @@
         <link rel="canonical" href="https://docs.daivagent.com/dev/reference/env-variables/">
       
       
-        <link rel="prev" href="../../customization/mcp-tools/">
+        <link rel="prev" href="../../customization/plugins/">
       
       
         <link rel="next" href="../site-configuration/">
@@ -1210,6 +1210,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../customization/plugins/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Plugins
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1708,6 +1736,17 @@
     <span class="md-ellipsis">
       
         MCP tools
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#plugins" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plugins
       
     </span>
   </a>
@@ -2431,6 +2470,17 @@
     <span class="md-ellipsis">
       
         MCP tools
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#plugins" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plugins
       
     </span>
   </a>
@@ -3781,6 +3831,50 @@
 <td>Max seconds to wait for a single MCP server to return its tools before skipping it (keeps a broken/slow server from freezing chats and runs)</td>
 <td style="text-align: center;"><code>30</code></td>
 <td><code>10</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="plugins">Plugins</h3>
+<p>These variables limit the Claude Code plugins that people install. See <a href="../../customization/plugins/">Plugins</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Description</th>
+<th style="text-align: center;">Default</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>PLUGINS_MAX_BYTES</code></td>
+<td>Maximum size, in bytes, of one plugin's unpacked files (at most 40 MiB, to fit the sandbox upload limit)</td>
+<td style="text-align: center;"><code>20971520</code> (20 MiB)</td>
+<td><code>41943040</code></td>
+</tr>
+<tr>
+<td><code>PLUGINS_MAX_FILES</code></td>
+<td>Maximum number of files one plugin may hold, and of parts it may declare</td>
+<td style="text-align: center;"><code>2000</code></td>
+<td><code>5000</code></td>
+</tr>
+<tr>
+<td><code>PLUGINS_FETCH_TIMEOUT_SECONDS</code></td>
+<td>Maximum time, in seconds, that fetching one plugin may take</td>
+<td style="text-align: center;"><code>120</code></td>
+<td><code>300</code></td>
+</tr>
+<tr>
+<td><code>PLUGINS_MAX_PER_PERSON</code></td>
+<td>Maximum number of personal plugins one person may hold, and of global plugins on the site</td>
+<td style="text-align: center;"><code>50</code></td>
+<td><code>10</code></td>
+</tr>
+<tr>
+<td><code>PLUGINS_REVIEW_TTL</code></td>
+<td>Time, in seconds, that an install review stays valid after its fetch</td>
+<td style="text-align: center;"><code>3600</code> (1 hour)</td>
+<td><code>7200</code></td>
 </tr>
 </tbody>
 </table>
