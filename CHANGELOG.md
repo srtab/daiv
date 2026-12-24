@@ -76,6 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** Fix members reaching DAIV's internal network through personal MCP servers: a server whose host does not resolve, or resolves to a non-public address, is refused when it is saved, tested or loaded into a run ([#1914](https://github.com/srtab/daiv/pull/1914))
 - **Breaking:** Fix `web_fetch` reaching internal services through names, numeric addresses or redirects that lead to them: it now refuses every internal host, a host the worker can't resolve and a response over 10 MiB ([#1914](https://github.com/srtab/daiv/pull/1914))
+- Fix the agent's `read_file` calling a file empty when the line it asked for is blank, and crashing on a limit of 0 or a negative offset ([#2030](https://github.com/srtab/daiv/pull/2030))
 - Fix a session's next run failing within seconds on Claude Sonnet 5.6 and Opus 5.6, such as a second `/code-review` of the same merge request, because DAIV reloaded parallel tool results in a different order ([#2026](https://github.com/srtab/daiv/pull/2026))
 - Fix repository memory consolidation, session titles and run classification failing on Claude Sonnet 5.6 and Opus 5.6 through the Anthropic API, and commit messages and merge request descriptions failing on them through the Anthropic API or OpenRouter ([#2021](https://github.com/srtab/daiv/pull/2021))
 - Fix Claude Sonnet 5.6 and Opus 5.6 calls counting as unpriced, which left their runs without a cost ([#2021](https://github.com/srtab/daiv/pull/2021))
