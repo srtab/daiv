@@ -29,6 +29,7 @@ DAIV has two roles. New users are members.
 | See every member's personal plugins | No | Yes |
 | Create and change global sandbox environments | No | Yes |
 | Consolidate a repository's memory on demand | No | Yes |
+| [Turn memory on or off](../features/memory.md#turn-memory-on-or-off) and change the [memory settings](../features/memory.md#change-the-memory-settings) on the **Memory** page | No | Yes |
 
 The admin-only pages are under **Admin** in the sidebar's **Settings** menu, the cog beside your account.
 

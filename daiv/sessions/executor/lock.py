@@ -314,8 +314,8 @@ async def hold_session_lock(
     """Hold ``thread_id``'s execution slot for the body under ``policy`` and yield the holder id, ``None`` for
     ``NoLock``.
 
-    With ``background_heartbeat`` a task heartbeats the slot until the body ends; ``stream_run`` turns it off and
-    beats between its events. The heartbeat is cancelled and awaited before a ``Wait`` or ``Claimed`` claim is
+    With ``background_heartbeat`` a task heartbeats the slot until the body ends; ``stream_run`` turns it off, as it
+    supervises its stream itself. The heartbeat is cancelled and awaited before a ``Wait`` or ``Claimed`` claim is
     released, so no heartbeat outlives the hold; a ``Held`` slot is left for its caller to release. A failed release
     is logged, never raised over the body's own outcome.
     """

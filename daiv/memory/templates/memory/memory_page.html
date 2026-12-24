@@ -1,0 +1,32 @@
+{% extends "base_app.html" %}
+{% load i18n icon_tags %}
+{# The Settings view's template is `configuration`'s, which this app may not import. #}
+
+{% block title %}{% translate "Memory" %} — DAIV{% endblock %}
+
+{% block container_width %}max-w-6xl{% endblock %}
+
+{% block app_content %}
+<div class="page-header">
+  <div class="page-header__title">
+    <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Memory" %}</h1>
+    <p class="page-lede">
+      {% translate "Learned memory captured from finished agent runs, per repository." %}
+    </p>
+  </div>
+  {% if user.is_admin %}
+  {% with current=request.resolver_match.view_name %}
+  <nav aria-label="{% translate 'Memory' %}" class="segmented-nav">
+    <a href="{% url 'memory:list' %}" class="segmented-nav__item segmented-nav__item--icon"{% if current == "memory:list" %} aria-current="page"{% endif %}>
+      {% icon "repo" "h-4 w-4 shrink-0" %}{% translate "Repositories" %}
+    </a>
+    <a href="{% url 'memory:settings' %}" class="segmented-nav__item segmented-nav__item--icon"{% if current == "memory:settings" %} aria-current="page"{% endif %}>
+      {% icon "cog-6-tooth" "h-4 w-4 shrink-0" %}{% translate "Settings" %}
+    </a>
+  </nav>
+  {% endwith %}
+  {% endif %}
+</div>
+
+{% block memory_view %}{% endblock %}
+{% endblock app_content %}

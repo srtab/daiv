@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 23:19+0000\n"
+"POT-Creation-Date: 2026-12-24 11:22+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -149,6 +149,9 @@ msgstr "Máximo de tokens de saída"
 msgid "Response timeout (seconds)"
 msgstr "Tempo limite de resposta (segundos)"
 
+msgid "Maximum concurrent calls"
+msgstr "Máximo de chamadas em simultâneo"
+
 msgid "Verify TLS certificates"
 msgstr "Verificar certificados TLS"
 
@@ -248,6 +251,32 @@ msgstr "Runtime da sandbox"
 msgid "Reported by the sandbox node that answered, not set here. <code class=\"font-mono\">runsc</code> is gVisor; <code class=\"font-mono\">runc</code> shares the host kernel with the code the agent runs."
 msgstr "Indicado pelo nó da sandbox que respondeu, não definido aqui. <code class=\"font-mono\">runsc</code> é o gVisor; <code class=\"font-mono\">runc</code> partilha o kernel do anfitrião com o código que o agente executa."
 
+msgid "Unsaved changes"
+msgstr "Alterações por guardar"
+
+#, python-format
+msgid "The sandbox service reports: %(clock_warning)s"
+msgstr "O serviço de sandbox indica: %(clock_warning)s"
+
+msgid "Discard"
+msgstr "Descartar"
+
+msgid "Save changes"
+msgstr "Guardar alterações"
+
+msgid "Leave without saving?"
+msgstr "Sair sem guardar?"
+
+#, python-format
+msgid "Your changes to %(section)s will be lost."
+msgstr "As suas alterações em %(section)s serão perdidas."
+
+msgid "Keep editing"
+msgstr "Continuar a editar"
+
+msgid "Leave"
+msgstr "Sair"
+
 msgid "Runs use the default until you pick another model."
 msgstr "As execuções usam a predefinição até escolher outro modelo."
 
@@ -283,6 +312,16 @@ msgstr "Limpar"
 
 msgid "Stored:"
 msgstr "Armazenado:"
+
+msgid "Settings"
+msgstr "Definições"
+
+msgid "Memory is off"
+msgstr "A memória está desligada"
+
+#, python-format
+msgid "These settings take effect once you turn it on in <a href=\"%(switch_url)s\" class=\"link\">Repositories</a>."
+msgstr "Estas definições têm efeito quando a ligar em <a href=\"%(switch_url)s\" class=\"link\">Repositórios</a>."
 
 msgid "Reorder"
 msgstr "Reordenar"
@@ -344,6 +383,9 @@ msgstr "Apenas para fornecedores do tipo OpenAI. Limita cada resposta, incluindo
 msgid "OpenAI-typed providers only. How long to wait for the server to start or continue a reply. Empty = the model request timeout. A higher value also delays the fallback model when the server is down."
 msgstr "Apenas para fornecedores do tipo OpenAI. Quanto tempo esperar que o servidor comece ou continue uma resposta. Vazio = o tempo limite dos pedidos ao modelo. Um valor mais alto também atrasa o modelo de recurso quando o servidor está em baixo."
 
+msgid "OpenAI-typed providers only. How many model calls DAIV makes to this provider at once, over all its processes. More calls wait their turn. Empty = no limit."
+msgstr "Apenas para fornecedores do tipo OpenAI. Quantas chamadas ao modelo o DAIV faz a este fornecedor ao mesmo tempo, somando todos os seus processos. As restantes chamadas esperam pela sua vez. Vazio = sem limite."
+
 msgid "Disable only for self-hosted endpoints behind an internal/self-signed CA. Insecure — prefer mounting the CA into the daiv containers."
 msgstr "Desative apenas para endpoints auto-alojados por detrás de uma CA interna/autoassinada. Inseguro — prefira montar a CA nos contentores do daiv."
 
@@ -355,32 +397,6 @@ msgstr "Faça a gestão das definições globais. Substituições por repositór
 
 msgid "Configuration sections"
 msgstr "Secções da configuração"
-
-msgid "Unsaved changes"
-msgstr "Alterações por guardar"
-
-#, python-format
-msgid "The sandbox service reports: %(clock_warning)s"
-msgstr "O serviço de sandbox indica: %(clock_warning)s"
-
-msgid "Discard"
-msgstr "Descartar"
-
-msgid "Save changes"
-msgstr "Guardar alterações"
-
-msgid "Leave without saving?"
-msgstr "Sair sem guardar?"
-
-#, python-format
-msgid "Your changes to %(section)s will be lost."
-msgstr "As suas alterações em %(section)s serão perdidas."
-
-msgid "Keep editing"
-msgstr "Continuar a editar"
-
-msgid "Leave"
-msgstr "Sair"
 
 msgid "Models"
 msgstr "Modelos"
@@ -417,8 +433,8 @@ msgstr "Um subagente que só os repositórios definem"
 msgid "A skill only repositories define"
 msgstr "Uma competência que só os repositórios definem"
 
-msgid "Configuration saved."
-msgstr "Configuração guardada."
+msgid "Settings saved."
+msgstr "Definições guardadas."
 
 msgid "Open-ended work the agent hands off"
 msgstr "Trabalho em aberto que o agente delega"
@@ -431,6 +447,9 @@ msgstr "(novo)"
 
 msgid "Telegram synchronisation failed; check the server logs."
 msgstr "A sincronização com o Telegram falhou; consulte os registos do servidor."
+
+msgid "Configuration saved."
+msgstr "Configuração guardada."
 
 msgid "Serves the run from the moment {} is invoked until the next message."
 msgstr "Serve a execução desde o momento em que {} é invocada até à mensagem seguinte."
