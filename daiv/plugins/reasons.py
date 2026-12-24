@@ -28,6 +28,7 @@ class Code(StrEnum):
     LIMIT_REACHED = "limit_reached"
     GLOBAL_NAME_TAKEN = "global_name_taken"
     GLOBAL_LIMIT_REACHED = "global_limit_reached"
+    ACCOUNT_INACTIVE = "account_inactive"
     REVIEW_EXPIRED = "review_expired"
     OPTION_VALUES = "option_values"
     INTERRUPTED = "interrupted"
@@ -104,6 +105,7 @@ _TEXTS = {
         "The instance has %(max)d global plugins, the most allowed. Remove one first.",
         "max",
     ),
+    Code.ACCOUNT_INACTIVE: _("Your account is inactive."),
     Code.REVIEW_EXPIRED: _("This review expired. Fetch the plugin again."),
     Code.OPTION_VALUES: _("It needs a value for “%(option)s”, and DAIV can’t collect option values yet."),
     Code.INTERRUPTED: _("DAIV couldn’t finish the fetch. Fetch the plugin again."),

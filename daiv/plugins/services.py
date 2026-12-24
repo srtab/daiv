@@ -16,6 +16,7 @@ from django.contrib.auth import get_user_model
 from django.core import signing
 from django.core.cache import cache
 from django.db import transaction
+from django.db.models import Q
 
 from accounts.models import Role
 from plugins.archives import ArchiveFetcher
@@ -320,13 +321,20 @@ class PluginService:
 
     def _lock_owner(self, scope: PluginScope) -> PluginScope:
         """Keep every other install of the same owner waiting until the transaction ends, and return the scope the
-        person may still install for. The admins own the global plugins as one group, so all of them are locked."""
-        self.user.refresh_from_db(fields=["role"])
-        scope = self._allowed(scope)
+        person may still install for. The admins own the global plugins as one group, so all of them are locked.
+
+        Raises :class:`PluginRefusedError` when the person's account is no longer active.
+        """
+        owners = Q(pk=self.user.pk)
+        if scope == PluginScope.GLOBAL:
+            owners |= Q(role=Role.ADMIN)
         people = get_user_model().objects.select_for_update(no_key=True).order_by("pk")
-        owners = people.filter(role=Role.ADMIN) if scope == PluginScope.GLOBAL else people.filter(pk=self.user.pk)
-        list(owners.values_list("pk", flat=True))
-        return scope
+        list(people.filter(owners).values_list("pk", flat=True))
+        # Read under the lock: a demotion or deactivation committed before it must count.
+        self.user.refresh_from_db(fields=["role", "is_active"])
+        if not self.user.is_active:
+            raise PluginRefusedError(Code.ACCOUNT_INACTIVE)
+        return self._allowed(scope)
 
     def _check_name(self, name: str, scope: PluginScope) -> None:
         if Plugin.objects.of_owner(self.user, scope).filter(name=name).exists():

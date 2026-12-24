@@ -255,6 +255,9 @@ msgid_plural "The instance has %(max)d global plugins, the most allowed. Remove 
 msgstr[0] "A instância tem %(max)d plugin global, o máximo permitido. Remova-o primeiro."
 msgstr[1] "A instância tem %(max)d plugins globais, o máximo permitido. Remova um primeiro."
 
+msgid "Your account is inactive."
+msgstr "A sua conta está inativa."
+
 msgid "This review expired. Fetch the plugin again."
 msgstr "Esta revisão expirou. Obtenha o plugin novamente."
 

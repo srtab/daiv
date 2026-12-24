@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from django.core.cache import cache
 from django.core.files.storage import default_storage
+from django.db import connection
 from django.utils import timezone
 
 import pytest
@@ -246,6 +247,29 @@ class TestForEveryone:
         type(admin_user).objects.filter(pk=admin_user.pk).update(role=Role.MEMBER)
         assert install_review(admin_user, reviewed)["status"] == FetchStatus.INSTALLED
         assert Plugin.objects.get().user == admin_user
+
+    def test_an_admin_demoted_while_the_install_waits_for_its_lock_installs_for_themselves(self, admin_user, source):
+        reviewed = review(admin_user, source, PluginScope.GLOBAL)
+        demoted = []
+
+        def demote_before_the_lock(execute, sql, params, many, context):
+            if not demoted and 'FROM "accounts_user"' in sql and "ORDER BY" in sql:
+                demoted.append(sql)
+                type(admin_user).objects.filter(pk=admin_user.pk).update(role=Role.MEMBER)
+            return execute(sql, params, many, context)
+
+        with connection.execute_wrapper(demote_before_the_lock):
+            state = install_review(admin_user, reviewed)
+        assert demoted
+        assert state["status"] == FetchStatus.INSTALLED
+        assert Plugin.objects.get().user == admin_user
+
+    @pytest.mark.parametrize("scope", PluginScope)
+    def test_refuses_a_deactivated_account(self, admin_user, source, scope):
+        reviewed = review(admin_user, source, scope)
+        type(admin_user).objects.filter(pk=admin_user.pk).update(is_active=False)
+        assert refused_code(install_review(admin_user, reviewed)) == Code.ACCOUNT_INACTIVE
+        assert_nothing_stored()
 
     def test_refuses_a_name_any_admin_took(self, admin_user, second_admin, member_user, source):
         taken = "A global plugin named hookify is already installed."
