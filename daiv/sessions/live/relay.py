@@ -19,9 +19,8 @@ Contract:
   id can repeat, and a stale sentinel would end a new viewer's replay at once.
 * Cancel flag ``daiv:chat:run-cancel:{thread_id}:{run_id}`` — set by the cancel
   endpoint, checked by the executor's ``stream_run`` (``ChatRunStreamer`` passes it
-  as ``should_stop``) at the next event boundary once the stream heartbeat interval
-  elapses (a stalled, event-less run won't observe it until it emits again; the
-  local ``asyncio.Task`` cancel is what stops such a run promptly).
+  as ``should_stop``) every few seconds, whether or not the run emits events; the
+  local ``asyncio.Task`` cancel stops a run in the same process at once.
 
 Organization: a run's relay state (its event stream + cancel flag) is a single
 ``RunRelay`` object bound to ``(thread_id, run_id)`` — every operation for one run

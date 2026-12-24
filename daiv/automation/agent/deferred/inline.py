@@ -28,6 +28,7 @@ from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 
+from automation.agent.chat_models import ChatOpenRouter
 from automation.agent.deferred.conf import settings as deferred_settings
 
 if TYPE_CHECKING:
@@ -67,7 +68,12 @@ def inline_block_builder(model: object) -> Callable[[ToolEntry], dict[str, Any] 
         and _supports_mid_conversation_system_messages(model)
     ):
         return _anthropic_block
-    if type(model) is ChatOpenAI and model.model_name.startswith(prefixes) and _routes_to_responses_api(model):
+    if (
+        isinstance(model, ChatOpenAI)
+        and not isinstance(model, ChatOpenRouter)
+        and model.model_name.startswith(prefixes)
+        and _routes_to_responses_api(model)
+    ):
         return _openai_block
     return None
 

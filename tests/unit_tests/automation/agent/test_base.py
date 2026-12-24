@@ -5,6 +5,7 @@ import openai
 import pytest
 from langchain.agents import create_agent
 from langchain_core.callbacks import UsageMetadataCallbackHandler
+from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 
 from automation.agent.base import (
@@ -14,7 +15,7 @@ from automation.agent.base import (
     get_model_kwargs,
     get_structured_model,
 )
-from automation.agent.chat_models import ChatOpenRouter
+from automation.agent.chat_models import ChatOpenRouter, LimitedChatOpenAI
 from automation.agent.model_spec import parse_model_spec
 from automation.agent.provider_clients import OPENROUTER_BASE_URL
 from automation.agent.provider_health import ProviderHealthCallback
@@ -131,7 +132,9 @@ class TestGetModelKwargs:
         kw = get_model_kwargs(resolved=parse_model_spec("openai:gpt-5.4"))
         assert kw["use_responses_api"] is True
 
-    def _compatible_model(self, model_name: str = "qwen4-35b", *, thinking_level=None, timeout=None, **row_fields):
+    def _compatible_model(
+        self, model_name: str = "qwen4-35b", *, thinking_level=None, timeout=None, short_slot_wait=False, **row_fields
+    ):
         Provider.objects.create(
             slug="vllm",
             display_name="vLLM",
@@ -140,7 +143,9 @@ class TestGetModelKwargs:
             base_url="http://localhost:8000/v1",
             **row_fields,
         )
-        return get_model(model=f"vllm:{model_name}", thinking_level=thinking_level, timeout=timeout)
+        return get_model(
+            model=f"vllm:{model_name}", thinking_level=thinking_level, timeout=timeout, short_slot_wait=short_slot_wait
+        )
 
     def _compatible_payload(self, *args, **kwargs) -> dict:
         return self._compatible_model(*args, **kwargs)._get_request_payload("hi")
@@ -217,6 +222,17 @@ class TestGetModelKwargs:
         model = self._compatible_model(response_timeout_seconds=300, timeout=caller_timeout)
         assert model.request_timeout.read == expected_read
         assert model.stream_chunk_timeout == expected_chunk
+
+    def test_max_concurrent_calls_builds_a_limited_model(self):
+        model = self._compatible_model("gpt-4.1", max_concurrent_calls=4, max_output_tokens=64_000)
+        assert isinstance(model, LimitedChatOpenAI)
+        assert (model.provider_slug, model.max_concurrent_calls) == ("vllm", 4)
+        payload = model._get_request_payload("hi")
+        assert payload["max_completion_tokens"] == 32_768
+        assert not {"provider_slug", "max_concurrent_calls", "short_slot_wait", "model_provider"} & payload.keys()
+
+    def test_no_limit_builds_the_stock_model(self):
+        assert type(self._compatible_model(short_slot_wait=True)) is ChatOpenAI
 
     @pytest.mark.parametrize("thinking_level", [None, ThinkingLevelChoices.HIGH])
     @pytest.mark.parametrize(
@@ -645,6 +661,14 @@ class TestGetStructuredModel:
 
         assert payload["tool_choice"] == {"type": "tool", "name": "_Answer"}
         assert "output_config" not in payload
+
+    @pytest.mark.parametrize("short_slot_wait", [True, False])
+    def test_a_short_slot_wait_reaches_the_limited_model(self, short_slot_wait):
+        Provider.objects.create(
+            slug="vllm", display_name="V", provider_type=ProviderType.OPENAI, api_key="k", max_concurrent_calls=4
+        )
+        bound = get_structured_model(_Answer, model="vllm:qwen4-35b", short_slot_wait=short_slot_wait).steps[0]
+        assert bound.bound.short_slot_wait is short_slot_wait
 
     @pytest.mark.parametrize("model_name", ["anthropic/claude-sonnet-5.6", "anthropic/claude-opus-5.6"])
     def test_an_agent_on_openrouter_does_not_force_claude_to_call_a_tool(self, model_name):

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 09:43+0000\n"
+"POT-Creation-Date: 2026-12-24 00:34+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -550,6 +550,12 @@ msgstr "tempo limite de resposta (segundos)"
 
 msgid "Only honored for OpenAI-typed providers. How long to wait for the server to start or continue a reply. Leave empty to use the model request timeout. A higher value also delays the fallback model when the server is down."
 msgstr "Apenas considerado para fornecedores do tipo OpenAI. Quanto tempo esperar que o servidor comece ou continue uma resposta. Deixe vazio para usar o tempo limite dos pedidos ao modelo. Um valor mais alto também atrasa o modelo de recurso quando o servidor está em baixo."
+
+msgid "maximum concurrent calls"
+msgstr "máximo de chamadas em simultâneo"
+
+msgid "Only honored for OpenAI-typed providers. How many model calls DAIV makes to this provider at once, over all its processes. More calls wait their turn, and the wait does not count toward the response timeout. Leave empty for no limit."
+msgstr "Apenas considerado para fornecedores do tipo OpenAI. Quantas chamadas ao modelo o DAIV faz a este fornecedor ao mesmo tempo, somando todos os seus processos. As restantes chamadas esperam pela sua vez, e a espera não conta para o tempo limite de resposta. Deixe vazio para não haver limite."
 
 msgid "verify TLS certificates"
 msgstr "verificar certificados TLS"
