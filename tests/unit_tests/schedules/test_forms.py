@@ -473,7 +473,8 @@ def test_schedule_form_offers_the_owners_plugins_and_stores_their_switches(membe
     install(member_user, plugin_json(name="hers"), status="on-demand")
     install(admin_user, plugin_json(name="admins"))
 
-    form = ScheduledJobCreateForm(data=_valid_data(plugins='["hers", "admins"]'), owner=member_user, user=admin_user)
+    data = _valid_data(plugins='{"hers": true, "admins": true}')
+    form = ScheduledJobCreateForm(data=data, owner=member_user, user=admin_user)
 
     assert [plugin.name for plugin in form.plugin_pool] == ["hers"]
     assert form.save(commit=False).plugin_overrides == {"hers": "on"}
@@ -487,4 +488,15 @@ def test_a_rejected_form_without_plugin_switches_shows_the_stored_ones(member_us
     form = ScheduledJobUpdateForm(data=_valid_data(prompt=""), instance=job, owner=member_user, user=member_user)
 
     assert not form.is_valid()
-    assert form["plugins"].value() == ["on-demand"]
+    assert form["plugins"].value() == {"active": False, "on-demand": True}
+
+
+def test_a_rejected_form_shows_a_plugin_its_page_never_listed_as_it_is(member_user):
+    install(member_user, plugin_json(name="listed"))
+    install(member_user, plugin_json(name="new"))
+
+    data = _valid_data(prompt="", plugins='{"listed": false}')
+    form = ScheduledJobCreateForm(data=data, owner=member_user, user=member_user)
+
+    assert not form.is_valid()
+    assert form["plugins"].value() == {"listed": False, "new": True}

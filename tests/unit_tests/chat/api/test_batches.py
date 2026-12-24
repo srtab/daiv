@@ -130,14 +130,14 @@ async def test_a_hand_offs_plugin_switches_are_deviations_from_each_status(clien
 
     await _post(client, raw)
     untouched = submit.await_args.kwargs["plugin_overrides"]
-    await _post(client, raw, plugins=["picked"])
+    await _post(client, raw, plugins={"always": False, "picked": True})
 
     assert untouched is None
     assert submit.await_args.kwargs["plugin_overrides"] == {"always": "off", "picked": "on"}
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("value", ["devkit", {"devkit": "on"}, [1], [""]])
+@pytest.mark.parametrize("value", ["devkit", ["devkit"], {"devkit": "on"}, {"": True}])
 async def test_a_hand_off_with_malformed_plugin_switches_starts_nothing(client, authed, submit, value):
     _, raw, _ = authed
 

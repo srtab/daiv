@@ -846,7 +846,7 @@ class TestScheduleDuplicateFlow:
         assert response.status_code == 200
         form = response.context["form"]
         assert form.fields["mcp_servers"].initial == ["opt-in"]
-        assert form.fields["plugins"].initial == ["picked"]
+        assert form.fields["plugins"].initial == {"always": False, "picked": True}
         assert form.initial["sandbox_environment"] == env
 
     def test_create_view_with_unknown_from_pk_falls_back_to_blank(self, member_client):

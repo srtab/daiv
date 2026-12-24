@@ -1182,9 +1182,16 @@ def test_a_message_queued_mid_run_carries_the_tools_selection_once_touched(touch
 
 
 def test_a_message_carries_the_plugin_switches_once_touched():
-    out = _send_mid_run({"streaming": True, "_pluginsTouched": True, "pluginsSelected": ["devkit"]})
+    out = _send_mid_run({
+        "streaming": True,
+        "_pluginsTouched": True,
+        "pluginCatalog": [{"name": "devkit"}, {"name": "notes"}],
+        "pluginsSelected": ["devkit"],
+    })
 
-    assert [body["forwardedProps"] for body in out["sent"]] == [{"queue": True, "plugins": ["devkit"]}]
+    assert [body["forwardedProps"] for body in out["sent"]] == [
+        {"queue": True, "plugins": {"devkit": True, "notes": False}}
+    ]
 
 
 STALE_THREAD = "You can't answer this session now. Reload the page to see why."

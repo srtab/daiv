@@ -21,7 +21,7 @@
     {% if form.mcp_servers %}
     {% comment %}Server-rendered `value` as well as `:value`: without Alpine an empty string would read as everything off.{% endcomment %}
     <input type="hidden" name="mcp_servers" value="{{ mcp_selected_json }}" :value="JSON.stringify(mcpSelected)">
-    <input type="hidden" name="plugins" value="{{ plugins_selected_json }}" :value="JSON.stringify(pluginsSelected)">
+    <input type="hidden" name="plugins" value="{{ plugin_switches_json }}" :value="JSON.stringify(pluginSwitches)">
     {% endif %}
 </div>
 <p class="field-help px-1">{% translate "The prompt runs once per repository, every time the schedule fires." %}</p>

@@ -277,10 +277,16 @@ process.stdout.write(JSON.stringify([page.toolsGroupMatches(true), page.toolsGro
     ("touch", "sent"),
     [
         ("", {}),
-        ('page.togglePlugin("sentry");', {"plugins": ["devkit", "hooks", "sentry"]}),
+        ('page.togglePlugin("sentry");', {"plugins": {"devkit": True, "sentry": True, "hooks": True}}),
         ('page.toggleMcp("grafana");', {"mcp_servers": ["sentry", "grafana"]}),
-        ("page.switchAllToolsOff();", {"mcp_servers": [], "plugins": ["hooks"]}),
-        ("page.resetTools();", {"mcp_servers": ["sentry"], "plugins": ["devkit", "hooks"]}),
+        (
+            "page.switchAllToolsOff();",
+            {"mcp_servers": [], "plugins": {"devkit": False, "sentry": False, "hooks": True}},
+        ),
+        (
+            "page.resetTools();",
+            {"mcp_servers": ["sentry"], "plugins": {"devkit": True, "sentry": False, "hooks": True}},
+        ),
     ],
 )
 def test_only_the_touched_kind_is_sent(touch, sent):

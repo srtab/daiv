@@ -73,11 +73,15 @@ def parse_server_names(raw: object) -> list[str]:
     )
 
 
-def parse_plugin_names(raw: object) -> list[str]:
-    """The plugins a client switched on, from its raw ``plugins`` (:func:`_parse_names`)."""
-    return _parse_names(
-        raw, field="plugins", noun="plugin", max_names=MAX_PLUGIN_NAMES, max_length=PLUGIN_NAME_MAX_LENGTH
+def parse_plugin_switches(raw: object) -> dict[str, bool]:
+    """Every plugin a client's page listed and whether it is on, from its raw ``plugins``. Raises ``ValueError``, as
+    :func:`_parse_names` does."""
+    if not isinstance(raw, dict) or not all(isinstance(on, bool) for on in raw.values()):
+        raise ValueError("plugins must map plugin names to true or false.")
+    _parse_names(
+        list(raw), field="plugins", noun="plugin", max_names=MAX_PLUGIN_NAMES, max_length=PLUGIN_NAME_MAX_LENGTH
     )
+    return raw
 
 
 def _parse_names(raw: object, *, field: str, noun: str, max_names: int, max_length: int) -> list[str]:
@@ -132,6 +136,21 @@ def diff_selection(selected: set[str], pool: Sequence[Switchable]) -> dict[str, 
     overrides: dict[str, str] = {}
     for entry in pool:
         if (entry.name in selected) != entry.is_default:
+            overrides[entry.name] = override_against_default(entry.is_default)
+    return overrides
+
+
+def apply_switches(switches: dict[str, bool], pool: Sequence[Switchable], stored: dict[str, str]) -> dict[str, str]:
+    """The ``stored`` overrides with ``switches`` applied, as deviations from ``pool``'s defaults. A pool entry that
+    ``switches`` doesn't name keeps its stored setting, and so does a name outside ``pool``, such as a plugin that is
+    disabled for a while."""
+    overrides = dict(stored)
+    for entry in pool:
+        if entry.name not in switches:
+            continue
+        if switches[entry.name] == entry.is_default:
+            overrides.pop(entry.name, None)
+        else:
             overrides[entry.name] = override_against_default(entry.is_default)
     return overrides
 

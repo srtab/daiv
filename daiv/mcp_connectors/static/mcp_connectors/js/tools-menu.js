@@ -69,11 +69,16 @@
         this._pluginsTouched = true;
       },
 
+      // Every plugin the page lists, on or off: the server leaves alone one installed since, which it can't list.
+      get pluginSwitches() {
+        return Object.fromEntries(this.pluginCatalog.map(({ name }) => [name, this.isPluginOn(name)]));
+      },
+
       /** The request's fields for the switches touched on this page. */
       toolsRequest() {
         return {
           ...(this._mcpTouched ? { mcp_servers: [...this.mcpSelected] } : {}),
-          ...(this._pluginsTouched ? { plugins: [...this.pluginsSelected] } : {}),
+          ...(this._pluginsTouched ? { plugins: this.pluginSwitches } : {}),
         };
       },
 

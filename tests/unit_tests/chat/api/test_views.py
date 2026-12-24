@@ -2258,8 +2258,9 @@ async def test_a_first_turn_stores_its_plugin_switches_beside_its_servers(
     client: TestAsyncClient, authed, fake_redis, captured_runs, patched_streamer, ondemand_global_mcp, member_plugins
 ):
     _, raw, _ = authed
+    switches = {"always": False, "picked": True, "b": True}
 
-    response = await _send(client, raw, "t-plugins", captured_runs, plugins=["picked", "b"], mcp_servers=["b"])
+    response = await _send(client, raw, "t-plugins", captured_runs, plugins=switches, mcp_servers=["b"])
 
     assert response.status_code == 200
     session = await Session.objects.aget(thread_id="t-plugins")
@@ -2290,11 +2291,34 @@ async def test_a_later_turn_changes_only_the_switches_it_sends(
         return session.plugin_overrides, session.mcp_overrides
 
     assert await after() == ({"always": "off"}, {"b": "off"})
-    assert await after(plugins=["always", "picked"]) == ({"picked": "on"}, {"b": "off"})
+    assert await after(plugins={"always": True, "picked": True}) == ({"picked": "on"}, {"b": "off"})
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("value", [123, "devkit", {"devkit": "on"}, [["x"]], [""], [None]])
+async def test_a_turn_keeps_the_stored_switches_of_plugins_its_page_never_listed(
+    client: TestAsyncClient, authed, fake_redis, captured_runs, patched_streamer, member_plugins
+):
+    _, raw, user = authed
+    await sync_to_async(install)(user, plugin_json(name="paused"), status="disabled")
+    await sync_to_async(install)(user, plugin_json(name="new"))
+    await Session.objects.acreate(
+        origin=SessionOrigin.CHAT,
+        thread_id="t-plugins",
+        user=user,
+        repo_id="a/b",
+        ref="main",
+        plugin_overrides={"paused": "off"},
+    )
+
+    response = await _send(client, raw, "t-plugins", captured_runs, plugins={"always": False, "picked": False})
+
+    assert response.status_code == 200
+    session = await Session.objects.aget(thread_id="t-plugins")
+    assert session.plugin_overrides == {"paused": "off", "always": "off"}
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("value", [123, "devkit", ["devkit"], {"devkit": "on"}, {"devkit": None}, {"": True}])
 async def test_malformed_plugin_switches_start_no_run(client: TestAsyncClient, authed, patched_streamer, value):
     _, raw, _ = authed
 
@@ -2319,7 +2343,7 @@ async def test_a_message_sent_during_a_run_keeps_its_plugin_switches_for_the_nex
         active_run_id="someone-elses-run",
     )
 
-    response = await _send(client, raw, "t-plugins-busy", [], plugins=[])
+    response = await _send(client, raw, "t-plugins-busy", [], plugins={"always": False, "picked": False})
 
     assert response.json()["queued"]
     assert (await Session.objects.aget(thread_id="t-plugins-busy")).plugin_overrides == {}

@@ -177,15 +177,22 @@ def test_run_form_diffs_only_a_submitted_selection(member_user, submitted, expec
 
 @pytest.mark.parametrize(
     ("submitted", "expected"),
-    [('["picked"]', {"always": "off", "picked": "on"}), ("[]", {"always": "off"}), (None, {"picked": "on"})],
-    ids=["retuned", "all-off", "absent-keeps-the-stored"],
+    [
+        ('{"always": false, "picked": true}', {"always": "off", "picked": "on", "paused": "off"}),
+        ('{"always": false, "picked": false}', {"always": "off", "paused": "off"}),
+        ('{"picked": false}', {"paused": "off"}),
+        (None, {"picked": "on", "paused": "off"}),
+    ],
+    ids=["retuned", "all-off", "installed-since-the-page", "absent-keeps-the-stored"],
 )
 def test_run_form_diffs_only_submitted_plugin_switches(member_user, submitted, expected):
     install(member_user, plugin_json(name="always"))
     install(member_user, plugin_json(name="picked"), status="on-demand")
+    install(member_user, plugin_json(name="paused"), status="disabled")
     extra = {} if submitted is None else {"plugins": submitted}
 
-    form = _RunFieldsForm(data=_form_data(**extra), user=member_user, plugin_overrides={"picked": "on"})
+    stored = {"picked": "on", "paused": "off"}
+    form = _RunFieldsForm(data=_form_data(**extra), user=member_user, plugin_overrides=stored)
 
     assert form.is_valid(), form.errors
     assert form.cleaned_data["plugin_overrides"] == expected

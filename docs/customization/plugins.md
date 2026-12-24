@@ -127,7 +127,7 @@ What a switch affects depends on where you set it:
 - **In a hand-off**, every session the hand-off starts keeps it.
 - **In a schedule**, every run of the schedule uses it, those **Run now** starts included. When an admin selects **Run now** on a member's schedule, the run does not load that member's personal plugins.
 
-The menu leaves out a **Disabled** plugin, a [shadowed](#when-a-global-and-a-personal-plugin-share-a-name) one, and one whose parts DAIV all skips. DAIV ignores a switch for a plugin that is gone.
+The menu leaves out a **Disabled** plugin, a [shadowed](#when-a-global-and-a-personal-plugin-share-a-name) one, and one whose parts DAIV all skips. DAIV ignores a switch for a plugin that is gone. A session or a schedule keeps its switch for a plugin while that plugin is **Disabled**, and follows it again afterwards.
 
 ## Use a plugin's skills and commands
 

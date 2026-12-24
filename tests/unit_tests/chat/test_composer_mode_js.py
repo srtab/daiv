@@ -216,7 +216,7 @@ def test_touched_plugin_switches_are_sent_with_the_hand_off():
     out = _run(HAND_OFF, {"repos": TWO, "touchPlugins": True, "status": 202, "response": {"batch_id": "b-1"}})
 
     body = out["sent"][0]["body"]
-    assert body["plugins"] == ["devkit"]
+    assert body["plugins"] == {"devkit": True}
     assert "mcp_servers" not in body
 
 

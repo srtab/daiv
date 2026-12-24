@@ -12,9 +12,10 @@ from django import forms
 from django.utils.translation import gettext_lazy as _
 
 from mcp_connectors.selection import (
+    apply_switches,
     diff_selection,
     effective_selection,
-    parse_plugin_names,
+    parse_plugin_switches,
     parse_server_names,
     pool_from_rows,
 )
@@ -74,14 +75,14 @@ class MCPSelectionField(forms.JSONField):
 
     widget = forms.HiddenInput
     default_error_messages = {"invalid": _("Malformed MCP selection.")}
-    parse_names = staticmethod(parse_server_names)
+    parse = staticmethod(parse_server_names)
 
     def to_python(self, value):
         parsed = super().to_python(value)
         if parsed in (None, ""):
             return None
         try:
-            return self.parse_names(parsed)
+            return self.parse(parsed)
         except ValueError as err:
             raise forms.ValidationError(self.error_messages["invalid"], code="invalid") from err
 
@@ -101,10 +102,23 @@ class MCPSelectionField(forms.JSONField):
 
 
 class PluginSelectionField(MCPSelectionField):
-    """The plugins switched on, as :class:`MCPSelectionField` holds servers."""
+    """Hidden JSON object of every plugin the page listed and whether it is on; absent, the stored switches stay, as
+    with :class:`MCPSelectionField`. Its value is that object, never a JSON string."""
 
     default_error_messages = {"invalid": _("Malformed plugin selection.")}
-    parse_names = staticmethod(parse_plugin_names)
+    parse = staticmethod(parse_plugin_switches)
+
+    def bound_data(self, data, initial):
+        """A rejected form shows what was submitted over the stored switches, so a plugin its page never listed shows
+        as it is."""
+        try:
+            submitted = self.to_python(data)
+        except forms.ValidationError:
+            submitted = None
+        return {**(initial or {}), **(submitted or {})}
+
+    def prepare_value(self, value):
+        return value or {}
 
 
 class AgentRunFieldsMixin(forms.Form):
@@ -151,7 +165,8 @@ class AgentRunFieldsMixin(forms.Form):
         if "mcp_servers" in self.fields:
             self.fields["mcp_servers"].initial = sorted(effective_selection(self.stored_mcp_overrides, self.mcp_pool))
         if "plugins" in self.fields:
-            self.fields["plugins"].initial = sorted(effective_selection(self.stored_plugin_overrides, self.plugin_pool))
+            plugins_on = effective_selection(self.stored_plugin_overrides, self.plugin_pool)
+            self.fields["plugins"].initial = {plugin.name: plugin.name in plugins_on for plugin in self.plugin_pool}
 
     def clean(self):
         cleaned = super().clean() or {}
@@ -183,8 +198,7 @@ class AgentRunFieldsMixin(forms.Form):
         cleaned["mcp_overrides"] = (
             diff_selection(set(submitted), self.mcp_pool) if submitted is not None else self.stored_mcp_overrides
         )
-        plugins = cleaned.get("plugins")
-        cleaned["plugin_overrides"] = (
-            diff_selection(set(plugins), self.plugin_pool) if plugins is not None else self.stored_plugin_overrides
+        cleaned["plugin_overrides"] = apply_switches(
+            cleaned.get("plugins") or {}, self.plugin_pool, self.stored_plugin_overrides
         )
         return cleaned
