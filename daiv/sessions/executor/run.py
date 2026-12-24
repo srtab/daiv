@@ -347,9 +347,8 @@ async def stream_run(
             try:
                 async with _agent_run(spec, hooks, recovery) as run:
                     try:
-                        async with contextlib.aclosing(
-                            _supervised(stream(run), run.thread_id, holder_id, should_stop)
-                        ) as events:
+                        supervision = _StreamSupervision(run.thread_id, holder_id, should_stop)
+                        async with contextlib.aclosing(supervision.supervised(stream(run))) as events:
                             async for event in events:
                                 yield event
                     except (GeneratorExit, asyncio.CancelledError) as exc:
@@ -384,32 +383,85 @@ def _hold_slot(spec: RunSpec, *, background_heartbeat: bool = True) -> AbstractA
     return hold_session_lock(spec.lock, spec.thread_id, background_heartbeat=background_heartbeat)
 
 
-async def _supervised(
-    events: AsyncGenerator[Any], thread_id: str, holder_id: str | None, should_stop: Callable[[], Awaitable[bool]]
-) -> AsyncGenerator[Any]:
-    """Yield ``events``, checking the slot and then ``should_stop`` at most every ``STREAM_HEARTBEAT_INTERVAL_S``.
+class _StreamSupervision:
+    """Keeps a streamed run's slot alive and stops its stream: when another holder took the slot, or on a stop request.
 
-    A lost slot wins over a stop request: another holder owns the checkpoint now. Either one raises and closes
-    ``events``, abandoning the graph run inside it; an error while closing is logged, never raised over why the
-    stream stopped.
+    It checks after an event, at most every ``STREAM_HEARTBEAT_INTERVAL_S``, and every ``STOP_POLL_INTERVAL_S`` while no
+    event comes, as in a long tool call or a wait for a busy provider. A lost slot wins over a stop request: another
+    holder owns the checkpoint now.
     """
-    last_check = time.monotonic()
-    try:
-        async for event in events:
-            yield event
-            now = time.monotonic()
-            if now - last_check < STREAM_HEARTBEAT_INTERVAL_S:
-                continue
-            last_check = now
-            if holder_id is not None and not await still_held(thread_id, holder_id):
-                raise SessionLockLostError(f"session lock for thread_id={thread_id} was taken over by another holder")
-            if await should_stop():
-                raise RunStoppedError(f"run for thread_id={thread_id} was asked to stop")
-    finally:
+
+    _ENDED = object()
+
+    def __init__(self, thread_id: str, holder_id: str | None, should_stop: Callable[[], Awaitable[bool]]) -> None:
+        self._thread_id = thread_id
+        self._holder_id = holder_id
+        self._should_stop = should_stop
+        self._last_check = time.monotonic()
+        self._wait: asyncio.Timeout | None = None
+        self._stop: SessionLockLostError | RunStoppedError | None = None
+
+    async def supervised(self, events: AsyncGenerator[Any]) -> AsyncGenerator[Any]:
+        """Yield ``events`` until they end or have to stop, which raises and closes ``events``, abandoning the graph run
+        inside it; an error while closing is logged, never raised over why the stream stopped."""
+        silence = asyncio.create_task(self._watch_silence())
         try:
-            await events.aclose()
-        except Exception:
-            logger.exception("executor: failed to close the stream for thread_id=%s", thread_id)
+            while (event := await self._next(events)) is not self._ENDED:
+                yield event
+                if self._due(STREAM_HEARTBEAT_INTERVAL_S):
+                    await self._check()
+        finally:
+            await _discard(silence)
+            try:
+                await events.aclose()
+            except Exception:
+                logger.exception("executor: failed to close the stream for thread_id=%s", self._thread_id)
+
+    async def _next(self, events: AsyncGenerator[Any]) -> Any:
+        if self._stop is not None:
+            raise self._stop
+        event = self._ENDED
+        # A timeout rather than a task for the next event: ``events`` has to run in one task and one context throughout.
+        wait = asyncio.timeout(None)
+        try:
+            async with wait:
+                self._wait = wait
+                event = await anext(events, self._ENDED)
+        except Exception as err:
+            if not wait.expired():
+                raise
+            if not isinstance(err, TimeoutError):
+                logger.exception("executor: failed to close the stream for thread_id=%s", self._thread_id)
+        finally:
+            self._wait = None
+        if wait.expired() and self._stop is not None:
+            raise self._stop
+        return event
+
+    async def _watch_silence(self) -> None:
+        while self._stop is None:
+            await asyncio.sleep(STOP_POLL_INTERVAL_S)
+            if not self._due(STOP_POLL_INTERVAL_S):
+                continue
+            try:
+                await self._check()
+            except (SessionLockLostError, RunStoppedError) as stop:
+                self._stop = stop
+                if self._wait is not None:
+                    self._wait.reschedule(asyncio.get_running_loop().time())
+            except Exception:
+                # Safe to continue: the next check asks again.
+                logger.exception("executor: could not check on the silent stream of thread_id=%s", self._thread_id)
+
+    def _due(self, interval: float) -> bool:
+        return time.monotonic() - self._last_check >= interval
+
+    async def _check(self) -> None:
+        self._last_check = time.monotonic()
+        if self._holder_id is not None and not await still_held(self._thread_id, self._holder_id):
+            raise SessionLockLostError(f"session lock for thread_id={self._thread_id} was taken over by another holder")
+        if await self._should_stop():
+            raise RunStoppedError(f"run for thread_id={self._thread_id} was asked to stop")
 
 
 async def _run_in_slot(

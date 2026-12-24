@@ -349,8 +349,8 @@ class ChatRunStreamer:
             async with contextlib.aclosing(SubagentEventFilter().apply(agui.run(agui_input))) as events:
                 async for event in events:
                     if not turn.answered and event.type.startswith(_ANSWER_EVENT_PREFIXES):
-                        # The executor checks the stop flag only after an event, so one set while DAIV thought
-                        # would otherwise be seen once its answer had started.
+                        # The executor checks the stop flag only every few seconds, so one set while DAIV thought
+                        # could otherwise be seen once its answer had started.
                         if turn.unanswered and await self._stopped_by_owner():
                             withdraw = True
                             raise RunStoppedError(f"chat turn for thread_id={self.thread_id} was stopped unanswered")

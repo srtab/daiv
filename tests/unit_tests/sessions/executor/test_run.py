@@ -2500,7 +2500,7 @@ class TestStreamRun:
 
         assert "failed to close the stream" in caplog.text
 
-    async def test_a_stream_heartbeats_between_its_events_not_in_the_background(self):
+    async def test_a_stream_supervises_its_slot_without_the_background_heartbeat(self):
         loops: list[tuple] = []
 
         async def _loop(*args):
@@ -2514,6 +2514,108 @@ class TestStreamRun:
             await _drain(make_spec(lock=Held(holder_id="chat-run")), _suspending)
 
         assert loops == []
+
+    async def test_a_silent_stream_keeps_its_slot_alive(self):
+        beats = asyncio.Semaphore(0)
+
+        async def _heartbeat(*_args):
+            beats.release()
+            return True
+
+        async def _silent(_run):
+            for _ in range(3):
+                await beats.acquire()
+            yield "a"
+
+        with (
+            agent_stack(_agent()),
+            patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
+            patch("sessions.executor.lock.SessionLock.heartbeat", _heartbeat),
+        ):
+            async with asyncio.timeout(5):
+                assert await _drain(make_spec(lock=Held(holder_id="chat-run")), _silent) == ["a"]
+
+    @pytest.mark.parametrize(
+        ("held", "raised"), [(True, RunStoppedError), (False, SessionLockLostError)], ids=["stop", "slot lost"]
+    )
+    async def test_a_silent_stream_is_stopped_and_closed(self, held, raised):
+        ended: list[str] = []
+
+        async def _silent(_run):
+            yield "a"
+            try:
+                await asyncio.Event().wait()
+            finally:
+                ended.append("closed")
+
+        with (
+            agent_stack(_agent()),
+            patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
+            patch("sessions.executor.lock.SessionLock.heartbeat", AsyncMock(return_value=held)),
+            pytest.raises(raised),
+        ):
+            async with asyncio.timeout(5):
+                await _drain(
+                    make_spec(lock=Held(holder_id="chat-run")), _silent, should_stop=AsyncMock(return_value=True)
+                )
+
+        assert ended == ["closed"]
+
+    async def test_a_silent_stream_that_fails_to_close_still_ends_as_stopped(self, caplog):
+        async def _silent(_run):
+            try:
+                await asyncio.Event().wait()
+            finally:
+                raise RuntimeError("close failed")
+            yield
+
+        with (
+            agent_stack(_agent()),
+            patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
+            caplog.at_level("ERROR", logger="daiv.sessions"),
+            pytest.raises(RunStoppedError),
+        ):
+            async with asyncio.timeout(5):
+                await _drain(make_spec(lock=NoLock()), _silent, should_stop=AsyncMock(return_value=True))
+
+        assert "failed to close the stream" in caplog.text
+
+    async def test_a_failed_check_leaves_a_silent_stream_running(self, caplog):
+        checked = asyncio.Event()
+
+        async def _should_stop():
+            checked.set()
+            raise RedisError("refused")
+
+        async def _silent(_run):
+            await checked.wait()
+            await asyncio.sleep(0.05)
+            yield "a"
+
+        with (
+            agent_stack(_agent()),
+            patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
+            caplog.at_level("ERROR", logger="daiv.sessions"),
+        ):
+            async with asyncio.timeout(5):
+                assert await _drain(make_spec(lock=NoLock()), _silent, should_stop=_should_stop) == ["a"]
+
+        assert "could not check on the silent stream" in caplog.text
+
+    async def test_a_cancelled_silent_stream_ends_as_cancelled(self):
+        waiting = asyncio.Event()
+
+        async def _silent(_run):
+            waiting.set()
+            await asyncio.Event().wait()
+            yield
+
+        with agent_stack(_agent()):
+            task = asyncio.create_task(_drain(make_spec(lock=NoLock()), _silent))
+            await waiting.wait()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
 
     async def test_a_consumer_that_stops_reading_closes_the_stream_and_the_context(self):
         stream = _stream("a", "b")

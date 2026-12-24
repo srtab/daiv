@@ -288,7 +288,6 @@ class SiteConfigurationForm(forms.ModelForm):
             "diff_to_metadata_fallback_model_name",
             "titling_model_name",
             "titling_fallback_model_name",
-            "memory_enabled",
             "memory_extraction_model_name",
             "memory_extraction_fallback_model_name",
             "memory_consolidation_model_name",
@@ -991,6 +990,7 @@ class ProviderForm(forms.ModelForm):
     send_reasoning_effort = _BooleanCheckboxField(label=_("Send reasoning effort"), required=False)
     max_output_tokens = forms.IntegerField(label=_("Maximum output tokens"), required=False, min_value=1)
     response_timeout_seconds = forms.IntegerField(label=_("Response timeout (seconds)"), required=False, min_value=1)
+    max_concurrent_calls = forms.IntegerField(label=_("Maximum concurrent calls"), required=False, min_value=1)
     # Model default is True (verification on); mirror that as the form initial so a
     # brand-new row in the UI starts secure unless the admin explicitly opts out.
     verify_ssl = _BooleanCheckboxField(label=_("Verify TLS certificates"), required=False, initial=True)
@@ -1009,6 +1009,7 @@ class ProviderForm(forms.ModelForm):
             "send_reasoning_effort",
             "max_output_tokens",
             "response_timeout_seconds",
+            "max_concurrent_calls",
             "verify_ssl",
             "sort_order",
         )

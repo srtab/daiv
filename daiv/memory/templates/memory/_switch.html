@@ -1,0 +1,35 @@
+{% load i18n icon_tags %}
+{% if user.is_admin or not memory_enabled %}
+<div class="notice {% if memory_enabled %}notice--quiet{% else %}notice--found{% endif %} mt-4" data-testid="memory-switch" x-data>
+  {% if not memory_enabled %}{% icon "exclamation-triangle" "notice__icon" %}{% endif %}
+  <div id="memory-state">
+    {% if memory_enabled %}
+    <p class="notice__title">{% translate "Memory is on" %}</p>
+    <p class="notice__body">{% translate "DAIV learns from finished runs and uses what it learned in later ones." %}</p>
+    {% else %}
+    <p class="notice__title">{% translate "Memory is off" %}</p>
+    <p class="notice__body">{% translate "DAIV isn't learning from runs, and later runs don't get their repository's memory." %}</p>
+    {% endif %}
+    {% if user.is_admin and memory_locked_by %}
+    <p class="notice__body">{% blocktranslate %}Set by <code>{{ memory_locked_by }}</code>, so it can't be changed here.{% endblocktranslate %}</p>
+    {% endif %}
+  </div>
+  {% if user.is_admin %}
+  <div class="notice__action">
+    <button type="{{ memory_enabled|yesno:'button,submit' }}" class="toggle-switch" role="switch"
+            aria-checked="{{ memory_enabled|yesno:'true,false' }}" aria-label="{% translate 'Memory, for the whole site' %}"
+            aria-describedby="memory-state"
+            {% if memory_locked_by %}disabled{% elif memory_enabled %}aria-haspopup="dialog" @click="$refs.confirmDialog.showModal()"{% else %}form="turn-memory-on"{% endif %}>
+      <span class="toggle-switch__track"></span>
+    </button>
+    {% if memory_enabled and not memory_locked_by %}
+    {% url 'memory:turn_off' as turn_off_url %}
+    {% translate "DAIV won't learn from runs that finish while it's off, and later runs won't get their repository's memory. What it has learned stays." as dialog_body %}
+    {% include "core/_confirm_dialog.html" with dialog_id="turn-memory-off" title=_("Turn memory off?") body=dialog_body action=turn_off_url confirm_label=_("Turn off") %}
+    {% elif not memory_locked_by %}
+    <form id="turn-memory-on" method="post" action="{% url 'memory:turn_on' %}">{% csrf_token %}</form>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endif %}
