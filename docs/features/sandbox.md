@@ -80,15 +80,26 @@ DAIV checks the rules in this order and stops at the first that applies:
 3. **Configured allow rules** from `DAIV_SANDBOX_COMMAND_POLICY_ALLOW` allow only what step 4 already allows, so they change nothing.
 4. **Default**: every other command is allowed.
 
+## Change the sandbox settings
+
+Admins change how DAIV uses the sandbox service, for the whole site, in the **Sandbox environments** page's **Settings** view. It holds the timeout of sandbox requests, the API key DAIV sends to the service, and the [browser](browser.md) switch with its memory and CPU limits. [Environment variables](../reference/env-variables.md#sandbox-client-side) describes each setting, with its default and the `DAIV_SANDBOX_*` variable that sets the same value. A setting whose variable is set is locked in the view.
+
+1. In the sidebar, select **Settings** → **Sandbox environments**.
+2. At the top of the page, select **Settings**.
+3. Change the fields.
+4. Select **Save changes**. DAIV shows "Settings saved."
+
+The view also shows the [sandbox service's status](#sandbox-service-status).
+
 ## Sandbox service status
 
-**Settings** → **Configuration** → **Sandbox** shows what the sandbox service reports about itself. DAIV asks the service when the page opens, and when a run that can use the [browser](browser.md) starts, and keeps the answer for 5 minutes, or for 1 minute when the service does not answer. No answer stops a run from starting.
+The **Settings** view of the **Sandbox environments** page shows admins what the sandbox service reports about itself. DAIV asks the service when the view opens, and when a run that can use the [browser](browser.md) starts, and keeps the answer for 5 minutes, or for 1 minute when the service does not answer. No answer stops a run from starting.
 
-- **Version.** DAIV requires daiv-sandbox 1.0 or later. While the service reports an older version, the page shows `DAIV requires daiv-sandbox 1.0 or later, and the sandbox service reports v0.6.1. Runs still start, but upgrade the sandbox service.`, with the reported version in place of `v0.6.1`, whatever the **Browser** setting. DAIV logs the same message at ERROR each time it asks. A version that does not read as a release number, such as a commit build's `sha-badc0cc`, gets no warning. The [deployment requirements](../getting-started/deployment.md#requirements) name the sandbox image to run.
+- **Version.** DAIV requires daiv-sandbox 1.0 or later. While the service reports an older version, the view shows `DAIV requires daiv-sandbox 1.0 or later, and the sandbox service reports v0.6.1. Runs still start, but upgrade the sandbox service.`, with the reported version in place of `v0.6.1`, whatever the **Browser** setting. DAIV logs the same message at ERROR each time it asks. A version that does not read as a release number, such as a commit build's `sha-badc0cc`, gets no warning. The [deployment requirements](../getting-started/deployment.md#requirements) name the sandbox image to run.
 - **Sandbox runtime.** The container runtime of the sandbox node that answered: `runsc` is gVisor, and `runc` shares the host kernel with the code the agent runs. The sandbox uses `runsc` when Docker has gVisor registered, as the [deployment requirements](../getting-started/deployment.md#requirements) describe.
-- **Clock warning.** When the node reports that timers in its sandboxes may fire early or late, for example because the host's clock source does not suit gVisor, the page shows `The sandbox service reports:` and the node's warning under **Browser**.
+- **Clock warning.** When the node reports that timers in its sandboxes may fire early or late, for example because the host's clock source does not suit gVisor, the view shows `The sandbox service reports:` and the node's warning under **Browser**.
 
-When the service does not answer, or does not report on its node, the page shows neither the runtime nor a clock warning.
+When the service does not answer, or does not report on its node, the view shows neither the runtime nor a clock warning.
 
 ## Sandbox configuration
 

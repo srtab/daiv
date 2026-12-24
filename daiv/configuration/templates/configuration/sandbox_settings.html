@@ -1,0 +1,16 @@
+{% extends "sandbox_envs/sandbox_envs_page.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Settings" %} — {{ block.super }}{% endblock %}
+
+{% block main_padding_bottom %}pb-4{% endblock %}
+
+{% block alpine_plugins %}
+{% include "configuration/_settings_group_scripts.html" %}
+{% endblock alpine_plugins %}
+
+{% block sandbox_envs_view %}
+<div class="mt-8">
+    {% include "configuration/_settings_group.html" with untitled=True %}
+</div>
+{% endblock sandbox_envs_view %}

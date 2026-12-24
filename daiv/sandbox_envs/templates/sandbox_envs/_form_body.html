@@ -268,7 +268,12 @@
         {% include "core/_field_error.html" with field=form.browser_choice only %}
         {% if not form.site_browser_enabled %}
         <p x-show="browser === 'on'" x-cloak class="mt-1 text-xs text-status-found">
+            {% if user.is_admin %}
+            {% url 'sandbox_envs:settings' as settings_url %}
+            {% blocktranslate %}The site's <a href="{{ settings_url }}" class="link">Browser setting</a> is off, so this has no effect yet.{% endblocktranslate %}
+            {% else %}
             {% translate "The site's Browser setting is off, so this has no effect yet." %}
+            {% endif %}
         </p>
         {% endif %}
     </div>

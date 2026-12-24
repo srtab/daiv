@@ -1,5 +1,6 @@
 import json
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime, time
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -177,7 +178,7 @@ class TestSectionPicker:
         # sections at widths where the sidebar is hidden. A moved group links to its own page.
         client.force_login(admin_user)
         page = BeautifulSoup(client.get(url).content, "html.parser")
-        moved = {"memory": reverse("memory:settings")}
+        moved = {"memory": reverse("memory:settings"), "sandbox": reverse("sandbox_envs:settings")}
         targets = [
             moved.get(group.key) or reverse("site_configuration", kwargs={"group_key": group.key})
             for group in SiteConfiguration.get_field_groups()
@@ -1806,10 +1807,85 @@ class TestAgentGroupSubagentModels:
         assert config.agent_skill_models == {"plan": "openai:gpt-5.4"}
 
 
+@dataclass
+class MovedGroup:
+    key: str
+    url: str
+    field: str
+    stored: float = 150
+
+    @property
+    def old_url(self) -> str:
+        return reverse("site_configuration", kwargs={"group_key": self.key})
+
+    def store(self) -> None:
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={self.field: self.stored})
+
+    def value(self) -> float:
+        return getattr(SiteConfiguration.objects.get(pk=1), self.field)
+
+
+@pytest.mark.django_db
+class TestMovedGroups:
+    """What every group whose settings left Configuration for the page they affect has in common."""
+
+    @pytest.fixture(
+        params=[
+            ("memory", "memory:settings", "memory_max_lines"),
+            ("sandbox", "sandbox_envs:settings", "sandbox_timeout"),
+        ],
+        ids=lambda param: param[0],
+    )
+    def moved(self, request) -> MovedGroup:
+        key, url_name, field = request.param
+        return MovedGroup(key=key, url=reverse(url_name), field=field)
+
+    def test_only_the_page_title_names_the_section(self, admin_client, group_url, moved):
+        def headings(url: str) -> list[str]:
+            page = BeautifulSoup(admin_client.get(url).content, "html.parser")
+            return [heading.get_text(strip=True) for heading in page.select("form h2.schedule-card__title")]
+
+        assert headings(moved.url) == []
+        assert headings(group_url("titling")) == ["Titling"]
+
+    def test_a_save_is_confirmed_there_and_keeps_another_admins_concurrent_change(
+        self, admin_client, save_concurrently, moved
+    ):
+        save_concurrently(agent_model_name="openai:gpt-5.4")
+
+        response = admin_client.post(moved.url, {moved.field: "300"}, follow=True)
+
+        assert response.redirect_chain == [(moved.url, 302)]
+        assert [str(message) for message in response.context["messages"]] == ["Settings saved."]
+        assert moved.value() == 300
+        assert SiteConfiguration.objects.get(pk=1).agent_model_name == "openai:gpt-5.4"
+
+    @pytest.mark.parametrize("address", ["url", "old_url"])
+    def test_a_member_can_neither_open_nor_save_it(self, member_client, moved, address):
+        moved.store()
+
+        opened = member_client.get(getattr(moved, address))
+        saved = member_client.post(getattr(moved, address), {moved.field: "10"})
+
+        assert (opened.status_code, saved.status_code) == (403, 403)
+        assert moved.value() == moved.stored
+
+    def test_the_old_address_opens_it(self, admin_client, moved):
+        response = admin_client.get(moved.old_url, follow=True)
+
+        assert response.request["PATH_INFO"] == moved.url
+        assert response.status_code == 200
+
+    def test_a_page_opened_at_the_old_address_still_saves(self, admin_client, moved):
+        response = admin_client.post(moved.old_url, {moved.field: "300"}, follow=True)
+
+        assert response.request["PATH_INFO"] == moved.url
+        assert moved.value() == 300
+
+
 @pytest.mark.django_db
 class TestMemorySettings:
     URL = reverse("memory:settings")
-    OLD_URL = reverse("site_configuration", kwargs={"group_key": "memory"})
 
     LIMITS = {
         "memory_consolidation_min_pending": "10",
@@ -1843,11 +1919,6 @@ class TestMemorySettings:
         for name, default in self.MODELS.items():
             assert response.context["form"].fields[name].widget.default_model == default
 
-    def test_only_the_page_title_names_the_section(self, admin_client, group_url):
-        assert self._page(admin_client.get(self.URL)).select("form h2.schedule-card__title") == []
-        titled = self._page(admin_client.get(group_url("titling"))).select("form h2.schedule-card__title")
-        assert [heading.get_text(strip=True) for heading in titled] == ["Titling"]
-
     def test_an_environment_variable_shows_its_value_locked(self, admin_client, monkeypatch):
         SiteConfiguration.objects.update_or_create(pk=1, defaults={"memory_max_lines": 150})
         monkeypatch.setenv("DAIV_MEMORY_MAX_LINES", "99")
@@ -1856,18 +1927,6 @@ class TestMemorySettings:
 
         assert field["value"] == "99"
         assert field.has_attr("disabled")
-
-    def test_a_save_is_confirmed_there_and_keeps_another_admins_concurrent_change(
-        self, admin_client, save_concurrently
-    ):
-        save_concurrently(agent_model_name="openai:gpt-5.4")
-
-        response = admin_client.post(self.URL, {"memory_max_lines": "150"}, follow=True)
-
-        assert response.redirect_chain == [(self.URL, 302)]
-        assert [str(message) for message in response.context["messages"]] == ["Settings saved."]
-        config = SiteConfiguration.objects.get(pk=1)
-        assert (config.memory_max_lines, config.agent_model_name) == (150, "openai:gpt-5.4")
 
     @pytest.mark.parametrize("enabled", [True, False], ids=["on", "off"])
     def test_the_settings_stay_in_reach_and_the_switch_out_of_them(self, admin_client, enabled):
@@ -1900,27 +1959,104 @@ class TestMemorySettings:
         config = SiteConfiguration.objects.get(pk=1)
         assert (config.memory_max_lines, config.memory_max_bytes) == (150, None)
 
-    @pytest.mark.parametrize("url", [URL, OLD_URL], ids=["settings", "old-address"])
-    def test_a_member_can_neither_open_nor_save_it(self, member_client, url):
-        SiteConfiguration.objects.update_or_create(pk=1, defaults={"memory_max_lines": 150})
 
-        opened = member_client.get(url)
-        saved = member_client.post(url, {"memory_max_lines": "10"})
+@pytest.mark.django_db
+class TestSandboxSettings:
+    URL = reverse("sandbox_envs:settings")
+    MIB = 1024 * 1024
 
-        assert (opened.status_code, saved.status_code) == (403, 403)
-        assert SiteConfiguration.objects.get(pk=1).memory_max_lines == 150
+    @pytest.fixture(autouse=True)
+    def editable_api_key(self, monkeypatch):
+        """The test settings set the key's variable, which would lock the field."""
+        monkeypatch.delenv("DAIV_SANDBOX_API_KEY", raising=False)
 
-    def test_the_old_address_opens_it(self, admin_client):
-        response = admin_client.get(self.OLD_URL, follow=True)
+    @staticmethod
+    def _page(response) -> BeautifulSoup:
+        return BeautifulSoup(response.content, "html.parser")
 
-        assert response.request["PATH_INFO"] == self.URL
-        assert response.status_code == 200
+    @staticmethod
+    def _text(tag) -> str:
+        return " ".join(tag.get_text(" ", strip=True).split())
 
-    def test_a_page_opened_at_the_old_address_still_saves(self, admin_client):
-        response = admin_client.post(self.OLD_URL, {"memory_max_lines": "150"}, follow=True)
+    def test_shows_the_five_settings_with_their_labels_help_and_defaults(self, admin_client):
+        page = self._page(admin_client.get(self.URL))
 
-        assert response.request["PATH_INFO"] == self.URL
-        assert SiteConfiguration.objects.get(pk=1).memory_max_lines == 150
+        section = page.select_one("form section")
+        text = self._text(section)
+        for label, help_text in (
+            ("Sandbox timeout", "Timeout for sandbox requests, in seconds."),
+            ("Sandbox API key", "API key for the sandbox service."),
+            ("Browser", "Let the agent use a headless browser in sandbox environments that turn Browser on."),
+            ("Browser memory", "Memory limit of each run's browser"),
+            ("Browser CPUs", "CPU limit of each run's browser, separate from the environment's. At least 0.25."),
+        ):
+            assert label in text
+            assert help_text in text
+        names = {field["name"] for field in section.select('[name^="sandbox_"]')}
+        assert names == {
+            "sandbox_timeout",
+            "sandbox_api_key",
+            "sandbox_browser_enabled",
+            "sandbox_browser_memory_bytes",
+            "sandbox_browser_memory_bytes_unit",
+            "sandbox_browser_cpus",
+        }
+        assert {
+            name: section.select_one(f'input[name="{name}"]')["placeholder"]
+            for name in ("sandbox_timeout", "sandbox_browser_memory_bytes", "sandbox_browser_cpus")
+        } == {"sandbox_timeout": "600", "sandbox_browser_memory_bytes": "1", "sandbox_browser_cpus": "1.0"}
+
+    def test_a_save_stores_the_timeout_and_the_browser_memory(self, admin_client):
+        admin_client.post(
+            self.URL,
+            {"sandbox_timeout": "300", "sandbox_browser_memory_bytes": "2", "sandbox_browser_memory_bytes_unit": "GiB"},
+        )
+
+        config = SiteConfiguration.objects.get(pk=1)
+        assert (config.sandbox_timeout, config.sandbox_browser_memory_bytes) == (300, 2048 * self.MIB)
+
+    def test_a_refused_value_shows_its_error_and_stores_nothing(self, admin_client):
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={"sandbox_timeout": 150})
+
+        response = admin_client.post(
+            self.URL,
+            {
+                "sandbox_timeout": "300",
+                "sandbox_browser_memory_bytes": "100",
+                "sandbox_browser_memory_bytes_unit": "MiB",
+            },
+        )
+
+        errors = self._page(response).select(".field-error")
+        assert [error.parent.select_one("input")["name"] for error in errors] == ["sandbox_browser_memory_bytes"]
+        config = SiteConfiguration.objects.get(pk=1)
+        assert (config.sandbox_timeout, config.sandbox_browser_memory_bytes) == (150, None)
+
+    def test_the_api_key_shows_masked_and_stays_until_it_is_cleared(self, admin_client):
+        config = SiteConfiguration.objects.get_instance()
+        config.sandbox_api_key = "sk-sandbox-0123456789"
+        config.save()
+
+        response = admin_client.get(self.URL)
+
+        assert "sk-sandbox-0123456789" not in response.content.decode()
+        assert config.get_secret_hint("sandbox_api_key") in self._text(self._page(response).select_one("form section"))
+
+        admin_client.post(self.URL, {"sandbox_api_key": "", "clear_sandbox_api_key": "", "sandbox_timeout": "300"})
+        assert SiteConfiguration.objects.get(pk=1).sandbox_api_key == "sk-sandbox-0123456789"
+
+        admin_client.post(self.URL, {"sandbox_api_key": "", "clear_sandbox_api_key": "on"})
+        assert SiteConfiguration.objects.get(pk=1).sandbox_api_key is None
+
+    def test_an_environment_variable_shows_its_value_locked(self, admin_client, monkeypatch):
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={"sandbox_timeout": 300})
+        monkeypatch.setenv("DAIV_SANDBOX_TIMEOUT", "120")
+
+        field = self._page(admin_client.get(self.URL)).select_one('input[name="sandbox_timeout"]')
+
+        assert float(field["value"]) == 120
+        assert field.has_attr("disabled")
+        assert SiteConfiguration.objects.get(pk=1).sandbox_timeout == 300
 
 
 @pytest.mark.django_db
@@ -1955,20 +2091,6 @@ class TestSandboxBrowserWarning:
         assert self.WARNING not in content
         probe.assert_awaited_once()
 
-    def test_the_warning_sits_in_the_form_column_not_its_own_grid_cell(
-        self, client, admin_user, group_url, monkeypatch
-    ):
-        monkeypatch.setenv("DAIV_SANDBOX_BROWSER_ENABLED", "true")
-
-        content, _ = self._get(client, admin_user, group_url, browser=False)
-
-        soup = BeautifulSoup(content, "html.parser")
-        grid = soup.find(class_=lambda classes: classes and "popover:grid-cols-[200px_minmax(0,1fr)]" in classes)
-        form = grid.find("form", attrs={"autocomplete": "off"})
-        warning = grid.find("p", string=lambda text: text and self.WARNING in text)
-        assert form.parent is not grid
-        assert form.parent in warning.parents
-
     def test_no_browser_warning_while_the_switch_is_off_though_the_service_is_asked(
         self, client, admin_user, group_url
     ):
@@ -1982,20 +2104,6 @@ class TestSandboxBrowserWarning:
 
         sandbox_probe.assert_not_awaited()
 
-    def test_the_browser_fields_render_in_the_sandbox_group(self, client, admin_user, group_url):
-        content, _ = self._get(client, admin_user, group_url, browser=True)
-
-        for name in ("sandbox_browser_enabled", "sandbox_browser_memory_bytes", "sandbox_browser_cpus"):
-            assert f'name="{name}"' in content
-
-    def test_an_environment_variable_locks_its_browser_field(self, client, admin_user, group_url, monkeypatch):
-        monkeypatch.setenv("DAIV_SANDBOX_BROWSER_CPUS", "2")
-
-        content, _ = self._get(client, admin_user, group_url, browser=True)
-
-        cpus_input = re.search(r'<input[^>]*name="sandbox_browser_cpus"[^>]*>', content).group(0)
-        assert "disabled" in cpus_input
-
 
 @pytest.mark.django_db
 class TestSandboxServiceStatus:
@@ -2004,7 +2112,7 @@ class TestSandboxServiceStatus:
 
     @pytest.fixture
     def page(self, admin_client, group_url, sandbox_probe):
-        """Renders the Sandbox group as the sandbox service answering ``status`` leaves it."""
+        """Renders the sandbox settings as the sandbox service answering ``status`` leaves them."""
 
         def render(status: SandboxStatus | None) -> str:
             sandbox_probe.return_value = status

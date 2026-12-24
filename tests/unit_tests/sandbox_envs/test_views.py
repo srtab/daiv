@@ -1,4 +1,5 @@
 import json
+from unittest.mock import AsyncMock, patch
 
 from django.urls import reverse
 from django.utils.cache import has_vary_header
@@ -34,6 +35,26 @@ def test_list_shows_user_envs_and_globals(client, user):
     assert resp.status_code == 200
     assert b"dev" in resp.content
     assert b"Default" in resp.content
+
+
+def _view_tabs(response) -> list[tuple[str, str, bool]]:
+    links = BeautifulSoup(response.content, "html.parser").select('main nav[aria-label="Sandbox environments"] a')
+    return [(link.get_text(strip=True), link["href"], link.has_attr("aria-current")) for link in links]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("view", "current"), [("list", "Environments"), ("settings", "Settings")])
+@patch("configuration.views.SandboxCapabilityProbe.aget", AsyncMock(return_value=None))
+def test_admins_get_the_two_views_with_the_open_one_current(admin_client, view, current):
+    assert _view_tabs(admin_client.get(reverse(f"sandbox_envs:{view}"))) == [
+        ("Environments", reverse("sandbox_envs:list"), current == "Environments"),
+        ("Settings", reverse("sandbox_envs:settings"), current == "Settings"),
+    ]
+
+
+@pytest.mark.django_db
+def test_members_get_no_view_tabs(member_client):
+    assert _view_tabs(member_client.get(reverse("sandbox_envs:list"))) == []
 
 
 @pytest.mark.django_db
@@ -739,15 +760,23 @@ SITE_OFF_NOTE = "The site's Browser setting is off, so this has no effect yet."
 
 
 @pytest.mark.django_db
-def test_the_browser_radio_notes_when_the_site_switch_is_off(client, user):
-    env = SandboxEnvironment.objects.create(scope=Visibility.USER, user=user, name="dev", base_image="x")
+@pytest.mark.parametrize("role", [Role.ADMIN, Role.MEMBER])
+def test_the_browser_note_links_only_admins_to_the_site_setting(client, user, role):
+    User.objects.filter(pk=user.pk).update(role=role)
+    env = SandboxEnvironment.objects.create(
+        scope=Visibility.USER, user=user, name="dev", base_image="x", browser_enabled=True
+    )
     client.force_login(user)
 
-    content = client.get(reverse("sandbox_envs:edit", args=[env.id]), HTTP_HX_REQUEST="true").content.decode()
+    response = client.get(reverse("sandbox_envs:edit", args=[env.id]), HTTP_HX_REQUEST="true")
 
-    assert 'name="browser_choice"' in content
-    assert SITE_OFF_NOTE in content
-    assert 'name="browser_choice" value="on" x-model="browser" class="sr-only" disabled' not in content
+    form = BeautifulSoup(response.content, "html.parser")
+    note = form.find("p", attrs={"x-show": "browser === 'on'"})
+    assert " ".join(note.get_text().split()) == SITE_OFF_NOTE
+    assert [link["href"] for link in note.select("a")] == (
+        [reverse("sandbox_envs:settings")] if role == Role.ADMIN else []
+    )
+    assert not form.select_one('input[name="browser_choice"][value="on"]').has_attr("disabled")
 
 
 @pytest.mark.django_db

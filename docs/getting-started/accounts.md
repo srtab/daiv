@@ -26,6 +26,7 @@ DAIV has two roles. New users are members.
 | **Skills**: open the skills dashboard | No | Yes |
 | Add and change the global MCP servers every user gets | No | Yes |
 | Create and change global sandbox environments | No | Yes |
+| Change the [sandbox settings](../features/sandbox.md#change-the-sandbox-settings) on the **Sandbox environments** page | No | Yes |
 | Consolidate a repository's memory on demand | No | Yes |
 | [Turn memory on or off](../features/memory.md#turn-memory-on-or-off) and change the [memory settings](../features/memory.md#change-the-memory-settings) on the **Memory** page | No | Yes |
 
