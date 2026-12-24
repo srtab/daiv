@@ -174,11 +174,13 @@ def test_cached_carries_openai_request_settings():
         send_reasoning_effort=True,
         max_output_tokens=64_000,
         response_timeout_seconds=300,
+        max_concurrent_calls=4,
     )
     row = next(r for r in Provider.get_cached_rows() if r.slug == "caps")
     assert row.send_reasoning_effort is True
     assert row.max_output_tokens == 64_000
     assert row.response_timeout_seconds == 300
+    assert row.max_concurrent_calls == 4
 
 
 @pytest.mark.django_db

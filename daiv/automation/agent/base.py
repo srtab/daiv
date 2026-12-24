@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from langchain.chat_models import init_chat_model
 
-from automation.agent.chat_models import ChatOpenRouter
+from automation.agent.chat_models import ChatOpenRouter, LimitedChatOpenAI
 from automation.agent.model_spec import HTTPX_CLIENT_PROVIDER_TYPES, ResolvedProvider, parse_model_spec
 from automation.agent.provider_clients import MissingApiKeyError, build_sdk_client_kwargs
 from automation.agent.provider_health import ProviderHealthCallback
@@ -316,9 +316,13 @@ def _lower_cap_to_model_limit(chat_model: ChatOpenAI) -> None:
         chat_model.max_tokens = min(chat_model.max_tokens, limit)
 
 
-def get_model(*, model: str, thinking_level: ThinkingLevel | None = None, **kwargs) -> BaseChatModel:
+def get_model(
+    *, model: str, thinking_level: ThinkingLevel | None = None, short_slot_wait: bool = False, **kwargs
+) -> BaseChatModel:
     """
     Get the model instance to use for the agent.
+
+    ``short_slot_wait``: on a provider with a call limit, go ahead over it after a short wait (``model_call_slots``).
 
     Returns:
         BaseChatModel: The model instance
@@ -340,22 +344,33 @@ def get_model(*, model: str, thinking_level: ThinkingLevel | None = None, **kwar
             # base-URL default). init_chat_model can't return a subclass, so instantiate
             # directly.
             return ChatOpenRouter(**model_kwargs)
-        chat_model = init_chat_model(**model_kwargs)
-        if resolved.row.provider_type == ProviderType.OPENAI:
-            _lower_cap_to_model_limit(chat_model)
+        if resolved.row.provider_type != ProviderType.OPENAI:
+            return init_chat_model(**model_kwargs)
+        if limit := resolved.row.max_concurrent_calls:
+            model_kwargs.pop("model_provider")
+            chat_model = LimitedChatOpenAI(
+                **model_kwargs,
+                provider_slug=resolved.row.slug,
+                max_concurrent_calls=limit,
+                short_slot_wait=short_slot_wait,
+            )
+        else:
+            chat_model = init_chat_model(**model_kwargs)
+        _lower_cap_to_model_limit(chat_model)
         return chat_model
     except Exception:
         _close_insecure_http_clients(model_kwargs)
         raise
 
 
-def get_structured_model(schema: type[BaseModel], *, model: str) -> Runnable:
+def get_structured_model(schema: type[BaseModel], *, model: str, short_slot_wait: bool = False) -> Runnable:
     """The model named by ``model``, answering with an instance of ``schema``.
 
     Newer Claude models can't be forced to call a tool and may skip it, so Claude gets the schema as its output format.
     Other models on an Anthropic-compatible endpoint may not support that and keep langchain's default.
+    ``short_slot_wait`` is :func:`get_model`'s.
     """
-    chat_model = get_model(model=model)
+    chat_model = get_model(model=model, short_slot_wait=short_slot_wait)
     resolved = parse_model_spec(model)
     if resolved.row.provider_type == ProviderType.ANTHROPIC and resolved.model_name.startswith(CLAUDE_THINKING_MODELS):
         return chat_model.with_structured_output(schema, method="json_schema")
