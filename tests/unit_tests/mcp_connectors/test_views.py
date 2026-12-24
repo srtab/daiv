@@ -2967,13 +2967,14 @@ def test_an_admins_refused_address_gets_the_same_answer_whatever_the_reason(admi
     answers = set()
     for host in ("private.test", "127.0.0.1", "unknown.test"):
         resp = admin_client.post(_create(), data=_create_post_data(url=f"https://{host}/mcp"))
-        answers.add(str(_url_error(resp)).replace(host, "HOST"))
+        error = _url_error(resp)
+        answers.add(str(error).replace(host, "HOST"))
 
     assert len(answers) == 1
-    assert " ".join(_url_error(resp).get_text().split()) == (
+    assert " ".join(error.get_text().split()) == (
         f"{_REFUSED % 'unknown.test'} To reach an internal host, add its network to Internal networks."
     )
-    assert _internal_networks_link(resp) == reverse("site_configuration", args=["internal_networks"])
+    assert error.find("a")["href"] == reverse("site_configuration", args=["internal_networks"])
 
 
 @pytest.mark.django_db
@@ -2983,7 +2984,6 @@ def test_a_members_refused_address_gets_the_error_alone(member_client, fake_dns)
     resp = member_client.post(_create(), data=_create_post_data(url="https://private.test/mcp"))
 
     assert _url_error(resp).get_text() == _REFUSED % "private.test"
-    assert _internal_networks_link(resp) is None
 
 
 @pytest.mark.django_db

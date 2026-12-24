@@ -16,7 +16,7 @@ from django.views.decorators.http import require_POST
 from django.views.generic import ListView, TemplateView
 
 from core.site_settings import site_settings
-from notifications.channels.registry import enabled_channels, registered_channels
+from notifications.channels.registry import registered_channels
 from notifications.channels.rocketchat import RocketChatChannel
 from notifications.channels.telegram import TelegramChannel
 from notifications.choices import ChannelType
@@ -63,10 +63,13 @@ class UserChannelsView(LoginRequiredMixin, TemplateView):
         is_admin = self.request.user.is_admin
         bindings_by_type = {b.channel_type: b for b in UserChannelBinding.objects.filter(user=self.request.user)}
         rows = []
-        for cls in registered_channels() if is_admin else enabled_channels():
-            connect = _CHANNEL_CONNECT.get(cls.channel_type)
+        for cls in registered_channels():
             enabled = cls.is_enabled()
-            needs_setup = not enabled or not cls.connect_ready()
+            if not (enabled or is_admin):
+                continue
+            connect = _CHANNEL_CONNECT.get(cls.channel_type)
+            connect_ready = cls.connect_ready()
+            needs_setup = not (enabled and connect_ready)
             rows.append({
                 "channel_type": cls.channel_type,
                 "display_name": cls.display_name,
@@ -79,7 +82,7 @@ class UserChannelsView(LoginRequiredMixin, TemplateView):
                 "disconnect_url": reverse(connect.disconnect_url_name) if connect else "",
                 "connect_placeholder": connect.placeholder if connect else "",
                 "connect_style": connect.style if connect else "",
-                "connect_ready": cls.connect_ready(),
+                "connect_ready": connect_ready,
                 "connect_blocked_reason": cls.connect_blocked_reason(),
             })
         ctx["channel_rows"] = rows

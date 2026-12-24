@@ -8,15 +8,11 @@ from notifications.choices import ChannelType
 from notifications.models import UserChannelBinding
 from notifications.views import ChannelConnect
 
+from tests.unit_tests.notifications.conftest import form_action, settings_links
+
 URL = "/accounts/channels/"
 
 pytestmark = pytest.mark.django_db
-
-
-def _action(url_name: str) -> str:
-    """A form-action match. The disconnect route is the connect route plus a suffix, so a bare
-    substring match on the connect URL is also satisfied by a Disconnect form."""
-    return f'action="{reverse(url_name)}"'
 
 
 class TestDescriptor:
@@ -71,8 +67,8 @@ class TestTelegramRow:
             verified_at=timezone.now(),
         )
         content = member_client.get(URL).content.decode()
-        assert _action("notifications:telegram_connect") not in content
-        assert _action("notifications:telegram_disconnect") in content
+        assert form_action("notifications:telegram_connect") not in content
+        assert form_action("notifications:telegram_disconnect") in content
 
     def test_an_unverified_row_keeps_a_reachable_connect_control(self, member_client, member_user):
         # unverify_binding leaves the row in place so the page can prompt a reconnect; without a
@@ -86,8 +82,8 @@ class TestTelegramRow:
         )
         content = member_client.get(URL).content.decode()
         assert "Unverified" in content
-        assert _action("notifications:telegram_connect") in content
-        assert _action("notifications:telegram_disconnect") in content
+        assert form_action("notifications:telegram_connect") in content
+        assert form_action("notifications:telegram_disconnect") in content
 
     def test_an_unverified_row_still_respects_the_connect_ready_gate(
         self, member_client, member_user, site_settings_override
@@ -97,9 +93,9 @@ class TestTelegramRow:
             user=member_user, channel_type=ChannelType.TELEGRAM, address="555", is_verified=False
         )
         content = member_client.get(URL).content.decode()
-        assert _action("notifications:telegram_connect") not in content
+        assert form_action("notifications:telegram_connect") not in content
         assert "Not ready" in content
-        assert _action("notifications:telegram_disconnect") in content
+        assert form_action("notifications:telegram_disconnect") in content
 
     def test_text_input_channels_are_unchanged(self, member_client, rocketchat_channel_enabled):
         content = member_client.get(URL).content.decode()
@@ -122,16 +118,12 @@ class TestNotReadyRow:
     ):
         site_settings_override(telegram_enabled=True, telegram_bot_username=None)
         message = "Not ready — ask an administrator to finish the Telegram setup."
-        link = f'href="{reverse("site_configuration", args=["telegram"])}"'
-        as_admin = admin_client.get(URL).content.decode()
-        as_member = member_client.get(URL).content.decode()
+        as_admin, as_member = admin_client.get(URL), member_client.get(URL)
 
-        assert link in as_admin
-        assert "Finish the Telegram setup" in as_admin
-        assert message not in as_admin
-        assert message in as_member
-        assert link not in as_member
-        assert "Finish the Telegram setup" not in as_member
+        assert settings_links(as_admin)["Finish the Telegram setup"] == reverse("site_configuration", args=["telegram"])
+        assert message not in as_admin.content.decode()
+        assert message in as_member.content.decode()
+        assert settings_links(as_member) == {}
 
 
 class TestDisabledChannel:

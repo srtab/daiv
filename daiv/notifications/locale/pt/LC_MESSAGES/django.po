@@ -554,12 +554,12 @@ msgstr "Não foi possível ler o nome de utilizador do bot do Telegram: %(err)s"
 msgid "Could not register the Telegram webhook: %(err)s"
 msgstr "Não foi possível registar o webhook do Telegram: %(err)s"
 
-msgid "Connect"
-msgstr "Ligar"
-
 #, python-format
 msgid "Finish the %(channel)s setup"
 msgstr "Terminar a configuração do %(channel)s"
+
+msgid "Connect"
+msgstr "Ligar"
 
 #, python-format
 msgid "%(channel)s username"
