@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import TYPE_CHECKING, Annotated, NotRequired, Protocol, runtime_checkable
 
 from langchain.agents.middleware import AgentMiddleware, AgentState
@@ -33,6 +34,7 @@ They replace what the system prompt, the tool descriptions and any earlier remin
 
 {facts}
 </system-reminder>"""
+_REMINDER_TAG = re.compile(r"<(?=\s*/?\s*system-reminder)", re.IGNORECASE)
 
 
 @runtime_checkable
@@ -123,6 +125,7 @@ class StablePromptMiddleware(AgentMiddleware):
         if not news:
             return None
         text = "\n\n".join(fact.announcement(records.get(fact.key)) for fact in news)
+        text = _REMINDER_TAG.sub("&lt;", text)
         reminder = synthetic_message(CHANGED_FACTS_REMINDER.format(facts=text), kind=CHANGED_FACTS_KIND)
         reminder.additional_kwargs[FACTS_KWARG] = {fact.key: fact.digest for fact in news}
         return reminder
