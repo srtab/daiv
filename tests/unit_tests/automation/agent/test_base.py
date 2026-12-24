@@ -229,13 +229,7 @@ class TestGetModelKwargs:
         assert (model.provider_slug, model.max_concurrent_calls) == ("vllm", 4)
         payload = model._get_request_payload("hi")
         assert payload["max_completion_tokens"] == 32_768
-        assert not {"provider_slug", "max_concurrent_calls", "model_provider"} & payload.keys()
-
-    @pytest.mark.parametrize("short_slot_wait", [True, False])
-    def test_a_short_slot_wait_reaches_the_limited_model(self, short_slot_wait):
-        model = self._compatible_model(max_concurrent_calls=4, short_slot_wait=short_slot_wait)
-        assert model.short_slot_wait is short_slot_wait
-        assert "short_slot_wait" not in model._get_request_payload("hi")
+        assert not {"provider_slug", "max_concurrent_calls", "short_slot_wait", "model_provider"} & payload.keys()
 
     def test_no_limit_builds_the_stock_model(self):
         assert type(self._compatible_model(short_slot_wait=True)) is ChatOpenAI

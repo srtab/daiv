@@ -6,7 +6,6 @@ from __future__ import annotations
 import asyncio
 import os
 import uuid
-from contextlib import asynccontextmanager
 from unittest.mock import Mock
 
 import pytest
@@ -108,11 +107,11 @@ class TestShortWait:
         return line
 
     @pytest.fixture(params=["waited out", "worker shutting down"])
-    def _over(self, request, monkeypatch) -> None:
+    def _over(self, request, monkeypatch, worker_shutdown) -> None:
         if request.param == "waited out":
             monkeypatch.setattr(model_call_slots, "SHORT_WAIT_S", 0.05)
         else:
-            monkeypatch.setattr(model_call_slots.worker_shutdown, "requested", lambda: True)
+            worker_shutdown.request()
 
     @pytest.mark.usefixtures("_over")
     async def test_it_goes_ahead_over_the_limit_and_keeps_its_place(self, line):
@@ -206,15 +205,11 @@ class TestLineOnRedis:
     def slug(self) -> str:
         return f"test-{uuid.uuid4().hex}"
 
-    @asynccontextmanager
-    async def _joined(self, slot: ModelCallSlot):
-        """A client whose ``slot`` joined the line once and renews nothing, as one whose process was killed."""
+    async def _join_once(self, slot: ModelCallSlot) -> None:
+        """Take a place in the line and renew nothing, as a call whose process was killed."""
         client = RedisConnections().build_async_client(socket_timeout=5)
         await slot._renew(client)
-        try:
-            yield client
-        finally:
-            await client.aclose()
+        await client.aclose()
 
     async def test_slots_go_to_the_oldest_calls(self, slug):
         calls = []
@@ -254,12 +249,13 @@ class TestLineOnRedis:
 
     async def test_a_killed_processs_calls_leave_the_line(self, slug, monkeypatch):
         monkeypatch.setattr(model_call_slots, "LEASE_S", 1)
-        async with self._joined(ModelCallSlot(slug, 1)), self._joined(ModelCallSlot(slug, 1)):
-            call = _Call(ModelCallSlot(slug, 1))
-            await asyncio.sleep(0.3)
-            assert not call.running
-            await _until(lambda: call.running)
-            await call.finish()
+        for _ in range(2):
+            await self._join_once(ModelCallSlot(slug, 1))
+        call = _Call(ModelCallSlot(slug, 1))
+        await asyncio.sleep(0.3)
+        assert not call.running
+        await _until(lambda: call.running)
+        await call.finish()
 
     async def test_a_running_call_outlives_its_first_lease(self, slug, monkeypatch):
         monkeypatch.setattr(model_call_slots, "LEASE_S", 1)

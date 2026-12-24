@@ -16,15 +16,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import threading
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from redis.asyncio.retry import Retry as AsyncRetry
+from anyio.from_thread import start_blocking_portal
+from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
-from redis.retry import Retry
 
 from core import worker_shutdown
 from core.redis import SOCKET_TIMEOUT_S, redis_connections
@@ -32,7 +31,6 @@ from core.redis import SOCKET_TIMEOUT_S, redis_connections
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Generator
 
-    import redis
     import redis.asyncio as aioredis
 
     from core.redis import RedisConnections
@@ -43,7 +41,7 @@ LEASE_S = 30
 RENEW_INTERVAL_S = 10
 POLL_INTERVAL_S = 0.5
 SHORT_WAIT_S = 10
-# redis-py's default backs off over several retries, which every model call would sit through while Redis is down.
+# The clients of core.redis never retry, so one dropped connection would cost a waiting call its place.
 REDIS_RETRIES = 1
 
 # A call's own lapsed lease is left alone, so a process that stalled keeps its place unless another call took it.
@@ -89,20 +87,17 @@ class ModelCallSlot:
             return
 
         client = self._connections.build_async_client(socket_timeout=SOCKET_TIMEOUT_S)
-        client.set_retry(AsyncRetry(NoBackoff(), REDIS_RETRIES))
+        client.set_retry(Retry(NoBackoff(), REDIS_RETRIES))
         renewals: asyncio.Task | None = None
         in_line = True
         try:
-            started = time.monotonic()
             try:
-                while not (has_slot := await self._renew(client)) and not self._waited_out(started):
-                    await asyncio.sleep(POLL_INTERVAL_S)
+                await self._wait(client)
             except (RedisError, OSError) as err:
                 in_line = False
                 self._log_unlimited(err)
             else:
-                self._log_wait(started, has_slot=bool(has_slot))
-                renewals = asyncio.create_task(self._akeep_renewing(client))
+                renewals = asyncio.create_task(self._keep_renewing(client))
             yield
         finally:
             if renewals is not None:
@@ -113,86 +108,47 @@ class ModelCallSlot:
                     await client.zrem(self._line_key, self._call_id)
                 await client.aclose()
             except (RedisError, OSError) as err:
-                self._log_not_released(err)
+                logger.warning(
+                    "Provider %r: could not release a model call's slot, which expires in %ss: %s",
+                    self._provider_slug,
+                    LEASE_S,
+                    err,
+                )
 
     @contextlib.contextmanager
     def held(self) -> Generator[None]:
-        """:meth:`aheld` for a caller with no event loop."""
-        if not self._connections.configured:
-            self._log_unlimited("DJANGO_REDIS_URL is not configured")
+        """:meth:`aheld` for a caller with no event loop: the slot is held from a loop in a thread of its own."""
+        with start_blocking_portal() as portal, portal.wrap_async_context_manager(self.aheld()):
             yield
-            return
 
-        client = self._connections.build_sync_client()
-        client.set_retry(Retry(NoBackoff(), REDIS_RETRIES))
-        released = threading.Event()
-        renewals: threading.Thread | None = None
-        in_line = True
-        try:
-            started = time.monotonic()
-            try:
-                while not (has_slot := self._renew(client)) and not self._waited_out(started):
-                    time.sleep(POLL_INTERVAL_S)
-            except (RedisError, OSError) as err:
-                in_line = False
-                self._log_unlimited(err)
-            else:
-                self._log_wait(started, has_slot=bool(has_slot))
-                renewals = threading.Thread(target=self._keep_renewing, args=(client, released), daemon=True)
-                renewals.start()
-            yield
-        finally:
-            released.set()
-            if renewals is not None:
-                renewals.join()
-            try:
-                if in_line:
-                    client.zrem(self._line_key, self._call_id)
-                client.close()
-            except (RedisError, OSError) as err:
-                self._log_not_released(err)
-
-    def _renew(self, client: redis.Redis | aioredis.Redis) -> Any:
-        """Join the line or stay in it; whether the call is among those that may run. Awaitable on an async client."""
-        return client.eval(
-            _RENEW_SCRIPT, 2, self._line_key, self._leases_key, self._call_id, str(self._limit), str(LEASE_S)
-        )
-
-    def _waited_out(self, started: float) -> bool:
-        return self._short_wait and (time.monotonic() - started >= SHORT_WAIT_S or worker_shutdown.requested())
-
-    async def _akeep_renewing(self, client: aioredis.Redis) -> None:
-        while True:
-            await asyncio.sleep(RENEW_INTERVAL_S)
-            try:
-                await self._renew(client)
-            except (RedisError, OSError) as err:
-                self._log_not_renewed(err)
-
-    def _keep_renewing(self, client: redis.Redis, released: threading.Event) -> None:
-        while not released.wait(RENEW_INTERVAL_S):
-            try:
-                self._renew(client)
-            except (RedisError, OSError) as err:
-                self._log_not_renewed(err)
-
-    def _log_wait(self, started: float, *, has_slot: bool) -> None:
+    async def _wait(self, client: aioredis.Redis) -> None:
+        """Stay in the line until the call may go ahead: it has a slot, or its short wait is over."""
+        started = time.monotonic()
+        while not (has_slot := await self._renew(client)):
+            if self._short_wait and (time.monotonic() - started >= SHORT_WAIT_S or worker_shutdown.requested()):
+                break
+            await asyncio.sleep(POLL_INTERVAL_S)
         waited = time.monotonic() - started
         if not has_slot:
             logger.info("A model call to provider %r went over the limit after %.1fs", self._provider_slug, waited)
         elif waited >= POLL_INTERVAL_S:
             logger.info("A model call to provider %r waited %.1fs for a slot", self._provider_slug, waited)
 
+    async def _renew(self, client: aioredis.Redis) -> bool:
+        """Join the line or stay in it; whether the call is among those that may run."""
+        return bool(
+            await client.eval(
+                _RENEW_SCRIPT, 2, self._line_key, self._leases_key, self._call_id, str(self._limit), str(LEASE_S)
+            )
+        )
+
+    async def _keep_renewing(self, client: aioredis.Redis) -> None:
+        while True:
+            await asyncio.sleep(RENEW_INTERVAL_S)
+            try:
+                await self._renew(client)
+            except (RedisError, OSError) as err:
+                logger.warning("Provider %r: could not renew a model call's slot: %s", self._provider_slug, err)
+
     def _log_unlimited(self, reason: object) -> None:
         logger.warning("Provider %r: calling the model without a slot: %s", self._provider_slug, reason)
-
-    def _log_not_renewed(self, err: Exception) -> None:
-        logger.warning("Provider %r: could not renew a model call's slot: %s", self._provider_slug, err)
-
-    def _log_not_released(self, err: Exception) -> None:
-        logger.warning(
-            "Provider %r: could not release a model call's slot, which expires in %ss: %s",
-            self._provider_slug,
-            LEASE_S,
-            err,
-        )

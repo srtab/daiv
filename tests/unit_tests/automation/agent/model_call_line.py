@@ -20,9 +20,6 @@ class FakeCallLine:
     def build_async_client(self, *, socket_timeout: float | None = None) -> _AsyncClient:
         return _AsyncClient(self)
 
-    def build_sync_client(self) -> _SyncClient:
-        return _SyncClient(self)
-
     def renew(self, call_id: str, limit: str) -> int:
         self._check()
         if call_id not in self.calls:
@@ -38,26 +35,16 @@ class FakeCallLine:
             raise RedisConnectionError("refused")
 
 
-class _SyncClient:
+class _AsyncClient:
     def __init__(self, line: FakeCallLine) -> None:
         self._line = line
 
     def set_retry(self, retry) -> None: ...
 
-    def eval(self, script, numkeys, line_key, leases_key, call_id, limit, lease):
+    async def eval(self, script, numkeys, line_key, leases_key, call_id, limit, lease):
         return self._line.renew(call_id, limit)
 
-    def zrem(self, key, call_id):
+    async def zrem(self, key, call_id):
         self._line.remove(call_id)
-
-    def close(self) -> None: ...
-
-
-class _AsyncClient(_SyncClient):
-    async def eval(self, *args):
-        return super().eval(*args)
-
-    async def zrem(self, *args):
-        super().zrem(*args)
 
     async def aclose(self) -> None: ...

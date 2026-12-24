@@ -513,27 +513,14 @@ class TestLimitedChatOpenAI:
         monkeypatch.setattr(model_call_slots, "POLL_INTERVAL_S", 0.01)
         return line
 
-    def test_a_short_slot_wait_goes_ahead_over_the_limit(self, line, monkeypatch):
-        monkeypatch.setattr(model_call_slots, "SHORT_WAIT_S", 0.05)
-        line.calls = ["earlier"]
-        model = LimitedChatOpenAI(
-            model="qwen4-35b", api_key="x", provider_slug="vllm", max_concurrent_calls=1, short_slot_wait=True
-        )
-        reply = {"model": "qwen4-35b", "choices": [{"message": {"role": "assistant", "content": "hi"}}]}
-        model.client = mock.Mock()
-        model.client.with_raw_response.create.return_value = mock.Mock(parse=lambda: reply)
-
-        assert model.invoke("go").content == "hi"
-        assert line.calls == ["earlier"]
-
     @pytest.fixture
     def model(self, line) -> LimitedChatOpenAI:
-        """A model whose server answers only while the call holds a slot."""
+        """A model whose server answers only while a call is in the line."""
         model = LimitedChatOpenAI(model="qwen4-35b", api_key="x", provider_slug="vllm", max_concurrent_calls=1)
         reply = {"model": "qwen4-35b", "choices": [{"message": {"role": "assistant", "content": "hi"}}]}
 
         def answer(result):
-            assert len(line.calls) == 1, "the request went out without a slot"
+            assert line.calls, "the request went out while its call was not in the line"
             return result
 
         raw = mock.Mock(parse=lambda: reply)
@@ -583,3 +570,11 @@ class TestLimitedChatOpenAI:
             assert not call.done()
 
         assert (await call).content == "hi"
+
+    def test_a_short_slot_wait_goes_ahead_over_the_limit(self, model, line, monkeypatch):
+        monkeypatch.setattr(model_call_slots, "SHORT_WAIT_S", 0.05)
+        line.calls = ["earlier"]
+        model.short_slot_wait = True
+
+        assert model.invoke("go").content == "hi"
+        assert line.calls == ["earlier"]

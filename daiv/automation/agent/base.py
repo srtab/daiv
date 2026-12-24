@@ -322,8 +322,7 @@ def get_model(
     """
     Get the model instance to use for the agent.
 
-    ``short_slot_wait`` is for a short task on the interactive queue: on a provider that limits its concurrent calls,
-    its calls go ahead over the limit rather than hold the worker for long (``model_call_slots``).
+    ``short_slot_wait``: on a provider with a call limit, go ahead over it after a short wait (``model_call_slots``).
 
     Returns:
         BaseChatModel: The model instance
