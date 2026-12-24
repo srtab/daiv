@@ -461,7 +461,7 @@ Generates short titles for sessions and runs from the user's initial prompt.
 
 ### Memory
 
-Learns from finished runs, consolidates what they teach into a per-repository document, and injects it into future runs.
+Learns from finished runs, consolidates what they teach into a per-repository document, and injects it into future runs. Admins can also set these on the **Memory** page: `DAIV_MEMORY_ENABLED` with the [switch at its top](https://docs.daivagent.com/dev/features/memory/#turn-memory-on-or-off), the others in its [**Settings** view](https://docs.daivagent.com/dev/features/memory/#change-the-memory-settings).
 
 | Variable                                         | Description                                                                                                                                                            | Default                                 |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |

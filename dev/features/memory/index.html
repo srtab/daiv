@@ -745,10 +745,21 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#turn-memory-off" class="md-nav__link">
+  <a href="#change-the-memory-settings" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Turn memory off
+        Change the memory settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#turn-memory-on-or-off" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Turn memory on or off
       
     </span>
   </a>
@@ -1720,10 +1731,21 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#turn-memory-off" class="md-nav__link">
+  <a href="#change-the-memory-settings" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Turn memory off
+        Change the memory settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#turn-memory-on-or-off" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Turn memory on or off
       
     </span>
   </a>
@@ -1875,9 +1897,9 @@
 <li>Its oldest pending observation is older than a set number of days, so a quiet repository still forms memory.</li>
 </ul>
 <p>In both cases DAIV consolidates only if the last attempt was longer ago than the minimum interval. A failed attempt counts, so a repository whose rounds keep failing is retried at the same pace as a healthy one. DAIV applies at most 50 operations from a round. Observations named only by the rest stay pending for the next round.</p>
-<p><a href="../../reference/env-variables/#memory">Environment variables</a> gives the thresholds and their defaults.</p>
+<p>Admins <a href="#change-the-memory-settings">set the thresholds and the interval</a>. <a href="../../reference/env-variables/#memory">Environment variables</a> gives their defaults.</p>
 <h2 id="read-a-repositorys-memory">Read a repository's memory</h2>
-<p><strong>Memory</strong>, in the sidebar's <strong>Settings</strong> menu under <strong>Agent setup</strong>, lists the repositories you can read that have memory activity. Each row shows how many observations the repository has in total, when it was last consolidated, how many observations are pending, and whether it has a document (<strong>Document</strong> or <strong>No document</strong>). The line above the rows counts the repositories listed, with and without a document. Search by repository name, or filter by <strong>All</strong>, <strong>Document</strong>, <strong>No document</strong> or <strong>Pending</strong>.</p>
+<p><strong>Memory</strong>, in the sidebar's <strong>Settings</strong> menu under <strong>Agent setup</strong>, lists the repositories you can read that have memory activity. Each row shows how many observations the repository has in total, when it was last consolidated, how many observations are pending, and whether it has a document (<strong>Document</strong> or <strong>No document</strong>). The line above the rows counts the repositories listed, with and without a document. Search by repository name, or filter by <strong>All</strong>, <strong>Document</strong>, <strong>No document</strong> or <strong>Pending</strong>. For admins this list is the page's <strong>Repositories</strong> view, under the <a href="#turn-memory-on-or-off">site-wide switch</a> and beside a <strong>Settings</strong> view that <a href="#change-the-memory-settings">changes the memory settings</a>.</p>
 <p>Select a repository to open its page:</p>
 <ul>
 <li>The header shows when the repository was last consolidated and the document's size in lines and bytes. Before the first consolidation it reads <strong>Never consolidated</strong>.</li>
@@ -1900,15 +1922,29 @@
 </ul>
 <p>If the repository's <code>.daiv.yml</code> sets <code>memory.enabled</code> to <code>false</code>, the button still shows and DAIV still reports the round as queued, but the round skips the repository.</p>
 <p>From a shell, <a href="../../reference/management-commands/#consolidate_memory"><code>consolidate_memory</code></a> consolidates one repository in the foreground, and refuses to run while fewer than 10 observations are pending unless you pass <code>--force</code>. <a href="../../reference/management-commands/#backfill_memory_entries"><code>backfill_memory_entries</code></a> rebuilds a repository's entries after an upgrade or a repair.</p>
-<h2 id="turn-memory-off">Turn memory off</h2>
+<h2 id="change-the-memory-settings">Change the memory settings</h2>
+<p>Admins change how DAIV remembers repositories, for the whole site, in the <strong>Memory</strong> page's <strong>Settings</strong> view. It holds the extraction and consolidation models, the consolidation thresholds and interval, and the document's size limits. The <a href="#turn-memory-on-or-off">switch that turns memory on or off</a> is in the <strong>Repositories</strong> view. <a href="../../reference/env-variables/#memory">Environment variables</a> describes each setting, with its default and the <code>DAIV_MEMORY_*</code> variable that sets the same value. A setting whose variable is set is locked in the view.</p>
+<ol>
+<li>In the sidebar, select <strong>Settings</strong> → <strong>Memory</strong>.</li>
+<li>At the top of the page, select <strong>Settings</strong>.</li>
+<li>Change the fields. While memory is off, what you save takes effect once an admin turns it on.</li>
+<li>Select <strong>Save changes</strong>. DAIV shows "Settings saved."</li>
+</ol>
+<h2 id="turn-memory-on-or-off">Turn memory on or off</h2>
 <p>Memory has two switches, and a repository's memory works only while both are on:</p>
 <ul>
-<li>The site-wide switch, in the <strong>Memory</strong> group of the site configuration. <a href="../../reference/site-configuration/#setting-groups">Site configuration</a> lists the group, and <a href="../../reference/env-variables/#memory">Environment variables</a> lists the <code>DAIV_MEMORY_*</code> variables that set the same values.</li>
+<li>The site-wide switch, at the top of the <strong>Memory</strong> page for admins. <code>DAIV_MEMORY_ENABLED</code> sets the same value, and the switch is locked while the variable is set.</li>
 <li>A repository's <code>memory.enabled</code> in <code>.daiv.yml</code>. <a href="../../customization/repository-config/#feature-toggles">Repository configuration</a> describes it. A repository can opt out, but it cannot switch memory on where the site has it off.</li>
 </ul>
-<p>While memory is off, DAIV extracts and consolidates nothing, and later runs get no document. The document and observations stay, and the dashboard shows them.</p>
+<p>While memory is off, DAIV extracts and consolidates nothing, and later runs get no document. The document and observations stay, and the dashboard shows them. DAIV does not return to a run that finished while memory was off, though a later run in the same session still reads the whole session. While the site-wide switch is off, the <strong>Memory</strong> page and each repository's page say so.</p>
+<p>As an admin, change the site-wide switch:</p>
+<ol>
+<li>In the sidebar, select <strong>Settings</strong> → <strong>Memory</strong>.</li>
+<li>Select the switch at the top of the page. Turning memory on takes effect at once.</li>
+<li>To turn memory off, select <strong>Turn off</strong> in the dialog.</li>
+</ol>
 <h2 id="size-limit">Size limit</h2>
-<p>The document has a limit in lines and in bytes, 200 lines and 10240 bytes by default, so memory stays a short briefing and not an archive. <a href="../../reference/env-variables/#memory">Environment variables</a> gives the settings that change them.</p>
+<p>The document has a limit in lines and in bytes, 200 lines and 10240 bytes by default, so memory stays a short briefing and not an archive. An admin changes both limits in the <strong>Memory</strong> page's <a href="#change-the-memory-settings"><strong>Settings</strong> view</a>.</p>
 <p>While the document fits, DAIV evicts nothing. When a round pushes it over a limit, DAIV evicts the least recently confirmed entry of the category with the most text, and repeats until the document fits. A small category is never drained to make room for a large one. DAIV never evicts the last remaining entry, even if it alone exceeds the limit. An evicted entry no longer appears in the document, and the dashboard does not show it.</p>
 
 
@@ -1932,7 +1968,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 22, 2026 23:51:33 UTC">December 22, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 11:37:12 UTC">December 24, 2026</span>
   </span>
 
     
