@@ -1,7 +1,7 @@
 {% load configuration_tags i18n icon_tags %}
 {% comment %}
-One group's settings with their save bar and leave question. The page also includes `_settings_group_scripts.html`
-and sets `main_padding_bottom` to `pb-4`, which the save bar sits in. Context comes from `SettingsGroupView`.
+The page also includes `_settings_group_scripts.html` and sets `main_padding_bottom` to `pb-4`, which the save bar
+sits in. Context comes from `SettingsGroupView`.
 {% endcomment %}
 <div x-data="configPage({ dirty: {{ form.is_bound|yesno:'true,false' }} })">
 {% translate "Unsaved changes" as unsaved %}

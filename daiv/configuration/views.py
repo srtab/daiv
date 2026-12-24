@@ -1,11 +1,11 @@
 import logging
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import Any, ClassVar
 
 from django.contrib import messages
 from django.db import transaction
 from django.http import Http404
-from django.shortcuts import redirect, render
+from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import translation
 from django.utils.html import format_html
@@ -38,9 +38,6 @@ from core.sandbox.capabilities import SandboxCapabilityProbe, SandboxStatus
 from core.site_settings import legacy_explore_model, site_settings
 from core.utils import short_model_name
 from schedules.models import ScheduledJob
-
-if TYPE_CHECKING:
-    from django_stubs_ext import StrOrPromise
 
 logger = logging.getLogger("daiv.configuration")
 
@@ -81,27 +78,18 @@ class SiteConfigurationIndexView(AdminRequiredMixin, View):
         return redirect("site_configuration", group_key=first_group.key)
 
 
-class SettingsGroupView(AdminRequiredMixin, View):
+class SettingsGroupView(AdminRequiredMixin, TemplateView):
     """One ``FieldGroup``'s settings, which only admins open and save; a save writes that group's fields alone.
 
-    A subclass sets ``group_key`` and a template that includes ``configuration/_settings_group.html``. When its page
-    isn't in Configuration, ``MOVED_GROUPS`` maps the key to the page's URL name.
+    A subclass sets ``group_key`` and a template that includes ``configuration/_settings_group.html``.
     """
 
-    template_name: ClassVar[str]
     group_key: ClassVar[str]
-    saved_message: ClassVar[StrOrPromise] = _("Settings saved.")
+    saved_message = _("Settings saved.")
 
     @cached_property
     def group(self) -> FieldGroup:
         return SiteConfiguration.get_group_by_key(self.group_key)
-
-    @staticmethod
-    def url_for(group_key: str) -> str:
-        """The address of the one page that edits the group."""
-        if url_name := MOVED_GROUPS.get(group_key):
-            return reverse(url_name)
-        return reverse("site_configuration", kwargs={"group_key": group_key})
 
     def get(self, request, *args, **kwargs):
         instance = SiteConfiguration.objects.get_instance()
@@ -115,10 +103,8 @@ class SettingsGroupView(AdminRequiredMixin, View):
             group=self.group,
             recent_models=self._recent_models,
         )
-        return render(
-            request,
-            self.template_name,
-            self._build_context(form, providers_formset, headers_formset, headers_env_locked, subagent_models),
+        return self.render_to_response(
+            self._build_context(form, providers_formset, headers_formset, headers_env_locked, subagent_models)
         )
 
     def post(self, request, *args, **kwargs):
@@ -166,12 +152,10 @@ class SettingsGroupView(AdminRequiredMixin, View):
             if self.group.key == "telegram":
                 for warning in self._collect_telegram_warnings(form):
                     messages.warning(request, warning)
-            return redirect(self.url_for(self.group.key))
+            return redirect(request.path)
 
-        return render(
-            request,
-            self.template_name,
-            self._build_context(form, providers_formset, headers_formset, headers_env_locked, subagent_models),
+        return self.render_to_response(
+            self._build_context(form, providers_formset, headers_formset, headers_env_locked, subagent_models)
         )
 
     def _build_per_group_formsets(self, *, data) -> tuple[Any, Any, bool]:
@@ -226,6 +210,7 @@ class SettingsGroupView(AdminRequiredMixin, View):
         built_in_provider_forms, custom_provider_forms = self._split_provider_forms(providers_formset)
         sandbox_status = self._sandbox_status()
         return {
+            **self.get_context_data(),
             "form": form,
             "active_group": self.group,
             "providers_formset": providers_formset,
@@ -239,12 +224,7 @@ class SettingsGroupView(AdminRequiredMixin, View):
             "subagent_models_env_var": site_settings.get_env_var_name("agent_subagent_models"),
             "group_warnings": self._group_warnings(sandbox_status),
             "sandbox_status": sandbox_status,
-            **self._page_context(),
         }
-
-    def _page_context(self) -> dict[str, Any]:
-        """What the page around the settings shows."""
-        return {}
 
     def _sandbox_status(self) -> SandboxStatus | None:
         """What the sandbox service reports, asked on the Sandbox group only; ``None`` elsewhere or when unreachable."""
@@ -334,11 +314,19 @@ class SiteConfigurationGroupView(SettingsGroupView):
         except KeyError as exc:
             raise Http404(f"Unknown configuration group: {self.kwargs['group_key']!r}") from exc
 
-    def _page_context(self) -> dict[str, Any]:
+    @staticmethod
+    def url_for(group_key: str) -> str:
+        """The address of the one page that edits the group."""
+        if url_name := MOVED_GROUPS.get(group_key):
+            return reverse(url_name)
+        return reverse("site_configuration", kwargs={"group_key": group_key})
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         return {
+            **super().get_context_data(**kwargs),
             "sections": [
                 {"group": group, "url": self.url_for(group.key)} for group in SiteConfiguration.get_field_groups()
-            ]
+            ],
         }
 
 

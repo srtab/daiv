@@ -15,7 +15,7 @@ from django.urls import reverse
 import pytest
 from bs4 import BeautifulSoup
 from configuration.forms import WEB_FETCH_AUTH_HEADERS_FORMSET_PREFIX as PREFIX
-from configuration.views import SettingsGroupView
+from configuration.views import SiteConfigurationGroupView
 
 from accounts.models import Role, User
 from core.models import Provider, ProviderType, SiteConfiguration, WebFetchAuthHeader
@@ -69,7 +69,24 @@ def url():
 @pytest.fixture
 def group_url():
     """The address of the page that edits a group, in Configuration or not."""
-    return SettingsGroupView.url_for
+    return SiteConfigurationGroupView.url_for
+
+
+@pytest.fixture
+def save_concurrently(monkeypatch):
+    """Store the given values as another admin's save would, while the request under test is being validated."""
+    from configuration.forms import SiteConfigurationForm
+
+    is_valid = SiteConfigurationForm.is_valid
+
+    def _arrange(**values):
+        def is_valid_after_a_concurrent_save(form):
+            SiteConfiguration.objects.update(**values)
+            return is_valid(form)
+
+        monkeypatch.setattr(SiteConfigurationForm, "is_valid", is_valid_after_a_concurrent_save)
+
+    return _arrange
 
 
 @pytest.fixture
@@ -1742,16 +1759,8 @@ class TestAgentGroupSubagentModels:
 
         assert self._explore_default(admin_client) == "gpt-5.4-mini"
 
-    def test_saving_keeps_a_model_entry_saved_while_the_request_ran(self, admin_client, monkeypatch):
-        from configuration.forms import SiteConfigurationForm
-
-        is_valid = SiteConfigurationForm.is_valid
-
-        def is_valid_after_a_concurrent_save(form):
-            SiteConfiguration.objects.update(agent_skill_models={"plan": "openai:gpt-5.4"})
-            return is_valid(form)
-
-        monkeypatch.setattr(SiteConfigurationForm, "is_valid", is_valid_after_a_concurrent_save)
+    def test_saving_keeps_a_model_entry_saved_while_the_request_ran(self, admin_client, save_concurrently):
+        save_concurrently(agent_skill_models={"plan": "openai:gpt-5.4"})
 
         admin_client.post(AGENT_GROUP_URL, {"agent_recursion_limit": 100})
 
@@ -1824,16 +1833,10 @@ class TestMemorySettings:
         assert field["value"] == "99"
         assert field.has_attr("disabled")
 
-    def test_a_save_is_confirmed_there_and_keeps_another_admins_concurrent_change(self, admin_client, monkeypatch):
-        from configuration.forms import SiteConfigurationForm
-
-        is_valid = SiteConfigurationForm.is_valid
-
-        def is_valid_after_a_concurrent_save(form):
-            SiteConfiguration.objects.update(agent_model_name="openai:gpt-5.4")
-            return is_valid(form)
-
-        monkeypatch.setattr(SiteConfigurationForm, "is_valid", is_valid_after_a_concurrent_save)
+    def test_a_save_is_confirmed_there_and_keeps_another_admins_concurrent_change(
+        self, admin_client, save_concurrently
+    ):
+        save_concurrently(agent_model_name="openai:gpt-5.4")
 
         response = admin_client.post(self.URL, {"memory_enabled": "on", "memory_max_lines": "150"}, follow=True)
 

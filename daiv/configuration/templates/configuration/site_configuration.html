@@ -8,15 +8,8 @@
 {% block main_padding_bottom %}pb-4{% endblock %}
 
 {% block alpine_plugins %}
-<script defer src="{% static 'core/js/django-formset.js' %}"></script>
 <script defer src="{% static 'configuration/js/config-section-picker.js' %}"></script>
 {% include "configuration/_settings_group_scripts.html" %}
-{% if active_group.key == "providers" %}
-<script defer src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"
-        integrity="sha384-HZZ/fukV+9G8gwTNjN7zQDG0Sp7MsZy5DDN6VfY3Be7V9dvQpEpR2jF2HlyFUUjU"
-        crossorigin="anonymous"></script>
-<script defer src="{% static 'configuration/js/provider-reorder.js' %}"></script>
-{% endif %}
 {% endblock alpine_plugins %}
 
 {% block app_content %}

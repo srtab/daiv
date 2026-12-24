@@ -1,9 +1,6 @@
 {% extends "base_app.html" %}
 {% load i18n %}
-{% comment %}
-The Memory page's header, with the view tabs admins get, then the view's own `memory_view` block. The Settings view's
-template is `configuration`'s, which this app may not import.
-{% endcomment %}
+{# The Settings view's template is `configuration`'s, which this app may not import. #}
 
 {% block title %}{% translate "Memory" %} — DAIV{% endblock %}
 
