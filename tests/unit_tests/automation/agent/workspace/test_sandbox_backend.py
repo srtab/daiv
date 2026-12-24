@@ -899,23 +899,21 @@ class TestSandboxReadPagination:
         assert (result.start_line, result.end_line, result.total_lines, result.next_offset) == (2, 2, 3, 2)
         assert caplog.text == ""
 
-    async def test_negative_offset_reads_from_the_first_line(self):
-        backend = self._bound_backend(FsReadResponse(content="a", encoding="utf-8", total_lines=3, end_line=1))
+    async def test_negative_offset_reads_from_the_first_line(self, backend, client):
+        client.fs_read.return_value = FsReadResponse(content="a", encoding="utf-8", total_lines=3, end_line=1)
 
         result = await backend.aread("/workspace/repo/f.py", offset=-5, limit=1)
 
-        assert backend._session.client.fs_read.call_args.args[1].offset == 0
+        assert client.fs_read.call_args.args[1].offset == 0
         assert (result.start_line, result.next_offset) == (1, 1)
 
     @pytest.mark.parametrize("limit", [0, -1])
-    async def test_read_of_no_lines_is_flagged_without_asking_the_sandbox(self, limit):
-        backend = self._bound_backend(None)
-
+    async def test_read_of_no_lines_is_flagged_without_asking_the_sandbox(self, backend, client, limit):
         result = await backend.aread("/workspace/repo/f.py", limit=limit)
 
         assert result.no_lines_requested
         assert result.error is None
-        backend._session.client.fs_read.assert_not_called()
+        client.fs_read.assert_not_called()
 
     async def test_window_without_a_total_still_advertises_a_resume_offset(self):
         """Half-populated metadata must not read as EOF: an over-advertised offset self-corrects on
