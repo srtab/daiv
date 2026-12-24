@@ -11,7 +11,7 @@ from pydantic import BeforeValidator
 
 from automation.agent.deferred.conf import settings as deferred_settings
 from automation.agent.deferred.definitions import LoadResult
-from automation.agent.deferred.state import DeferredToolsState  # noqa: TC001
+from automation.agent.deferred.state import LOADED_TOOL_NAMES_KEY, DeferredToolsState
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -131,13 +131,13 @@ def make_tool_search(get_index: Callable[[], DeferredToolsIndex], *, top_k_defau
                 content = f"No deferred tools matched query {query!r}."
             return Command(update={"messages": [ToolMessage(content=content, tool_call_id=runtime.tool_call_id)]})
 
-        existing = runtime.state.get("loaded_tool_names") or set()
+        existing = runtime.state.get(LOADED_TOOL_NAMES_KEY) or set()
         new_loaded = existing | {entry.name for entry in entries}
 
         content = _render_loaded(entries)
         if missing:
             content += f"\n\nIgnored unknown names: {', '.join(missing)}"
         result = ToolMessage(content=content, tool_call_id=runtime.tool_call_id, artifact=LoadResult.artifact(entries))
-        return Command(update={"loaded_tool_names": new_loaded, "messages": [result]})
+        return Command(update={LOADED_TOOL_NAMES_KEY: new_loaded, "messages": [result]})
 
     return tool(TOOL_SEARCH_NAME, description=TOOL_SEARCH_DESCRIPTION)(tool_search)

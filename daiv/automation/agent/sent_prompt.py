@@ -18,6 +18,8 @@ from langchain_core.messages import SystemMessage
 from langchain_core.tools import BaseTool
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
+from automation.agent.deferred.state import LOADED_TOOL_NAMES_KEY
+
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
@@ -108,7 +110,7 @@ class SentTool(NamedTuple):
 
 def session_tools(request: ModelRequest) -> list[SentTool]:
     """The tools every call of the session binds: not the deferred ones some models get appended once loaded."""
-    loaded = request.state.get("loaded_tool_names") or ()
+    loaded = request.state.get(LOADED_TOOL_NAMES_KEY) or ()
     return [SentTool.of(tool) for tool in request.tools if isinstance(tool, BaseTool) and tool.name not in loaded]
 
 

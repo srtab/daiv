@@ -21,6 +21,7 @@ from automation.agent.deferred.inline import (
     inline_format,
     with_inline_definitions,
 )
+from tests.unit_tests.automation.agent.conftest import declared_parameters
 
 
 class _DigestArgs(BaseModel):
@@ -296,8 +297,7 @@ class TestStoredDefinitions:
     @staticmethod
     def _parameters(message) -> set[str]:
         [block] = message.content
-        definition = block["tool"]["definition"] if "tool" in block else block["tools"][0]
-        return set(definition.get("input_schema", definition.get("parameters"))["properties"])
+        return set(declared_parameters(block))
 
     def _insert(self, messages, live, *, inline=ANTHROPIC_FORMAT, history=()):
         index = DeferredToolsIndex([live] if live else [])

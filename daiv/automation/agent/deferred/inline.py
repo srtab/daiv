@@ -24,7 +24,7 @@ unsupported-content slot) appends none.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any
 
 from langchain_anthropic import ChatAnthropic, convert_to_anthropic_tool
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -47,13 +47,13 @@ _ANTHROPIC_ROOT_COMBINATORS = ("oneOf", "anyOf", "allOf")
 
 
 def _anthropic_block(definition: ToolDefinition) -> dict[str, Any] | None:
-    tool: dict[str, Any] = {**convert_to_anthropic_tool({"type": "function", "function": definition.function})}
+    tool: dict[str, Any] = {**convert_to_anthropic_tool(definition.function)}
     if any(key in tool["input_schema"] for key in _ANTHROPIC_ROOT_COMBINATORS):
         return None
     return {"type": "tool_addition", "tool": {"type": "tool_definition", "definition": tool}}
 
 
-def _openai_block(definition: ToolDefinition) -> dict[str, Any] | None:
+def _openai_block(definition: ToolDefinition) -> dict[str, Any]:
     return {"type": "additional_tools", "role": "developer", "tools": [{"type": "function", **definition.function}]}
 
 
@@ -129,36 +129,19 @@ def _insertion_point(messages: Sequence[AnyMessage], anchor: int) -> int:
     return position
 
 
-class _Declaration(NamedTuple):
-    position: int
-    name: str
-    definition: ToolDefinition
-
-
-def _declarations(
-    messages: Sequence[AnyMessage], history: Sequence[AnyMessage], index: DeferredToolsIndex, loaded: Iterable[str]
-) -> list[_Declaration]:
-    """Where ``messages`` declares each tool: after each result that loaded it with a definition not yet in force."""
+def _load_results(
+    messages: Sequence[AnyMessage], history: Sequence[AnyMessage], loaded: Iterable[str]
+) -> list[LoadResult]:
+    """The results that loaded tools in ``messages``, after one at the first human turn for the tools they don't name
+    and those whose result compaction hid."""
     shown, every = LoadResult.all_in(messages), LoadResult.all_in(history)
-    # Compaction hides the start of the history, so the results it hid come before the shown ones.
-    hidden = every[: max(len(every) - len(shown), 0)]
-    known = {name for result in (*shown, *every) for name in result.definitions}
-    opening: dict[str, ToolDefinition | None] = {name: None for name in loaded if name not in known}
-    for result in hidden:
-        opening |= result.definitions
     first_human = next((i for i, message in enumerate(messages) if isinstance(message, HumanMessage)), None)
-    results = shown if first_human is None else [LoadResult(first_human, opening), *shown]
-
-    in_force: dict[str, str] = {}
-    declarations = []
-    for anchor, definitions in results:
-        for name, stored in definitions.items():
-            definition = stored or (entry.definition if (entry := index.get(name)) is not None else None)
-            if definition is None or in_force.get(name) == definition.canonical:
-                continue
-            in_force[name] = definition.canonical
-            declarations.append(_Declaration(_insertion_point(messages, anchor), name, definition))
-    return declarations
+    if first_human is None:
+        return shown
+    # Compaction hides the start of the history, so the results it hid come before the shown ones.
+    hidden = LoadResult.latest(every[: len(every) - len(shown)])
+    unnamed = set(loaded) - LoadResult.latest(shown).keys()
+    return [LoadResult(first_human, dict.fromkeys(unnamed) | hidden), *shown]
 
 
 def with_inline_definitions(
@@ -172,15 +155,24 @@ def with_inline_definitions(
 
     ``history`` is the whole conversation, with the ``tool_search`` results compaction hid from ``messages``.
     """
-    declarations = _declarations(messages, history, index, loaded)
-    latest = {declaration.name: declaration for declaration in declarations}
-    if not inline.redefines:
-        declarations = list(latest.values())
-    undeclarable = {name for name, declaration in latest.items() if inline.block(declaration.definition) is None}
+    versions: dict[str, list[tuple[int, ToolDefinition]]] = {}
+    for anchor, definitions in _load_results(messages, history, loaded):
+        for name, stored in definitions.items():
+            definition = stored or (entry.definition if (entry := index.get(name)) is not None else None)
+            if definition is None:
+                continue
+            earlier = versions.setdefault(name, [])
+            if not earlier or not earlier[-1][1].same_as(definition):
+                earlier.append((anchor, definition))
+
     blocks_at: dict[int, list[str | dict]] = {}
-    for position, name, definition in sorted(declarations, key=lambda d: (d.position, d.name)):
-        if name not in undeclarable and (block := inline.block(definition)) is not None:
-            blocks_at.setdefault(position, []).append(block)
+    for name in sorted(versions):
+        blocks = [(anchor, inline.block(definition)) for anchor, definition in versions[name]]
+        if blocks[-1][1] is None:
+            continue
+        for anchor, block in blocks if inline.redefines else blocks[-1:]:
+            if block is not None:
+                blocks_at.setdefault(_insertion_point(messages, anchor), []).append(block)
 
     result = list(messages)
     for position in sorted(blocks_at, reverse=True):

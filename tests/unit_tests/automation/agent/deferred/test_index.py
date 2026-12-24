@@ -140,13 +140,6 @@ class TestDeferredToolsIndex:
 
 
 class TestToolEntryDefinition:
-    def test_is_the_schema_tool_search_shows(self):
-        entry = DeferredToolsIndex([_make_tool("github_create_issue", "Create", _GitHubArgs)]).get(
-            "github_create_issue"
-        )
-
-        assert entry.definition.function == entry.openai_schema["function"]
-
     def test_is_none_without_a_json_schema(self):
         class _OpaqueRepo:
             pass

@@ -15,7 +15,7 @@ from automation.agent.deferred.index import DeferredToolsIndex
 from automation.agent.deferred.inline import inline_format, with_inline_definitions
 from automation.agent.deferred.prompt import build_deferred_tools_block, deferred_tool_lines
 from automation.agent.deferred.search_tool import TOOL_SEARCH_NAME, make_tool_search
-from automation.agent.deferred.state import DeferredToolsState
+from automation.agent.deferred.state import LOADED_TOOL_NAMES_KEY, DeferredToolsState
 from automation.agent.sent_prompt import LinesFact
 from automation.agent.usage_tracking import chat_model_name
 
@@ -131,15 +131,14 @@ class DeferredToolsMiddleware(AgentMiddleware):
         if self._index is None:
             self._index = self._build_index(request.tools)
 
-        loaded_names: set[str] = request.state.get("loaded_tool_names") or set()
+        loaded_names: set[str] = request.state.get(LOADED_TOOL_NAMES_KEY) or set()
         if loaded_names:
             stale = sorted(loaded_names - set(self._index.names()))
             if stale:
                 logger.warning("Dropping stale loaded_tool_names not present in deferred index: %s", stale)
 
         # Evaluated per call, so a mid-run fallback model is gated right.
-        frozen = self._is_frozen(request.model)
-        dispatch = not frozen and _listed(request.model, deferred_settings.DISPATCH_TOOLS_MODELS)
+        frozen, dispatch = self._strategy(request.model)
 
         suffix = build_deferred_tools_block(self._index, dispatch=dispatch)
         new_system_prompt = request.system_prompt or ""
@@ -191,13 +190,15 @@ class DeferredToolsMiddleware(AgentMiddleware):
         return [listed, *(tool.fact for tool in self._changed_tools(request))]
 
     @staticmethod
-    def _is_frozen(model: object) -> bool:
-        return _listed(model, deferred_settings.FROZEN_TOOLS_MODELS) or inline_format(model) is not None
+    def _strategy(model: object) -> tuple[bool, bool]:
+        """``(frozen, dispatch)``: with neither, a loaded tool's live definition joins the tools array."""
+        frozen = _listed(model, deferred_settings.FROZEN_TOOLS_MODELS) or inline_format(model) is not None
+        return frozen, not frozen and _listed(model, deferred_settings.DISPATCH_TOOLS_MODELS)
 
     def _changed_tools(self, request: ModelRequest) -> list[ChangedTool]:
         """The loaded tools the model knows by an outdated definition. None on a model that gets each loaded tool's
         live definition in its tools array."""
-        if not self._is_frozen(request.model) and not _listed(request.model, deferred_settings.DISPATCH_TOOLS_MODELS):
+        if not any(self._strategy(request.model)):
             return []
         return ChangedTool.all_in(request.state.get("messages") or (), self._get_index())
 
@@ -235,7 +236,7 @@ class DeferredToolsMiddleware(AgentMiddleware):
         """
         # A handler may return something without ``result``, which then gets no nudge.
         messages = getattr(response, "result", None)
-        if not messages or self._index is None:
+        if not messages:
             return
         last = messages[-1]
         if not isinstance(last, AIMessage) or not getattr(last, "tool_calls", None):
@@ -257,12 +258,10 @@ class DeferredToolsMiddleware(AgentMiddleware):
         """What answers ``call`` in place of the tool, or ``None`` if it can run."""
         index = self._get_index()
         name, _ = called_tool(call["name"], call["args"])
+        load_first = f"Call {TOOL_SEARCH_NAME} with select=['{name}'] first, then {retry}."
         if name in changed:
             return ToolMessage(
-                content=(
-                    f"Tool '{name}' changed after you loaded it, so this call did not run. "
-                    f"Call tool_search with select=['{name}'] first, then {retry}."
-                ),
+                content=f"Tool '{name}' changed after you loaded it, so this call did not run. {load_first}",
                 tool_call_id=call["id"],
                 status="error",
             )
@@ -272,13 +271,9 @@ class DeferredToolsMiddleware(AgentMiddleware):
                 tool_call_id=call["id"],
                 status="error",
             )
-        if index.get(call["name"]) is not None and call["name"] not in loaded_names | self._always_loaded:
+        if index.get(call["name"]) is not None and call["name"] not in loaded_names:
             return ToolMessage(
-                content=(
-                    f"Tool '{name}' is deferred and not yet loaded. "
-                    f"Call tool_search with select=['{name}'] first, then {retry}."
-                ),
-                tool_call_id=call["id"],
+                content=f"Tool '{name}' is deferred and not yet loaded. {load_first}", tool_call_id=call["id"]
             )
         return None
 
@@ -299,7 +294,7 @@ class InlineToolDefinitionsMiddleware(AgentMiddleware):
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
     ) -> ModelResponse:
         inline = inline_format(request.model)
-        loaded: set[str] = request.state.get("loaded_tool_names") or set()
+        loaded: set[str] = request.state.get(LOADED_TOOL_NAMES_KEY) or set()
         if inline is not None and loaded:
             history = request.state.get("messages") or ()
             messages = with_inline_definitions(request.messages, self._get_index(), loaded, inline, history)

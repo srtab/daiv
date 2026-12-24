@@ -1,6 +1,9 @@
 """Runs of one session send the same system prompt and tools, and the agent still learns what changed."""
 
+from __future__ import annotations
+
 from datetime import date
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
@@ -11,8 +14,13 @@ from automation.agent.middlewares.stable_prompt import FACTS_KWARG
 from automation.agent.questions import ASK_USER_QUESTION_TOOL_NAME
 from codebase.base import GitPlatform, Scope
 from tests.unit_tests.automation.agent.agent_session import AgentSession, ModelCall, mcp_tool
-from tests.unit_tests.automation.agent.conftest import make_merge_request
+from tests.unit_tests.automation.agent.conftest import declared_parameters, make_merge_request
 from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from langgraph.pregel import Pregel
 
 MERGE_REQUEST = make_merge_request(repo_id="group/repo", source_branch="daiv/fix", merge_request_id=42)
 
@@ -22,6 +30,20 @@ def session(tmp_path) -> AgentSession:
     session = AgentSession(tmp_path)
     session.write_instructions("# Rules\n\nRun `make test`.\n")
     return session
+
+
+def _archive_and_restore(session: AgentSession) -> tuple[Callable[[Pregel], Any], Callable[[Pregel], Any]]:
+    """The ``before`` hooks that archive ``session`` and restore it into another one with its thread id."""
+    archived = {}
+
+    async def archive(agent: Pregel) -> None:
+        row = archive_row(archivable_values((await agent.aget_state(session.config)).values))
+        archived.update(decode_values(row["state_type"], row["state"]))
+
+    async def restore(agent: Pregel) -> None:
+        await agent.aupdate_state(session.config, archived, as_node="model")
+
+    return archive, restore
 
 
 def _assert_same_prefix(before: ModelCall, after: ModelCall) -> None:
@@ -125,20 +147,11 @@ async def test_a_session_nobody_could_answer_gets_the_question_tool_when_a_perso
 
 
 async def test_a_restored_session_repeats_its_prompt_and_is_told_the_new_instructions(session, tmp_path):
-    archived = {}
-
-    async def archive(agent) -> None:
-        archived.update(archivable_values((await agent.aget_state(session.config)).values))
-
+    archive, restore = _archive_and_restore(session)
     [first] = await session.run()
     await session.run(before=archive)
     session.write_instructions("# Rules\n\nRun `make check`.\n")
-    restored = AgentSession(tmp_path)
-
-    async def restore(agent) -> None:
-        await agent.aupdate_state(restored.config, archived, as_node="model")
-
-    [resumed] = await restored.run(before=restore)
+    [resumed] = await AgentSession(tmp_path).run(before=restore)
 
     _assert_same_prefix(first, resumed)
     [reminder] = resumed.reminders
@@ -194,11 +207,7 @@ class TestLoadedTool:
     def _declared(call: ModelCall) -> list[str]:
         """The parameter of each definition of the tool in the conversation, oldest first."""
         blocks = [block for m in call.messages[1:] if isinstance(m, SystemMessage) for block in m.content]
-        schemas = [
-            block["tool"]["definition"]["input_schema"] if "tool" in block else block["tools"][0]["parameters"]
-            for block in blocks
-        ]
-        return [name for schema in schemas for name in schema["properties"]]
+        return [name for block in blocks for name in declared_parameters(block)]
 
     async def _first_run(self, session: AgentSession) -> ModelCall:
         last = (await session.run(replies=[self.LOAD, self._use("use", query="q"), self.DONE]))[-1]
@@ -251,15 +260,7 @@ class TestLoadedTool:
         _assert_same_prefix(refused, back)
 
     async def test_a_restored_session_keeps_the_definition(self, session, tmp_path):
-        archived = {}
-
-        async def archive(agent) -> None:
-            row = archive_row(archivable_values((await agent.aget_state(session.config)).values))
-            archived.update(decode_values(row["state_type"], row["state"]))
-
-        async def restore(agent) -> None:
-            await agent.aupdate_state(restored.config, archived, as_node="model")
-
+        archive, restore = _archive_and_restore(session)
         await self._first_run(session)
         [last] = await session.run(before=archive)
         restored = AgentSession(tmp_path, inline=session.inline)

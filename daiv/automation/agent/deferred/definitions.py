@@ -43,8 +43,12 @@ class ToolDefinition:
 
     @cached_property
     def canonical(self) -> str:
-        """The text to compare: a server that only reorders a schema's keys has not changed the tool."""
+        """The definition as one text, whatever the order of its keys."""
         return json.dumps(self.function, sort_keys=True)
+
+    def same_as(self, other: ToolDefinition) -> bool:
+        """Whether both define the same tool: a server that only reorders a schema's keys has not changed it."""
+        return self == other or self.canonical == other.canonical
 
 
 class LoadResult(NamedTuple):
@@ -73,6 +77,11 @@ class LoadResult(NamedTuple):
         ]
 
     @staticmethod
+    def latest(results: Iterable[LoadResult]) -> dict[str, ToolDefinition | None]:
+        """Each tool's definition in the last of ``results`` that loaded it."""
+        return {name: definition for result in results for name, definition in result.definitions.items()}
+
+    @staticmethod
     def _definitions(message: AnyMessage) -> dict[str, ToolDefinition | None]:
         if not isinstance(message, ToolMessage) or message.status == "error" or not isinstance(message.artifact, dict):
             return {}
@@ -99,14 +108,13 @@ class ChangedTool(NamedTuple):
     @classmethod
     def all_in(cls, messages: Iterable[AnyMessage], index: DeferredToolsIndex) -> list[ChangedTool]:
         """The tools ``messages`` loaded whose definition in ``index`` is another one."""
-        loaded = {name: read for result in LoadResult.all_in(messages) for name, read in result.definitions.items()}
         return [
             cls(name, read.function.get("parameters") != now.function.get("parameters"), now)
-            for name, read in loaded.items()
+            for name, read in LoadResult.latest(LoadResult.all_in(messages)).items()
             if read is not None
             and (entry := index.get(name)) is not None
             and (now := entry.definition) is not None
-            and read.canonical != now.canonical
+            and not read.same_as(now)
         ]
 
     @property
