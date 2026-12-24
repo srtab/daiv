@@ -1,0 +1,40 @@
+{% load i18n %}
+{# What a run is for and who hears about it. Params: `form`; `object` and `subscriber_initial_json`, when the form has subscribers. #}
+<section class="panel schedule-card" aria-labelledby="schedule-outcome-title">
+    <h2 id="schedule-outcome-title" class="schedule-card__title">{% translate "Outcome & notifications" %}</h2>
+    <div class="mt-4" x-data="{ intent: '{{ form.intent.value|default:'watch-find' }}' }">
+        {% translate "What a run is for" as intent_label %}
+        {% include "core/_segmented_field.html" with field=form.intent model="intent" label=intent_label icon_template="schedules/_intent_icon.html" %}
+        <p class="field-help" x-show="intent === 'watch-find'">{% translate "A run that finds nothing is a good run; what it finds is flagged for review." %}</p>
+        <p class="field-help" x-show="intent === 'do-change'" x-cloak>{% translate "A run is meant to change the code, usually by opening a merge request." %}</p>
+        <p class="field-help" x-show="intent === 'report'" x-cloak>{% translate "A run writes a report and never flags findings." %}</p>
+    </div>
+
+    <div class="schedule-card__divider">
+        <div class="schedule-card__row">
+            {% if form.subscribers %}
+            {% if object.user.is_service_account %}
+            <div class="mt-6" data-testid="service-account-subscribers-note">
+                <p class="field-label">{% translate "Subscribers" %}</p>
+                {% url 'service_account_detail' object.user.pk as account_url %}
+                <p class="field-help mt-1">
+                    {% blocktranslate with account=object.user.name %}{{ account }}'s runs reach the subscribers on <a href="{{ account_url }}" class="link">{{ account }}'s page</a>.{% endblocktranslate %}
+                </p>
+                {% for error in form.subscribers.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+            </div>
+            {% else %}
+            {% include "schedules/_subscriber_picker.html" %}
+            {% endif %}
+            {% endif %}
+            <label class="schedule-card__toggle">
+                <span class="toggle-switch">
+                    <input type="checkbox" name="muted" value="true" role="switch" class="toggle-switch__input"
+                           {% if form.muted.value %}checked{% endif %}>
+                    <span class="toggle-switch__track"></span>
+                </span>
+                <span>{% translate "Mute notifications" %}</span>
+            </label>
+        </div>
+        {% for error in form.muted.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+    </div>
+</section>

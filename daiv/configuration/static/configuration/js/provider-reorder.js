@@ -23,7 +23,11 @@ document.addEventListener("alpine:init", () => {
                 handle: "[data-drag-handle]",
                 animation: 150,
                 ghostClass: "opacity-40",
-                onEnd: () => rewriteOrder(container),
+                onEnd: ({ oldIndex, newIndex }) => {
+                    if (oldIndex === newIndex) return;
+                    rewriteOrder(container);
+                    container.dispatchEvent(new Event("change", { bubbles: true }));
+                },
             });
         }
     });

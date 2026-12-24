@@ -122,11 +122,13 @@ IMPORTANT: Do not restate the subagent output format. Never substitute a missing
 
 A task failed when its result starts with `ERROR:` or is empty. Wait for every task of this first round to return, then dispatch each failed task once more, with the same prompt, in one second round. A slice's task is retried on its own. There is no third round: whatever the second returns, dispatch no more subagents and go to step 5.
 
-A dimension is **unavailable** when it was dispatched and any of its tasks, slices included, still has no usable report after the second round. A subagent that was not dispatched because its condition did not hold, such as `cr-custom-rules` without a rule source, is not unavailable.
+A result that starts with `INCOMPLETE:` is a usable report from a subagent that ran out of steps before it had read everything. It did not fail: keep its findings and do not dispatch its task again.
+
+A dimension is **unavailable** when it was dispatched and any of its tasks, slices included, still has no usable report after the second round, or has an `INCOMPLETE:` one. A subagent that was not dispatched because its condition did not hold, such as `cr-custom-rules` without a rule source, is not unavailable.
 
 ## 5. Aggregate the reports
 
-After the last round, summarize the usable reports, including those of a sliced dimension's other tasks: `### Critical:` (must fix before merge), `### Important:` (should fix), `### Suggestion:` (nice to have), or `### Question:`.
+After the last round, summarize the usable reports, including the `INCOMPLETE:` ones and those of a sliced dimension's other tasks: `### Critical:` (must fix before merge), `### Important:` (should fix), `### Suggestion:` (nice to have), or `### Question:`.
 
 Aggregate by:
 
@@ -142,7 +144,7 @@ Aggregate by:
 
 Aggregate silently. Which subagents ran, which succeeded, what each returned, and how many findings survived are working notes, not report content: they appear in the message only as the `_Completes run <P> for: …_` and `_Review unavailable for: …_` lines.
 
-Keep a `cr-custom-rules` finding's `Rule:` citation. Name every unavailable dimension in the final report, by its subagent's name without `cr-`, with this review's start commit after `since`: the next review reads that line to know what to cover again, so a dimension left out of it counts as covered. If every dispatched dimension was unavailable, explain that the review could not be completed and return no marker, so the next review starts from the same previous review.
+Keep a `cr-custom-rules` finding's `Rule:` citation. Name every unavailable dimension in the final report, by its subagent's name without `cr-`, with this review's start commit after `since`: the next review reads that line to know what to cover again, so a dimension left out of it counts as covered. If no task returned a usable report, explain that the review could not be completed and return no marker, so the next review starts from the same previous review.
 
 ## 6. Return the report
 
@@ -152,7 +154,7 @@ For a platform review, the message begins with the marker — its first characte
 <!-- daiv:code-review run=N head=<full-sha> -->
 ## Code Review · run N
 
-_Completes run <P> for: <dimensions>._ <!-- only when this review closes a gap: P is the previous review's run, and the dimensions are those of its gap that returned usable reports on the whole diff -->
+_Completes run <P> for: <dimensions>._ <!-- only when this review closes a gap: P is the previous review's run, and the dimensions are those of its gap that returned usable reports on the whole diff, none of them `INCOMPLETE:` -->
 
 _Review unavailable for: <dimensions> (since <short-sha of the start commit>)._ <!-- omit when no dimension is unavailable -->
 

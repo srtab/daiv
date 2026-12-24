@@ -1,13 +1,18 @@
 {% extends "base_app.html" %}
 {% load i18n icon_tags static %}
 
-{% block title %}{% if object %}{% translate "Edit Template" %}{% else %}{% translate "New Template" %}{% endif %} — DAIV{% endblock %}
+{% block title %}{% if object %}{{ object.name }}{% else %}{% translate "New template" %}{% endif %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-3xl{% endblock %}
+
+{% block main_padding_bottom %}pb-4{% endblock %}
 
 {% block alpine_plugins %}
 <script defer src="{% static 'sessions/js/prompt-box.js' %}"></script>
 <script defer src="{% static 'automation/js/agent-picker.js' %}"></script>
+<script defer src="{% static 'mcp_connectors/js/mcp-selection.js' %}"></script>
+<script defer src="{% static 'core/js/unsaved-edits.js' %}"></script>
+<script defer src="{% static 'schedules/js/schedule-page.js' %}"></script>
 {% endblock alpine_plugins %}
 
 {% block breadcrumb %}
@@ -15,74 +20,92 @@
 {% endblock breadcrumb %}
 
 {% block app_content %}
-<div>
-    <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% if object %}{% translate "Edit template" %}{% else %}{% translate "New template" %}{% endif %}</h1>
-    <p class="page-lede">
-        {% if object %}{% blocktranslate with name=object.name %}Update "{{ name }}".{% endblocktranslate %}{% else %}{% translate "Create a reusable schedule blueprint." %}{% endif %}
-    </p>
-</div>
+<div x-data="schedulePage({ dirty: {{ form.is_bound|yesno:'true,false' }} })">
 
-{% if form.non_field_errors %}
-<div class="notice notice--fail notice--banner mt-8">
-    {% icon "exclamation-triangle" "notice__icon" %}
-    <div class="min-w-0">
-        {% for error in form.non_field_errors %}
-        <p class="notice__title">{{ error }}</p>
-        {% endfor %}
-    </div>
-</div>
-{% endif %}
+    <div class="page-header schedule-head">
+        <div class="page-header__title">
+            <div class="schedule-head__identity">
+                <span class="schedule-head__tile" title="{% if object %}{{ object.get_intent_display }}{% endif %}">
+                    {% include "schedules/_intent_icon.html" with intent=form.intent.value size="h-5 w-5" %}
+                </span>
+                <div class="min-w-0 grow">
+                    <div class="schedule-head__line">
+                        <label for="id_name" class="sr-only">{% translate "Name" %}</label>
+                        <input type="text" id="id_name" form="template-form" name="name" value="{{ form.name.value|default:'' }}"
+                               maxlength="200" required placeholder="{% translate 'Name this template' %}"
+                               class="schedule-head__name">
+                    </div>
+                    {% if object %}
+                    <p class="schedule-head__meta">{{ object.get_intent_display }} &middot; {{ object.repos_summary }}</p>
+                    {% else %}
+                    <p class="page-lede">{% translate "Create a reusable schedule blueprint." %}</p>
+                    {% endif %}
+                    {% for error in form.name.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+                </div>
+            </div>
+        </div>
 
-<form method="post"
-      class="panel mt-8">
-    {% csrf_token %}
-
-    <div>
-        <label for="id_name" class="field-label">{% translate "Name" %} <span class="text-status-fail">*</span></label>
-        <input type="text" name="name" id="id_name" value="{{ form.name.value|default:'' }}" maxlength="200" required class="mt-2">
-        {% if form.name.errors %}<p class="field-error">{{ form.name.errors.0 }}</p>{% endif %}
-    </div>
-
-    <div class="mt-5">
-        <label for="id_description" class="field-label">{% translate "Description" %}</label>
-        <textarea name="description" id="id_description" rows="2" class="mt-2" placeholder="{% translate "Shown in the picker." %}">{{ form.description.value|default:'' }}</textarea>
-        {% if form.description.errors %}<p class="field-error">{{ form.description.errors.0 }}</p>{% endif %}
-    </div>
-
-    <div class="mt-5 -mx-6 [&>div]:!rounded-none">
-        {% translate "Every schedule made from this template, once you save" as agent_subtitle %}
-        {% include "sessions/_agent_run_fields.html" with form=form repos_required=False agent_subtitle=agent_subtitle %}
-    </div>
-    <p class="field-help mt-2">
-        {% blocktranslate count max=max_repos trimmed %}
-            Up to {{ max }} repository. Repositories selected here pre-fill the schedule picker. Leave empty to let users choose.
-        {% plural %}
-            Up to {{ max }} repositories. Repositories selected here pre-fill the schedule picker. Leave empty to let users choose.
-        {% endblocktranslate %}
-    </p>
-
-    <div class="mt-6">
-        {% include "schedules/_cadence_fields.html" with form=form with_run_at=False %}
-    </div>
-
-    <div class="mt-6 border-t border-border"></div>
-
-    <div class="mt-6">
-        <label class="flex cursor-pointer items-center gap-3">
-            <input type="checkbox" name="muted" value="true" {% if form.muted.value %}checked{% endif %}>
-            <span class="field-label">{% translate "Mute notifications" %}</span>
-        </label>
-        {% if form.muted.errors %}<p class="field-error">{{ form.muted.errors.0 }}</p>{% endif %}
-    </div>
-
-    {% include "schedules/_intent_radio.html" with form=form %}
-
-    <div class="mt-8 flex items-center gap-3">
-        <button type="submit" class="btn-accent">{% if object %}{% translate "Save changes" %}{% else %}{% translate "Create template" %}{% endif %}</button>
-        <a href="{% url 'schedule_template_list' %}" class="btn-secondary">{% translate "Cancel" %}</a>
         {% if object %}
-        <a href="{% url 'schedule_template_delete' object.pk %}" class="btn-danger-outline ml-auto">{% translate "Delete template" %}</a>
+        <div class="page-header__actions">
+            <div class="relative" x-data="{ open: false }">
+                <button type="button"
+                        x-ref="menuTrigger"
+                        @click="open = !open"
+                        :aria-expanded="open"
+                        aria-label="{% translate 'More actions' %}"
+                        class="card__menu-btn">
+                    {% icon "ellipsis-horizontal" "h-4 w-4" %}
+                </button>
+                <div x-show="open" @click.outside="open = false" x-cloak data-surface class="card__menu-panel top-full">
+                    {% url 'schedule_template_delete' object.pk as delete_url %}
+                    {% include "schedules/_delete_action.html" with url=delete_url %}
+                </div>
+                {% include "schedules/_template_delete_dialog.html" with template=object %}
+            </div>
+        </div>
         {% endif %}
     </div>
-</form>
+
+    {% if form.non_field_errors %}
+    <div class="notice notice--fail notice--banner mt-6">
+        {% icon "exclamation-triangle" "notice__icon" %}
+        <div class="min-w-0">
+            {% for error in form.non_field_errors %}
+            <p class="notice__title">{{ error }}</p>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <form id="template-form" method="post" x-ref="form" class="mt-8 pb-6">
+        {% csrf_token %}
+        <div class="schedule-page__fields">
+            <section class="panel schedule-card">
+                <h2 class="schedule-card__title"><label for="id_description">{% translate "Description" %}</label></h2>
+                <textarea name="description" id="id_description" rows="2" class="mt-3.5">{{ form.description.value|default:'' }}</textarea>
+                <p class="field-help">{% translate "Helps people choose a template. The agent doesn’t see it." %}</p>
+                {% for error in form.description.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+            </section>
+
+            <section aria-label="{% translate 'Task' %}">
+                {% include "schedules/_template_workspace_card.html" %}
+                <p class="field-help px-1">{% translate "These repositories pre-fill each schedule. Leave empty to let people choose." %}</p>
+                {% translate "Every schedule made from this template, once you save" as menu_subtitle %}
+                {% include "schedules/_prompt_field.html" with subtitle=menu_subtitle %}
+            </section>
+
+            {% include "schedules/_schedule_card.html" %}
+
+            {% include "schedules/_outcome_card.html" %}
+        </div>
+
+        <div class="save-bar">
+            <span class="save-bar__status" x-show="dirty" x-cloak><span class="save-bar__dot"></span>{% translate "Unsaved changes" %}</span>
+            <div class="save-bar__actions">
+                <a href="{% url 'schedule_template_list' %}" class="btn-secondary btn-sm">{% translate "Cancel" %}</a>
+                <button type="submit" class="btn-accent btn-sm">{% if object %}{% translate "Save changes" %}{% else %}{% translate "Create template" %}{% endif %}</button>
+            </div>
+        </div>
+    </form>
+</div>
 {% endblock app_content %}

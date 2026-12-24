@@ -1,0 +1,5 @@
+<div class="mcp-row__state{% if tone == 'failed' %} mcp-row__state--fail{% elif tone == 'waiting' %} mcp-row__state--warn{% endif %}"
+     title="{{ label }}">
+    <span class="status-dot status-dot-{{ tone }}"></span>
+    <span class="truncate">{{ label }}</span>
+</div>

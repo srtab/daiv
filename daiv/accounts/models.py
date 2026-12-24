@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from functools import partial
 from math import ceil
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 from django.contrib.auth.models import AbstractUser
 from django.db import models, transaction
@@ -13,7 +13,7 @@ from django.utils.translation import pgettext_lazy
 
 from django_extensions.db.models import TimeStampedModel
 
-from accounts.managers import PERSON_Q, SERVICE_ACCOUNT_Q, APIKeyManager, UserManager
+from accounts.managers import EXPIRES_SOON_DAYS, PERSON_Q, SERVICE_ACCOUNT_Q, APIKeyManager, UserManager
 from core import ui_events
 from core.languages import language_choices
 from core.models import ThinkingLevelChoices
@@ -21,6 +21,8 @@ from core.site_settings import site_settings
 
 if TYPE_CHECKING:
     from datetime import datetime
+
+KeyExpiry = Literal["revoked", "expired", "expiring", "dated", "never"]
 
 
 class Role(models.TextChoices):
@@ -140,6 +142,13 @@ class User(AbstractUser):
             self.email = None
         super().save(*args, **kwargs)
 
+    def forget_other_addresses(self) -> None:
+        """Drop every ``EmailAddress`` but this account's: allauth sends codes that confirm access to any verified
+        one, and lets no passkey be added while any is unverified."""
+        from allauth.account.models import EmailAddress
+
+        EmailAddress.objects.filter(user=self).exclude(email=(self.email or "").lower()).delete()
+
     def is_last_active_admin(self) -> bool:
         """Check if this user is the only active admin in the system."""
         if self.role != Role.ADMIN or not self.is_active:
@@ -178,6 +187,17 @@ class APIKey(TimeStampedModel):
         self.save(update_fields=["revoked"])
         if alerting:
             User.poke_active_admins()
+
+    def expiry_state(self, now: datetime) -> KeyExpiry:
+        """Where the key stands at ``now``; ``dated`` is an expiry more than ``EXPIRES_SOON_DAYS`` days away."""
+        if self.revoked:
+            return "revoked"
+        days_left = self.days_until_expiry(now)
+        if days_left is None:
+            return "never"
+        if days_left == 0:
+            return "expired"
+        return "expiring" if days_left <= EXPIRES_SOON_DAYS else "dated"
 
     def days_until_expiry(self, now: datetime) -> int | None:
         """Whole days left at ``now``, rounded up: 0 once expired, None when the key never expires."""

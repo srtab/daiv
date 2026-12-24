@@ -1,0 +1,6 @@
+{% load i18n %}
+{% comment %}
+`core/_confirm_dialog.html` asking "Delete `name`?". Context: `name` and what that dialog takes besides its `title`.
+{% endcomment %}
+{% blocktranslate asvar title %}Delete {{ name }}?{% endblocktranslate %}
+{% include "core/_confirm_dialog.html" %}

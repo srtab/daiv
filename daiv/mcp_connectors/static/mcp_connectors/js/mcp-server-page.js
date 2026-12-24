@@ -1,8 +1,5 @@
-// Dirty compares the form with its values at the first touch, so a switch that rewrites the hidden filter
-// inputs counts as an edit and undoing it clears it.
 (function () {
   const ROW_LIMIT = 8;
-  const TRANSIENT = new Set(["csrfmiddlewaretoken"]);
 
   function toolFilterFromSwitches({ names, on, keepNewOn }) {
     const onSet = new Set(on);
@@ -60,7 +57,11 @@
       toolNames,
       offeredNames,
       toolsFromTest,
-      dirty,
+      // Reordered or repeated filter lines name the same tools, so they aren't an edit.
+      ...window.unsavedEdits({
+        dirty,
+        normalize: (name, value) => (name === "tool_filter_items" ? sortedUniqueLines(value) : value),
+      }),
       mode,
       _savedStatus: status,
       on: switches.on,
@@ -80,7 +81,6 @@
       nameState: "idle",
       nameError: "",
       _nameSeq: 0,
-      _baseline: undefined,
       _submitted: false,
 
       get filterMode() {
@@ -170,33 +170,7 @@
         window.addEventListener("pageshow", (event) => {
           if (event.persisted && this._submitted) window.location.replace(window.location.href);
         });
-        // A re-rendered rejected save holds edits the server never stored: it stays dirty.
-        if (!this.dirty) this._trackEdits();
-      },
-
-      _trackEdits() {
-        const begin = () => {
-          if (this._baseline === undefined) this._baseline = this._serialize();
-        };
-        for (const type of ["pointerdown", "keydown", "focusin"]) {
-          this.$el.addEventListener(type, begin, { capture: true });
-        }
-        // After Alpine has applied what the event changed to the inputs it binds.
-        const check = () => setTimeout(() => this._checkDirty());
-        for (const type of ["input", "change", "click", "keyup"]) this.$el.addEventListener(type, check);
-      },
-
-      // Reordered or repeated filter lines name the same tools, so they aren't an edit.
-      _serialize() {
-        const fields = [...new FormData(this.$refs.form)]
-          .filter(([name]) => !TRANSIENT.has(name))
-          .map(([name, value]) => [name, name === "tool_filter_items" ? sortedUniqueLines(value) : value]);
-        return JSON.stringify(fields);
-      },
-
-      _checkDirty() {
-        if (this._baseline === undefined) return;
-        this.dirty = this._serialize() !== this._baseline;
+        this._trackEdits();
       },
 
       discard() {

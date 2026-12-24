@@ -1,0 +1,8 @@
+{% load i18n %}
+{% url 'schedule_template_delete' template.pk as url %}
+{% blocktranslate with name=template.name asvar title %}Delete {{ name }}?{% endblocktranslate %}
+{% translate "Schedules made from it don’t change. This can’t be undone." as body %}
+{% translate "Delete template" as confirm %}
+{% with pk=template.pk|stringformat:"s" %}
+{% include "schedules/_delete_dialog.html" with dialog_id="delete-template-"|add:pk %}
+{% endwith %}

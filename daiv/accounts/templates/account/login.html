@@ -23,7 +23,7 @@
             <p class="auth-lede">{% translate "Sign in to your account" %}</p>
         </div>
 
-        <!-- Primary: login code by email -->
+        <!-- Primary: sign-in code by email -->
         <form method="post" action="{% url 'account_request_login_code' %}" data-login-method="email"
               class="animate-fade-up" style="animation-delay: 80ms">
             {% csrf_token %}

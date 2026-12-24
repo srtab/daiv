@@ -3,7 +3,7 @@
 
 {% block title %}{% translate "Rename passkey" %} — DAIV{% endblock %}
 
-{% block container_width %}max-w-3xl{% endblock %}
+{% block container_width %}max-w-6xl{% endblock %}
 
 {% block app_content %}
 <div class="page-header">
@@ -14,7 +14,7 @@
 </div>
 
 <form method="post" action="{% url 'mfa_edit_webauthn' authenticator.pk %}"
-      class="panel mt-8">
+      class="panel mt-8 max-w-3xl">
     {% csrf_token %}
     <div>
         <label for="{{ form.name.auto_id }}" class="field-label mb-1.5">{% translate "Name" %}</label>

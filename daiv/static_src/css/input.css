@@ -2050,7 +2050,7 @@ html {
     }
   }
   .confirm-dialog__title {
-    @apply text-[15px] font-semibold text-text-strong;
+    @apply break-words text-[15px] font-semibold text-text-strong;
   }
   .confirm-dialog__body {
     @apply mt-2 text-[13px] text-text-muted;
@@ -4497,8 +4497,7 @@ html {
     }
   }
 
-  .chat-composer:focus-within,
-  .run-prompt:focus-within {
+  .chat-composer:focus-within {
     border-color: var(--edge-accent);
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 18%, transparent);
   }
@@ -5991,6 +5990,18 @@ html {
     @apply font-mono text-[12px] text-text-faint;
   }
 
+  .provider-row__key {
+    @apply inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap;
+  }
+
+  .provider-row__chevron {
+    @apply shrink-0 transition-transform;
+  }
+
+  [aria-expanded="true"] > .provider-row__chevron {
+    @apply rotate-90;
+  }
+
   .provider-row__panel {
     @apply space-y-4 border-t border-border bg-ground px-3 py-3 rounded-b-xl;
   }
@@ -6004,7 +6015,7 @@ html {
   }
 
   .drag-handle {
-    @apply cursor-grab text-text-faint hover:text-text select-none;
+    @apply inline-flex shrink-0 cursor-grab text-text-faint hover:text-text select-none;
   }
 
   .drag-handle:active {
@@ -6014,7 +6025,7 @@ html {
   /* The :checked + sibling selector requires the input to be the immediate
      previous sibling of the .toggle-switch__track element. */
   .toggle-switch {
-    @apply relative inline-flex h-5 w-9 cursor-pointer items-center;
+    @apply relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center;
   }
 
   .toggle-switch__input {
@@ -6067,7 +6078,7 @@ html {
   }
   .env-pill__scope-tag--user,
   .env-popover__scope-tag--user { @apply text-text; }
-  .env-pill__caret { @apply text-[10px] opacity-50 ml-px; }
+  .env-pill__caret { @apply ml-px h-2.5 w-2.5 shrink-0 opacity-50; }
 
   /* `_env_picker.html` variant="field": the pill's popover behind a select-like trigger. */
   .env-field {
@@ -7013,19 +7024,12 @@ html {
     border-color: var(--edge-strong);
     animation: fade-up var(--motion-slow) var(--ease-enter) backwards;
   }
+  /* A focused field stops above the bar, which can wrap to two rows on a phone. */
+  main:has(.save-bar) { @apply scroll-pb-32 sm:scroll-pb-24; }
   .save-bar__status { @apply inline-flex items-center gap-2 text-[13px] text-text-muted; }
   .save-bar__dot { @apply h-2 w-2 rounded-full bg-accent; }
   .save-bar__actions { @apply ml-auto flex items-center gap-2; }
   .save-bar__actions .btn-accent:disabled { @apply cursor-not-allowed opacity-50 hover:bg-accent active:scale-100; }
-
-  /* The run form's prompt card: its bare textarea hands the focus state to the card, as the chat composer does. */
-  .run-prompt {
-    @apply relative rounded-2xl border border-border bg-surface-2 transition-colors;
-  }
-  .run-prompt__input {
-    @apply block w-full resize-none border-0 bg-transparent px-5 pt-4 pb-3 text-[15px] text-text;
-    outline: none;
-  }
 }
 
 /* -- Plugins -------------------------------------------------------------- */

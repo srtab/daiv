@@ -1,0 +1,11 @@
+{% load i18n %}
+{# Asks before deleting. Params: `dialog_id`, `url`, `title`, `body`, `confirm`. Goes outside the menu panel, whose hiding would hide it. #}
+<dialog id="{{ dialog_id }}" x-ref="deleteDialog" class="confirm-dialog" aria-labelledby="{{ dialog_id }}-title" aria-describedby="{{ dialog_id }}-body">
+    <h2 id="{{ dialog_id }}-title" class="confirm-dialog__title break-words">{{ title }}</h2>
+    <p id="{{ dialog_id }}-body" class="confirm-dialog__body">{{ body }}</p>
+    <form method="dialog" class="confirm-dialog__actions">
+        <button type="submit" class="confirm-dialog__button" autofocus>{% translate "Cancel" %}</button>
+        <button type="submit" form="{{ dialog_id }}-form" class="confirm-dialog__button confirm-dialog__button--danger">{{ confirm }}</button>
+    </form>
+    <form id="{{ dialog_id }}-form" method="post" action="{{ url }}">{% csrf_token %}</form>
+</dialog>

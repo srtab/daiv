@@ -1,9 +1,9 @@
 {% load i18n icon_tags %}
 {% if schedule_templates %}
 {{ schedule_templates|json_script:"schedule-templates-data" }}
-<div x-data="templateGallery({ confirmMessage: '{% translate "Discard your current changes and apply this template?"|escapejs %}' })"
+<div x-data="templateGallery"
      @open-template-gallery.window="open = true"
-     @keydown.escape.window="if (open) close()"
+     @keydown.escape.window="onEscape()"
      x-show="open"
      x-cloak
      class="fixed inset-0 z-30">
@@ -76,5 +76,14 @@
             </p>
         </div>
     </aside>
+
+    <dialog x-ref="replaceDialog" class="confirm-dialog" aria-labelledby="replace-dialog-title" aria-describedby="replace-dialog-body">
+        <h2 id="replace-dialog-title" class="confirm-dialog__title">{% translate "Replace your changes?" %}</h2>
+        <p id="replace-dialog-body" class="confirm-dialog__body">{% translate "This template replaces everything you’ve entered in the form." %}</p>
+        <form method="dialog" class="confirm-dialog__actions">
+            <button type="submit" class="confirm-dialog__button" autofocus>{% translate "Cancel" %}</button>
+            <a :href="replacementUrl" class="confirm-dialog__button confirm-dialog__button--danger">{% translate "Use template" %}</a>
+        </form>
+    </dialog>
 </div>
 {% endif %}

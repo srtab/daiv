@@ -421,6 +421,13 @@ class TestEphemeralCacheWrites:
         assert Decimal(summary.cost_usd) == Decimal("0.4875")
 
 
+@pytest.mark.parametrize(
+    "model_name", ["claude-sonnet-5-6", "claude-opus-5-6", "anthropic/claude-sonnet-5.6", "anthropic/claude-opus-5.6"]
+)
+def test_claude_5_6_has_a_list_price(model_name):
+    assert _calc_model_cost(model_name, _usage_metadata()) is not None
+
+
 class TestServiceTierUsage:
     """langchain-openai prefixes the cache and reasoning keys with the response's ``service_tier``."""
 

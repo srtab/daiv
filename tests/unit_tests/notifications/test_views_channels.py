@@ -1,8 +1,12 @@
+from django.urls import reverse
 from django.utils import timezone
 
 import pytest
+from notifications.channels.registry import enabled_channels, registered_channels
 from notifications.choices import ChannelType
 from notifications.models import UserChannelBinding
+
+from tests.unit_tests.notifications.conftest import form_action, settings_links
 
 
 @pytest.mark.django_db
@@ -57,3 +61,47 @@ class TestUserChannelsRocketChatDisabled:
     def test_row_hidden_when_rocketchat_disabled(self, member_client):
         response = member_client.get(self.URL)
         assert "Rocket Chat" not in response.content.decode()
+
+
+@pytest.mark.django_db
+class TestChannelThatIsOff:
+    URL = "/accounts/channels/"
+
+    def test_an_admin_sees_its_name_and_a_link_to_its_settings(self, admin_client):
+        response = admin_client.get(self.URL)
+
+        assert "Off for everyone" in response.content.decode()
+        assert settings_links(response) == {
+            "Open Rocket Chat settings": reverse("site_configuration", args=["rocketchat"]),
+            "Open Telegram settings": reverse("site_configuration", args=["telegram"]),
+        }
+
+    def test_every_channel_that_can_be_off_links_to_a_section_that_opens(self, admin_client):
+        off = set(registered_channels()) - set(enabled_channels())
+        links = settings_links(admin_client.get(self.URL)).values()
+
+        assert len(links) == len(off) > 0
+        assert [admin_client.get(link).status_code for link in links] == [200] * len(off)
+
+    def test_a_member_sees_neither_the_channel_nor_a_link(self, member_client):
+        response = member_client.get(self.URL)
+
+        assert [row["channel_type"] for row in response.context["channel_rows"]] == [ChannelType.EMAIL]
+        assert "Off for everyone" not in response.content.decode()
+        assert settings_links(response) == {}
+
+    def test_an_admins_old_connection_offers_no_control(self, admin_client, admin_user):
+        UserChannelBinding.objects.create(
+            user=admin_user, channel_type=ChannelType.ROCKETCHAT, address="alice", is_verified=False
+        )
+        content = admin_client.get(self.URL).content.decode()
+
+        assert "alice" not in content
+        assert reverse("notifications:rocketchat_connect") not in content
+        assert reverse("notifications:rocketchat_disconnect") not in content
+
+    def test_a_channel_that_is_on_keeps_its_connect_control(self, admin_client, rocketchat_channel_enabled):
+        response = admin_client.get(self.URL)
+
+        assert form_action("notifications:rocketchat_connect") in response.content.decode()
+        assert list(settings_links(response)) == ["Open Telegram settings"]

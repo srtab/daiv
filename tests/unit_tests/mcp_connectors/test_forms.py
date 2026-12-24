@@ -791,6 +791,24 @@ def test_personal_server_whose_name_does_not_resolve_gets_the_answer_an_internal
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("url", ["https://internal.test/mcp", "http://127.0.0.1/mcp", "https://unknown.test/mcp"])
+def test_a_refused_address_is_marked_the_same_whatever_the_reason(member_user, fake_dns, url):
+    fake_dns.add("internal.test", "10.0.0.5")
+
+    form = MCPServerForm(data=_data(url=url), user=member_user, scope=MCPServer.Visibility.USER)
+
+    assert form.address_blocked
+
+
+@pytest.mark.django_db
+def test_a_malformed_url_is_not_a_refused_address(member_user):
+    form = MCPServerForm(data=_data(url="ftp://x.test/mcp"), user=member_user, scope=MCPServer.Visibility.USER)
+
+    assert form.errors["url"]
+    assert not form.address_blocked
+
+
+@pytest.mark.django_db
 def test_personal_server_in_an_allowed_internal_network_is_accepted(member_user, fake_dns, allow_internal_networks):
     allow_internal_networks("10.0.0.0/8")
     fake_dns.add("mcp.corp.example", "10.1.2.3")

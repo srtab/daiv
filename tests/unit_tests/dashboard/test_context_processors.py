@@ -204,6 +204,9 @@ class TestNavSidebar:
             ("api_key_revoke", True),
             ("mfa_index", True),
             ("mfa_reauthenticate_webauthn", True),
+            ("account_reauthenticate", True),
+            ("account_request_reauthentication_code", True),
+            ("account_confirm_reauthentication_code", True),
             ("preferences", True),
         ],
     )

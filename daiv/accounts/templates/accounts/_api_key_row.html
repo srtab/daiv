@@ -1,0 +1,47 @@
+{% load i18n icon_tags %}
+<div class="schedule-row mcp-row{% if row.muted %} schedule-row--muted{% endif %}" data-testid="api-key-row"
+     x-data="{ open: false }"
+     :class="{ 'schedule-row--raised': open }">
+    <div class="schedule-row__main">
+        <span class="schedule-row__tile">{% icon "key" "h-4 w-4" %}</span>
+        <div class="min-w-0">
+            <p class="schedule-row__name" title="{{ key.name }}">{{ key.name }}</p>
+            <p class="schedule-row__meta">{{ key.prefix }}… · {% if key.expires_at %}{% if row.state.bucket == "expired" %}{% blocktranslate with date=key.expires_at|date:"DATE_FORMAT" %}Expired {{ date }}{% endblocktranslate %}{% else %}{% blocktranslate with date=key.expires_at|date:"DATE_FORMAT" %}Expires {{ date }}{% endblocktranslate %}{% endif %} · {% endif %}{% blocktranslate with ago=key.created|timesince %}Created {{ ago }} ago{% endblocktranslate %}</p>
+        </div>
+    </div>
+
+    <div class="schedule-row__status">
+        {% if scope == "all" %}
+        <div class="mcp-row__owner">
+            {% include "accounts/_avatar.html" with user=key.user label=_("Owner") %}
+            <span class="truncate">{% if key.user_id == request.user.id %}{% translate "You" %}{% else %}{{ key.user.name|default:key.user.email }}{% endif %}</span>
+        </div>
+        {% endif %}
+        {% include "core/_row_state.html" with tone=row.state.tone label=row.state.label %}
+    </div>
+
+    <div class="schedule-row__actions">
+        {% if key.revoked %}
+        <span class="card__menu-btn invisible" aria-hidden="true">{% icon "ellipsis-horizontal" "h-4 w-4" %}</span>
+        {% else %}
+        <div class="relative" @keydown.escape="open = false; $refs.menuToggle.focus()">
+            <button type="button" x-ref="menuToggle"
+                    @click="open = !open"
+                    :aria-expanded="open"
+                    aria-label="{% blocktranslate with name=key.name %}More actions for {{ name }}{% endblocktranslate %}"
+                    class="card__menu-btn">
+                {% icon "ellipsis-horizontal" "h-4 w-4" %}
+            </button>
+            <div x-show="open" @click.outside="open = false" x-cloak data-surface class="card__menu-panel top-full">
+                <button type="button" class="card__menu-item card__menu-item--danger" aria-haspopup="dialog"
+                        @click="open = false; $refs.menuToggle.focus(); $refs.confirmDialog.showModal()">
+                    {% icon "x-mark" "h-4 w-4 shrink-0" %}
+                    {% translate "Revoke" %}
+                </button>
+            </div>
+        </div>
+        {% url 'api_key_revoke' key.pk as revoke_url %}
+        {% include "accounts/_revoke_key_dialog.html" with action=revoke_url next=request.get_full_path %}
+        {% endif %}
+    </div>
+</div>
