@@ -735,14 +735,7 @@ class SiteConfiguration(models.Model):
             category=_("AI tasks"),
         ),
         FieldGroup(key="titling", title=_("Titling"), match=("titling_*",), icon="chat-bubble", category=_("AI tasks")),
-        FieldGroup(
-            key="memory",
-            title=_("Memory"),
-            match=("memory_*",),
-            icon="cpu-chip",
-            toggle_field="memory_enabled",
-            category=_("AI tasks"),
-        ),
+        FieldGroup(key="memory", title=_("Memory"), match=("memory_*",), icon="cpu-chip", category=_("AI tasks")),
         FieldGroup(
             key="run_classifier",
             title=_("Run classifier"),
@@ -1164,6 +1157,17 @@ class Provider(models.Model):
             " model when the server is down."
         ),
     )
+    max_concurrent_calls = models.PositiveIntegerField(
+        _("maximum concurrent calls"),
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
+        help_text=_(
+            "Only honored for OpenAI-typed providers. How many model calls DAIV makes to this provider at once, over"
+            " all its processes. More calls wait their turn, and the wait does not count toward the response"
+            " timeout. Leave empty for no limit."
+        ),
+    )
     verify_ssl = models.BooleanField(
         _("verify TLS certificates"),
         default=True,
@@ -1261,6 +1265,7 @@ class Provider(models.Model):
         send_reasoning_effort: bool = False
         max_output_tokens: int | None = None
         response_timeout_seconds: int | None = None
+        max_concurrent_calls: int | None = None
 
         def active_failure_kind(self, now: datetime) -> str:
             if not self.failure_kind or self.last_failed_at is None:
@@ -1303,6 +1308,7 @@ class Provider(models.Model):
                     send_reasoning_effort=row.send_reasoning_effort,
                     max_output_tokens=row.max_output_tokens,
                     response_timeout_seconds=row.response_timeout_seconds,
+                    max_concurrent_calls=row.max_concurrent_calls,
                 )
             )
         return out

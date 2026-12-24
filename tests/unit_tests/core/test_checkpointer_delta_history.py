@@ -1,7 +1,7 @@
-"""``DAIVRedisSaver.aget_delta_channel_history`` against the stock parent-chain walk, on a real Redis.
+"""``DAIVRedisSaver``'s write order, and its batched history against the stock parent-chain walk, on a real Redis.
 
 The override reads the checkpoint index and the write registries directly, so only a Redis with JSON and search
-(Redis 8, or Redis Stack) can tell whether it still returns what ``AsyncRedisSaver`` would. CI points
+(Redis 8, or Redis Stack) can tell whether it still returns what walking the chain would. CI points
 ``DAIV_TEST_REDIS_URL`` at one; without it these tests skip.
 """
 
@@ -23,9 +23,12 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import ResponseError
 from redisvl.exceptions import RedisSearchError
 
-from core.checkpointer import DAIVRedisSaver, open_checkpointer
+from core.checkpointer import DAIVRedisSaver, aresolve_thread_messages, open_checkpointer
 
 REDIS_URL = os.environ.get("DAIV_TEST_REDIS_URL", "")
+
+# Enough that task ids, which are hashes, cannot fall in call order by chance.
+PARALLEL_TOOLS = 8
 
 pytestmark = pytest.mark.skipif(not REDIS_URL, reason="needs a Redis with JSON and search in DAIV_TEST_REDIS_URL")
 
@@ -48,7 +51,7 @@ def _model(state: _State) -> dict:
 def _fan_out(state: _State) -> list[Send] | str:
     if state["events"][-1] == "forget":
         return END
-    return [Send("tool", {"n": n}) for n in range(3)]
+    return [Send("tool", {"n": n}) for n in range(PARALLEL_TOOLS)]
 
 
 def _tool(arg: dict) -> dict:
@@ -125,6 +128,15 @@ async def test_matches_the_stock_walk_at_every_checkpoint(saver, thread, channel
 
     for target in [*(tup.config for tup in checkpoints), config]:
         await _assert_matches_stock(saver, target, channels)
+
+
+async def test_parallel_tool_results_replay_in_call_order(saver, thread):
+    _, config = thread
+
+    replayed = await aresolve_thread_messages(saver, config, {})
+
+    tool_call_ids = [message.tool_call_id for message in replayed if isinstance(message, ToolMessage)]
+    assert tool_call_ids == [f"call-{n}" for n in range(PARALLEL_TOOLS)] * 5  # every turn but "forget"
 
 
 async def _deep_target(saver, config) -> dict:

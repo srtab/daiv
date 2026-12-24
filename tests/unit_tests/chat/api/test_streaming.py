@@ -1179,19 +1179,25 @@ def _stopped_while_answering(*after) -> tuple[MagicMock, AsyncMock]:
     return _mock_agent(_events()), AsyncMock(side_effect=stopped.is_set)
 
 
-async def _hard_cancel(*, answer_first: bool, heartbeat: bool = True) -> tuple[ChatRunStreamer, list[tuple]]:
-    """Stop a turn whose agent hangs, the way the Stop button does in this process: flag it, then cancel its task."""
-    started = asyncio.Event()
+def _hanging_agent(hanging: asyncio.Event, *, answer_first: bool) -> MagicMock:
+    """An agent that sets ``hanging`` and then emits nothing more, after its answer has started if ``answer_first``."""
 
     async def _hang(_input):
         if answer_first:
             yield _answer_started()
-        started.set()
+        hanging.set()
         await asyncio.Event().wait()
         yield  # pragma: no cover - makes this an async generator
 
     agent = MagicMock(graph_stream=None)
     agent.run = _hang
+    return agent
+
+
+async def _hard_cancel(*, answer_first: bool, heartbeat: bool = True) -> tuple[ChatRunStreamer, list[tuple]]:
+    """Stop a turn whose agent hangs, the way the Stop button does in this process: flag it, then cancel its task."""
+    started = asyncio.Event()
+    agent = _hanging_agent(started, answer_first=answer_first)
     streamer = _streamer()
 
     async def _drain():
@@ -1325,6 +1331,28 @@ class TestChatAfterRunMatrix:
         assert [event.type for event in events if event.type != EventType.CUSTOM] == [EventType.RUN_ERROR]
         assert (events[-1].code, streamer.withdrawn) == ("run_withdrawn", True)
         assert calls == [("withdraw",), _RELEASE]
+
+    @pytest.mark.parametrize(
+        ("answer_first", "code", "recorded"),
+        [
+            (False, "run_withdrawn", ("withdraw",)),
+            (True, "run_cancelled", ("finalize", False, CANCELLED_BY_USER_MESSAGE)),
+        ],
+        ids=["unanswered", "answering"],
+    )
+    async def test_a_stop_from_another_process_ends_a_silent_turn(self, answer_first, code, recorded):
+        silent = asyncio.Event()
+        agent = _hanging_agent(silent, answer_first=answer_first)
+
+        with (
+            _recorded_turn(agent, cancel=AsyncMock(side_effect=silent.is_set)) as calls,
+            patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
+        ):
+            async with asyncio.timeout(5):
+                events = [event async for event in _streamer().events()]
+
+        assert (events[-1].type, events[-1].code) == (EventType.RUN_ERROR, code)
+        assert calls == [recorded, _RELEASE]
 
     async def test_a_turn_that_cannot_be_withdrawn_is_recorded_as_stopped(self):
         streamer = _streamer()

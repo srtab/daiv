@@ -122,6 +122,13 @@ def test_calls_the_model_once():
     assert chain.invoke.call_count == 1
 
 
+def test_a_title_never_holds_the_interactive_worker_for_a_busy_provider():
+    with patch.object(base, "get_structured_model", return_value=_fake_chain()) as get_structured_model:
+        generate_title("any", run_metadata={})
+
+    assert [call.kwargs["short_slot_wait"] for call in get_structured_model.call_args_list] == [True, True]
+
+
 def test_a_model_that_cannot_be_built_is_reported_as_not_configured():
     with (
         patch.object(base, "get_structured_model", side_effect=RuntimeError("no key")),

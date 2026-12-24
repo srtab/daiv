@@ -56,6 +56,12 @@
 {% else %}
 <div class="empty-state">
   <div class="empty-state__icon">{% icon "light-bulb" "h-6 w-6 text-text-muted" %}</div>
-  <p class="empty-state__body">{% translate "No repository memory yet. Memory is captured automatically as agent runs finish." %}</p>
+  <p class="empty-state__body">
+    {% if memory_enabled %}
+    {% translate "No repository memory yet. Memory is captured automatically as agent runs finish." %}
+    {% else %}
+    {% translate "No repository memory yet. DAIV captures none while memory is off." %}
+    {% endif %}
+  </p>
 </div>
 {% endif %}
