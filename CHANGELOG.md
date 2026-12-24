@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Give a sandbox a Docker engine of its own, so the agent can run containers, build images and use Compose, in the sandbox environments that turn **Docker** on (default off), when the sandbox service supports it ([#2017](https://github.com/srtab/daiv/pull/2017))
+- Link admins from **Notification channels** to the settings of a channel that is off, or of Telegram that is on but not ready ([#2020](https://github.com/srtab/daiv/pull/2020))
 - Let admins send the thinking level as `reasoning_effort` to self-hosted and other OpenAI-compatible models, with **Send reasoning effort** on the provider (off by default) ([#1999](https://github.com/srtab/daiv/pull/1999))
 - Let admins cap the length of each reply from an OpenAI-typed provider, with **Maximum output tokens** (empty by default) ([#1999](https://github.com/srtab/daiv/pull/1999))
 - Let admins wait longer than the site-wide timeout for a slow OpenAI-typed provider, with **Response timeout (seconds)** (empty by default) ([#1999](https://github.com/srtab/daiv/pull/1999))
@@ -62,7 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Link a session's merge requests in the email, Rocket.Chat and Telegram messages about it, and show no link preview in Telegram ([#1954](https://github.com/srtab/daiv/pull/1954))
 - Keep the prompt cache when a model listed in `DEFERRED_TOOLS_DISPATCH_TOOLS_MODELS`, such as GLM, loads tools with `tool_search` ([#1943](https://github.com/srtab/daiv/pull/1943))
 - Record Umami events on the public pages when `DAIV_UMAMI_WEBSITE_ID` is set: clicks on links to other sites, plays of the homepage demo and opened FAQ answers ([#1929](https://github.com/srtab/daiv/pull/1929))
-- Let `web_fetch` and personal MCP servers reach the internal networks an admin lists in the **Internal networks** site setting or `DAIV_ALLOWED_INTERNAL_NETWORKS` ([#1924](https://github.com/srtab/daiv/pull/1924))
+- Let `web_fetch` and personal MCP servers reach the internal networks an admin lists in the **Internal networks** site setting or `DAIV_ALLOWED_INTERNAL_NETWORKS`, and link admins to that setting from the error on a refused personal server ([#1924](https://github.com/srtab/daiv/pull/1924))
 - Show a DAIV page for an address that does not exist or a server error, instead of Django's plain one ([#1918](https://github.com/srtab/daiv/pull/1918))
 - Set how many reverse proxies sit in front of DAIV with `DJANGO_TRUSTED_PROXY_COUNT` (default `1`), so the sign-in and OAuth client registration rate limits count each client on its own ([#1908](https://github.com/srtab/daiv/pull/1908))
 - Check out a repository's submodules and Git LFS content when its `.daiv.yml` turns them on, and publish changes inside a submodule as its own merge request ([#1876](https://github.com/srtab/daiv/pull/1876))
@@ -99,6 +100,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix a DAIV restart leaving a running chat turn shown as running for about 30 minutes, and the web process waiting for open pages until Docker killed it ([#1947](https://github.com/srtab/daiv/pull/1947))
 - Fix a run on a merge request that pushed nothing, such as a `/code-review`, counting as changed code in Home, Insights, the jobs API and MCP ([#1934](https://github.com/srtab/daiv/pull/1934))
 - Fix a dev server the agent started for a browser check holding its command until the sandbox timed it out ([#1958](https://github.com/srtab/daiv/pull/1958))
+- Fix saving a Site Configuration page replacing the stored value of a setting its environment variable locks, and clearing the thinking level stored beside a locked model: both now apply again once you remove the variable ([#2018](https://github.com/srtab/daiv/pull/2018))
 - Fix a stored secret on a Site Configuration page being impossible to replace, and an OAuth client ID and secret being impossible to change together ([#1927](https://github.com/srtab/daiv/pull/1927))
 - Fix every signed-out visit to a public page saving a 30-day session in Redis and setting a session cookie ([#1918](https://github.com/srtab/daiv/pull/1918))
 - Fix the deployment guide's Nginx configuration sending a second `Strict-Transport-Security` header next to the one DAIV sends ([#1918](https://github.com/srtab/daiv/pull/1918))
