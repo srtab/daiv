@@ -24,7 +24,7 @@ You need the URL of a git repository, or of [an https archive](#install-from-an-
 3. In **Repository URL**, enter the repository's https URL, such as `https://git.example.com/team/plugins`. For a repository on the GitLab or GitHub instance DAIV is connected to, its ssh URL works too, such as `git@gitlab.example.com:team/plugins.git`.
 4. If you want another version than the default branch's, enter it in **Branch, tag or commit**. A commit is its full 40-character SHA.
 5. If the plugin is not at the repository's root, enter its directory in **Subdirectory**, such as `plugins/hookify`.
-6. Select **Fetch plugin**. DAIV fetches the repository in the background and opens the review. **Cancel** stops the fetch.
+6. Select **Fetch plugin**. DAIV fetches the repository in the background and opens the review. **Cancel** stops the fetch. DAIV fetches one plugin at a time for each person.
 7. Check what the plugin adds and skips, then select **Install**. The plugin's page opens.
 
 DAIV runs nothing from the repository while it fetches it. It does not run hooks or git filters, and it stores a Git LFS file as its pointer.
@@ -112,7 +112,7 @@ DAIV also fills these variables in the text:
 | Variable | Value |
 |----------|-------|
 | `${CLAUDE_PLUGIN_ROOT}` | The plugin's directory in the run, `/workspace/plugins/<plugin>`. |
-| `${user_config.<option>}` | The option's `default`, or nothing when it has none. For an option marked `sensitive`, a note that DAIV does not show it. |
+| `${user_config.<option>}` | The option's `default`, of at most 16,384 characters, or nothing when it has none. For an option marked `sensitive`, a note that DAIV does not show it. |
 
 Every other variable stays as written, `${CLAUDE_PLUGIN_DATA}` included. DAIV does not run a command written as `` !`command` `` and does not insert a file written as `@path`: the agent reads both as text.
 
@@ -122,7 +122,7 @@ When a plugin's skill and a repository's skill have the same full name, the plug
 
 The agent reads the plugin's files at `/workspace/plugins/<plugin>/`, scripts and references included, and its file tools can't change them. In a run with a [sandbox](../features/sandbox.md), a command can run the plugin's scripts. A change a command makes to those files lasts until the session's next run, which restores them. A run without a sandbox reads the files but has no shell to run them.
 
-The sandbox image needs `tar`, `gzip` and `find`. When DAIV can't put a plugin in a run, the run goes on without it, the agent is told which plugin is missing, and DAIV logs the reason at ERROR.
+The sandbox image needs `tar`, `gzip`, `find` and `head`. When DAIV can't put a plugin in a run, the run goes on without it, the agent is told which plugin is missing, and DAIV logs the reason at ERROR.
 
 ## Parts DAIV does not load
 
@@ -149,6 +149,7 @@ A refusal appears above **Fetch plugin**, with what you entered kept in the form
 | **Use a git repository URL, or an https archive with its SHA-256.** | Enter an https URL, or an ssh URL on the connected platform's host. DAIV does not fetch from other hosts over ssh, `git://` or `http://`. The same message appears for a branch, tag or commit that starts with `-`, for a subdirectory that leaves the repository, and for a download that is neither a tar nor a zip file. |
 | **Remove the user name and password.** | Take the credentials out of the URL. DAIV uses its own access to the connected platform. |
 | **DAIV couldn't fetch with its access to…** | Ask an admin. DAIV can't create a token for the repository, or the platform refuses it or does not answer. DAIV logs the reason at ERROR. |
+| **DAIV is still fetching another plugin for you.** | Wait for that fetch to end, then try again. |
 | **The archive's SHA-256 doesn't match the one you gave.** | Check that the SHA-256 is of the file at that URL. If it is, the file changed since. |
 | **Not found.** | Check the URL and the branch, tag or commit. DAIV also gives this answer for a private repository that you can't read or [DAIV does not work on](#which-repositories-daiv-can-fetch), for a git server that redirects to another URL than the same one with `.git` added, and for a host on an internal network that the site does not allow, except the connected platform's. |
 | **It's larger than…** | The plugin holds more bytes or files than the site allows, or declares more parts than it allows files. Only the subdirectory you enter counts. |
@@ -166,7 +167,7 @@ An operator sets the limits on size, files, time and number of plugins with the 
 ## Remove a plugin
 
 !!! warning
-    Removing a plugin deletes it from DAIV. To have it again, you install it again.
+    Removing a plugin deletes it from DAIV, its stored files included unless someone else has installed the same ones. To have it again, you install it again.
 
 1. In **Settings → Plugins**, open the plugin's menu and select **Remove**. The plugin's page has the same menu.
 2. In the dialog, select **Remove**.

@@ -1,12 +1,18 @@
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from core.constants import SANDBOX_REQUEST_MAX_BYTES
+
 
 class PluginsSettings(BaseSettings):
     model_config = SettingsConfigDict(secrets_dir="/run/secrets", env_prefix="PLUGINS_", env_parse_none_str="None")
 
+    # One request carries a plugin to the sandbox as base64, a third larger than its bytes.
     MAX_BYTES: int = Field(
-        default=20 * 1024 * 1024, gt=0, description="Maximum size, in bytes, of one plugin's unpacked files."
+        default=20 * 1024 * 1024,
+        gt=0,
+        le=SANDBOX_REQUEST_MAX_BYTES * 5 // 8,
+        description="Maximum size, in bytes, of one plugin's unpacked files; at most 40 MiB, to fit a sandbox upload.",
     )
     MAX_FILES: int = Field(
         default=2000, gt=0, description="Maximum number of files one plugin may hold, and of parts it may declare."

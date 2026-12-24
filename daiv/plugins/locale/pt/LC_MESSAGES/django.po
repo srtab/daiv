@@ -265,6 +265,9 @@ msgstr "Esta revisão expirou. Obtenha o plugin novamente."
 msgid "It needs a value for “%(option)s”, and DAIV can’t collect option values yet."
 msgstr "Precisa de um valor para “%(option)s”, e o DAIV ainda não consegue recolher valores de opções."
 
+msgid "DAIV is still fetching another plugin for you. Try again when it finishes."
+msgstr "O DAIV ainda está a obter outro plugin para si. Tente novamente quando acabar."
+
 msgid "DAIV couldn’t finish the fetch. Fetch the plugin again."
 msgstr "O DAIV não conseguiu acabar de obter o plugin. Obtenha-o novamente."
 
@@ -326,6 +329,12 @@ msgstr "“%(field)s” tem um valor que o Claude Code não aceita"
 #, python-format
 msgid "“%(field)s” must be a URL"
 msgstr "“%(field)s” tem de ser um URL"
+
+#, python-format
+msgid "“%(field)s” is longer than %(max)d character"
+msgid_plural "“%(field)s” is longer than %(max)d characters"
+msgstr[0] "“%(field)s” tem mais de %(max)d carácter"
+msgstr[1] "“%(field)s” tem mais de %(max)d caracteres"
 
 #, python-format
 msgid "“%(field)s” isn’t a field Claude Code knows"

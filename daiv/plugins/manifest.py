@@ -208,7 +208,12 @@ class _Text:
 
     @classmethod
     def clean(cls, value: str, limit: int = DESCRIPTION_MAX_LENGTH) -> str:
-        return cls._UNSAFE.sub("", value).strip()[:limit]
+        return cls.safe(value).strip()[:limit]
+
+    @classmethod
+    def safe(cls, value: str) -> str:
+        """``value`` whole, without the characters that can't be stored."""
+        return cls._UNSAFE.sub("", value)
 
     @classmethod
     def is_name(cls, name: str) -> bool:
@@ -299,6 +304,7 @@ class _Fields:
         "max",
     })
     MAX_CHOICE_LENGTH = 64
+    MAX_DEFAULT_LENGTH = 16 * 1024
     MAX_HOMEPAGE_LENGTH = 2048
 
     @classmethod
@@ -327,7 +333,7 @@ class _Fields:
     def homepage(cls, data: Mapping[str, Any]) -> str:
         """The homepage as it is stored: a URL, or empty for one that is too long, since a cut one leads elsewhere."""
         homepage = cls.string(data, "homepage")
-        homepage = _Text.clean(homepage, len(homepage))
+        homepage = _Text.safe(homepage).strip()
         if not homepage:
             return ""
         try:
@@ -426,6 +432,10 @@ class _Fields:
             or (isinstance(default, list) and all(isinstance(item, str) for item in default))
         ):
             raise PluginRefusedError.invalid_manifest(Code.FIELD_VALUE, field=f"{label}.default")
+        if isinstance(default, str | list) and sum(map(len, default)) > cls.MAX_DEFAULT_LENGTH:
+            raise PluginRefusedError.invalid_manifest(
+                Code.FIELD_LENGTH, field=f"{label}.default", max=cls.MAX_DEFAULT_LENGTH
+            )
         if option.get("options") is None:
             return
         choices = cls.strings(option, "options", label=f"{label}.options")
@@ -553,13 +563,14 @@ class ManifestReader:
         return name
 
     def _clean_options(self) -> dict[str, dict[str, Any]]:
-        def clean(value: Any) -> Any:
+        def safe(value: Any) -> Any:
             if isinstance(value, str):
-                return _Text.clean(value)
-            return [clean(item) for item in value] if isinstance(value, list) else value
+                return _Text.safe(value)
+            return [safe(item) for item in value] if isinstance(value, list) else value
 
         return {
-            key: {name: clean(value) for name, value in option.items()}
+            key: {name: safe(value) for name, value in option.items()}
+            | {name: _Text.clean(option[name]) for name in ("title", "description")}
             for key, option in (self._data.get("userConfig") or {}).items()
         }
 
@@ -688,7 +699,7 @@ class ManifestReader:
 
     def _part(self, plugin: str, item: _Found) -> Part:
         text = self._files.text(item.path) if item.text is None else item.text
-        frontmatter, body = self._frontmatter(text)
+        frontmatter = self._frontmatter(text)
         name = self._scalar(frontmatter.get("name")).removeprefix(f"{plugin}:")
         if not name or len(name) > self.MAX_PART_NAME_LENGTH:
             name = item.default_name
@@ -701,16 +712,22 @@ class ManifestReader:
             kind=item.kind,
             name=":".join([plugin, *segments]),
             path=item.path,
-            description=self._description(item.description, frontmatter, body),
-            content=_Text.clean(item.text, len(item.text)) if item.text is not None else "",
+            description=self._description(item.description, frontmatter, self.body(text)),
+            content=_Text.safe(item.text).strip() if item.text is not None else "",
             hidden_from_model=self._flag(frontmatter.get("disable-model-invocation"), default=False),
             hidden_from_people=not self._flag(frontmatter.get("user-invocable"), default=True),
         )
 
     @classmethod
-    def _frontmatter(cls, text: str) -> tuple[dict[str, Any], str]:
+    def body(cls, text: str) -> str:
+        """What follows the frontmatter of a part's file; all of ``text`` when it has none."""
+        match = cls.FRONTMATTER.match(text)
+        return text[match.end() :] if match else text
+
+    @classmethod
+    def _frontmatter(cls, text: str) -> dict[str, Any]:
         if text.partition("\n")[0].rstrip() != "---":
-            return {}, text
+            return {}
         match = cls.FRONTMATTER.match(text)
         if match is None:
             raise _PartError(Code.FRONTMATTER_YAML)
@@ -724,7 +741,7 @@ class ManifestReader:
             data = {}
         if not isinstance(data, dict):
             raise _PartError(Code.FRONTMATTER_TYPE)
-        return data, text[match.end() :]
+        return data
 
     @staticmethod
     def _scalar(value: Any) -> str:
