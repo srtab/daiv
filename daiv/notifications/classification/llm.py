@@ -112,7 +112,8 @@ def _build_structured_llm(schema: type, model_names: Sequence[str]):
     """
 
     def _structured(model_name: str):
-        return get_model(model=model_name).with_structured_output(schema).with_retry(stop_after_attempt=2)
+        model = get_model(model=model_name, short_slot_wait=True)
+        return model.with_structured_output(schema).with_retry(stop_after_attempt=2)
 
     chain = _structured(model_names[0])
     if fallbacks := [_structured(name) for name in model_names[1:]]:

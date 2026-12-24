@@ -100,6 +100,55 @@ class TestRelease:
         assert line.calls == []
 
 
+class TestShortWait:
+    @pytest.fixture
+    def line(self) -> FakeCallLine:
+        line = FakeCallLine()
+        line.calls = ["earlier"]
+        return line
+
+    @pytest.fixture(params=["waited out", "worker shutting down"])
+    def _over(self, request, monkeypatch) -> None:
+        if request.param == "waited out":
+            monkeypatch.setattr(model_call_slots, "SHORT_WAIT_S", 0.05)
+        else:
+            monkeypatch.setattr(model_call_slots.worker_shutdown, "requested", lambda: True)
+
+    @pytest.mark.usefixtures("_over")
+    async def test_it_goes_ahead_over_the_limit_and_keeps_its_place(self, line):
+        async with asyncio.timeout(5):
+            async with ModelCallSlot("vllm", 1, short_wait=True, connections=line).aheld():
+                assert len(line.calls) == 2
+        assert line.calls == ["earlier"]
+
+    @pytest.mark.usefixtures("_over")
+    async def test_a_sync_one_does_too(self, line):
+        def call() -> int:
+            with ModelCallSlot("vllm", 1, short_wait=True, connections=line).held():
+                return len(line.calls)
+
+        async with asyncio.timeout(5):
+            assert await asyncio.to_thread(call) == 2
+        assert line.calls == ["earlier"]
+
+    async def test_it_waits_for_a_slot_first(self, line):
+        call = _Call(ModelCallSlot("vllm", 1, short_wait=True, connections=line))
+        await _until(lambda: len(line.calls) == 2)
+        await asyncio.sleep(0.05)
+        assert not call.running
+
+        line.calls.remove("earlier")
+        await _until(lambda: call.running)
+        await call.finish()
+
+    @pytest.mark.usefixtures("_over")
+    async def test_other_calls_keep_waiting(self, line):
+        call = _Call(ModelCallSlot("vllm", 1, connections=line))
+        await asyncio.sleep(0.2)
+        assert not call.running
+        await call.cancel()
+
+
 class TestRedisFailure:
     @pytest.fixture(params=["down", "unconfigured"])
     def line(self, request) -> FakeCallLine:

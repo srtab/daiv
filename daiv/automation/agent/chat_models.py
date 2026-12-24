@@ -125,6 +125,7 @@ class LimitedChatOpenAI(ChatOpenAI):
 
     provider_slug: str = Field(exclude=True)
     max_concurrent_calls: int = Field(exclude=True)
+    short_slot_wait: bool = Field(default=False, exclude=True)
 
     def _generate(
         self,
@@ -156,7 +157,7 @@ class LimitedChatOpenAI(ChatOpenAI):
                 yield chunk
 
     def _slot(self) -> ModelCallSlot:
-        return ModelCallSlot(self.provider_slug, self.max_concurrent_calls)
+        return ModelCallSlot(self.provider_slug, self.max_concurrent_calls, short_wait=self.short_slot_wait)
 
 
 class ChatOpenRouter(ChatOpenAI):

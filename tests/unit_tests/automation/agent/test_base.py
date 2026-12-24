@@ -124,7 +124,9 @@ class TestGetModelKwargs:
         kw = get_model_kwargs(resolved=parse_model_spec("openai:gpt-5.4"))
         assert kw["use_responses_api"] is True
 
-    def _compatible_model(self, model_name: str = "qwen4-35b", *, thinking_level=None, timeout=None, **row_fields):
+    def _compatible_model(
+        self, model_name: str = "qwen4-35b", *, thinking_level=None, timeout=None, short_slot_wait=False, **row_fields
+    ):
         Provider.objects.create(
             slug="vllm",
             display_name="vLLM",
@@ -133,7 +135,9 @@ class TestGetModelKwargs:
             base_url="http://localhost:8000/v1",
             **row_fields,
         )
-        return get_model(model=f"vllm:{model_name}", thinking_level=thinking_level, timeout=timeout)
+        return get_model(
+            model=f"vllm:{model_name}", thinking_level=thinking_level, timeout=timeout, short_slot_wait=short_slot_wait
+        )
 
     def _compatible_payload(self, *args, **kwargs) -> dict:
         return self._compatible_model(*args, **kwargs)._get_request_payload("hi")
@@ -219,8 +223,14 @@ class TestGetModelKwargs:
         assert payload["max_completion_tokens"] == 32_768
         assert not {"provider_slug", "max_concurrent_calls", "model_provider"} & payload.keys()
 
+    @pytest.mark.parametrize("short_slot_wait", [True, False])
+    def test_a_short_slot_wait_reaches_the_limited_model(self, short_slot_wait):
+        model = self._compatible_model(max_concurrent_calls=4, short_slot_wait=short_slot_wait)
+        assert model.short_slot_wait is short_slot_wait
+        assert "short_slot_wait" not in model._get_request_payload("hi")
+
     def test_no_limit_builds_the_stock_model(self):
-        assert type(self._compatible_model()) is ChatOpenAI
+        assert type(self._compatible_model(short_slot_wait=True)) is ChatOpenAI
 
     @pytest.mark.parametrize("thinking_level", [None, ThinkingLevelChoices.HIGH])
     @pytest.mark.parametrize(

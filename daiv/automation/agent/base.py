@@ -314,9 +314,14 @@ def _lower_cap_to_model_limit(chat_model: ChatOpenAI) -> None:
         chat_model.max_tokens = min(chat_model.max_tokens, limit)
 
 
-def get_model(*, model: str, thinking_level: ThinkingLevel | None = None, **kwargs) -> BaseChatModel:
+def get_model(
+    *, model: str, thinking_level: ThinkingLevel | None = None, short_slot_wait: bool = False, **kwargs
+) -> BaseChatModel:
     """
     Get the model instance to use for the agent.
+
+    ``short_slot_wait`` is for a short task on the interactive queue: on a provider that limits its concurrent calls,
+    its calls go ahead over the limit rather than hold the worker for long (``model_call_slots``).
 
     Returns:
         BaseChatModel: The model instance
@@ -342,7 +347,12 @@ def get_model(*, model: str, thinking_level: ThinkingLevel | None = None, **kwar
             return init_chat_model(**model_kwargs)
         if limit := resolved.row.max_concurrent_calls:
             model_kwargs.pop("model_provider")
-            chat_model = LimitedChatOpenAI(**model_kwargs, provider_slug=resolved.row.slug, max_concurrent_calls=limit)
+            chat_model = LimitedChatOpenAI(
+                **model_kwargs,
+                provider_slug=resolved.row.slug,
+                max_concurrent_calls=limit,
+                short_slot_wait=short_slot_wait,
+            )
         else:
             chat_model = init_chat_model(**model_kwargs)
         _lower_cap_to_model_limit(chat_model)

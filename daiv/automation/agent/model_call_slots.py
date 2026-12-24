@@ -4,6 +4,10 @@ Workers and app processes share the line through Redis, as two sorted sets per p
 same calls by when their lease runs out. The oldest ``limit`` calls hold the slots. A call renews its lease while it
 waits and while it runs, so the place of a call whose process was killed frees itself within ``LEASE_S``.
 
+A call waits for as long as it takes, unless it comes from a short task that others queue behind: that one goes ahead
+over the limit after ``SHORT_WAIT_S``, or at once when its worker shuts down. It keeps its place in the line meanwhile,
+so it counts toward the limit as soon as the calls before it end.
+
 A Redis failure costs the limit, never the call: the call goes ahead without a slot.
 """
 
@@ -22,6 +26,7 @@ from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
 from redis.retry import Retry
 
+from core import worker_shutdown
 from core.redis import SOCKET_TIMEOUT_S, redis_connections
 
 if TYPE_CHECKING:
@@ -37,6 +42,7 @@ logger = logging.getLogger("daiv.automation")
 LEASE_S = 30
 RENEW_INTERVAL_S = 10
 POLL_INTERVAL_S = 0.5
+SHORT_WAIT_S = 10
 # redis-py's default backs off over several retries, which every model call would sit through while Redis is down.
 REDIS_RETRIES = 1
 
@@ -63,9 +69,12 @@ return redis.call('ZRANK', line, call) < limit and 1 or 0
 class ModelCallSlot:
     """One model call's place in its provider's line. Built per call, and held once."""
 
-    def __init__(self, provider_slug: str, limit: int, *, connections: RedisConnections | None = None) -> None:
+    def __init__(
+        self, provider_slug: str, limit: int, *, short_wait: bool = False, connections: RedisConnections | None = None
+    ) -> None:
         self._provider_slug = provider_slug
         self._limit = limit
+        self._short_wait = short_wait
         self._connections = connections or redis_connections
         self._call_id = uuid4().hex
         self._line_key = f"daiv:model-calls:{provider_slug}:line"
@@ -86,13 +95,13 @@ class ModelCallSlot:
         try:
             started = time.monotonic()
             try:
-                while not await self._renew(client):
+                while not (has_slot := await self._renew(client)) and not self._waited_out(started):
                     await asyncio.sleep(POLL_INTERVAL_S)
             except (RedisError, OSError) as err:
                 in_line = False
                 self._log_unlimited(err)
             else:
-                self._log_wait(started)
+                self._log_wait(started, has_slot=bool(has_slot))
                 renewals = asyncio.create_task(self._akeep_renewing(client))
             yield
         finally:
@@ -122,13 +131,13 @@ class ModelCallSlot:
         try:
             started = time.monotonic()
             try:
-                while not self._renew(client):
+                while not (has_slot := self._renew(client)) and not self._waited_out(started):
                     time.sleep(POLL_INTERVAL_S)
             except (RedisError, OSError) as err:
                 in_line = False
                 self._log_unlimited(err)
             else:
-                self._log_wait(started)
+                self._log_wait(started, has_slot=bool(has_slot))
                 renewals = threading.Thread(target=self._keep_renewing, args=(client, released), daemon=True)
                 renewals.start()
             yield
@@ -149,6 +158,9 @@ class ModelCallSlot:
             _RENEW_SCRIPT, 2, self._line_key, self._leases_key, self._call_id, str(self._limit), str(LEASE_S)
         )
 
+    def _waited_out(self, started: float) -> bool:
+        return self._short_wait and (time.monotonic() - started >= SHORT_WAIT_S or worker_shutdown.requested())
+
     async def _akeep_renewing(self, client: aioredis.Redis) -> None:
         while True:
             await asyncio.sleep(RENEW_INTERVAL_S)
@@ -164,8 +176,11 @@ class ModelCallSlot:
             except (RedisError, OSError) as err:
                 self._log_not_renewed(err)
 
-    def _log_wait(self, started: float) -> None:
-        if (waited := time.monotonic() - started) >= POLL_INTERVAL_S:
+    def _log_wait(self, started: float, *, has_slot: bool) -> None:
+        waited = time.monotonic() - started
+        if not has_slot:
+            logger.info("A model call to provider %r went over the limit after %.1fs", self._provider_slug, waited)
+        elif waited >= POLL_INTERVAL_S:
             logger.info("A model call to provider %r waited %.1fs for a slot", self._provider_slug, waited)
 
     def _log_unlimited(self, reason: object) -> None:

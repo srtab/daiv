@@ -38,7 +38,7 @@ def test_build_structured_llm_single_model_skips_fallbacks():
     with patch("notifications.classification.llm.get_model", return_value=model) as get_model:
         result = _build_structured_llm(RunClassification, ("only",))
 
-    get_model.assert_called_once_with(model="only")
+    get_model.assert_called_once_with(model="only", short_slot_wait=True)
     model.with_structured_output.assert_called_once_with(RunClassification)
     model.with_structured_output.return_value.with_retry.assert_called_once_with(stop_after_attempt=2)
     chain.with_fallbacks.assert_not_called()
