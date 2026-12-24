@@ -41,6 +41,7 @@ from accounts.models import User
 from codebase.authorization import runnable_repo_ids
 from tests.unit_tests.chat.chat_pages import render_new_chat
 from tests.unit_tests.htmltree import VOID_TAGS, ElementStack
+from tests.unit_tests.plugins.helpers import install, plugin_json, skill
 from tests.unit_tests.sessions.conftest import (
     create_archive,
     delegate_messages,
@@ -553,6 +554,17 @@ def test_new_chat_seeds_the_slash_command_catalog(member_client):
         resp = member_client.get(reverse("session_new_chat"))
     assert resp.status_code == 200
     assert any(row["name"] == "help" and row["kind"] == "command" for row in resp.context["slash_command_rows"])
+
+
+@pytest.mark.django_db
+def test_the_catalog_ends_with_the_viewers_plugin_skills(member_client, member_user, admin_user):
+    install(member_user, plugin_json(name="mine") | {"skills/hello/SKILL.md": skill("Says hello")})
+    install(admin_user, plugin_json(name="theirs") | {"skills/hello/SKILL.md": skill("Says hello")})
+
+    rows = member_client.get(reverse("session_new_chat")).context["slash_command_rows"]
+
+    assert rows[-1] == {"name": "mine:hello", "description": "Says hello", "kind": "skill"}
+    assert "theirs:hello" not in {row["name"] for row in rows}
 
 
 @pytest.mark.django_db

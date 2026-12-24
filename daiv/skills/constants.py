@@ -42,6 +42,8 @@ FORBIDDEN_PATH_PARTS: frozenset[str] = frozenset({".git", ".gitignore", "__pycac
 FORBIDDEN_SUFFIXES: frozenset[str] = frozenset({".pyc"})
 
 SKILL_NAME_RE: re.Pattern[str] = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+# Wider than ``SKILL_NAME_RE``, which would refuse a plugin's ``<plugin>:<folder>:<name>``.
+INVOKED_SKILL_NAME_RE: re.Pattern[str] = re.compile(r"^[^\s@:/\\]+(:[^\s@:/\\]+)*$")
 FRONTMATTER_RE: re.Pattern[str] = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 
 # Subdirectories inside CUSTOM_SKILLS_PATH used by the storage layer. Names

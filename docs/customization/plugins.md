@@ -1,12 +1,12 @@
 ---
-description: Install a Claude Code plugin from a public git repository, review what it adds before anything installs, and remove it.
+description: Install a Claude Code plugin from a public git repository, review what it adds before anything installs, and use its skills and commands in your runs.
 ---
 
 # Plugins
 
 A Claude Code plugin packages skills, commands and other parts in one directory of a git repository. DAIV reads the same format as Claude Code, so a plugin needs no file written for DAIV. Before a plugin installs, DAIV shows you what it adds, what DAIV skips, and about how many tokens its skills add to a request.
 
-A plugin you install is personal: only you see it, and only you can remove it. Installing one records it on your **Plugins** page. DAIV does not load the skills or commands of an installed plugin in runs.
+A plugin you install is personal: only you see it, only you can remove it, and only the runs that act for you use it.
 
 ## Install a plugin
 
@@ -33,6 +33,34 @@ The review reads the plugin at one commit and stores nothing until you select **
 **Install** fetches the reviewed commit again and installs it only when its files are the ones the review showed, even when the branch has moved since. A review is valid for one hour by default.
 
 The plugin's page then shows its version: the `version` in its `plugin.json`, or the first 12 characters of the commit when it has none.
+
+## Use a plugin's skills and commands
+
+DAIV loads your plugins in every run that acts for you, from the next run on. A run that acts for someone else, or for a service account, does not load them, even in a session you started.
+
+Each skill and command has its plugin's name in front, such as `hookify:list`. A command in a subdirectory has the directory too: `commands/db/migrate.md` in the plugin `acme` is `acme:db:migrate`.
+
+- **To start one yourself**, type `/` in the chat box and pick it from the list. Your plugins come after DAIV's own commands and skills, and typing `/hookify:` shows that plugin's. The list leaves out one that sets `user-invocable: false`.
+- **To let the agent choose**, describe the task. The agent sees the name and description of each skill and command, except one that sets `disable-model-invocation: true`: it starts that one only when you name it.
+
+What you type after the name fills `$ARGUMENTS`, and each word of it fills a numbered placeholder. As in Claude Code, counting starts at 0: `$0` and `$ARGUMENTS[0]` are the first word. DAIV's other skills count from 1. DAIV does not fill the named placeholders a skill declares in its `arguments` frontmatter.
+
+DAIV also fills these variables in the text:
+
+| Variable | Value |
+|----------|-------|
+| `${CLAUDE_PLUGIN_ROOT}` | The plugin's directory in the run, `/workspace/plugins/<plugin>`. |
+| `${user_config.<option>}` | The option's `default`, or nothing when it has none. For an option marked `sensitive`, a note that DAIV does not show it. |
+
+Every other variable stays as written, `${CLAUDE_PLUGIN_DATA}` included. DAIV does not run a command written as `` !`command` `` and does not insert a file written as `@path`: the agent reads both as text.
+
+When a plugin's skill and a repository's skill have the same full name, the plugin's applies.
+
+### The plugin's files in a run
+
+The agent reads the plugin's files at `/workspace/plugins/<plugin>/`, scripts and references included, and its file tools can't change them. In a run with a [sandbox](../features/sandbox.md), a command can run the plugin's scripts. A change a command makes to those files lasts until the session's next run, which restores them. A run without a sandbox reads the files but has no shell to run them.
+
+The sandbox image needs `tar`, `gzip` and `find`. When DAIV can't put a plugin in a run, the run goes on without it, the agent is told which plugin is missing, and DAIV logs the reason at ERROR.
 
 ## Parts DAIV does not load
 
@@ -77,7 +105,7 @@ An operator sets the limits on size, files, time and plugins per person with the
 1. In **Settings → Plugins**, open the plugin's menu and select **Remove**. The plugin's page has the same menu.
 2. In the dialog, select **Remove**.
 
-You can then install a plugin of the same name.
+Its skills and commands are gone from the `/` list of any page you open next, and from your next run. A run that is already going keeps it. You can then install a plugin of the same name.
 
 ## See also
 

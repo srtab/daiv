@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
     from langchain_core.messages import BaseMessage
     from langchain_core.tools import BaseTool, ToolCall
+    from plugins.runs import RunPlugin
 
     from automation.agent.agent_settings import AgentSettings
     from automation.agent.context import RuntimeCtx
@@ -178,6 +179,19 @@ DELEGATION_MODELS = _models_from_env("DAIV_EVAL_DELEGATION_MODELS", [EVAL_MODEL]
 BROWSER_MODELS = _models_from_env("DAIV_EVAL_BROWSER_MODELS", [EVAL_MODEL])
 VERIFICATION_MODELS = _models_from_env("DAIV_EVAL_VERIFICATION_MODELS", [EVAL_MODEL])
 SESSION_URL_MODELS = _models_from_env("DAIV_EVAL_SESSION_URL_MODELS", [EVAL_MODEL])
+EVAL_SUITE_MODELS = [
+    *ASK_USER_MODELS,
+    *SKILLS_MODELS,
+    *TODOS_MODELS,
+    *WEB_SEARCH_MODELS,
+    *SUBAGENTS_MODELS,
+    *CODE_REVIEW_MODELS,
+    *INBOX_MODELS,
+    *DELEGATION_MODELS,
+    *BROWSER_MODELS,
+    *VERIFICATION_MODELS,
+    *SESSION_URL_MODELS,
+]
 
 
 def _is_frozen_tools_model(model_spec: str) -> bool:
@@ -259,6 +273,31 @@ async def eval_sandbox() -> AsyncGenerator[tuple[RuntimeCtx, SandboxSession]]:
             await session.release(resumable=False)
 
 
+@cache
+def eval_plugins() -> tuple[RunPlugin, ...]:
+    """The plugins every ``run_agent_once`` run has: the comma-separated plugin directories of ``DAIV_EVAL_PLUGINS``.
+
+    Unset for the side a plugin is compared against."""
+    from plugins.manifest import ManifestReader
+    from plugins.runs import RunPlugin
+    from plugins.sources import PluginFile
+    from plugins.storage import PluginArchive
+
+    loaded = []
+    for directory in filter(None, os.environ.get("DAIV_EVAL_PLUGINS", "").split(",")):
+        root = Path(directory.strip()).expanduser().resolve(strict=True)
+        files = {
+            str(path.relative_to(root)): PluginFile(path.read_bytes(), executable=os.access(path, os.X_OK))
+            for path in root.rglob("*")
+            if path.is_file()
+        }
+        archive = PluginArchive.build(files)
+        archive.store()
+        manifest = ManifestReader(files, folder_name=root.name).read()
+        loaded.append(RunPlugin(manifest.name, archive.digest, manifest))
+    return tuple(loaded)
+
+
 async def run_in_sandbox(session: SandboxSession, *commands: str) -> list[tuple[int, str]]:
     """Each command's exit code and output, run in order until one fails."""
     from core.sandbox.schemas import RunCommandsRequest
@@ -288,13 +327,16 @@ async def run_agent_once(
     from automation.agent.workspace.sandbox import SandboxWorkspace
 
     async with eval_sandbox() as (ctx, session):
+        workspace = SandboxWorkspace(session)
+        await workspace.aplace_plugins(eval_plugins())
+        assert not workspace.plugins.unplaced, "A plugin of DAIV_EVAL_PLUGINS did not reach the sandbox"
         agent = await create_daiv_agent(
             settings=agent_settings_on(model_name, ctx, **(site_overrides or {})),
             ctx=ctx,
             auto_commit_changes=False,
             checkpointer=InMemorySaver(),
             interrupt_on=interrupt_on,
-            workspace=SandboxWorkspace(session),
+            workspace=workspace,
             mcp_tools=await default_mcp_tools(),
             ask_user_enabled=ask_user_enabled,
             delegator=delegator,

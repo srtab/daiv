@@ -51,6 +51,8 @@ DAIV resolves a skill name in this order, highest priority first:
 
 A custom global skill overrides the built-in skill of the same name, and a per-repository skill overrides both. To override a built-in skill in one repository, commit a skill with the same name to that repository.
 
+The skills and commands of [your plugins](plugins.md#use-a-plugins-skills-and-commands) load last, under names that start with the plugin's, such as `hookify:list`, so they don't override the skills above. A plugin's skill applies over a repository skill only when that skill's own name is the same full name.
+
 The agent's system prompt lists the global source as `Global Skills`, and marks the last source, `.agents/skills`, `(higher priority)`.
 
 ## Skill security

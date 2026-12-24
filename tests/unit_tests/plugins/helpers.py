@@ -5,10 +5,12 @@ from typing import TYPE_CHECKING, Any
 
 from plugins.manifest import MANIFEST_PATH, Manifest, ManifestReader
 from plugins.models import Plugin, PluginVersion
+from plugins.runs import RunPlugin
 from plugins.sources import PluginFile
+from plugins.storage import PluginArchive
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
@@ -49,6 +51,17 @@ FULL_PLUGIN = (
         "agents/checker.md": skill("Checks"),
     }
 )
+
+
+def run_plugin(files: Mapping[str, str | bytes], *, executable: Collection[str] = ()) -> RunPlugin:
+    """The plugin of ``files``, its archive stored, as a run's set holds it."""
+    archive = PluginArchive.build({
+        path: PluginFile(content.encode() if isinstance(content, str) else content, executable=path in executable)
+        for path, content in files.items()
+    })
+    archive.store()
+    manifest = read(files)
+    return RunPlugin(manifest.name, archive.digest, manifest)
 
 
 def install(user, files: Mapping[str, str | bytes] = FULL_PLUGIN, **source: str) -> Plugin:

@@ -268,6 +268,24 @@ async def test_record_invocation_creates_row():
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_record_invocation_keeps_a_plugin_skills_full_name_and_source(caplog):
+    from skills.services import record_invocation
+
+    name = f"{'p' * 128}:{'folder:' * 10}migrate"
+    await record_invocation(
+        name=name,
+        skill_path="/workspace/plugins/p/commands/migrate.md",
+        runtime=_runtime(),
+        source=SkillInvocation.Source.PLUGIN,
+    )
+
+    row = await SkillInvocation.objects.aget()
+    row.clean_fields()
+    assert (row.name, row.source) == (name, "plugin")
+    assert "unclassified" not in caplog.text
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_record_invocation_swallows_db_errors(caplog):
     from django.db import DatabaseError
 

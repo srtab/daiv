@@ -81,7 +81,7 @@ class TestPluginJson:
     def test_refuses_a_path_outside_the_plugin_as_unsafe_files(self, field, path):
         assert refusal(plugin_json(**{field: path})).code == Code.UNSAFE_FILES
 
-    @pytest.mark.parametrize("name", ["", "a@b", "a:b", "a/b", "a\\b", "a\u202eb", "a\nb"])
+    @pytest.mark.parametrize("name", ["", ".", "..", "a@b", "a:b", "a/b", "a\\b", "a\u202eb", "a\nb"])
     def test_refuses_a_name_claude_code_cannot_load(self, name):
         assert refusal(plugin_json(name=name)).code == Code.INVALID_MANIFEST
 

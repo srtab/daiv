@@ -61,6 +61,8 @@ from core.sandbox.schemas import (
     BrowserStartResponse,
     BrowserStopResponse,
     EgressConfigRequest,
+    FsWriteRequest,
+    FsWriteResponse,
     RunCommandResult,
     RunCommandsRequest,
     RunCommandsResponse,
@@ -389,6 +391,11 @@ class FakeSandboxClient:
     def auth_headers(self) -> dict[str, str]:
         return {"X-API-KEY": "fake-key"}
 
+    async def fs_write(self, session_id: str, request: FsWriteRequest) -> FsWriteResponse:
+        self._record("fs_write", session_id, request.path)
+        self._require("fs_write", session_id)
+        return FsWriteResponse()
+
     async def run_commands(self, session_id: str, request: RunCommandsRequest) -> RunCommandsResponse:
         self._record("run_commands", session_id, tuple(request.commands))
         self._require("run_commands", session_id).state = "running"
@@ -420,6 +427,7 @@ class FakeWorkspace:
     fs_permissions: Any = None
     provisions_skills: bool = False
     skills_provisioning_errors: Any = ()
+    plugins: Any = field(default_factory=lambda: SimpleNamespace(placed=(), unplaced=()))
     is_ready: bool = True
     repo_path: str = REPO_PATH
 
@@ -428,6 +436,9 @@ class FakeWorkspace:
 
     async def aresolve_browser(self, site: Any) -> None:
         return None
+
+    async def aplace_plugins(self, plugins: Any) -> None:
+        self.plugins = SimpleNamespace(placed=tuple(plugins), unplaced=())
 
     async def download_file(self, path: str, *, max_bytes: int) -> Any:
         (response,) = await self.backend.adownload_files([path])
