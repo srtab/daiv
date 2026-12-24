@@ -1,8 +1,7 @@
 {% load configuration_tags i18n icon_tags %}
 {% comment %}
 The page also includes `_settings_group_scripts.html` and sets `main_padding_bottom` to `pb-4`, which the save bar
-sits in. Context comes from `SettingsGroupView`; `untitled` drops the heading, and the switch in it, where the page's
-own title already names the group.
+sits in. Context comes from `SettingsGroupView`; `untitled` drops the heading.
 {% endcomment %}
 <div x-data="configPage({ dirty: {{ form.is_bound|yesno:'true,false' }} })">
 {% translate "Unsaved changes" as unsaved %}

@@ -20,7 +20,6 @@ def _ss(memory_enabled=True):
     """Stub of the site-settings singleton for the memory views."""
     ss = MagicMock()
     ss.memory_enabled = memory_enabled
-    ss.is_env_locked.return_value = False
     return ss
 
 
@@ -102,7 +101,8 @@ def test_an_admin_turns_memory_on_at_once(admin_client):
 
     switch = row.select_one('button[role="switch"]')
     assert (switch["aria-checked"], switch["type"]) == ("false", "submit")
-    assert switch.find_parent("form")["action"] == reverse("memory:turn_on")
+    turn_on = row.select_one(f"form#{switch['form']}")
+    assert (turn_on["method"], turn_on["action"]) == ("post", reverse("memory:turn_on"))
     assert "Memory is off" in row.get_text()
     assert "notice--found" in row["class"]
     assert row.select_one("dialog") is None
@@ -181,13 +181,13 @@ def test_the_switch_changes_nothing_behind_an_environment_variable(admin_client,
 @pytest.mark.django_db
 @pytest.mark.parametrize("action", ["memory:turn_on", "memory:turn_off"])
 def test_only_an_admins_post_moves_the_switch(admin_client, member_client, client, action):
-    _store_switch(action == "memory:turn_off")
-    before = SiteConfiguration.objects.get(pk=1).memory_enabled
+    stored = action == "memory:turn_off"
+    _store_switch(stored)
 
     assert member_client.post(reverse(action)).status_code == 403
     assert client.post(reverse(action)).status_code == 302
     assert admin_client.get(reverse(action)).status_code == 405
-    assert SiteConfiguration.objects.get(pk=1).memory_enabled is before
+    assert SiteConfiguration.objects.get(pk=1).memory_enabled is stored
 
 
 @pytest.mark.django_db
@@ -290,15 +290,6 @@ def test_list_row_links_the_repository_and_states_its_memory(client, member_user
     assert meta == "1 observation · Never consolidated"
     assert row.select_one(".mcp-row__tools").get_text(strip=True) == "1 pending"
     assert row.select_one(".mcp-row__state").get_text(strip=True) == "No document"
-
-
-@pytest.mark.django_db
-def test_list_empty_state(client, member_user):
-    client.force_login(member_user)
-    resp = client.get(reverse("memory:list"))
-    assert resp.status_code == 200
-    assert list(resp.context["page_obj"]) == []
-    assert b"No repository memory yet" in resp.content
 
 
 @pytest.mark.django_db

@@ -1419,7 +1419,6 @@ html {
   .notice__action {
     @apply ml-auto shrink-0 self-center;
   }
-  /* The good state of a row that is a `notice--found` otherwise: it keeps the row's height and place. */
   .notice--quiet {
     @apply border-transparent bg-transparent px-0;
   }
