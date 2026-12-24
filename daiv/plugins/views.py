@@ -7,7 +7,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
-from django.utils.translation import gettext, ngettext
+from django.utils.translation import gettext, ngettext_lazy
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -19,7 +19,7 @@ from core.mixins import Breadcrumb, BreadcrumbMixin
 from plugins.filters import PluginFilter
 from plugins.forms import PluginSourceForm
 from plugins.manifest import Manifest
-from plugins.models import Plugin, PluginScope
+from plugins.models import Plugin
 from plugins.pages import VersionPage
 from plugins.platform import RecordedRepository
 from plugins.reasons import Code, PluginRefusedError, Reason
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from accounts.models import User
-    from plugins.models import PluginQuerySet
+    from plugins.models import PluginQuerySet, PluginScope
     from plugins.sources import ArchiveSource, GitSource
 
 
@@ -69,23 +69,20 @@ class FetchResponses:
 class PluginListView(PersonMixin, FilterView):
     filterset_class = PluginFilter
     template_name = "plugins/list.html"
-    context_object_name = "plugins"
     paginate_by = 20
     strict = False
+
+    PERSONAL_LABEL = ngettext_lazy("%(count)d personal plugin", "%(count)d personal plugins", "count")
 
     def get_queryset(self) -> PluginQuerySet:
         return Plugin.objects.with_namesakes().select_related("user", "active_version")
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
-        rows = [(plugin, VersionPage.of(plugin), plugin.is_owned_by(self.person)) for plugin in context["plugins"]]
+        rows = [(plugin, VersionPage.of(plugin), plugin.is_owned_by(self.person)) for plugin in context["object_list"]]
         owner = self.filterset.owner_user
-        picker = OwnerPicker(self.person, owner, items="plugins", count_label=self._personal_label)
+        picker = OwnerPicker(self.person, owner, items="plugins", count_label=self.PERSONAL_LABEL)
         return context | {"rows": rows, "owner_picker": picker}
-
-    @staticmethod
-    def _personal_label(count: int) -> str:
-        return ngettext("%(count)d personal plugin", "%(count)d personal plugins", count) % {"count": count}
 
 
 class PluginInstallView(BreadcrumbMixin, PersonMixin, TemplateView):
@@ -154,8 +151,7 @@ class PluginReviewView(BreadcrumbMixin, PersonMixin, TemplateView):
             self.get_context_data(
                 page=page,
                 form=PluginSourceForm.of(source, scope, for_admin=self.person.is_admin),
-                is_global=scope == PluginScope.GLOBAL,
-                has_namesake=Plugin.objects.namesakes(page.manifest.name, scope).exists(),
+                plugin=Plugin(name=page.manifest.name, scope=scope),
                 token=state["token"],
                 fetch_id=fetch_id,
             )

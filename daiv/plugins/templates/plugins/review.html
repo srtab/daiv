@@ -61,11 +61,11 @@
 
     {% include "plugins/_plugin_skipped.html" %}
 
-    {% if has_namesake %}
+    {% if plugin.shadows or plugin.is_shadowed %}
     <div class="notice notice--found" data-testid="plugin-name-notice">
         {% icon "exclamation-triangle" "notice__icon" %}
         <div class="min-w-0"><p class="notice__title">
-            {% if is_global %}
+            {% if plugin.shadows %}
             {% blocktranslate with name=manifest.name %}Members’ own plugins named {{ name }} stop loading while this one is installed.{% endblocktranslate %}
             {% else %}
             {% blocktranslate with name=manifest.name %}A global plugin named {{ name }} is installed. Yours won’t load while it is.{% endblocktranslate %}

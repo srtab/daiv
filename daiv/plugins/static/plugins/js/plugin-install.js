@@ -137,13 +137,7 @@
         this.refusal = text;
         this.errors = errors;
         const [name] = Object.keys(errors);
-        this.$nextTick(() => (name ? this._field(name) : this.$refs.refusal).focus());
-      },
-
-      /** The form's field `name`: the first of its radios, whose group can't take focus itself. */
-      _field(name) {
-        const field = this.$root.elements[name];
-        return field.focus ? field : field[0];
+        this.$nextTick(() => (name ? this.$root.querySelector(`[name="${name}"]`) : this.$refs.refusal).focus());
       },
     }));
 

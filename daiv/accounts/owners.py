@@ -10,7 +10,7 @@ from django.utils.translation import gettext as _
 from accounts.models import User
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from django.utils.functional import Promise
 
 
 class OwnerPicker:
@@ -20,10 +20,10 @@ class OwnerPicker:
         viewer: The admin who picks.
         owner: Whose items the list shows; ``None`` for everyone's.
         items: The name of the user's relation to their personal items.
-        count_label: Turns a count of those items into text.
+        count_label: The lazy plural that names a ``%(count)d`` of those items.
     """
 
-    def __init__(self, viewer: User, owner: User | None, *, items: str, count_label: Callable[[int], str]) -> None:
+    def __init__(self, viewer: User, owner: User | None, *, items: str, count_label: str | Promise) -> None:
         self.viewer = viewer
         self.owner = owner
         self._items = items
@@ -56,4 +56,7 @@ class OwnerPicker:
             .filter(items_count__gt=0)
             .order_by("-items_count", "name")
         )
-        return [(owner, self._count_label(owner.items_count)) for owner in owners[:limit]]  # ty: ignore[missing-attribute]
+        return [
+            (owner, self._count_label % {"count": owner.items_count})  # ty: ignore[missing-attribute]
+            for owner in owners[:limit]
+        ]

@@ -42,11 +42,6 @@ def review(user, source, scope=PluginScope.USER) -> dict:
     return PluginService(user).start_review(source, scope).read()
 
 
-@pytest.fixture
-def second_admin(django_user_model):
-    return django_user_model.objects.create_user(username="admin2", email="admin2@test.com", role=Role.ADMIN)
-
-
 def install_review(user, reviewed: dict) -> dict:
     return PluginService(user).start_install(reviewed["token"]).read()
 

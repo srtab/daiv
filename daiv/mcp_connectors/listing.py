@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 from django.utils.text import capfirst
 from django.utils.translation import gettext as _
-from django.utils.translation import ngettext
+from django.utils.translation import ngettext, ngettext_lazy
 
 from accounts.owners import OwnerPicker
 from mcp_connectors.models import MCPServer
@@ -50,6 +50,8 @@ class ListSummary:
 class ServerList:
     """The server list as ``viewer`` sees it: each row's state, tools label and meta line, the summary over the
     whole result, and the owner picker's labels."""
+
+    PERSONAL_LABEL = ngettext_lazy("%(count)d personal server", "%(count)d personal servers", "count")
 
     def __init__(self, viewer: User):
         self.viewer = viewer
@@ -114,8 +116,4 @@ class ServerList:
         return f"{transport} · {server.description}" if server.description else transport
 
     def owner_picker(self, owner: User | None) -> OwnerPicker:
-        return OwnerPicker(self.viewer, owner, items="owned_mcp_servers", count_label=self._personal_label)
-
-    @staticmethod
-    def _personal_label(count: int) -> str:
-        return ngettext("%(count)d personal server", "%(count)d personal servers", count) % {"count": count}
+        return OwnerPicker(self.viewer, owner, items="owned_mcp_servers", count_label=self.PERSONAL_LABEL)

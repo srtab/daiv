@@ -1,29 +1,23 @@
 from __future__ import annotations
 
 from functools import cached_property
-from typing import TYPE_CHECKING
 
 from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
 import django_filters
 
-from accounts.owners import OwnerPicker
-from core.filters import ParamFilterSet
+from accounts.filters import OwnerFilterSet
 from mcp_connectors.models import MCPServer
-
-if TYPE_CHECKING:
-    from accounts.models import User
 
 SCOPE_CHOICES = (("global", _("Global")), ("personal", _("Personal")))
 
 
-class MCPServerFilter(ParamFilterSet):
+class MCPServerFilter(OwnerFilterSet):
     """The single server list's query: what the viewer may see, narrowed by ``q``, ``scope``
     and (admins only) ``owner``. A member's URL search never reaches a global server's URL."""
 
     q = django_filters.CharFilter(method="filter_search")
-    owner = django_filters.CharFilter(method="filter_owner")
     # ``qs`` applies the scope on top of ``qs_without_scope``, which the scope tabs count.
     scope = django_filters.ChoiceFilter(choices=SCOPE_CHOICES, method=lambda queryset, name, value: queryset)
 
@@ -33,29 +27,25 @@ class MCPServerFilter(ParamFilterSet):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        user = self.request.user
-        self.for_admin = bool(user.is_authenticated and user.is_admin)
-        self._own = Q(scope=MCPServer.Visibility.USER, user=user)
-        if not self.for_admin:
-            self.filters.pop("owner", None)
-        self.queryset = self.queryset.viewable_by(user).order_by("name", "scope")
+        self._own = Q(scope=MCPServer.Visibility.USER, user=self.viewer)
+        self.queryset = self.queryset.viewable_by(self.viewer).order_by("name", "scope")
 
     def filter_search(self, queryset, name, value):
         term = value.strip()
         if not term:
             return queryset
         url = Q(url__icontains=term)
-        match = Q(name__icontains=term) | Q(description__icontains=term) | (url if self.for_admin else self._own & url)
+        match = (
+            Q(name__icontains=term)
+            | Q(description__icontains=term)
+            | (url if self.viewer.is_admin else self._own & url)
+        )
         return queryset.filter(match)
 
     def filter_owner(self, queryset, name, value):
         if self.owner_user is None:
             return queryset
         return queryset.global_or_owned_by(self.owner_user)
-
-    @cached_property
-    def owner_user(self) -> User | None:
-        return OwnerPicker.named(self.cleaned("owner"), self.request.user)
 
     @property
     def qs_without_scope(self):

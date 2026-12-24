@@ -89,8 +89,6 @@ class Plugin(TimeStampedModel):
     A global plugin belongs to the admins as one group: it has no ``user``, and outlives the admin who installed it.
     """
 
-    has_namesake: bool
-
     scope = models.CharField(_("scope"), max_length=10, choices=PluginScope.choices, default=PluginScope.USER)
     user = models.ForeignKey(  # ty: ignore[deprecated]
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True, related_name="plugins"
@@ -129,6 +127,7 @@ class Plugin(TimeStampedModel):
                 name="plugin_scope_user_shape",
             ),
         ]
+        indexes = [models.Index(fields=["name", "scope"], name="plugin_name_scope_idx")]
 
     def __str__(self) -> str:
         return self.name
@@ -141,6 +140,12 @@ class Plugin(TimeStampedModel):
     def installer(self) -> User | None:
         """Who installed it; ``None`` for a global plugin whose admin's account is gone."""
         return self.user or self.installed_by
+
+    @cached_property
+    def has_namesake(self) -> bool:
+        """Whether a plugin of the other scope has its name; :meth:`PluginQuerySet.with_namesakes` loads it with the
+        row."""
+        return Plugin.objects.namesakes(self.name, self.scope).exists()
 
     @property
     def is_shadowed(self) -> bool:

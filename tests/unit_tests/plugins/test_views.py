@@ -521,10 +521,9 @@ class TestRemove:
             described = dialog["aria-describedby"].split()
             assert text(dialog.select_one(f"#{described[1]}")) == "Members’ own plugins named hookify load again."
 
-    def test_any_admin_removes_a_global_plugin(self, client, admin_user, django_user_model):
-        other = django_user_model.objects.create_user(username="b", email="b@test.com", role="admin")
+    def test_any_admin_removes_a_global_plugin(self, client, admin_user, second_admin):
         plugin = install_for_everyone(admin_user)
-        client.force_login(other)
+        client.force_login(second_admin)
         assert client.post(reverse("plugins:remove", args=[plugin.pk]))["Location"] == LIST
         assert not Plugin.objects.exists()
 

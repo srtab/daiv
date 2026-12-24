@@ -33,7 +33,7 @@
       x-data="pluginSource('{{ form.kind.value }}', JSON.parse(document.getElementById('plugin-refusal').textContent))"
       @submit.prevent="start()">
     {% csrf_token %}
-    {% if user.is_admin %}{% include "plugins/_card_who.html" %}{% endif %}
+    {% if form.scope %}{% include "plugins/_card_who.html" %}{% endif %}
     <section class="panel schedule-card" aria-labelledby="plugin-source-title">
         <div class="schedule-card__head">
             <h2 id="plugin-source-title" class="schedule-card__title">{% translate "Source" %}</h2>

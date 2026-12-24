@@ -16,7 +16,7 @@ def _person(name: str, *, keys: int = 0, **fields) -> User:
 
 
 def _picker(viewer: User, owner: User | None = None) -> OwnerPicker:
-    return OwnerPicker(viewer, owner, items="api_keys", count_label=lambda count: f"{count} keys")
+    return OwnerPicker(viewer, owner, items="api_keys", count_label="%(count)d keys")
 
 
 def test_offers_the_busiest_others_first(admin_user):
