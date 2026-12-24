@@ -1,5 +1,5 @@
 {% extends "sandbox_envs/sandbox_envs_page.html" %}
-{% load i18n %}
+{% load i18n icon_tags %}
 
 {% block title %}{% translate "Settings" %} — {{ block.super }}{% endblock %}
 
@@ -10,7 +10,13 @@
 {% endblock alpine_plugins %}
 
 {% block sandbox_envs_view %}
-<div class="mt-8">
+<div class="mt-8 space-y-8">
+    {% for warning in sandbox_warnings %}
+    <div class="notice notice--found">
+        {% icon "exclamation-triangle" "notice__icon" %}
+        <p>{{ warning }}</p>
+    </div>
+    {% endfor %}
     {% include "configuration/_settings_group.html" with untitled=True %}
 </div>
 {% endblock sandbox_envs_view %}

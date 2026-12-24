@@ -3,6 +3,7 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, time
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import AsyncMock, patch
 
 from django.contrib.messages import get_messages
@@ -39,6 +40,41 @@ def _enable_seed_provider(slug: str, api_key: str = "sk-test") -> Provider:
     provider.is_enabled = True
     provider.save()
     return provider
+
+
+def _page(response) -> BeautifulSoup:
+    return BeautifulSoup(response.content, "html.parser")
+
+
+def _text(tag) -> str:
+    return " ".join(tag.get_text(" ", strip=True).split())
+
+
+@dataclass(frozen=True)
+class MovedGroup:
+    """A group edited outside Configuration, with a numeric setting of it to store and read back."""
+
+    key: str
+    url: str
+    field: str
+
+    STORED: ClassVar[int] = 150
+
+    @property
+    def old_url(self) -> str:
+        return reverse("site_configuration", kwargs={"group_key": self.key})
+
+    def store(self) -> None:
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={self.field: self.STORED})
+
+    def value(self) -> float:
+        return getattr(SiteConfiguration.objects.get(pk=1), self.field)
+
+
+MOVED_GROUPS = [
+    MovedGroup("memory", reverse("memory:settings"), "memory_max_lines"),
+    MovedGroup("sandbox", reverse("sandbox_envs:settings"), "sandbox_timeout"),
+]
 
 
 @pytest.fixture
@@ -178,7 +214,7 @@ class TestSectionPicker:
         # sections at widths where the sidebar is hidden. A moved group links to its own page.
         client.force_login(admin_user)
         page = BeautifulSoup(client.get(url).content, "html.parser")
-        moved = {"memory": reverse("memory:settings"), "sandbox": reverse("sandbox_envs:settings")}
+        moved = {group.key: group.url for group in MOVED_GROUPS}
         targets = [
             moved.get(group.key) or reverse("site_configuration", kwargs={"group_key": group.key})
             for group in SiteConfiguration.get_field_groups()
@@ -1807,46 +1843,30 @@ class TestAgentGroupSubagentModels:
         assert config.agent_skill_models == {"plan": "openai:gpt-5.4"}
 
 
-@dataclass
-class MovedGroup:
-    key: str
-    url: str
-    field: str
-    stored: float = 150
-
-    @property
-    def old_url(self) -> str:
-        return reverse("site_configuration", kwargs={"group_key": self.key})
-
-    def store(self) -> None:
-        SiteConfiguration.objects.update_or_create(pk=1, defaults={self.field: self.stored})
-
-    def value(self) -> float:
-        return getattr(SiteConfiguration.objects.get(pk=1), self.field)
-
-
 @pytest.mark.django_db
 class TestMovedGroups:
     """What every group whose settings left Configuration for the page they affect has in common."""
 
-    @pytest.fixture(
-        params=[
-            ("memory", "memory:settings", "memory_max_lines"),
-            ("sandbox", "sandbox_envs:settings", "sandbox_timeout"),
-        ],
-        ids=lambda param: param[0],
-    )
+    @pytest.fixture(params=MOVED_GROUPS, ids=lambda group: group.key)
     def moved(self, request) -> MovedGroup:
-        key, url_name, field = request.param
-        return MovedGroup(key=key, url=reverse(url_name), field=field)
+        return request.param
 
     def test_only_the_page_title_names_the_section(self, admin_client, group_url, moved):
         def headings(url: str) -> list[str]:
-            page = BeautifulSoup(admin_client.get(url).content, "html.parser")
+            page = _page(admin_client.get(url))
             return [heading.get_text(strip=True) for heading in page.select("form h2.schedule-card__title")]
 
         assert headings(moved.url) == []
         assert headings(group_url("titling")) == ["Titling"]
+
+    def test_an_environment_variable_shows_its_value_locked(self, admin_client, monkeypatch, moved):
+        moved.store()
+        monkeypatch.setenv(site_settings.get_env_var_name(moved.field), "99")
+
+        field = _page(admin_client.get(moved.url)).select_one(f'input[name="{moved.field}"]')
+
+        assert float(field["value"]) == 99
+        assert field.has_attr("disabled")
 
     def test_a_save_is_confirmed_there_and_keeps_another_admins_concurrent_change(
         self, admin_client, save_concurrently, moved
@@ -1868,7 +1888,7 @@ class TestMovedGroups:
         saved = member_client.post(getattr(moved, address), {moved.field: "10"})
 
         assert (opened.status_code, saved.status_code) == (403, 403)
-        assert moved.value() == moved.stored
+        assert moved.value() == moved.STORED
 
     def test_the_old_address_opens_it(self, admin_client, moved):
         response = admin_client.get(moved.old_url, follow=True)
@@ -1900,15 +1920,11 @@ class TestMemorySettings:
         "memory_consolidation_model_name": "",
     }
 
-    @staticmethod
-    def _page(response) -> BeautifulSoup:
-        return BeautifulSoup(response.content, "html.parser")
-
     def test_shows_the_eight_settings_with_their_labels_help_and_defaults(self, admin_client):
         response = admin_client.get(self.URL)
 
-        page = self._page(response)
-        text = " ".join(page.select_one("form section").get_text(" ", strip=True).split())
+        page = _page(response)
+        text = _text(page.select_one("form section"))
         for name in (*self.LIMITS, *self.MODELS):
             field = SiteConfiguration._meta.get_field(name)
             assert page.select_one(f'form [name="{name}"]') is not None, name
@@ -1919,20 +1935,11 @@ class TestMemorySettings:
         for name, default in self.MODELS.items():
             assert response.context["form"].fields[name].widget.default_model == default
 
-    def test_an_environment_variable_shows_its_value_locked(self, admin_client, monkeypatch):
-        SiteConfiguration.objects.update_or_create(pk=1, defaults={"memory_max_lines": 150})
-        monkeypatch.setenv("DAIV_MEMORY_MAX_LINES", "99")
-
-        field = self._page(admin_client.get(self.URL)).select_one('input[name="memory_max_lines"]')
-
-        assert field["value"] == "99"
-        assert field.has_attr("disabled")
-
     @pytest.mark.parametrize("enabled", [True, False], ids=["on", "off"])
     def test_the_settings_stay_in_reach_and_the_switch_out_of_them(self, admin_client, enabled):
         SiteConfiguration.objects.update_or_create(pk=1, defaults={"memory_enabled": enabled})
 
-        page = self._page(admin_client.get(self.URL))
+        page = _page(admin_client.get(self.URL))
 
         assert page.select('[name="memory_enabled"]') == []
         assert page.select_one('input[name="memory_max_lines"]').find_parent(attrs={"x-show": True}) is None
@@ -1954,7 +1961,7 @@ class TestMemorySettings:
 
         response = admin_client.post(self.URL, {"memory_max_lines": "0", "memory_max_bytes": "4096"})
 
-        errors = self._page(response).select(".field-error")
+        errors = _page(response).select(".field-error")
         assert [error.parent.select_one("input")["name"] for error in errors] == ["memory_max_lines"]
         config = SiteConfiguration.objects.get(pk=1)
         assert (config.memory_max_lines, config.memory_max_bytes) == (150, None)
@@ -1970,19 +1977,11 @@ class TestSandboxSettings:
         """The test settings set the key's variable, which would lock the field."""
         monkeypatch.delenv("DAIV_SANDBOX_API_KEY", raising=False)
 
-    @staticmethod
-    def _page(response) -> BeautifulSoup:
-        return BeautifulSoup(response.content, "html.parser")
-
-    @staticmethod
-    def _text(tag) -> str:
-        return " ".join(tag.get_text(" ", strip=True).split())
-
     def test_shows_the_five_settings_with_their_labels_help_and_defaults(self, admin_client):
-        page = self._page(admin_client.get(self.URL))
+        page = _page(admin_client.get(self.URL))
 
         section = page.select_one("form section")
-        text = self._text(section)
+        text = _text(section)
         for label, help_text in (
             ("Sandbox timeout", "Timeout for sandbox requests, in seconds."),
             ("Sandbox API key", "API key for the sandbox service."),
@@ -2027,7 +2026,7 @@ class TestSandboxSettings:
             },
         )
 
-        errors = self._page(response).select(".field-error")
+        errors = _page(response).select(".field-error")
         assert [error.parent.select_one("input")["name"] for error in errors] == ["sandbox_browser_memory_bytes"]
         config = SiteConfiguration.objects.get(pk=1)
         assert (config.sandbox_timeout, config.sandbox_browser_memory_bytes) == (150, None)
@@ -2040,23 +2039,13 @@ class TestSandboxSettings:
         response = admin_client.get(self.URL)
 
         assert "sk-sandbox-0123456789" not in response.content.decode()
-        assert config.get_secret_hint("sandbox_api_key") in self._text(self._page(response).select_one("form section"))
+        assert config.get_secret_hint("sandbox_api_key") in _text(_page(response).select_one("form section"))
 
         admin_client.post(self.URL, {"sandbox_api_key": "", "clear_sandbox_api_key": "", "sandbox_timeout": "300"})
         assert SiteConfiguration.objects.get(pk=1).sandbox_api_key == "sk-sandbox-0123456789"
 
         admin_client.post(self.URL, {"sandbox_api_key": "", "clear_sandbox_api_key": "on"})
         assert SiteConfiguration.objects.get(pk=1).sandbox_api_key is None
-
-    def test_an_environment_variable_shows_its_value_locked(self, admin_client, monkeypatch):
-        SiteConfiguration.objects.update_or_create(pk=1, defaults={"sandbox_timeout": 300})
-        monkeypatch.setenv("DAIV_SANDBOX_TIMEOUT", "120")
-
-        field = self._page(admin_client.get(self.URL)).select_one('input[name="sandbox_timeout"]')
-
-        assert float(field["value"]) == 120
-        assert field.has_attr("disabled")
-        assert SiteConfiguration.objects.get(pk=1).sandbox_timeout == 300
 
 
 @pytest.mark.django_db

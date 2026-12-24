@@ -34,7 +34,7 @@ from configuration.forms import (
 from core.mixins import AdminRequiredMixin
 from core.model_choice import EMPTY_CHOICE
 from core.models import FieldGroup, Provider, SiteConfiguration, WebFetchAuthHeader
-from core.sandbox.capabilities import SandboxCapabilityProbe, SandboxStatus
+from core.sandbox.capabilities import SandboxCapabilityProbe
 from core.site_settings import legacy_explore_model, site_settings
 from core.utils import short_model_name
 from schedules.models import ScheduledJob
@@ -342,15 +342,10 @@ class SandboxSettingsView(SettingsGroupView):
         return {
             **super().get_context_data(**kwargs),
             "sandbox_status": status,
-            "group_warnings": self._warnings(status),
+            "sandbox_warnings": (
+                [gettext(message) % {"version": status.version} for message in status.warnings()] if status else []
+            ),
         }
-
-    @staticmethod
-    def _warnings(status: SandboxStatus | None) -> list[str]:
-        """Standing warnings, shown on every view and not only after a save; none when the service didn't answer."""
-        if status is None:
-            return []
-        return [gettext(message) % {"version": status.version} for message in status.warnings()]
 
 
 def _mono(text: str) -> str:

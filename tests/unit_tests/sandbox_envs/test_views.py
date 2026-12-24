@@ -9,7 +9,7 @@ from bs4 import BeautifulSoup
 from sandbox_envs.models import SandboxEnvironment, Visibility
 
 from accounts.models import Role, User
-from tests.unit_tests.conftest import choose_language
+from tests.unit_tests.conftest import choose_language, view_tabs
 from tests.unit_tests.test_picker_popovers import CONTAINER as POPOVER_CONTAINER
 from tests.unit_tests.translation_stub import ON_MEANINGS, catalog
 
@@ -37,16 +37,11 @@ def test_list_shows_user_envs_and_globals(client, user):
     assert b"Default" in resp.content
 
 
-def _view_tabs(response) -> list[tuple[str, str, bool]]:
-    links = BeautifulSoup(response.content, "html.parser").select('main nav[aria-label="Sandbox environments"] a')
-    return [(link.get_text(strip=True), link["href"], link.has_attr("aria-current")) for link in links]
-
-
 @pytest.mark.django_db
 @pytest.mark.parametrize(("view", "current"), [("list", "Environments"), ("settings", "Settings")])
 @patch("configuration.views.SandboxCapabilityProbe.aget", AsyncMock(return_value=None))
 def test_admins_get_the_two_views_with_the_open_one_current(admin_client, view, current):
-    assert _view_tabs(admin_client.get(reverse(f"sandbox_envs:{view}"))) == [
+    assert view_tabs(admin_client.get(reverse(f"sandbox_envs:{view}")), "Sandbox environments") == [
         ("Environments", reverse("sandbox_envs:list"), current == "Environments"),
         ("Settings", reverse("sandbox_envs:settings"), current == "Settings"),
     ]
@@ -54,7 +49,7 @@ def test_admins_get_the_two_views_with_the_open_one_current(admin_client, view, 
 
 @pytest.mark.django_db
 def test_members_get_no_view_tabs(member_client):
-    assert _view_tabs(member_client.get(reverse("sandbox_envs:list"))) == []
+    assert view_tabs(member_client.get(reverse("sandbox_envs:list")), "Sandbox environments") == []
 
 
 @pytest.mark.django_db
