@@ -4,8 +4,16 @@ from unittest.mock import patch
 import openai
 import pytest
 from langchain_core.callbacks import UsageMetadataCallbackHandler
+from langchain_core.runnables import RunnableSequence
+from pydantic import BaseModel
 
-from automation.agent.base import CLAUDE_THINKING_MODELS, OPENAI_THINKING_MODELS, get_model, get_model_kwargs
+from automation.agent.base import (
+    CLAUDE_THINKING_MODELS,
+    OPENAI_THINKING_MODELS,
+    get_model,
+    get_model_kwargs,
+    get_structured_model,
+)
 from automation.agent.chat_models import ChatOpenRouter
 from automation.agent.model_spec import parse_model_spec
 from automation.agent.provider_clients import OPENROUTER_BASE_URL
@@ -611,6 +619,48 @@ class TestGetModelKwargs:
         self._enable_seed(model_spec.split(":")[0], "sk")
         first, second = get_model(model=model_spec), get_model(model=model_spec)
         assert first.root_async_client._client is not second.root_async_client._client
+
+
+class _Answer(BaseModel):
+    text: str
+
+
+@pytest.mark.django_db
+class TestGetStructuredModel:
+    def _payload(self, provider_type: ProviderType, model_name: str) -> dict:
+        Provider.objects.create(slug="structured", display_name="S", provider_type=provider_type, api_key="k")
+        chain = get_structured_model(_Answer, model=f"structured:{model_name}")
+        assert isinstance(chain, RunnableSequence)
+        bound = chain.steps[0]
+        return bound.bound._get_request_payload("hi", **bound.kwargs)
+
+    @pytest.mark.parametrize("model_name", ["claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5"])
+    def test_claude_gets_the_schema_as_its_output_format(self, model_name):
+        payload = self._payload(ProviderType.ANTHROPIC, model_name)
+
+        assert payload["output_config"]["format"]["type"] == "json_schema"
+        assert "tools" not in payload
+        assert "tool_choice" not in payload
+
+    def test_another_model_on_an_anthropic_provider_keeps_the_forced_tool_call(self):
+        payload = self._payload(ProviderType.ANTHROPIC, "glm-5.3")
+
+        assert payload["tool_choice"] == {"type": "tool", "name": "_Answer"}
+        assert "output_config" not in payload
+
+    @pytest.mark.parametrize(
+        ("provider_type", "model_name"),
+        [
+            (ProviderType.OPENAI, "gpt-5.4"),
+            (ProviderType.OPENROUTER, "anthropic/claude-sonnet-5.6"),
+            (ProviderType.OPENROUTER, "z-ai/glm-5.3"),
+        ],
+    )
+    def test_openai_and_openrouter_models_get_a_response_format(self, provider_type, model_name):
+        payload = self._payload(provider_type, model_name)
+
+        assert "response_format" in payload
+        assert "tool_choice" not in payload
 
 
 @pytest.mark.parametrize("model_spec", [name for name in ModelName if "/claude-" in name])

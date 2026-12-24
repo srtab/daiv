@@ -4,9 +4,11 @@ from zoneinfo import ZoneInfo
 
 from django.utils import timezone
 
+import pytest
 from deepagents.backends.protocol import BackendProtocol
 from deepagents.middleware.memory import MemoryMiddleware
 from langchain.agents.middleware import ModelFallbackMiddleware, ModelRequest
+from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.runnables import RunnableLambda
 
@@ -121,6 +123,32 @@ async def test_fallback_attempt_carries_no_openrouter_cache_control():
         (primary, OPENROUTER_CACHE_SETTINGS),
         (fallback, {}),
     ]
+
+
+@pytest.mark.parametrize("model_name", ["claude-sonnet-5-6", "claude-opus-5-6"])
+async def test_a_claude_5_6_model_is_not_forced_to_call_a_tool(tmp_path, model_name):
+    ctx = Mock()
+    ctx.config.context_file_name = "AGENTS.md"
+
+    class RequestSentError(Exception):
+        pass
+
+    with (
+        patch(
+            "automation.agent.diff_to_metadata.graph.get_model",
+            return_value=ChatAnthropic(model=model_name, api_key="k"),
+        ),
+        patch.object(ChatAnthropic, "_acreate", side_effect=RequestSentError) as send,
+    ):
+        graph = create_diff_to_metadata_graph(
+            ["primary"], ctx=ctx, backend=build_disk_workspace_backend(tmp_path), include_pr_metadata=False
+        )
+        with pytest.raises(RequestSentError):
+            await graph.ainvoke({"diff": "+x"})
+
+    payload = send.call_args.args[0]
+    assert payload["output_config"]["format"]["type"] == "json_schema"
+    assert "tool_choice" not in payload
 
 
 def test_the_prompt_gives_the_date_of_the_active_time_zone(monkeypatch):

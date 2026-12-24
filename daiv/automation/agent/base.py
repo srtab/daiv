@@ -24,7 +24,9 @@ if TYPE_CHECKING:
 
     import openai
     from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.runnables import Runnable
     from langchain_openai import ChatOpenAI
+    from pydantic import BaseModel
 
     from core.models import Provider
 
@@ -345,6 +347,20 @@ def get_model(*, model: str, thinking_level: ThinkingLevel | None = None, **kwar
     except Exception:
         _close_insecure_http_clients(model_kwargs)
         raise
+
+
+def get_structured_model(schema: type[BaseModel], *, model: str) -> Runnable:
+    """The model named by ``model``, answering with an instance of ``schema``.
+
+    langchain-anthropic forces a tool call by default. Newer Claude models reject that, and may skip a tool they are
+    not forced to call, so Claude gets the schema as its output format instead. Other models served by an
+    Anthropic-compatible endpoint may not support output formats and keep the default.
+    """
+    chat_model = get_model(model=model)
+    resolved = parse_model_spec(model)
+    if resolved.row.provider_type == ProviderType.ANTHROPIC and resolved.model_name.startswith(CLAUDE_THINKING_MODELS):
+        return chat_model.with_structured_output(schema, method="json_schema")
+    return chat_model.with_structured_output(schema)
 
 
 def get_model_kwargs(*, resolved: ResolvedProvider, thinking_level: ThinkingLevel | None = None, **kwargs) -> dict:
