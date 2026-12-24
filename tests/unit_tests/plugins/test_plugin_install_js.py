@@ -63,7 +63,8 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 const raw = Object.defineProperties({}, Object.getOwnPropertyDescriptors(components[component](...args)));
 const page = reactive(raw);
 raw.$refs = { refusal: element("refusal"), submit: element("submit") };
-raw.$root = Object.assign(new (class Form {})(), { action: "/install/", elements: { url: element("url") } });
+raw.$root = Object.assign(new (class Form {})(), { action: "/install/", elements: {
+  url: element("url"), scope: [element("first radio"), element("second radio")] } });
 raw.$nextTick = (fn) => fn();
 page.init();
 const states = [];
@@ -124,6 +125,10 @@ class TestSource:
         result = drive(["start"], [{"errors": {"url": "Enter a URL."}}])
         assert result["states"][-1]["errors"] == {"url": "Enter a URL."}
         assert result["focused"] == ["url"]
+
+    def test_an_error_on_a_choice_takes_focus_to_its_first_option(self):
+        result = drive(["start"], [{"errors": {"scope": "Choose who it’s for.", "url": "Enter a URL."}}])
+        assert result["focused"] == ["first radio"]
 
     def test_cancel_stops_the_worker_and_the_polling(self):
         result = drive(["start", "cancel", "tick"], [STARTED])

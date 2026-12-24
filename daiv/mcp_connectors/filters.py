@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 from functools import cached_property
+from typing import TYPE_CHECKING
 
 from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
 import django_filters
 
-from accounts.models import User
+from accounts.owners import OwnerPicker
 from mcp_connectors.models import MCPServer
+
+if TYPE_CHECKING:
+    from accounts.models import User
 
 SCOPE_CHOICES = (("global", _("Global")), ("personal", _("Personal")))
 
@@ -57,13 +61,7 @@ class MCPServerFilter(django_filters.FilterSet):
 
     @cached_property
     def owner_user(self) -> User | None:
-        """The active user ``owner`` names (``me`` is the viewer), or None when it names no one."""
-        raw = self.cleaned("owner")
-        if raw == "me":
-            return self.request.user
-        if not raw.isdecimal():
-            return None
-        return User.objects.filter(pk=int(raw), is_active=True).first()
+        return OwnerPicker.named(self.cleaned("owner"), self.request.user)
 
     @property
     def qs_without_scope(self):

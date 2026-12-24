@@ -26,6 +26,8 @@ class Code(StrEnum):
     INVALID_MANIFEST = "invalid_manifest"
     NAME_TAKEN = "name_taken"
     LIMIT_REACHED = "limit_reached"
+    GLOBAL_NAME_TAKEN = "global_name_taken"
+    GLOBAL_LIMIT_REACHED = "global_limit_reached"
     REVIEW_EXPIRED = "review_expired"
     OPTION_VALUES = "option_values"
     INTERRUPTED = "interrupted"
@@ -94,6 +96,12 @@ _TEXTS = {
     Code.LIMIT_REACHED: ngettext_lazy(
         "You have %(max)d plugin, the most allowed. Remove it first.",
         "You have %(max)d plugins, the most allowed. Remove one first.",
+        "max",
+    ),
+    Code.GLOBAL_NAME_TAKEN: _("A global plugin named %(name)s is already installed."),
+    Code.GLOBAL_LIMIT_REACHED: ngettext_lazy(
+        "The instance has %(max)d global plugin, the most allowed. Remove it first.",
+        "The instance has %(max)d global plugins, the most allowed. Remove one first.",
         "max",
     ),
     Code.REVIEW_EXPIRED: _("This review expired. Fetch the plugin again."),

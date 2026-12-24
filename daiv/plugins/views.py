@@ -7,25 +7,29 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
-from django.utils.translation import gettext
+from django.utils.translation import gettext, ngettext
 from django.views import View
 from django.views.generic import TemplateView
 
+from django_filters.views import FilterView
+
+from accounts.owners import OwnerPicker
 from codebase.clients.addresses import PlatformAddresses
 from core.mixins import Breadcrumb, BreadcrumbMixin
+from plugins.filters import PluginFilter
 from plugins.forms import PluginSourceForm
 from plugins.manifest import Manifest
-from plugins.models import Plugin
+from plugins.models import Plugin, PluginScope
 from plugins.pages import VersionPage
 from plugins.platform import RecordedRepository
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.services import Fetch, FetchStatus, PluginService
-from plugins.sources import PluginSource
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from accounts.models import User
+    from plugins.models import PluginQuerySet
     from plugins.sources import ArchiveSource, GitSource
 
 
@@ -34,7 +38,7 @@ class PersonMixin(LoginRequiredMixin):
 
     @property
     def person(self) -> User:
-        """Who is signed in, whose plugins every view works on."""
+        """Who is signed in, and what they see and own is what every view works on."""
         return cast("User", self.request.user)
 
 
@@ -62,12 +66,26 @@ class FetchResponses:
         return reverse("plugins:install", query={"fetch": fetch.id})
 
 
-class PluginListView(PersonMixin, TemplateView):
+class PluginListView(PersonMixin, FilterView):
+    filterset_class = PluginFilter
     template_name = "plugins/list.html"
+    context_object_name = "plugins"
+    paginate_by = 20
+    strict = False
+
+    def get_queryset(self) -> PluginQuerySet:
+        return Plugin.objects.with_namesakes().select_related("user", "active_version")
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        plugins = Plugin.objects.owned_by(self.person)
-        return super().get_context_data(plugins=[(plugin, VersionPage.of(plugin)) for plugin in plugins], **kwargs)
+        context = super().get_context_data(**kwargs)
+        rows = [(plugin, VersionPage.of(plugin), plugin.is_owned_by(self.person)) for plugin in context["plugins"]]
+        owner = self.filterset.owner_user
+        picker = OwnerPicker(self.person, owner, items="plugins", count_label=self._personal_label)
+        return context | {"rows": rows, "owner_picker": picker}
+
+    @staticmethod
+    def _personal_label(count: int) -> str:
+        return ngettext("%(count)d personal plugin", "%(count)d personal plugins", count) % {"count": count}
 
 
 class PluginInstallView(BreadcrumbMixin, PersonMixin, TemplateView):
@@ -86,24 +104,25 @@ class PluginInstallView(BreadcrumbMixin, PersonMixin, TemplateView):
         ]
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        source, refusal = Fetch.NO_SOURCE, ""
+        source, scope, refusal = Fetch.NO_SOURCE, None, ""
         if fetch_id := self.request.GET.get("fetch"):
             state = Fetch(self.person.pk, fetch_id).read()
-            source = PluginSource.from_dict(state["source"]) if state else source
+            if state:
+                source, scope = Fetch.asked(state)
             refusal = FetchResponses.refusal(state)
         return super().get_context_data(
-            form=PluginSourceForm.of(source),
+            form=PluginSourceForm.of(source, scope, for_admin=self.person.is_admin),
             platform_host=PlatformAddresses.connected().web.netloc,
             refusal=refusal,
             **kwargs,
         )
 
     def post(self, request: HttpRequest) -> JsonResponse:
-        form = PluginSourceForm(request.POST)
+        form = PluginSourceForm(request.POST, for_admin=self.person.is_admin)
         if not form.is_valid():
             return JsonResponse({"errors": {name: errors[0] for name, errors in form.errors.items()}}, status=400)
         try:
-            fetch = PluginService(self.person).start_review(form.source())
+            fetch = PluginService(self.person).start_review(form.source(), form.chosen_scope())
         except PluginRefusedError as refused:
             return JsonResponse({"refusal": str(refused.reason)}, status=400)
         return FetchResponses.started(fetch)
@@ -128,28 +147,36 @@ class PluginReviewView(BreadcrumbMixin, PersonMixin, TemplateView):
         state = fetch.read()
         if state is None or state["status"] != FetchStatus.REVIEWED:
             return redirect(FetchResponses.refused_url(fetch))
-        source = PluginSource.from_dict(state["source"])
+        source, scope = Fetch.asked(state)
         repository = RecordedRepository(**state["repository"]) if state.get("repository") else None
         page = VersionPage(Manifest.from_dict(state["manifest"]), source, state["commit"], repository)
         return self.render_to_response(
-            self.get_context_data(page=page, form=PluginSourceForm.of(source), token=state["token"], fetch_id=fetch_id)
+            self.get_context_data(
+                page=page,
+                form=PluginSourceForm.of(source, scope, for_admin=self.person.is_admin),
+                is_global=scope == PluginScope.GLOBAL,
+                has_namesake=Plugin.objects.namesakes(page.manifest.name, scope).exists(),
+                token=state["token"],
+                fetch_id=fetch_id,
+            )
         )
 
     def post(self, request: HttpRequest, fetch_id: str) -> JsonResponse:
         try:
             fetch = PluginService(self.person).start_install(request.POST.get("token", ""))
         except PluginRefusedError as refused:
-            fetch = Fetch.refuse(self.person.pk, self._posted_source(request), refused.reason)
+            source, scope = self._posted(request)
+            fetch = Fetch.refuse(self.person.pk, source, refused.reason, scope)
         return FetchResponses.started(fetch)
 
-    @staticmethod
-    def _posted_source(request: HttpRequest) -> GitSource | ArchiveSource:
-        """The source the review showed, only to fill in the source form again: the token no longer vouches for it."""
-        form = PluginSourceForm(request.POST)
+    def _posted(self, request: HttpRequest) -> tuple[GitSource | ArchiveSource, PluginScope]:
+        """What the review was of, only to fill in the source form again: the token no longer vouches for it."""
+        form = PluginSourceForm(request.POST, for_admin=self.person.is_admin)
         try:
-            return form.source() if form.is_valid() else Fetch.NO_SOURCE
+            source = form.source() if form.is_valid() else Fetch.NO_SOURCE
         except PluginRefusedError:
-            return Fetch.NO_SOURCE
+            source = Fetch.NO_SOURCE
+        return source, form.chosen_scope()
 
 
 class PluginFetchView(PersonMixin, View):
@@ -211,10 +238,14 @@ class PluginDetailView(BreadcrumbMixin, PersonMixin, TemplateView):
         ]
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        self.plugin = Plugin.objects.owned_get(self.person, self.kwargs["pk"])
+        self.plugin = Plugin.objects.visible_get(self.person, self.kwargs["pk"])
         page = VersionPage.of(self.plugin)
         return super().get_context_data(
-            plugin=self.plugin, page=page, current_group=page.group(self.request.GET.get("parts", "")), **kwargs
+            plugin=self.plugin,
+            page=page,
+            owned=self.plugin.is_owned_by(self.person),
+            current_group=page.group(self.request.GET.get("parts", "")),
+            **kwargs,
         )
 
 

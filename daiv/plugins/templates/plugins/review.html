@@ -61,6 +61,19 @@
 
     {% include "plugins/_plugin_skipped.html" %}
 
+    {% if has_namesake %}
+    <div class="notice notice--found" data-testid="plugin-name-notice">
+        {% icon "exclamation-triangle" "notice__icon" %}
+        <div class="min-w-0"><p class="notice__title">
+            {% if is_global %}
+            {% blocktranslate with name=manifest.name %}Members’ own plugins named {{ name }} stop loading while this one is installed.{% endblocktranslate %}
+            {% else %}
+            {% blocktranslate with name=manifest.name %}A global plugin named {{ name }} is installed. Yours won’t load while it is.{% endblocktranslate %}
+            {% endif %}
+        </p></div>
+    </div>
+    {% endif %}
+
     {% if not page.groups %}
     <div class="notice notice--found" data-testid="plugin-nothing-loads">
         {% icon "exclamation-triangle" "notice__icon" %}

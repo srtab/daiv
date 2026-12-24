@@ -10,14 +10,15 @@ from django.utils import timezone
 
 import pytest
 from plugins.conf import settings
-from plugins.models import Plugin, PluginVersion
-from plugins.reasons import Code, PluginRefusedError
-from plugins.services import Fetch, FetchStatus, PluginService, ReviewToken
+from plugins.models import Plugin, PluginScope, PluginVersion
+from plugins.reasons import Code, PluginRefusedError, Reason
+from plugins.services import Fetch, FetchStatus, PluginService, ReviewedVersion, ReviewToken
 from plugins.sources import FetchWatch, GitSource, PluginFetcher
 from plugins.storage import PluginArchive
 from plugins.tasks import install_plugin_task, review_plugin_task
 
-from tests.unit_tests.plugins.helpers import install, plugin_json, skill
+from accounts.models import Role
+from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json, skill
 
 pytestmark = pytest.mark.django_db
 
@@ -36,8 +37,13 @@ def source(git_server, repository):
     return GitSource.parse(git_server.url())
 
 
-def review(user, source) -> dict:
-    return PluginService(user).start_review(source).read()
+def review(user, source, scope=PluginScope.USER) -> dict:
+    return PluginService(user).start_review(source, scope).read()
+
+
+@pytest.fixture
+def second_admin(django_user_model):
+    return django_user_model.objects.create_user(username="admin2", email="admin2@test.com", role=Role.ADMIN)
 
 
 def install_review(user, reviewed: dict) -> dict:
@@ -147,7 +153,12 @@ class TestInstall:
         state = install_review(member_user, reviewed)
         plugin = Plugin.objects.get()
         version = plugin.active_version
-        assert state == {"status": FetchStatus.INSTALLED, "source": source.as_dict(), "plugin_id": plugin.pk}
+        assert state == {
+            "status": FetchStatus.INSTALLED,
+            "source": source.as_dict(),
+            "scope": PluginScope.USER,
+            "plugin_id": plugin.pk,
+        }
         assert (plugin.user, plugin.name, plugin.source) == (member_user, "hookify", source)
         assert version.commit == reviewed["commit"]
         assert version.manifest_data == reviewed["manifest"]
@@ -212,6 +223,64 @@ class TestInstall:
         assert install_review(member_user, first)["status"] == FetchStatus.INSTALLED
         assert refused_code(install_review(member_user, second)) == Code.LIMIT_REACHED
         assert len(stored_archives()) == 1
+
+
+class TestForEveryone:
+    def refusal(self, state: dict) -> str:
+        assert state["status"] == FetchStatus.REFUSED
+        return str(Reason.from_dict(state["reason"]))
+
+    def test_installs_for_whom_the_review_was_for(self, admin_user, source):
+        for scope in PluginScope:
+            assert install_review(admin_user, review(admin_user, source, scope))["status"] == FetchStatus.INSTALLED
+        shared, personal = Plugin.objects.order_by("scope")
+        assert (shared.scope, shared.user, shared.installer) == (PluginScope.GLOBAL, None, admin_user)
+        assert (personal.scope, personal.user) == (PluginScope.USER, admin_user)
+
+    def test_a_member_installs_for_themselves(self, member_user, source):
+        install_review(member_user, review(member_user, source, PluginScope.GLOBAL))
+        assert Plugin.objects.get().user == member_user
+
+    def test_an_admin_who_became_a_member_installs_for_themselves(self, admin_user, source):
+        reviewed = review(admin_user, source, PluginScope.GLOBAL)
+        type(admin_user).objects.filter(pk=admin_user.pk).update(role=Role.MEMBER)
+        assert install_review(admin_user, reviewed)["status"] == FetchStatus.INSTALLED
+        assert Plugin.objects.get().user == admin_user
+
+    def test_refuses_a_name_any_admin_took(self, admin_user, second_admin, member_user, source):
+        taken = "A global plugin named hookify is already installed."
+        install(member_user)
+        first, second = (review(admin, source, PluginScope.GLOBAL) for admin in (admin_user, second_admin))
+        assert install_review(admin_user, first)["status"] == FetchStatus.INSTALLED
+        assert self.refusal(install_review(second_admin, second)) == taken
+        assert self.refusal(review(second_admin, source, PluginScope.GLOBAL)) == taken
+        assert PluginVersion.objects.count() == 2
+        assert review(second_admin, source)["status"] == FetchStatus.REVIEWED
+
+    def test_refuses_at_the_admins_limit_before_fetching(self, admin_user, second_admin, source, git_server, limits):
+        limits(MAX_PER_PERSON=2)
+        install_for_everyone(admin_user, plugin_json(name="a"))
+        install_for_everyone(admin_user, plugin_json(name="b"))
+        with pytest.raises(PluginRefusedError) as refused:
+            PluginService(second_admin).start_review(source, PluginScope.GLOBAL)
+        assert str(refused.value.reason) == ("The instance has 2 global plugins, the most allowed. Remove one first.")
+        assert git_server.requests == []
+        assert review(second_admin, source)["status"] == FetchStatus.REVIEWED
+
+    def test_refuses_the_second_of_two_reviews_at_the_admins_limit(self, admin_user, source, git_server, limits):
+        limits(MAX_PER_PERSON=2)
+        install_for_everyone(admin_user, plugin_json(name="held"))
+        git_server.repository("other").commit(plugin_json(name="other"))
+        first = review(admin_user, source, PluginScope.GLOBAL)
+        second = review(admin_user, GitSource.parse(git_server.url("other")), PluginScope.GLOBAL)
+        assert install_review(admin_user, first)["status"] == FetchStatus.INSTALLED
+        assert refused_code(install_review(admin_user, second)) == Code.GLOBAL_LIMIT_REACHED
+        assert Plugin.objects.count() == 2
+
+    def test_a_token_from_before_scopes_is_personal(self, admin_user, source):
+        reviewed = ReviewToken.read(admin_user.pk, review(admin_user, source)["token"]).as_dict()
+        del reviewed["scope"]
+        assert ReviewedVersion.from_dict(reviewed).scope == PluginScope.USER
 
 
 @pytest.mark.parametrize("task", [review_plugin_task, install_plugin_task])

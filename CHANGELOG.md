@@ -50,7 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Install a Claude Code plugin for yourself, from a git repository you can read on the connected platform, a public one on any host, or an https archive, on **Settings → Plugins**, after a review of what it adds and skips, and use its skills and commands in your runs and in the `/` list ([#2001](https://github.com/srtab/daiv/pull/2001))
+- Install a Claude Code plugin for yourself or, as an admin, for everyone, from a git repository you can read on the connected platform, a public one on any host, or an https archive, on **Settings → Plugins**, after a review of what it adds and skips, and use its skills and commands in runs and in the `/` list ([#2001](https://github.com/srtab/daiv/pull/2001))
 - Let admins send the thinking level as `reasoning_effort` to self-hosted and other OpenAI-compatible models, with **Send reasoning effort** on the provider (off by default) ([#1999](https://github.com/srtab/daiv/pull/1999))
 - Let admins cap the length of each reply from an OpenAI-typed provider, with **Maximum output tokens** (empty by default) ([#1999](https://github.com/srtab/daiv/pull/1999))
 - Let admins wait longer than the site-wide timeout for a slow OpenAI-typed provider, with **Response timeout (seconds)** (empty by default) ([#1999](https://github.com/srtab/daiv/pull/1999))

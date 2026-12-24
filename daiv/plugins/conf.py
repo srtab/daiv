@@ -14,7 +14,11 @@ class PluginsSettings(BaseSettings):
     FETCH_TIMEOUT_SECONDS: int = Field(
         default=120, gt=0, description="Maximum time, in seconds, that fetching one plugin may take."
     )
-    MAX_PER_PERSON: int = Field(default=50, gt=0, description="Maximum number of plugins one person may hold.")
+    MAX_PER_PERSON: int = Field(
+        default=50,
+        gt=0,
+        description="Maximum number of personal plugins one person may hold, and of global plugins on the site.",
+    )
     REVIEW_TTL: int = Field(
         default=3600, gt=0, description="Time, in seconds, that an install review stays valid after its fetch."
     )

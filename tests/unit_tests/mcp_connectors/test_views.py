@@ -1678,7 +1678,7 @@ def test_admin_owner_param_shows_that_users_servers(admin_client, member_user):
 @pytest.mark.django_db
 def test_owner_label_follows_the_owner_param(admin_client, member_user):
     def label(**params):
-        return admin_client.get(reverse("mcp_connectors:list"), params).context["owner_label"]
+        return admin_client.get(reverse("mcp_connectors:list"), params).context["owner_picker"].label
 
     assert label() == "Any owner"
     assert label(owner="me") == "Owner: you"

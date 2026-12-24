@@ -16,10 +16,23 @@
     </div>
 
     <div class="schedule-row__status">
+        <div class="mcp-row__owner">
+            {% include "accounts/_row_owner.html" with owner=plugin.user %}
+        </div>
         <div class="mcp-row__tools">{{ page.parts_label }}</div>
+        {% if owned and plugin.is_shadowed %}
+        {% blocktranslate context "plugin" asvar shadowed with name=plugin.name %}Shadowed by global {{ name }}{% endblocktranslate %}
+        <div class="mcp-row__state mcp-row__state--warn" title="{{ shadowed }}">
+            <span class="status-dot status-dot-waiting"></span>
+            <span class="truncate">{{ shadowed }}</span>
+        </div>
+        {% else %}
+        <div class="mcp-row__state"></div>
+        {% endif %}
     </div>
 
     <div class="schedule-row__actions">
+        {% if owned %}
         <div class="relative">
             <button type="button"
                     @click="open = !open"
@@ -36,6 +49,9 @@
                 </button>
             </div>
         </div>
+        {% else %}
+        <span class="card__menu-btn invisible" aria-hidden="true">{% icon "ellipsis-horizontal" "h-4 w-4" %}</span>
+        {% endif %}
     </div>
-    {% include "plugins/_remove_dialog.html" %}
+    {% if owned %}{% include "plugins/_remove_dialog.html" %}{% endif %}
 </div>

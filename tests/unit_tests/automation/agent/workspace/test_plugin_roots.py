@@ -178,6 +178,17 @@ class TestSandbox:
         assert not container.plugins.exists()
         assert _tree(container.workspace) == set()
 
+    async def test_a_warm_container_gets_the_other_plugin_of_the_same_name(self, container):
+        """As when an admin installs a plugin that hides the person's own."""
+        personal, shared = _plugin(**{"mine.md": "x"}), _plugin(**{"shared.md": "x"})
+        await container.start_run(personal, acquisition=SandboxAcquisition.NEW)
+
+        await container.start_run(shared)
+        assert _tree(container.plugins / "demo") == DEMO_FILES | {"shared.md"}
+
+        await container.start_run(personal)
+        assert _tree(container.plugins / "demo") == DEMO_FILES | {"mine.md"}
+
     async def test_a_warm_container_gets_the_new_version_of_a_plugin(self, container):
         await container.start_run(_plugin(**{"old.md": "old"}), acquisition=SandboxAcquisition.NEW)
 

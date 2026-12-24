@@ -1,11 +1,11 @@
-"""``mcp-server-list.js``, the owner picker's URL building and navigation, driven under node."""
+"""``owner-picker.js``, the owner picker's URL building and navigation, driven under node."""
 
 from tests.unit_tests.jsdriver import requires_node, run_node
 from tests.unit_tests.test_template_comments import DAIV_DIR
 
 pytestmark = requires_node
 
-MCP_SERVER_LIST_JS = DAIV_DIR / "mcp_connectors" / "static" / "mcp_connectors" / "js" / "mcp-server-list.js"
+OWNER_PICKER_JS = DAIV_DIR / "accounts" / "static" / "accounts" / "js" / "owner-picker.js"
 
 HARNESS = """
 import { readFileSync } from "node:fs";
@@ -42,7 +42,7 @@ process.stdout.write(JSON.stringify(out));
 
 
 def _run(fn: str, **kwargs):
-    return run_node(HARNESS, {"source": str(MCP_SERVER_LIST_JS), "fn": fn, "kwargs": kwargs})
+    return run_node(HARNESS, {"source": str(OWNER_PICKER_JS), "fn": fn, "kwargs": kwargs})
 
 
 def test_with_owner_sets_and_drops_page():

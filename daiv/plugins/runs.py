@@ -26,10 +26,8 @@ class RunPlugin:
 
     @classmethod
     def for_user(cls, user_id: int | None) -> tuple[Self, ...]:
-        """The plugin set of a run ``user_id`` acts for: their own plugins; none for a run nobody acts for."""
-        if user_id is None:
-            return ()
-        plugins = Plugin.objects.filter(user_id=user_id).select_related("active_version")
+        """The plugin set of a run ``user_id`` acts for, ``None`` for nobody (:meth:`PluginQuerySet.loaded_for`)."""
+        plugins = Plugin.objects.loaded_for(user_id).select_related("active_version")
         return tuple(
             cls(plugin.name, version.archive_digest, version.manifest)
             for plugin in plugins

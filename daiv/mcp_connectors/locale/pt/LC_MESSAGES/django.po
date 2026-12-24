@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 19:38+0000\n"
+"POT-Creation-Date: 2026-12-24 01:04+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -118,15 +118,11 @@ msgstr "Não sincronizado"
 msgid "%(on)d of %(total)d"
 msgstr "%(on)d de %(total)d"
 
-msgid "Any owner"
-msgstr "Qualquer proprietário"
-
-msgid "Owner: you"
-msgstr "Proprietário: eu"
-
 #, python-format
-msgid "Owner: %(name)s"
-msgstr "Proprietário: %(name)s"
+msgid "%(count)d personal server"
+msgid_plural "%(count)d personal servers"
+msgstr[0] "%(count)d servidor pessoal"
+msgstr[1] "%(count)d servidores pessoais"
 
 msgctxt "server"
 msgid "Built-in"
@@ -416,24 +412,6 @@ msgstr "Não é possível carregar. Verifique as credenciais."
 
 msgid "Can’t load. Ask an admin to check its credentials."
 msgstr "Não é possível carregar. Peça a um administrador que verifique as credenciais."
-
-msgid "Owner"
-msgstr "Proprietário"
-
-msgid "Search members..."
-msgstr "Pesquisar membros..."
-
-msgid "Type 2 or more letters to search every member."
-msgstr "Escreva 2 ou mais letras para pesquisar todos os membros."
-
-msgid "You"
-msgstr "Eu"
-
-#, python-format
-msgid "%(counter)s personal server"
-msgid_plural "%(counter)s personal servers"
-msgstr[0] "%(counter)s servidor pessoal"
-msgstr[1] "%(counter)s servidores pessoais"
 
 msgid "Name"
 msgstr "Nome"

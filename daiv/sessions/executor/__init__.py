@@ -9,8 +9,8 @@ step sits where it does:
    another failure inside the claim — reaches ``hooks.on_failure`` without the slot, which was never claimed, so the
    trigger can tell its user. A one-shot run (``thread_id=None``, evals) has no session and holds no slot.
 2. The sandbox spec is built from ``spec.sandbox_env_id`` (``None``: the GLOBAL default alone); an id that names
-   no environment fails the run here, as a setup error, and the run's plugins are those of ``spec.acting_user_id``
-   (``plugins.runs.RunPlugin``). ``set_runtime_ctx`` clones the repository at ``spec.ref``
+   no environment fails the run here, as a setup error, and the run's plugins are the global ones and those of
+   ``spec.acting_user_id`` (``plugins.runs.RunPlugin``). ``set_runtime_ctx`` clones the repository at ``spec.ref``
    and opens the sandbox client; a multi-repository run with no ``spec.ref`` clones its main repository at
    ``Session.ref`` instead, read now that the slot is held, like its extra repositories at their rows' branches. The
    checkpointer opens, and a one-shot run checkpoints in memory under a fresh thread id instead. If the spec allows
