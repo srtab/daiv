@@ -8,6 +8,7 @@ from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
 
 from codebase.clients.addresses import PlatformAddresses
+from plugins.models import PluginScope
 from plugins.sources import ArchiveSource, GitSource
 
 
@@ -17,13 +18,24 @@ class SourceKind(models.TextChoices):
 
 
 class PluginSourceForm(forms.Form):
-    """Where a plugin lives. It only checks each field's shape; :meth:`GitSource.parse` and
-    :meth:`ArchiveSource.parse` refuse what DAIV can't fetch."""
+    """Where a plugin lives and, for an admin, who it is for. It only checks each field's shape;
+    :meth:`GitSource.parse` and :meth:`ArchiveSource.parse` refuse what DAIV can't fetch.
+
+    Args:
+        for_admin: Whether to ask who the plugin is for. A member's is always theirs.
+    """
+
+    NO_SCOPE = _("Choose who it’s for.")
 
     NOT_A_URL = _("Enter an https, ssh or git@host:path URL.")
     NOT_HTTPS = _("An archive URL starts with https://.")
     NOT_A_SHA256 = _("A SHA-256 is 64 hexadecimal characters.")
 
+    scope = forms.ChoiceField(
+        label=_("Who it’s for"),
+        choices=PluginScope.choices,
+        error_messages={"required": NO_SCOPE, "invalid_choice": NO_SCOPE},
+    )
     kind = forms.ChoiceField(label=_("Source"), choices=SourceKind.choices, initial=SourceKind.GIT, required=False)
     url = forms.CharField(
         label=_("Repository URL"),
@@ -51,12 +63,19 @@ class PluginSourceForm(forms.Form):
     )
     sha256 = forms.CharField(label=_("SHA-256"), max_length=255, required=False)
 
+    def __init__(self, *args: Any, for_admin: bool, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        if not for_admin:
+            del self.fields["scope"]
+
     @classmethod
-    def of(cls, source: GitSource | ArchiveSource) -> Self:
-        """The form filled in with ``source``."""
+    def of(cls, source: GitSource | ArchiveSource, scope: PluginScope | None, *, for_admin: bool) -> Self:
+        """The form filled in with ``source`` and ``scope``, which is ``None`` when nobody chose one yet."""
         if isinstance(source, ArchiveSource):
-            return cls(initial={"kind": SourceKind.ARCHIVE, "archive_url": source.url, "sha256": source.sha256})
-        return cls(initial={"kind": SourceKind.GIT, **source.as_dict()})
+            fields = {"kind": SourceKind.ARCHIVE, "archive_url": source.url, "sha256": source.sha256}
+        else:
+            fields = {"kind": SourceKind.GIT, **source.as_dict()}
+        return cls(initial={"scope": scope, **fields}, for_admin=for_admin)
 
     def clean(self) -> dict[str, Any]:
         data = self.cleaned_data
@@ -71,6 +90,10 @@ class PluginSourceForm(forms.Form):
             if name in data and not is_valid(data[name]):
                 self.add_error(name, message)
         return data
+
+    def chosen_scope(self) -> PluginScope:
+        """Who the plugin of a cleaned form is for: a member's, or one with no valid choice, is personal."""
+        return PluginScope(self.cleaned_data.get("scope", PluginScope.USER))
 
     def source(self) -> GitSource | ArchiveSource:
         """The source of a valid form. Raises :class:`plugins.reasons.PluginRefusedError` for one DAIV can't fetch."""

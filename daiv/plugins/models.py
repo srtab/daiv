@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from django.conf import settings
+from django.core.exceptions import PermissionDenied
 from django.db import models
+from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from django.utils.functional import cached_property
 from django.utils.translation import gettext_lazy as _
@@ -16,31 +18,84 @@ from plugins.platform import RecordedRepository
 from plugins.sources import ArchiveSource, GitSource
 
 if TYPE_CHECKING:
-    from django.db.models import QuerySet
-
     from accounts.models import User
 
 
-class PluginManager(models.Manager["Plugin"]):
-    def owned_by(self, user: User) -> QuerySet[Plugin]:
-        return self.filter(user=user).select_related("active_version")
+class PluginScope(models.TextChoices):
+    """Whose a plugin is: the admins' together, loaded in every run, or one person's, loaded in theirs."""
+
+    GLOBAL = "global", _("Global")
+    USER = "user", _("Personal")
+
+
+class PluginQuerySet(models.QuerySet["Plugin"]):
+    def of_owner(self, user: User, scope: PluginScope) -> Self:
+        """The plugins of one owner: of the admins as one group for ``GLOBAL``, else ``user``'s own."""
+        if scope == PluginScope.GLOBAL:
+            return self.filter(scope=scope)
+        return self.filter(scope=scope, user=user)
+
+    def visible_to(self, user: User) -> Self:
+        """What ``user`` may open: an admin, every plugin; a member, the global ones and their own."""
+        return self if user.is_admin else self.filter(Q(scope=PluginScope.GLOBAL) | Q(user=user))
+
+    def namesakes(self, name: str | OuterRef, scope: PluginScope | OuterRef) -> Self:
+        """The plugins of the other scope than ``scope`` that are named ``name``."""
+        return self.filter(name=name).exclude(scope=scope)
+
+    def with_namesakes(self) -> Self:
+        """Annotates ``has_namesake``, which :attr:`Plugin.is_shadowed` and :attr:`Plugin.shadows` read."""
+        return self.annotate(has_namesake=Exists(Plugin.objects.namesakes(OuterRef("name"), OuterRef("scope"))))
+
+    def loaded_for(self, user_id: int | None) -> Self:
+        """The plugins of a run ``user_id`` acts for: every global one, then their own that none of those shadows. A
+        run nobody acts for has the global ones only."""
+        own = Q(scope=PluginScope.USER, user_id=user_id, has_namesake=False)
+        return self.with_namesakes().filter(Q(scope=PluginScope.GLOBAL) | own).order_by("scope", "name")
+
+    def visible_get(self, user: User, pk: int) -> Plugin:
+        """Plugin ``pk`` for reading. One ``user`` may not see answers as not found, so nobody can probe for it."""
+        plugins = self.visible_to(user).with_namesakes().select_related("user", "installed_by", "active_version")
+        return get_object_or_404(plugins, pk=pk)
 
     def owned_get(self, user: User, pk: int) -> Plugin:
-        """``user``'s plugin ``pk``; another person's answers as not found, so nobody can probe for it."""
-        return get_object_or_404(self.owned_by(user), pk=pk)
+        """Plugin ``pk`` for an owner's action. One ``user`` sees without owning it is refused, not hidden."""
+        plugin = self.visible_get(user, pk)
+        if not plugin.is_owned_by(user):
+            raise PermissionDenied("Only the plugin's owner can change it")
+        return plugin
 
     def install(
-        self, user: User, name: str, source: GitSource | ArchiveSource, repository: RecordedRepository | None
+        self,
+        user: User,
+        scope: PluginScope,
+        name: str,
+        source: GitSource | ArchiveSource,
+        repository: RecordedRepository | None,
     ) -> Plugin:
-        """``user``'s new plugin, still without a version. It keeps no query of an archive's URL."""
+        """The new plugin ``user`` installs, still without a version. It keeps no query of an archive's URL."""
         recorded = {f"repository_{key}": value for key, value in repository.as_dict().items()} if repository else {}
-        return self.create(user=user, name=name, **source.as_record(), **recorded)
+        who = {"installed_by": user} if scope == PluginScope.GLOBAL else {"user": user}
+        return self.create(scope=scope, name=name, **who, **source.as_record(), **recorded)
+
+
+class PluginManager(models.Manager.from_queryset(PluginQuerySet)):  # ty: ignore[unsupported-base]
+    pass
 
 
 class Plugin(TimeStampedModel):
-    """A plugin one person installed. Its source is what they typed at install; its content is ``active_version``'s."""
+    """An installed plugin. Its source is what its installer typed; its content is ``active_version``'s.
 
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="plugins")
+    A global plugin belongs to the admins as one group: it has no ``user``, and outlives the admin who installed it.
+    """
+
+    scope = models.CharField(_("scope"), max_length=10, choices=PluginScope.choices, default=PluginScope.USER)
+    user = models.ForeignKey(  # ty: ignore[deprecated]
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True, related_name="plugins"
+    )
+    installed_by = models.ForeignKey(  # ty: ignore[deprecated]
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
     name = models.CharField(_("name"), max_length=PLUGIN_NAME_MAX_LENGTH)
     url = models.TextField(_("repository or archive URL"))
     ref = models.TextField(_("branch, tag or commit"), blank=True, default="")
@@ -61,10 +116,46 @@ class Plugin(TimeStampedModel):
         ordering = ["name"]
         verbose_name = _("plugin")
         verbose_name_plural = _("plugins")
-        constraints = [models.UniqueConstraint(fields=["user", "name"], name="plugin_user_name_unique")]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "name"], name="plugin_user_name_unique"),
+            models.UniqueConstraint(
+                fields=["name"], condition=Q(scope=PluginScope.GLOBAL), name="plugin_global_name_unique"
+            ),
+            models.CheckConstraint(
+                condition=Q(scope=PluginScope.GLOBAL, user__isnull=True)
+                | Q(scope=PluginScope.USER, user__isnull=False),
+                name="plugin_scope_user_shape",
+            ),
+        ]
+        indexes = [models.Index(fields=["name", "scope"], name="plugin_name_scope_idx")]
 
     def __str__(self) -> str:
         return self.name
+
+    def is_owned_by(self, user: User) -> bool:
+        """Whether ``user`` may change it: any admin for a global plugin, only its person for a personal one."""
+        return user.is_admin if self.scope == PluginScope.GLOBAL else self.user_id == user.pk
+
+    @property
+    def installer(self) -> User | None:
+        """Who installed it; ``None`` for a global plugin whose admin's account is gone."""
+        return self.user or self.installed_by
+
+    @cached_property
+    def has_namesake(self) -> bool:
+        """Whether a plugin of the other scope has its name; :meth:`PluginQuerySet.with_namesakes` loads it with the
+        row."""
+        return Plugin.objects.namesakes(self.name, self.scope).exists()
+
+    @property
+    def is_shadowed(self) -> bool:
+        """Whether it loads nowhere because a global plugin has its name."""
+        return self.scope == PluginScope.USER and self.has_namesake
+
+    @property
+    def shadows(self) -> bool:
+        """Whether it keeps a personal plugin of its name from loading."""
+        return self.scope == PluginScope.GLOBAL and self.has_namesake
 
     @property
     def source(self) -> GitSource | ArchiveSource:

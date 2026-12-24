@@ -29,47 +29,50 @@
 
 {{ refusal|json_script:"plugin-refusal" }}
 <form method="post" action="{% url 'plugins:install' %}" novalidate
-      class="panel schedule-card mt-8" aria-labelledby="plugin-source-title"
+      class="mt-8 space-y-6"
       x-data="pluginSource('{{ form.kind.value }}', JSON.parse(document.getElementById('plugin-refusal').textContent))"
       @submit.prevent="start()">
     {% csrf_token %}
-    <div class="schedule-card__head">
-        <h2 id="plugin-source-title" class="schedule-card__title">{% translate "Source" %}</h2>
-        <div class="segmented-nav" role="radiogroup" aria-labelledby="plugin-source-title">
-            {% for value, label in form.kind.field.choices %}
-            <label class="segmented-nav__item">
-                <input type="radio" name="kind" value="{{ value }}" x-model="kind" class="sr-only" :disabled="fetching"
-                       {% if form.kind.value == value %}checked{% endif %}>
-                {{ label }}
-            </label>
-            {% endfor %}
+    {% if form.scope %}{% include "plugins/_card_who.html" %}{% endif %}
+    <section class="panel schedule-card" aria-labelledby="plugin-source-title">
+        <div class="schedule-card__head">
+            <h2 id="plugin-source-title" class="schedule-card__title">{% translate "Source" %}</h2>
+            <div class="segmented-nav" role="radiogroup" aria-labelledby="plugin-source-title">
+                {% for value, label in form.kind.field.choices %}
+                <label class="segmented-nav__item">
+                    <input type="radio" name="kind" value="{{ value }}" x-model="kind" class="sr-only" :disabled="fetching"
+                           {% if form.kind.value == value %}checked{% endif %}>
+                    {{ label }}
+                </label>
+                {% endfor %}
+            </div>
         </div>
-    </div>
-    <fieldset class="plugin-source" :disabled="fetching" x-show="kind === 'git'"{% if form.kind.value != "git" %} x-cloak{% endif %}>
-        <legend class="sr-only">{% translate "Git repository" %}</legend>
-        {% include "plugins/_source_field.html" with field=form.url wide=True help_host=platform_host %}
-        {% include "plugins/_source_field.html" with field=form.ref optional=True %}
-        {% include "plugins/_source_field.html" with field=form.subdirectory optional=True %}
-    </fieldset>
-    <fieldset class="plugin-source" :disabled="fetching" x-show="kind === 'archive'"{% if form.kind.value != "archive" %} x-cloak{% endif %}>
-        <legend class="sr-only">{% translate "Archive" context "noun" %}</legend>
-        {% include "plugins/_source_field.html" with field=form.archive_url wide=True %}
-        {% include "plugins/_source_field.html" with field=form.sha256 wide=True %}
-    </fieldset>
+        <fieldset class="plugin-source" :disabled="fetching" x-show="kind === 'git'"{% if form.kind.value != "git" %} x-cloak{% endif %}>
+            <legend class="sr-only">{% translate "Git repository" %}</legend>
+            {% include "plugins/_source_field.html" with field=form.url wide=True help_host=platform_host %}
+            {% include "plugins/_source_field.html" with field=form.ref optional=True %}
+            {% include "plugins/_source_field.html" with field=form.subdirectory optional=True %}
+        </fieldset>
+        <fieldset class="plugin-source" :disabled="fetching" x-show="kind === 'archive'"{% if form.kind.value != "archive" %} x-cloak{% endif %}>
+            <legend class="sr-only">{% translate "Archive" context "noun" %}</legend>
+            {% include "plugins/_source_field.html" with field=form.archive_url wide=True %}
+            {% include "plugins/_source_field.html" with field=form.sha256 wide=True %}
+        </fieldset>
 
-    <div class="notice notice--fail mt-5" tabindex="-1" x-ref="refusal" :hidden="!refusal" x-cloak data-testid="plugin-refusal-notice">
-        {% icon "exclamation-triangle" "notice__icon" %}
-        <div class="min-w-0"><p class="notice__title break-words" x-text="refusal"></p></div>
-    </div>
+        <div class="notice notice--fail mt-5" tabindex="-1" x-ref="refusal" :hidden="!refusal" x-cloak data-testid="plugin-refusal-notice">
+            {% icon "exclamation-triangle" "notice__icon" %}
+            <div class="min-w-0"><p class="notice__title break-words" x-text="refusal"></p></div>
+        </div>
 
-    <div class="mt-5 flex items-center gap-3">
-        <button type="submit" class="btn-accent" x-ref="submit" :disabled="fetching" :data-busy="fetching">
-            <span x-show="!fetching">{% translate "Fetch plugin" %}</span>
-            <span x-show="fetching" x-cloak>{% translate "Fetching…" %}</span>
-        </button>
-        <button type="button" class="link text-sm" x-show="fetching" x-cloak @click="cancel()">{% translate "Cancel" %}</button>
-    </div>
-    <p class="plugin-progress" x-show="fetching" x-text="progress" x-cloak data-testid="plugin-progress"></p>
-    <p class="sr-only" aria-live="polite" x-text="announcement"></p>
+        <div class="mt-5 flex items-center gap-3">
+            <button type="submit" class="btn-accent" x-ref="submit" :disabled="fetching" :data-busy="fetching">
+                <span x-show="!fetching">{% translate "Fetch plugin" %}</span>
+                <span x-show="fetching" x-cloak>{% translate "Fetching…" %}</span>
+            </button>
+            <button type="button" class="link text-sm" x-show="fetching" x-cloak @click="cancel()">{% translate "Cancel" %}</button>
+        </div>
+        <p class="plugin-progress" x-show="fetching" x-text="progress" x-cloak data-testid="plugin-progress"></p>
+        <p class="sr-only" aria-live="polite" x-text="announcement"></p>
+    </section>
 </form>
 {% endblock app_content %}

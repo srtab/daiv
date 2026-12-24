@@ -122,6 +122,20 @@ class TestListing:
 
 
 class TestInvocation:
+    @pytest.mark.parametrize(
+        ("text", "body"),
+        [
+            ("---\n---\n# Title\nFirst step\n\n---\n\nMore", "# Title\nFirst step\n\n---\n\nMore"),
+            ("---\r\ndescription: d\r\n---\r\nFirst step", "First step"),
+            ("First step\n\n---\n\nMore", "First step\n\n---\n\nMore"),
+        ],
+        ids=["empty frontmatter", "windows line ends", "no frontmatter"],
+    )
+    async def test_the_text_after_the_frontmatter_is_whole(self, text, body):
+        files = {"commands/greet.md": text}
+        returned, _ = await _invoke(_middleware(_plugin(files), files=files), "demo:greet")
+        assert returned.endswith(f"\n\n{body}")
+
     async def test_returns_the_text_with_its_variables_and_arguments_filled(self):
         text, recorded = await _invoke(_middleware(_plugin(FILES)), "demo:hello", args="a b")
 

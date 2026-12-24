@@ -17,10 +17,11 @@
             <span class="schedule-head__tile">{% icon "cube" "h-5 w-5" %}</span>
             <div class="min-w-0 grow">
                 <h1 class="min-w-0 break-words text-2xl font-bold tracking-tight text-text-strong">{{ plugin.name }}</h1>
-                <p class="schedule-head__meta">{% translate "Personal" %} · {{ page.label }}{% if page.groups %} · {{ page.counts_line }}{% endif %}</p>
+                <p class="schedule-head__meta">{{ plugin.get_scope_display }} · {{ page.label }}{% if page.groups %} · {{ page.counts_line }}{% endif %}</p>
             </div>
         </div>
     </div>
+    {% if owned %}
     <div class="page-header__actions">
         <div class="relative">
             <button type="button"
@@ -40,11 +41,23 @@
         </div>
     </div>
     {% include "plugins/_remove_dialog.html" %}
+    {% endif %}
 </div>
 
 <div class="schedule-page">
     <div class="schedule-page__form">
         <div class="schedule-page__fields">
+            {% if owned and plugin.is_shadowed %}
+            <div class="notice notice--found" data-testid="plugin-shadow-notice">
+                {% icon "exclamation-triangle" "notice__icon" %}
+                <p>{% blocktranslate with name=plugin.name %}A global plugin named {{ name }} is installed, so yours doesn’t load. It loads again if an admin removes it.{% endblocktranslate %}</p>
+            </div>
+            {% elif not owned and plugin.user %}
+            <div class="notice" data-testid="plugin-owner-notice">
+                {% icon "lock-closed" "notice__icon" %}
+                <p>{% blocktranslate with owner=plugin.user.name|default:plugin.user.email %}{{ owner }}’s personal plugin. Only {{ owner }} can change it.{% endblocktranslate %}</p>
+            </div>
+            {% endif %}
             {% if current_group %}
             <section class="panel schedule-card" aria-labelledby="plugin-adds-title">
                 <div class="schedule-card__head">
@@ -78,11 +91,32 @@
             <ul class="schedule-about__list">
                 <li class="schedule-about__item">
                     <span class="schedule-about__icon" aria-hidden="true">{% icon "calendar" "h-4 w-4" %}</span>
-                    <span class="schedule-about__text">{% with installed=plugin.created|date:"DATE_FORMAT" %}{% blocktranslate %}Installed by you on {{ installed }}{% endblocktranslate %}{% endwith %}</span>
+                    <span class="schedule-about__text">
+                        {% with installed=plugin.created|date:"DATE_FORMAT" installer=plugin.installer %}
+                        {% if not installer %}
+                        {% blocktranslate %}Installed on {{ installed }}{% endblocktranslate %}
+                        {% elif installer == user %}
+                        {% blocktranslate %}Installed by you on {{ installed }}{% endblocktranslate %}
+                        {% else %}
+                        {% blocktranslate with name=installer.name|default:installer.username %}Installed by {{ name }} on {{ installed }}{% endblocktranslate %}
+                        {% endif %}
+                        {% endwith %}
+                    </span>
                 </li>
                 <li class="schedule-about__item">
+                    {% if not plugin.user %}
+                    <span class="schedule-about__icon" aria-hidden="true">{% icon "users" "h-4 w-4" %}</span>
+                    <span class="schedule-about__text">{% translate "Loads in everyone’s runs." %}</span>
+                    {% else %}
                     <span class="schedule-about__icon" aria-hidden="true">{% icon "lock-closed" "h-4 w-4" %}</span>
-                    <span class="schedule-about__text">{% translate "Loads only in runs you start." %}</span>
+                    <span class="schedule-about__text">
+                        {% if owned %}
+                        {% translate "Loads only in runs you start." %}
+                        {% else %}
+                        {% blocktranslate with owner=plugin.user.name|default:plugin.user.email %}Loads only in runs {{ owner }} starts.{% endblocktranslate %}
+                        {% endif %}
+                    </span>
+                    {% endif %}
                 </li>
                 {% if manifest.description %}
                 <li class="schedule-about__item">

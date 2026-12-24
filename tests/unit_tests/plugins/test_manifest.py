@@ -325,6 +325,20 @@ class TestOptions:
     def test_names_the_first_required_option_without_a_default(self, option, unset):
         assert read(plugin_json(userConfig={"key": OPTION | option})).unset_option == unset
 
+    @pytest.mark.parametrize("default", [" Re: ", "x" * 2000, [" a ", "b" * 2000]])
+    def test_keeps_a_default_whole(self, default):
+        assert read(plugin_json(userConfig={"key": OPTION | {"default": default}})).options["key"]["default"] == default
+
+    def test_keeps_no_character_of_a_default_that_can_not_be_stored(self):
+        manifest = read(plugin_json(userConfig={"key": OPTION | {"default": "a\x00b\ud800"}}))
+        assert manifest.options["key"]["default"] == "ab"
+
+    @pytest.mark.parametrize("default", ["x" * 16_385, ["x" * 16_384, "y"]])
+    def test_refuses_a_default_that_is_too_long(self, default):
+        assert str(refusal(plugin_json(userConfig={"key": OPTION | {"default": default}}))) == (
+            "Its plugin.json isn’t valid: “userConfig.key.default” is longer than 16384 characters."
+        )
+
 
 class TestTokens:
     @staticmethod

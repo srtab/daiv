@@ -5,7 +5,7 @@ from plugins.manifest import Manifest
 from plugins.models import Plugin
 from plugins.runs import RunPlugin
 
-from tests.unit_tests.plugins.helpers import install, plugin_json, skill
+from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json, skill
 
 DEMO = plugin_json(name="demo") | {"skills/hello/SKILL.md": skill("Says hello")}
 
@@ -30,6 +30,26 @@ class TestForUser:
         install(member_user, DEMO)
 
         assert RunPlugin.for_user(None) == ()
+
+    def test_holds_every_global_plugin_whoever_acts(self, member_user, admin_user, service_account):
+        install_for_everyone(admin_user, DEMO)
+        install_for_everyone(admin_user, plugin_json(name="other"))
+        install(member_user, plugin_json(name="own"))
+
+        for user_id in (admin_user.pk, service_account.pk, None):
+            assert [plugin.name for plugin in RunPlugin.for_user(user_id)] == ["demo", "other"]
+        assert [plugin.name for plugin in RunPlugin.for_user(member_user.pk)] == ["demo", "other", "own"]
+
+    def test_a_global_plugin_hides_a_personal_one_until_it_is_removed(self, member_user, admin_user):
+        install(member_user, DEMO)
+        shared = install_for_everyone(admin_user, DEMO | {"skills/shared/SKILL.md": skill()})
+
+        [found] = RunPlugin.for_user(member_user.pk)
+        assert [part.name for part in found.manifest.parts] == ["demo:hello", "demo:shared"]
+
+        shared.delete()
+        [found] = RunPlugin.for_user(member_user.pk)
+        assert [part.name for part in found.manifest.parts] == ["demo:hello"]
 
     def test_drops_a_removed_plugin(self, member_user):
         install(member_user, DEMO).delete()

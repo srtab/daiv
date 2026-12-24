@@ -4,7 +4,7 @@ description: "How sign-in works in the DAIV dashboard: admin and member roles, G
 
 # Accounts and roles
 
-DAIV's web dashboard requires you to sign in. Every signed-in user has one of two roles, **admin** or **member**, which decide what they can see and change. Members manage their own work: agent runs, chats, schedules and API keys. Admins also manage the deployment: users, site configuration, schedule templates, skills, and global MCP servers and sandbox environments.
+DAIV's web dashboard requires you to sign in. Every signed-in user has one of two roles, **admin** or **member**, which decide what they can see and change. Members manage their own work: agent runs, chats, schedules and API keys. Admins also manage the deployment: users, site configuration, schedule templates, skills, and global MCP servers, plugins and sandbox environments.
 
 DAIV does not offer email-and-password signup. Signup through your Git platform is off by default: an admin turns it on with **Open social signup**, described in [Turn on OAuth login](../reference/site-configuration.md#turn-on-oauth-login). Otherwise an admin creates each user, who then signs in with a one-time email code, a passkey, or the Git platform account when OAuth login is on.
 
@@ -25,6 +25,8 @@ DAIV has two roles. New users are members.
 | **Schedule templates**: create, edit and delete them | No | Yes |
 | **Skills**: open the skills dashboard | No | Yes |
 | Add and change the global MCP servers every user gets | No | Yes |
+| Install and remove the global [plugins](../customization/plugins.md#install-a-plugin-for-everyone) every run loads | No | Yes |
+| See every member's personal plugins | No | Yes |
 | Create and change global sandbox environments | No | Yes |
 | Change the [sandbox settings](../features/sandbox.md#change-the-sandbox-settings) on the **Sandbox environments** page | No | Yes |
 | Consolidate a repository's memory on demand | No | Yes |

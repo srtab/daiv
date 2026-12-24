@@ -5,8 +5,9 @@ import pytest
 from accounts.models import User
 from slash_commands.composer import composer_command_rows
 from tests.unit_tests.conftest import write_skill
-from tests.unit_tests.plugins.helpers import install, plugin_json, skill
+from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json, skill
 
+pytestmark = pytest.mark.django_db
 NOBODY = User()
 
 
@@ -70,7 +71,6 @@ def test_ordering_commands_first_then_skills_alphabetical(custom_skills_root):
     assert skill_names == sorted(skill_names)
 
 
-@pytest.mark.django_db
 class TestPlugins:
     FILES = plugin_json(name="demo") | {
         "skills/hello/SKILL.md": skill("Says hello"),
@@ -97,3 +97,10 @@ class TestPlugins:
 
         plugin.delete()
         assert composer_command_rows(member_user) == composer_command_rows(NOBODY)
+
+    def test_offers_only_the_global_plugin_of_two_that_share_a_name(self, member_user, admin_user):
+        install(member_user, self.FILES)
+        install_for_everyone(admin_user, plugin_json(name="demo") | {"skills/shared/SKILL.md": skill("Shared")})
+
+        rows = [row["name"] for row in composer_command_rows(member_user) if row["name"].startswith("demo:")]
+        assert rows == ["demo:shared"]

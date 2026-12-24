@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 21:59+0000\n"
+"POT-Creation-Date: 2026-12-24 01:04+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -28,6 +28,9 @@ msgctxt "noun"
 msgid "Archive"
 msgstr "Arquivo"
 
+msgid "Choose who it’s for."
+msgstr "Escolha para quem é."
+
 msgid "Enter an https, ssh or git@host:path URL."
 msgstr "Introduza um URL https, ssh ou git@host:caminho."
 
@@ -36,6 +39,9 @@ msgstr "O URL de um arquivo começa por https://."
 
 msgid "A SHA-256 is 64 hexadecimal characters."
 msgstr "Um SHA-256 tem 64 caracteres hexadecimais."
+
+msgid "Who it’s for"
+msgstr "Para quem é"
 
 msgid "Source"
 msgstr "Origem"
@@ -100,6 +106,15 @@ msgstr "Canal"
 
 msgid "Executables"
 msgstr "Executáveis"
+
+msgid "Global"
+msgstr "Global"
+
+msgid "Personal"
+msgstr "Pessoal"
+
+msgid "scope"
+msgstr "âmbito"
 
 msgid "name"
 msgstr "nome"
@@ -230,12 +245,28 @@ msgid_plural "You have %(max)d plugins, the most allowed. Remove one first."
 msgstr[0] "Tem %(max)d plugin, o máximo permitido. Remova-o primeiro."
 msgstr[1] "Tem %(max)d plugins, o máximo permitido. Remova um primeiro."
 
+#, python-format
+msgid "A global plugin named %(name)s is already installed."
+msgstr "Já está instalado um plugin global chamado %(name)s."
+
+#, python-format
+msgid "The instance has %(max)d global plugin, the most allowed. Remove it first."
+msgid_plural "The instance has %(max)d global plugins, the most allowed. Remove one first."
+msgstr[0] "A instância tem %(max)d plugin global, o máximo permitido. Remova-o primeiro."
+msgstr[1] "A instância tem %(max)d plugins globais, o máximo permitido. Remova um primeiro."
+
+msgid "Your account is inactive."
+msgstr "A sua conta está inativa."
+
 msgid "This review expired. Fetch the plugin again."
 msgstr "Esta revisão expirou. Obtenha o plugin novamente."
 
 #, python-format
 msgid "It needs a value for “%(option)s”, and DAIV can’t collect option values yet."
 msgstr "Precisa de um valor para “%(option)s”, e o DAIV ainda não consegue recolher valores de opções."
+
+msgid "DAIV is still fetching another plugin for you. Try again when it finishes."
+msgstr "O DAIV ainda está a obter outro plugin para si. Tente novamente quando acabar."
 
 msgid "DAIV couldn’t finish the fetch. Fetch the plugin again."
 msgstr "O DAIV não conseguiu acabar de obter o plugin. Obtenha-o novamente."
@@ -298,6 +329,12 @@ msgstr "“%(field)s” tem um valor que o Claude Code não aceita"
 #, python-format
 msgid "“%(field)s” must be a URL"
 msgstr "“%(field)s” tem de ser um URL"
+
+#, python-format
+msgid "“%(field)s” is longer than %(max)d character"
+msgid_plural "“%(field)s” is longer than %(max)d characters"
+msgstr[0] "“%(field)s” tem mais de %(max)d carácter"
+msgstr[1] "“%(field)s” tem mais de %(max)d caracteres"
 
 #, python-format
 msgid "“%(field)s” isn’t a field Claude Code knows"
@@ -391,6 +428,18 @@ msgstr "O DAIV não suporta canais"
 msgid "DAIV doesn’t support bin/"
 msgstr "O DAIV não suporta bin/"
 
+msgid "Just me"
+msgstr "Só para mim"
+
+msgid "Loads only in runs you start."
+msgstr "É carregado apenas nas execuções que iniciar."
+
+msgid "Everyone"
+msgstr "Todos"
+
+msgid "A global plugin, loaded in every member’s runs."
+msgstr "Um plugin global, carregado nas execuções de todos os membros."
+
 msgid "Hidden from the model"
 msgstr "Oculto do modelo"
 
@@ -404,6 +453,11 @@ msgstr "Mostrar todos (%(count)s)"
 #, python-format
 msgid "Open %(name)s"
 msgstr "Abrir %(name)s"
+
+#, python-format
+msgctxt "plugin"
+msgid "Shadowed by global %(name)s"
+msgstr "Sobreposto pelo plugin global %(name)s"
 
 #, python-format
 msgid "More actions for %(name)s"
@@ -433,6 +487,10 @@ msgstr "Remover %(name)s?"
 msgid "Runs that start from now on won’t load it or its MCP servers. Runs already going keep it until they finish. Its options are deleted."
 msgstr "As execuções que começarem a partir de agora não o carregam, nem aos seus servidores MCP. As que já estão em curso mantêm-no até terminarem. As suas opções são eliminadas."
 
+#, python-format
+msgid "Members’ own plugins named %(name)s load again."
+msgstr "Os plugins pessoais dos membros chamados %(name)s voltam a ser carregados."
+
 msgid "Cancel"
 msgstr "Cancelar"
 
@@ -447,11 +505,16 @@ msgstr "Os repositórios em <span class=\"font-mono\">%(platform_host)s</span> s
 msgid "Repositories on <span class=\"font-mono\">%(platform_host)s</span> are fetched with your access. Other hosts must be public."
 msgstr "Os repositórios em <span class=\"font-mono\">%(platform_host)s</span> são obtidos com o seu acesso. Os de outros servidores têm de ser públicos."
 
-msgid "Personal"
-msgstr "Pessoal"
-
 msgid "More actions"
 msgstr "Mais ações"
+
+#, python-format
+msgid "A global plugin named %(name)s is installed, so yours doesn’t load. It loads again if an admin removes it."
+msgstr "Está instalado um plugin global chamado %(name)s, por isso o seu não é carregado. Volta a ser carregado se um administrador remover o global."
+
+#, python-format
+msgid "%(owner)s’s personal plugin. Only %(owner)s can change it."
+msgstr "Plugin pessoal de %(owner)s. Só %(owner)s pode alterá-lo."
 
 msgid "What it adds"
 msgstr "O que acrescenta"
@@ -464,11 +527,23 @@ msgid "About"
 msgstr "Sobre"
 
 #, python-format
+msgid "Installed on %(installed)s"
+msgstr "Instalado em %(installed)s"
+
+#, python-format
 msgid "Installed by you on %(installed)s"
 msgstr "Instalado por si em %(installed)s"
 
-msgid "Loads only in runs you start."
-msgstr "É carregado apenas nas execuções que iniciar."
+#, python-format
+msgid "Installed by %(name)s on %(installed)s"
+msgstr "Instalado por %(name)s em %(installed)s"
+
+msgid "Loads in everyone’s runs."
+msgstr "É carregado nas execuções de todos."
+
+#, python-format
+msgid "Loads only in runs %(owner)s starts."
+msgstr "É carregado apenas nas execuções que %(owner)s iniciar."
 
 #, python-format
 msgid "By %(author)s"
@@ -498,6 +573,12 @@ msgid_plural "%(counter)s plugins"
 msgstr[0] "%(counter)s plugin"
 msgstr[1] "%(counter)s plugins"
 
+msgid "No plugins match"
+msgstr "Nenhum plugin corresponde"
+
+msgid "Clear filters"
+msgstr "Limpar filtros"
+
 msgid "No plugins yet"
 msgstr "Ainda não há plugins"
 
@@ -508,6 +589,14 @@ msgstr "Instale um a partir de um repositório git ou de um arquivo."
 msgid "Review %(name)s"
 msgstr "Rever %(name)s"
 
+#, python-format
+msgid "Members’ own plugins named %(name)s stop loading while this one is installed."
+msgstr "Os plugins pessoais dos membros chamados %(name)s deixam de ser carregados enquanto este estiver instalado."
+
+#, python-format
+msgid "A global plugin named %(name)s is installed. Yours won’t load while it is."
+msgstr "Está instalado um plugin global chamado %(name)s. O seu não será carregado enquanto o global estiver instalado."
+
 msgid "Nothing installs until you select Install."
 msgstr "Nada é instalado até selecionar Instalar."
 
@@ -516,6 +605,12 @@ msgstr "A instalar…"
 
 msgid "Install"
 msgstr "Instalar"
+
+#, python-format
+msgid "%(count)d personal plugin"
+msgid_plural "%(count)d personal plugins"
+msgstr[0] "%(count)d plugin pessoal"
+msgstr[1] "%(count)d plugins pessoais"
 
 msgid "Review"
 msgstr "Revisão"

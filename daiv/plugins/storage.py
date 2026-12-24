@@ -2,17 +2,23 @@ from __future__ import annotations
 
 import hashlib
 import io
+import logging
 import tarfile
 from typing import TYPE_CHECKING, Self
 
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.db import connection, transaction
+
+from plugins.models import PluginVersion
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
     from plugins.sources import PluginFile
+
+logger = logging.getLogger("daiv.plugins")
 
 
 class PluginArchive:
@@ -56,8 +62,32 @@ class PluginArchive:
     def key(digest: str) -> str:
         return f"plugins/{digest}"
 
+    @staticmethod
+    def _lock(digest: str) -> None:
+        """Keep another transaction's store or deletion of ``digest`` waiting until this one ends."""
+        if connection.vendor != "postgresql":
+            return
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(%s)", [int.from_bytes(bytes.fromhex(digest)[:8], signed=True)])
+
+    @classmethod
+    def delete_unused(cls, digest: str) -> None:
+        """Delete the stored archive ``digest`` names, unless a version still holds it."""
+        try:
+            with transaction.atomic():
+                cls._lock(digest)
+                if not PluginVersion.objects.filter(archive_digest=digest).exists():
+                    default_storage.delete(cls.key(digest))
+        except Exception:
+            # Safe to continue: the version is gone already, and only its file is left behind.
+            logger.exception("Could not delete the plugin archive %s", digest)
+
     def store(self) -> None:
-        """Keep the archive under its digest, once however many versions hold it."""
+        """Keep the archive under its digest, once however many versions hold it.
+
+        Record the version that holds it in the same transaction: until that ends, :meth:`delete_unused` waits.
+        """
+        self._lock(self.digest)
         key = self.key(self.digest)
         if default_storage.exists(key):
             if default_storage.size(key) == len(self.content):

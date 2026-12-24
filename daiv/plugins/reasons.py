@@ -26,8 +26,12 @@ class Code(StrEnum):
     INVALID_MANIFEST = "invalid_manifest"
     NAME_TAKEN = "name_taken"
     LIMIT_REACHED = "limit_reached"
+    GLOBAL_NAME_TAKEN = "global_name_taken"
+    GLOBAL_LIMIT_REACHED = "global_limit_reached"
+    ACCOUNT_INACTIVE = "account_inactive"
     REVIEW_EXPIRED = "review_expired"
     OPTION_VALUES = "option_values"
+    FETCH_RUNNING = "fetch_running"
     INTERRUPTED = "interrupted"
     CANCELLED = "cancelled"
 
@@ -46,6 +50,7 @@ class Code(StrEnum):
     FIELD_PATH = "field_path"
     FIELD_VALUE = "field_value"
     FIELD_URL = "field_url"
+    FIELD_LENGTH = "field_length"
     FIELD_UNKNOWN = "field_unknown"
     PATH_PREFIX = "path_prefix"
     PATH_MISSING = "path_missing"
@@ -96,8 +101,16 @@ _TEXTS = {
         "You have %(max)d plugins, the most allowed. Remove one first.",
         "max",
     ),
+    Code.GLOBAL_NAME_TAKEN: _("A global plugin named %(name)s is already installed."),
+    Code.GLOBAL_LIMIT_REACHED: ngettext_lazy(
+        "The instance has %(max)d global plugin, the most allowed. Remove it first.",
+        "The instance has %(max)d global plugins, the most allowed. Remove one first.",
+        "max",
+    ),
+    Code.ACCOUNT_INACTIVE: _("Your account is inactive."),
     Code.REVIEW_EXPIRED: _("This review expired. Fetch the plugin again."),
     Code.OPTION_VALUES: _("It needs a value for “%(option)s”, and DAIV can’t collect option values yet."),
+    Code.FETCH_RUNNING: _("DAIV is still fetching another plugin for you. Try again when it finishes."),
     Code.INTERRUPTED: _("DAIV couldn’t finish the fetch. Fetch the plugin again."),
     Code.CANCELLED: _("The fetch was cancelled."),
     Code.NO_PLUGIN: _("no plugin found in the repository"),
@@ -115,6 +128,9 @@ _TEXTS = {
     Code.FIELD_PATH: _("“%(field)s” must be a path or a list of paths"),
     Code.FIELD_VALUE: _("“%(field)s” has a value Claude Code doesn’t accept"),
     Code.FIELD_URL: _("“%(field)s” must be a URL"),
+    Code.FIELD_LENGTH: ngettext_lazy(
+        "“%(field)s” is longer than %(max)d character", "“%(field)s” is longer than %(max)d characters", "max"
+    ),
     Code.FIELD_UNKNOWN: _("“%(field)s” isn’t a field Claude Code knows"),
     Code.PATH_PREFIX: _("the path %(path)s in “%(field)s” must start with ./"),
     Code.PATH_MISSING: _("the path %(path)s in “%(field)s” doesn’t exist"),

@@ -63,7 +63,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 const raw = Object.defineProperties({}, Object.getOwnPropertyDescriptors(components[component](...args)));
 const page = reactive(raw);
 raw.$refs = { refusal: element("refusal"), submit: element("submit") };
-raw.$root = Object.assign(new (class Form {})(), { action: "/install/", elements: { url: element("url") } });
+raw.$root = Object.assign(new (class Form {})(), { action: "/install/", querySelector: element });
 raw.$nextTick = (fn) => fn();
 page.init();
 const states = [];
@@ -123,7 +123,11 @@ class TestSource:
     def test_a_field_error_takes_focus_to_its_field(self):
         result = drive(["start"], [{"errors": {"url": "Enter a URL."}}])
         assert result["states"][-1]["errors"] == {"url": "Enter a URL."}
-        assert result["focused"] == ["url"]
+        assert result["focused"] == ['[name="url"]']
+
+    def test_two_field_errors_take_focus_to_the_first(self):
+        result = drive(["start"], [{"errors": {"scope": "Choose who it’s for.", "url": "Enter a URL."}}])
+        assert result["focused"] == ['[name="scope"]']
 
     def test_cancel_stops_the_worker_and_the_polling(self):
         result = drive(["start", "cancel", "tick"], [STARTED])

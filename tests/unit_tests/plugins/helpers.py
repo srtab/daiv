@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from plugins.manifest import MANIFEST_PATH, Manifest, ManifestReader
-from plugins.models import Plugin, PluginVersion
+from plugins.models import Plugin, PluginScope, PluginVersion
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.runs import RunPlugin
 from plugins.sources import PluginFile
@@ -77,10 +77,18 @@ def run_plugin(files: Mapping[str, str | bytes], *, executable: Collection[str] 
 
 
 def install(user, files: Mapping[str, str | bytes] = FULL_PLUGIN, **source: str) -> Plugin:
-    """``user``'s plugin of ``files``, stored without a fetch."""
+    """``user``'s personal plugin of ``files``, stored without a fetch."""
+    return _store(files, user=user, **source)
+
+
+def install_for_everyone(admin, files: Mapping[str, str | bytes] = FULL_PLUGIN, **source: str) -> Plugin:
+    """The global plugin of ``files`` that ``admin`` installed, stored without a fetch."""
+    return _store(files, scope=PluginScope.GLOBAL, installed_by=admin, **source)
+
+
+def _store(files: Mapping[str, str | bytes], **fields: Any) -> Plugin:
     manifest = read(files)
-    source = {"url": "https://github.com/owner/repo.git"} | source
-    plugin = Plugin.objects.create(user=user, name=manifest.name, **source)
+    plugin = Plugin.objects.create(name=manifest.name, **{"url": "https://github.com/owner/repo.git"} | fields)
     plugin.active_version = PluginVersion.objects.create(
         plugin=plugin,
         commit=COMMIT,

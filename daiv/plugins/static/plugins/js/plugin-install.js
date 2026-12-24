@@ -137,7 +137,7 @@
         this.refusal = text;
         this.errors = errors;
         const [name] = Object.keys(errors);
-        this.$nextTick(() => (name ? this.$root.elements[name] : this.$refs.refusal).focus());
+        this.$nextTick(() => (name ? this.$root.querySelector(`[name="${name}"]`) : this.$refs.refusal).focus());
       },
     }));
 

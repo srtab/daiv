@@ -8,6 +8,7 @@ from django.core.files.storage import default_storage
 import pytest
 from plugins.conf import settings
 
+from accounts.models import Role
 from codebase.conf import settings as codebase_settings
 from core.ssrf import PublicResolver
 from tests.unit_tests.plugins.fake_platform import FakePlatform
@@ -46,6 +47,11 @@ def git_platform(platform, git_server, monkeypatch):
     fake = FakePlatform(git_server, platform)
     monkeypatch.setattr("plugins.platform.RepoClient.create_instance", lambda: fake)
     return fake
+
+
+@pytest.fixture
+def second_admin(django_user_model):
+    return django_user_model.objects.create_user(username="admin2", email="admin2@test.com", role=Role.ADMIN)
 
 
 @pytest.fixture

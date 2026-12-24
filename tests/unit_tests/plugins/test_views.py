@@ -5,14 +5,22 @@ from django.urls import reverse
 
 import pytest
 from bs4 import BeautifulSoup
-from plugins.models import Plugin
+from plugins.models import Plugin, PluginScope
 from plugins.platform import RecordedRepository
 from plugins.reasons import Code, Reason
 from plugins.services import Fetch, FetchStatus
 from plugins.sources import ArchiveSource, GitSource
 
 from codebase.conf import settings as codebase_settings
-from tests.unit_tests.plugins.helpers import COMMIT, FULL_PLUGIN, install, plugin_json, read, skill
+from tests.unit_tests.plugins.helpers import (
+    COMMIT,
+    FULL_PLUGIN,
+    install,
+    install_for_everyone,
+    plugin_json,
+    read,
+    skill,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -39,9 +47,9 @@ def filled_in(page) -> dict[str, str]:
     return {"kind": kind} | {field["name"]: field["value"] for field in page.select("fieldset input") if field["value"]}
 
 
-def reviewed(user, files=FULL_PLUGIN, source=SOURCE, repository=None) -> Fetch:
+def reviewed(user, files=FULL_PLUGIN, source=SOURCE, repository=None, scope=PluginScope.USER) -> Fetch:
     """A fetch that finished with a review of ``files``."""
-    fetch = Fetch.start(user.pk, source)
+    fetch = Fetch.start(user.pk, source, scope)
     fetch.finish(
         FetchStatus.REVIEWED,
         commit=getattr(source, "sha256", COMMIT),
@@ -68,19 +76,94 @@ class TestList:
         assert text(empty) == "No plugins yet Install one from a git repository or an archive. Install plugin"
         assert empty.select_one("a")["href"] == INSTALL
 
-    def test_lists_only_the_persons_own_plugins(self, member_client, member_user, admin_user):
-        plugin = install(member_user, subdirectory="plugins/x")
+    def rows(self, client, **params) -> list[str]:
+        """Each row's name, owner and state."""
+        cells = (".schedule-row__name", ".mcp-row__owner .truncate", ".mcp-row__state")
+        page = soup(client.get(LIST, params))
+        return [" | ".join(text(row.select_one(cell)) for cell in cells) for row in page.select(".mcp-row")]
+
+    def test_a_member_sees_the_global_plugins_and_their_own(self, member_client, member_user, admin_user):
+        install_for_everyone(admin_user, plugin_json(name="shared"))
+        install(member_user, plugin_json(name="own"))
         install(admin_user, plugin_json(name="other"))
+        assert self.rows(member_client) == ["own | You | ", "shared | Global | "]
+        assert self.rows(member_client, owner=admin_user.pk) == ["own | You | ", "shared | Global | "]
+        assert soup(member_client.get(LIST)).select_one(".owner-picker") is None
+
+    def test_an_admin_sees_every_plugin_and_filters_by_owner(self, admin_client, admin_user, member_user):
+        member_user.name = "Maria"
+        member_user.save()
+        install_for_everyone(admin_user, plugin_json(name="shared"))
+        install(member_user, plugin_json(name="hers"))
+        install(admin_user, plugin_json(name="own"))
+        assert self.rows(admin_client) == ["hers | Maria | ", "own | You | ", "shared | Global | "]
+        assert self.rows(admin_client, owner=member_user.pk) == ["hers | Maria | "]
+        assert self.rows(admin_client, owner="me") == ["own | You | "]
+        assert "Maria 1 personal plugin" in text(soup(admin_client.get(LIST)).select_one(".owner-picker"))
+
+    def test_an_owner_without_plugins_leaves_the_filter(self, admin_client, admin_user, member_user):
+        install(admin_user)
+        page = soup(admin_client.get(LIST, {"owner": member_user.pk}))
+        assert text(page.select_one(".empty-state")) == "No plugins match Clear filters"
+        assert page.select_one(".owner-picker")
+
+    def test_only_its_owner_reads_that_a_plugin_is_shadowed(self, member_client, admin_client, member_user, admin_user):
+        install(member_user)
+        install_for_everyone(admin_user)
+        member_user.name = "Maria"
+        member_user.save()
+        assert self.rows(member_client) == ["hookify | Global | ", "hookify | You | Shadowed by global hookify"]
+        assert self.rows(admin_client) == ["hookify | Global | ", "hookify | Maria | "]
+
+    def test_only_an_owners_row_has_a_menu(self, member_client, admin_client, member_user, admin_user):
+        install(member_user, plugin_json(name="hers"))
+        install_for_everyone(admin_user, plugin_json(name="shared"))
+        for client, name in ((member_client, "hers"), (admin_client, "shared")):
+            page = soup(client.get(LIST))
+            menus = [row.select_one(".schedule-row__name").string for row in page.select(".mcp-row:has(button)")]
+            assert menus == [name]
+            assert len(page.select("main dialog.confirm-dialog")) == 1
+
+    def test_counts_every_page(self, member_client, member_user):
+        for number in range(21):
+            install(member_user, plugin_json(name=f"p{number:02}"))
+        assert self.rows(member_client, page=2) == ["p20 | You | "]
+        assert text(soup(member_client.get(LIST)).select_one(".list-summary")) == "21 plugins"
+
+    def test_a_row_says_what_the_plugin_is(self, member_client, member_user):
+        plugin = install(member_user, subdirectory="plugins/x")
         [row] = soup(member_client.get(LIST)).select(".mcp-row")
         assert row.select_one(".schedule-row__link")["href"] == reverse("plugins:detail", args=[plugin.pk])
         assert text(row.select_one(".schedule-row__main")) == "hookify 1.2.0 · github.com/owner/repo/plugins/x"
-        assert text(row.select_one(".schedule-row__status")) == "11 parts"
+        assert text(row.select_one(".mcp-row__tools")) == "11 parts"
 
 
 class TestSourceForm:
     def test_tells_a_member_it_installs_for_them(self, member_client, admin_client):
         assert "It installs for you only." in text(soup(member_client.get(INSTALL)))
         assert "It installs for you only." not in text(soup(admin_client.get(INSTALL)))
+
+    def test_asks_only_an_admin_who_it_is_for(self, member_client, admin_client):
+        assert soup(member_client.get(INSTALL)).select("input[name=scope]") == []
+        page = soup(admin_client.get(INSTALL))
+        cards = page.select("[aria-labelledby=plugin-who-title] label")
+        assert [text(card) for card in cards] == [
+            "Just me Loads only in runs you start.",
+            "Everyone A global plugin, loaded in every member’s runs.",
+        ]
+        assert page.select("input[name=scope][checked]") == []
+
+    def test_fetches_nothing_until_an_admin_says_who_it_is_for(self, admin_client, git_server):
+        git_server.repository().commit(plugin_json())
+        response = admin_client.post(INSTALL, {"url": git_server.url()})
+        assert response.status_code == 400
+        assert response.json() == {"errors": {"scope": "Choose who it’s for."}}
+        assert git_server.requests == []
+
+    def test_keeps_who_a_refused_fetch_was_for(self, admin_client, admin_user):
+        fetch = Fetch.refuse(admin_user.pk, SOURCE, Reason.of(Code.REVIEW_EXPIRED), PluginScope.GLOBAL)
+        page = soup(admin_client.get(INSTALL, {"fetch": fetch.id}))
+        assert [card["value"] for card in page.select("input[name=scope][checked]")] == ["global"]
 
     def test_says_whose_access_fetches_from_the_platform(self, member_client, admin_client, monkeypatch):
         monkeypatch.setattr(codebase_settings, "GITLAB_URL", "https://git.example.com")
@@ -242,6 +325,23 @@ class TestReview:
         assert not any("javascript" in link["href"] for link in content.select("a[href]"))
         assert "javascript:alert(1)" in content.get_text()
 
+    def test_says_which_of_two_plugins_of_one_name_loads(self, member_client, admin_client, member_user, admin_user):
+        def notice(client, user, scope=PluginScope.USER) -> str:
+            page = review_page(client, user, scope=scope)
+            assert "disabled" not in page.select_one(".save-bar button").attrs
+            found = page.select_one("[data-testid=plugin-name-notice]")
+            return text(found) if found else ""
+
+        assert notice(admin_client, admin_user, PluginScope.GLOBAL) == ""
+        install(member_user)
+        assert notice(admin_client, admin_user) == ""
+        assert notice(admin_client, admin_user, PluginScope.GLOBAL) == (
+            "Members’ own plugins named hookify stop loading while this one is installed."
+        )
+        install_for_everyone(admin_user)
+        for client, user in ((member_client, member_user), (admin_client, admin_user)):
+            assert notice(client, user) == "A global plugin named hookify is installed. Yours won’t load while it is."
+
     def test_an_unknown_or_another_persons_review_goes_back_to_the_source_form(
         self, member_client, admin_user, member_user
     ):
@@ -270,6 +370,24 @@ class TestInstall:
             "Installed hookify. Runs that start from now on can use it."
         ]
         assert member_client.get(state["url"])["Location"] == LIST
+
+    @staticmethod
+    def install(client, git_server, asked: str, posted: str) -> Plugin:
+        """Fetch for ``asked``, then select **Install** with ``posted`` in the form."""
+        git_server.repository().commit(plugin_json())
+        started = client.post(INSTALL, {"url": git_server.url(), "scope": asked}).json()
+        review_url = client.get(started["status_url"]).json()["url"]
+        token = soup(client.get(review_url)).select_one("input[name=token]")["value"]
+        client.post(review_url, {"token": token, "scope": posted})
+        return Plugin.objects.get()
+
+    @pytest.mark.parametrize(("asked", "posted"), [("user", "global"), ("global", "user")])
+    def test_installs_for_whom_the_token_says(self, admin_client, admin_user, git_server, asked, posted):
+        plugin = self.install(admin_client, git_server, asked, posted)
+        assert (plugin.scope, plugin.installer) == (asked, admin_user)
+
+    def test_a_member_who_asks_for_everyone_installs_for_themselves(self, member_client, member_user, git_server):
+        assert self.install(member_client, git_server, "global", "global").user == member_user
 
     def test_a_token_that_is_not_valid_fills_in_the_source_form(self, member_client, member_user):
         url = reverse("plugins:review", args=[reviewed(member_user).id])
@@ -328,11 +446,48 @@ class TestDetail:
         page = soup(member_client.get(reverse("plugins:detail", args=[plugin.pk])))
         assert [text(tab) for tab in page.select(".segmented-nav__item")] == ["Commands 1"]
 
-    def test_another_persons_plugin_is_not_found(self, member_client, admin_client, member_user):
-        plugin = install(member_user)
-        assert admin_client.get(reverse("plugins:detail", args=[plugin.pk])).status_code == 404
-        assert admin_client.post(reverse("plugins:remove", args=[plugin.pk])).status_code == 404
+    def test_another_persons_plugin_is_not_found(self, member_client, admin_user):
+        plugin = install(admin_user)
+        assert member_client.get(reverse("plugins:detail", args=[plugin.pk])).status_code == 404
+        assert member_client.post(reverse("plugins:remove", args=[plugin.pk])).status_code == 404
         assert Plugin.objects.filter(pk=plugin.pk).exists()
+
+    def test_a_member_reads_a_global_plugin_and_its_whole_source(self, member_client, admin_user):
+        admin_user.name = "Rui"
+        admin_user.save()
+        recorded = {f"repository_{key}": value for key, value in RECORDED.as_dict().items()}
+        plugin = install_for_everyone(admin_user, url="https://git.example.com/group/repo.git", **recorded)
+        page = soup(member_client.get(reverse("plugins:detail", args=[plugin.pk])))
+        assert text(page.select_one(".schedule-head__meta")).startswith("Global · 1.2.0")
+        assert page.select("main dialog, main .card__menu-btn, main .notice") == []
+        rail = text(page.select_one(".schedule-page__rail"))
+        for part in (
+            "https://git.example.com/group/repo.git",
+            "Repository: group/repo on GitLab",
+            "Installed by Rui on",
+            "Loads in everyone’s runs.",
+        ):
+            assert part in rail
+
+    def test_an_admin_reads_a_members_plugin(self, admin_client, member_user):
+        member_user.name = "Maria"
+        member_user.save()
+        plugin = install(member_user)
+        page = soup(admin_client.get(reverse("plugins:detail", args=[plugin.pk])))
+        assert text(page.select_one("main .notice")) == "Maria’s personal plugin. Only Maria can change it."
+        assert page.select("main dialog, main .card__menu-btn, main form") == []
+        assert "Loads only in runs Maria starts." in text(page.select_one(".schedule-page__rail"))
+
+    def test_only_its_owner_reads_that_it_is_shadowed(self, member_client, admin_client, member_user, admin_user):
+        plugin = install(member_user)
+        install_for_everyone(admin_user)
+        url = reverse("plugins:detail", args=[plugin.pk])
+        page = soup(member_client.get(url))
+        assert text(page.select_one("main .notice")) == (
+            "A global plugin named hookify is installed, so yours doesn’t load. It loads again if an admin removes it."
+        )
+        assert page.select("main dialog.confirm-dialog")
+        assert "global plugin" not in text(soup(admin_client.get(url)).select_one("main .notice"))
 
 
 class TestRemove:
@@ -355,3 +510,25 @@ class TestRemove:
         assert response["Location"] == LIST
         assert [str(message) for message in get_messages(response.wsgi_request)] == ["Removed hookify."]
         assert not Plugin.objects.exists()
+
+    def test_says_when_members_plugins_load_again(self, admin_client, admin_user, member_user):
+        plugin = install_for_everyone(admin_user)
+        for url in (LIST, reverse("plugins:detail", args=[plugin.pk])):
+            assert "load again" not in text(soup(admin_client.get(url)).select_one("main dialog"))
+        install(member_user)
+        for url in (LIST, reverse("plugins:detail", args=[plugin.pk])):
+            dialog = soup(admin_client.get(url)).select_one("main dialog")
+            described = dialog["aria-describedby"].split()
+            assert text(dialog.select_one(f"#{described[1]}")) == "Members’ own plugins named hookify load again."
+
+    def test_any_admin_removes_a_global_plugin(self, client, admin_user, second_admin):
+        plugin = install_for_everyone(admin_user)
+        client.force_login(second_admin)
+        assert client.post(reverse("plugins:remove", args=[plugin.pk]))["Location"] == LIST
+        assert not Plugin.objects.exists()
+
+    def test_who_sees_it_without_owning_it_is_refused(self, member_client, admin_client, member_user, admin_user):
+        personal, shared = install(member_user), install_for_everyone(admin_user)
+        assert member_client.post(reverse("plugins:remove", args=[shared.pk])).status_code == 403
+        assert admin_client.post(reverse("plugins:remove", args=[personal.pk])).status_code == 403
+        assert Plugin.objects.count() == 2

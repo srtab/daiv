@@ -17,13 +17,14 @@ from automation.agent.constants import WORKSPACE_PATH
 from automation.agent.workspace.session import SandboxAcquisition
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Awaitable, Sequence
     from pathlib import Path
 
     from plugins.runs import RunPlugin
 
     from automation.agent.workspace.sandbox_backend import SandboxFileBackend
     from automation.agent.workspace.session import SandboxSession
+    from core.sandbox.schemas import RunCommandResult
 
 logger = logging.getLogger("daiv.tools")
 
@@ -47,13 +48,14 @@ class PluginRoots(ABC):
             logger.exception("Could not bring the workspace's plugin roots in line with the run's plugins")
             self.placed, self.unplaced = (), tuple(plugins)
             return
-        failed = [plugin for plugin in missing if not await self._aplaced(plugin)]
-        self.placed = tuple(plugin for plugin in plugins if plugin not in failed)
-        self.unplaced = tuple(failed)
+        placed = await self._aplace_missing(missing)
+        self.unplaced = tuple(plugin for plugin in missing if plugin not in placed)
+        self.placed = tuple(plugin for plugin in plugins if plugin not in self.unplaced)
 
-    async def _aplaced(self, plugin: RunPlugin) -> bool:
+    async def _asucceeds(self, plugin: RunPlugin, step: Awaitable[None]) -> bool:
+        """Whether ``step`` of placing ``plugin`` went through; a failure is logged."""
         try:
-            await self._aplace_one(plugin)
+            await step
         except Exception:
             # Safe to continue: the run goes on without this plugin.
             logger.exception("Could not place the plugin %r at %s", plugin.name, plugin.root)
@@ -65,7 +67,8 @@ class PluginRoots(ABC):
         return plugins
 
     @abstractmethod
-    async def _aplace_one(self, plugin: RunPlugin) -> None: ...
+    async def _aplace_missing(self, plugins: Sequence[RunPlugin]) -> Sequence[RunPlugin]:
+        """Place ``plugins``; return those that were placed, having logged why each other one was not."""
 
 
 class DiskPluginRoots(PluginRoots):
@@ -75,8 +78,8 @@ class DiskPluginRoots(PluginRoots):
         super().__init__()
         self._directory = directory
 
-    async def _aplace_one(self, plugin: RunPlugin) -> None:
-        await asyncio.to_thread(self._unpack, plugin)
+    async def _aplace_missing(self, plugins: Sequence[RunPlugin]) -> Sequence[RunPlugin]:
+        return [plugin for plugin in plugins if await self._asucceeds(plugin, asyncio.to_thread(self._unpack, plugin))]
 
     def _unpack(self, plugin: RunPlugin) -> None:
         archive = PluginArchive.load(plugin.archive_digest)
@@ -98,6 +101,8 @@ class SandboxPluginRoots(PluginRoots):
     """
 
     ARCHIVES = f"{WORKSPACE_PATH}/.plugins"
+    # Well over what the default limits let a plugin unpack to; a larger one is uploaded again for each run.
+    MAX_KEPT_BYTES = 64 * 1024 * 1024
 
     def __init__(self, session: SandboxSession, backend: SandboxFileBackend) -> None:
         super().__init__()
@@ -108,27 +113,59 @@ class SandboxPluginRoots(PluginRoots):
     async def _areconcile(self, plugins: Sequence[RunPlugin]) -> Sequence[RunPlugin]:
         if self._session.acquisition is not SandboxAcquisition.WARM:
             return plugins
-        response = await self._backend.run_commands(
-            [self._clear_command(plugins), *(self._restore_command(plugin) for plugin in plugins)], fail_fast=False
-        )
-        cleared, *restored = response.results
+        cleared, *restored = await self._arun([
+            self._clear_command(plugins),
+            *(self._restore_command(plugin) for plugin in plugins),
+        ])
         if cleared.exit_code != 0:
             raise RuntimeError(f"Clearing the plugin roots failed (exit {cleared.exit_code}): {cleared.output}")
         return [plugin for plugin, result in zip(plugins, restored, strict=True) if result.exit_code != 0]
 
-    async def _aplace_one(self, plugin: RunPlugin) -> None:
+    async def _aplace_missing(self, plugins: Sequence[RunPlugin]) -> Sequence[RunPlugin]:
+        uploaded = [plugin for plugin in plugins if await self._asucceeds(plugin, self._aupload(plugin))]
+        return await self._aunpack(uploaded) if uploaded else []
+
+    async def _aupload(self, plugin: RunPlugin) -> None:
         path = self._archive_path(plugin)
         # The sandbox refuses to write a file that exists, and two plugins of the same files share an archive.
-        if path not in self._uploaded:
-            content = await asyncio.to_thread(self._compressed, plugin)
-            (upload,) = await self._backend.aupload_files([(path, content)])
-            if upload.error:
-                raise RuntimeError(f"Uploading {path} failed: {upload.error}")
-            self._uploaded.add(path)
-        response = await self._backend.run_commands([self._unpack_command(plugin)], fail_fast=True)
-        (unpacked,) = response.results
-        if unpacked.exit_code != 0:
-            raise RuntimeError(f"Unpacking {path} failed (exit {unpacked.exit_code}): {unpacked.output}")
+        if path in self._uploaded:
+            return
+        content = await asyncio.to_thread(self._compressed, plugin)
+        (upload,) = await self._backend.aupload_files([(path, content)])
+        if upload.error:
+            raise RuntimeError(f"Uploading {path} failed: {upload.error}")
+        self._uploaded.add(path)
+
+    async def _aunpack(self, plugins: Sequence[RunPlugin]) -> Sequence[RunPlugin]:
+        """Unpack the uploaded archives of ``plugins`` in one call; return the plugins that unpacked."""
+        try:
+            unpacks = await self._arun([self._unpack_command(plugin) for plugin in plugins])
+            results = list(zip(plugins, unpacks, strict=True))
+        except Exception:
+            # Safe to continue: the run goes on without these plugins.
+            logger.exception("Could not unpack the plugins %s", ", ".join(repr(plugin.name) for plugin in plugins))
+            return []
+        unpacked = []
+        for plugin, result in results:
+            if result.exit_code == 0:
+                unpacked.append(plugin)
+                continue
+            logger.error(
+                "Could not place the plugin %r at %s: unpacking %s failed (exit %s): %s",
+                plugin.name,
+                plugin.root,
+                self._archive_path(plugin),
+                result.exit_code,
+                result.output,
+            )
+        return unpacked
+
+    async def _arun(self, commands: list[str]) -> list[RunCommandResult]:
+        """Run ``commands`` in one call, each whether or not the others fail; return a result for each."""
+        # No per-command limit: the sandbox skips every command after one that hits it. The request's own
+        # timeout still bounds the call.
+        response = await self._backend.run_commands(commands, fail_fast=False, timeout=0)
+        return response.results
 
     @staticmethod
     def _compressed(plugin: RunPlugin) -> bytes:
@@ -153,11 +190,13 @@ class SandboxPluginRoots(PluginRoots):
 
     @classmethod
     def _restore_command(cls, plugin: RunPlugin) -> str:
-        """Unpacks the archive the container kept; on an altered or missing one, removes it and fails."""
+        """Unpacks the archive the container kept; on an altered or missing one, removes it and fails. It reads no more
+        than ``MAX_KEPT_BYTES``, since a command may have left a gzip bomb there."""
         path = cls._archive_path(plugin)
+        digest = f"gzip -dc {path} | head -c {cls.MAX_KEPT_BYTES} | sha384sum | cut -c1-96"
         return (
-            f"if [ -f {path} ] && [ ! -L {path} ] && "
-            f'[ "$(gzip -dc {path} | sha384sum | cut -c1-96)" = {plugin.archive_digest} ]; '
+            f'if [ -n "$(find {path} -type f -size -{cls.MAX_KEPT_BYTES}c)" ] && '
+            f'[ "$({digest})" = {plugin.archive_digest} ]; '
             f"then {cls._unpack_command(plugin)}; else rm -rf {path}; exit 1; fi"
         )
 
