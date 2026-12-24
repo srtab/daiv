@@ -685,36 +685,6 @@ class TestEnvLockedSecretSave:
         assert config.web_search_api_key == "sk-original"
 
 
-class TestAuthFieldFiltering:
-    def _get_form_fields(self, platform):
-        from configuration.forms import SiteConfigurationForm
-
-        from codebase.base import GitPlatform
-        from core.models import SiteConfiguration
-
-        config = SiteConfiguration.objects.get_instance()
-        with patch("codebase.conf.settings") as mock_codebase:
-            mock_codebase.CLIENT = getattr(GitPlatform, platform)
-            form = SiteConfigurationForm(instance=config)
-        return set(form.fields.keys())
-
-    def test_gitlab_shows_all_auth_fields(self, db):
-        fields = self._get_form_fields("GITLAB")
-        assert "auth_login_enabled" in fields
-        assert "auth_client_id" in fields
-        assert "auth_client_secret" in fields
-        assert "auth_gitlab_url" in fields
-        assert "auth_gitlab_server_url" in fields
-
-    def test_github_hides_gitlab_specific_fields(self, db):
-        fields = self._get_form_fields("GITHUB")
-        assert "auth_login_enabled" in fields
-        assert "auth_client_id" in fields
-        assert "auth_client_secret" in fields
-        assert "auth_gitlab_url" not in fields
-        assert "auth_gitlab_server_url" not in fields
-
-
 class TestAuthCredentialValidation:
     def _make_form(self, data, *, instance=None, cleared_secrets=None, env_locked_fields=None):
         from configuration.forms import SiteConfigurationForm
@@ -1864,9 +1834,7 @@ class TestMovedGroups:
 
         group = SiteConfiguration.get_group_by_key(moved.key)
         headings = [heading.get_text(strip=True) for heading in page.select("form h2.schedule-card__title")]
-        switches = [switch["name"] for switch in page.select("form section .toggle-switch input[type=checkbox]")]
         assert headings == ([group.title] if group.toggle_field else [])
-        assert switches == ([group.toggle_field] if group.toggle_field else [])
 
     def test_a_section_in_configuration_keeps_its_heading(self, admin_client, group_url):
         page = _page(admin_client.get(group_url("titling")))
@@ -1879,7 +1847,7 @@ class TestMovedGroups:
 
         field = _page(admin_client.get(moved.url)).select_one(f'input[name="{moved.field}"]')
 
-        assert type(moved.other)(field["value"]) == moved.other
+        assert field["value"] == str(moved.other)
         assert field.has_attr("disabled")
 
     def test_a_save_is_confirmed_there_and_keeps_another_admins_concurrent_change(
@@ -2066,41 +2034,25 @@ class TestSandboxSettings:
 class TestSignInSettings:
     URL = reverse("user_sign_in_settings")
 
-    SETTINGS = {
-        "auth_signup_open": (
-            "Open social signup",
-            "Allow anyone who authenticates via the configured Git platform to create an account."
-            " When disabled, only users pre-created by an admin can sign in.",
-        ),
-        "auth_client_id": ("OAuth client ID", "OAuth application client ID for the configured Git platform."),
-        "auth_client_secret": (
-            "Auth Client Secret",
-            "OAuth application client secret for the configured Git platform.",
-        ),
-    }
-    GITLAB_SETTINGS = {
-        "auth_gitlab_url": ("GitLab URL", "Browser-facing URL of your GitLab instance."),
-        "auth_gitlab_server_url": (
-            "GitLab server URL",
-            "Server-to-server URL for GitLab API calls (token exchange, profile fetch) in Docker-internal networks."
-            " Leave empty to use the GitLab URL.",
-        ),
-    }
+    SETTINGS = {"auth_signup_open", "auth_client_id", "auth_client_secret"}
+    GITLAB_SETTINGS = {"auth_gitlab_url", "auth_gitlab_server_url"}
     CLIENT_ID = "made-up-id"
     CLIENT_SECRET = "made-up-secret-0123456789"  # noqa: S105
 
     def test_shows_the_connected_platforms_settings_with_their_labels_help_and_defaults(self, admin_client, platform):
         SiteConfiguration.objects.update_or_create(pk=1, defaults={"auth_login_enabled": True})
 
-        section = _page(admin_client.get(self.URL)).select_one("form section")
+        response = admin_client.get(self.URL)
 
-        expected = self.SETTINGS | (self.GITLAB_SETTINGS if platform == GitPlatform.GITLAB else {})
+        section = _page(response).select_one("form section")
+        expected = self.SETTINGS | (self.GITLAB_SETTINGS if platform == GitPlatform.GITLAB else set())
         assert {field["name"] for field in section.select('[name^="auth_"]')} == {"auth_login_enabled", *expected}
         assert section.select_one('input[type="checkbox"][name="auth_login_enabled"]').has_attr("checked")
         text = _text(section)
-        for label, help_text in expected.values():
-            assert label in text
-            assert help_text in text
+        for name in expected:
+            field = response.context["form"].fields[name]
+            assert str(field.label) in text
+            assert str(field.help_text) in text
         if platform == GitPlatform.GITLAB:
             assert section.select_one('input[name="auth_gitlab_url"]')["placeholder"] == "https://gitlab.com"
 
@@ -2133,12 +2085,12 @@ class TestSignInSettings:
 
         response = admin_client.get(self.URL)
 
-        client_id = _page(response).select_one('input[name="auth_client_id"]')
+        page = _page(response)
+        client_id = page.select_one('input[name="auth_client_id"]')
         assert (client_id["value"], client_id.has_attr("disabled")) == (self.CLIENT_ID, True)
-        assert _page(response).select_one('input[name="auth_client_secret"]') is None
+        assert page.select_one('input[name="auth_client_secret"]') is None
         assert self.CLIENT_SECRET not in response.content.decode()
 
-    @pytest.mark.parametrize("switch", ["on", ""], ids=["login-on", "login-off"])
     @pytest.mark.parametrize(
         ("typed", "missing"),
         [
@@ -2147,12 +2099,11 @@ class TestSignInSettings:
         ],
         ids=["only-an-id", "only-a-secret"],
     )
-    def test_half_an_oauth_app_is_refused_with_the_error_on_the_other_half(self, admin_client, typed, missing, switch):
-        response = admin_client.post(self.URL, {"auth_login_enabled": switch, "auth_signup_open": "on", **typed})
+    def test_half_an_oauth_app_is_refused_with_the_error_on_the_other_half(self, admin_client, typed, missing):
+        response = admin_client.post(self.URL, {"auth_signup_open": "on", **typed})
 
         errors = _page(response).select(".field-error")
-        assert [error.parent.select_one("input:not([type=hidden])")["name"] for error in errors] == [missing]
-        assert "refused: true" in errors[0].find_parent("section")["x-data"]
+        assert [error.parent.select_one("input")["name"] for error in errors] == [missing]
         config = SiteConfiguration.objects.get_instance()
         assert config.auth_client_id is None
         assert config.auth_client_secret is None

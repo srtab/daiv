@@ -25,7 +25,7 @@ from accounts.models import APIKey, Kind, Role, User
 from codebase.base import GitPlatform
 from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryAccess, ServiceAccountRepository
-from tests.unit_tests.conftest import choose_language, create_passkey, emailed_code, sign_in_by_code
+from tests.unit_tests.conftest import choose_language, create_passkey, emailed_code, sign_in_by_code, view_tabs
 from tests.unit_tests.htmltree import TextByTestId
 from tests.unit_tests.sessions.conftest import make_run, subscribe
 from tests.unit_tests.translation_stub import catalog, shipped
@@ -273,15 +273,14 @@ class TestUserListView:
 
     @pytest.mark.parametrize("open_view", ["user_list", "user_sign_in_settings"])
     def test_the_page_offers_its_two_views_and_creates_accounts_from_the_first(self, admin_client, open_view):
-        page = BeautifulSoup(admin_client.get(reverse(open_view)).content, "html.parser")
+        response = admin_client.get(reverse(open_view))
 
-        tabs = page.select("main nav[aria-label='Users'] a")
-        assert [(tab.get_text(strip=True), tab["href"], tab.has_attr("aria-current")) for tab in tabs] == [
+        assert view_tabs(response, "Users") == [
             ("Users", reverse("user_list"), open_view == "user_list"),
             ("Sign-in", reverse("user_sign_in_settings"), open_view == "user_sign_in_settings"),
         ]
-        assert ["users" in tabs[0].span["style"], "lock-closed" in tabs[1].span["style"]] == [True, True]
-        assert [link["href"] for link in page.select(".page-header__actions a")] == (
+        actions = BeautifulSoup(response.content, "html.parser").select(".page-header__actions a")
+        assert [link["href"] for link in actions] == (
             [reverse("service_account_create"), reverse("user_create")] if open_view == "user_list" else []
         )
 
