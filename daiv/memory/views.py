@@ -17,6 +17,7 @@ from django_filters.views import FilterView
 
 from codebase.authorization import can_view, viewable_repo_ids
 from core.mixins import AdminRequiredMixin, BreadcrumbMixin
+from core.models import SiteConfiguration
 from core.site_settings import site_settings
 from core.utils import is_htmx
 from memory.consolidation import document_would_be_discarded
@@ -96,7 +97,32 @@ class MemoryListView(LoginRequiredMixin, TemplateView):
         ctx["statuses"] = [(value, label) for value, (label, _predicate) in _STATUS_FILTERS.items()]
         ctx["has_active_filters"] = bool(query or status)
         ctx["memory_enabled"] = site_settings.memory_enabled
+        ctx["memory_locked_by"] = (
+            site_settings.get_env_var_name("memory_enabled") if site_settings.is_env_locked("memory_enabled") else ""
+        )
         return ctx
+
+
+class MemorySwitchView(AdminRequiredMixin, View):
+    """Turns memory on or off for the whole site: ``enabled`` is which of the two its URL does."""
+
+    http_method_names = ["post"]
+    enabled = True
+
+    def post(self, request):
+        if site_settings.is_env_locked("memory_enabled"):
+            messages.error(
+                request,
+                _("Memory was not changed: %(variable)s sets it on the server.")
+                % {"variable": site_settings.get_env_var_name("memory_enabled")},
+            )
+            return redirect("memory:list")
+
+        config = SiteConfiguration.objects.get_instance()
+        config.memory_enabled = self.enabled
+        config.save(update_fields=["memory_enabled"])
+        messages.success(request, _("Memory turned on.") if self.enabled else _("Memory turned off."))
+        return redirect("memory:list")
 
 
 class MemoryDetailView(BreadcrumbMixin, LoginRequiredMixin, FilterView):

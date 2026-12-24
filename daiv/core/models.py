@@ -735,14 +735,7 @@ class SiteConfiguration(models.Model):
             category=_("AI tasks"),
         ),
         FieldGroup(key="titling", title=_("Titling"), match=("titling_*",), icon="chat-bubble", category=_("AI tasks")),
-        FieldGroup(
-            key="memory",
-            title=_("Memory"),
-            match=("memory_*",),
-            icon="cpu-chip",
-            toggle_field="memory_enabled",
-            category=_("AI tasks"),
-        ),
+        FieldGroup(key="memory", title=_("Memory"), match=("memory_*",), icon="cpu-chip", category=_("AI tasks")),
         FieldGroup(
             key="run_classifier",
             title=_("Run classifier"),

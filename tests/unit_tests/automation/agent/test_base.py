@@ -9,6 +9,7 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 
 from automation.agent.base import (
+    ANTHROPIC_THINKING_BINDING_BETA,
     CLAUDE_THINKING_MODELS,
     OPENAI_THINKING_MODELS,
     get_model,
@@ -25,6 +26,8 @@ from core.site_settings import site_settings
 
 if TYPE_CHECKING:
     import httpx
+
+DROP_CHANGED_THINKING = {"block_binding": {"prefix_mismatch_behavior": "drop_block"}}
 
 
 @pytest.mark.django_db
@@ -497,7 +500,8 @@ class TestGetModelKwargs:
         kw = get_model_kwargs(
             resolved=parse_model_spec(f"anthropic:{model_name}"), thinking_level=ThinkingLevelChoices.MEDIUM
         )
-        assert kw["thinking"] == {"type": "adaptive", "display": "summarized"}
+        assert kw["thinking"] == {"type": "adaptive", "display": "summarized", **DROP_CHANGED_THINKING}
+        assert ANTHROPIC_THINKING_BINDING_BETA in kw["betas"]
         assert kw["effort"] == "medium"
         assert kw["max_tokens"] == 16_384 + 25_600
         assert kw.get("temperature") == expected_temperature
@@ -530,14 +534,27 @@ class TestGetModelKwargs:
 
     @pytest.mark.parametrize("model_name", ["claude-opus-4-8", "claude-fable-5", "claude-haiku-5-5"])
     def test_adaptive_thinking_model_without_thinking_level_drops_temperature(self, model_name):
-        """No thinking level means no ``thinking`` field at all (valid on these models),
-        but the seeded ``temperature=0`` would still 400 — it has to go."""
+        """The seeded ``temperature=0`` would 400 on these models even without a thinking level."""
         self._enable_seed("anthropic", "sk-a")
         kw = get_model_kwargs(resolved=parse_model_spec(f"anthropic:{model_name}"))
-        assert "thinking" not in kw
         assert "effort" not in kw
         assert "temperature" not in kw
         assert kw["max_tokens"] == 16_384
+
+    @pytest.mark.parametrize("model_name", ["claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5"])
+    def test_a_model_that_always_thinks_drops_changed_thinking_without_a_level(self, model_name):
+        """Claude 5 thinks with no ``thinking`` in the request, so its replayed blocks need the setting too."""
+        self._enable_seed("anthropic", "sk-a")
+        kw = get_model_kwargs(resolved=parse_model_spec(f"anthropic:{model_name}"))
+        assert kw["thinking"] == {"type": "adaptive", **DROP_CHANGED_THINKING}
+        assert ANTHROPIC_THINKING_BINDING_BETA in kw["betas"]
+
+    @pytest.mark.parametrize("model_name", ["claude-sonnet-4-6", "claude-opus-4-8"])
+    def test_a_model_that_only_thinks_on_request_stays_off_without_a_level(self, model_name):
+        self._enable_seed("anthropic", "sk-a")
+        kw = get_model_kwargs(resolved=parse_model_spec(f"anthropic:{model_name}"))
+        assert "thinking" not in kw
+        assert ANTHROPIC_THINKING_BINDING_BETA not in kw["betas"]
 
     @pytest.mark.parametrize("model_name", ["claude-sonnet-4-6", "claude-opus-4-6"])
     def test_claude_4_6_sends_xhigh_as_max(self, model_name):
