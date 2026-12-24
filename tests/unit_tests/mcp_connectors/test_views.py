@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 import pytest
+from bs4 import BeautifulSoup
 from mcp_connectors.models import MCPServer
 
 from accounts.models import Role
@@ -286,7 +287,7 @@ def test_edit_get_renders_existing_headers_blanked_and_marked(client, admin_user
     """Edit GET renders each stored header as a server-rendered (``data-initial``)
     row with the header name shown, and blanks the literal value so the stored
     secret is never echoed into the HTML. A blanked literal value input carries a
-    "keep existing" placeholder so the empty box reads as "stored", not "unset".
+    "Keep existing value" placeholder so the empty box reads as "stored", not "unset".
     An ``env_ref`` value is not a secret: it is shown verbatim and gets no such
     placeholder.
     """
@@ -307,13 +308,13 @@ def test_edit_get_renders_existing_headers_blanked_and_marked(client, admin_user
     assert "Authorization" in body
     assert "Bearer super-secret" not in body  # literal value blanked, not leaked
     # The blanked literal advertises that a value is stored; the env_ref name shows verbatim.
-    assert "keep existing" in body
+    assert "Keep existing value" in body
     assert "MY_TOKEN" in body
     # The placeholder lands on a header value input (the blanked literal), and only there:
     # the env_ref value input, which shows its name, is not marked.
     value_inputs = re.findall(r"<input[^>]*\bname=\"headers-\d+-value\"[^>]*>", body)
     assert len(value_inputs) == 2
-    assert sum("keep existing" in tag for tag in value_inputs) == 1
+    assert sum("Keep existing value" in tag for tag in value_inputs) == 1
     # Header values are secret-ish: browser autofill/save is disabled on every value input.
     assert all('autocomplete="off"' in tag for tag in value_inputs)
 
@@ -1930,6 +1931,25 @@ def test_builtin_row_has_no_delete(admin_client):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("page", ["list", "detail"])
+def test_delete_asks_in_a_dialog_that_posts_to_the_delete_endpoint(admin_client, page):
+    g = _global(name="doomed")
+    _global(name="kept")
+    url = reverse("mcp_connectors:list") if page == "list" else _detail(g)
+    soup = BeautifulSoup(admin_client.get(url).content, "html.parser")
+
+    delete_url = reverse("mcp_connectors:delete", args=[g.pk])
+    link = soup.select_one(f'a[href="{delete_url}"]')
+    assert "$refs.confirmDialog.showModal()" in link["@click.prevent"]
+    dialog = link.find_parent(attrs={"x-data": True}).select_one('dialog[x-ref="confirmDialog"]')
+    assert "its stored headers" in dialog.select_one(".confirm-dialog__body").get_text()
+    assert dialog.select_one("[autofocus]").get_text(strip=True) == "Cancel"
+    form = dialog.select_one('form[method="post"]')
+    assert form["action"] == delete_url
+    assert form.select_one(".confirm-dialog__button--danger").get("formmethod") is None
+
+
+@pytest.mark.django_db
 def test_set_status_from_list_keeps_filters(admin_client):
     g = _global()
     listed = reverse("mcp_connectors:list") + "?q=g"
@@ -2922,3 +2942,103 @@ def test_a_portuguese_reader_reads_the_tool_view_as_a_filter(admin_user, admin_c
         body = admin_client.get(_detail(g)).content.decode()
 
     assert re.search(r"@click=\"toolView = 'on'\">Ativas</button>", body)
+
+
+def _url_error(response):
+    """The paragraph of the Server URL field's error."""
+    page = BeautifulSoup(response.content, "html.parser")
+    errors = page.select('section[aria-labelledby="mcp-connection-title"] > div > p.field-error')
+    assert response.status_code == 400
+    assert len(errors) == 1
+    return errors[0]
+
+
+def _internal_networks_link(response) -> str | None:
+    link = _url_error(response).find("a")
+    return link["href"] if link else None
+
+
+_REFUSED = "Personal MCP servers must use a host that resolves to public addresses only; %s does not."
+
+
+@pytest.mark.django_db
+def test_an_admins_refused_address_gets_the_same_answer_whatever_the_reason(admin_client, fake_dns):
+    fake_dns.add("private.test", "10.0.0.5")
+    answers = set()
+    for host in ("private.test", "127.0.0.1", "unknown.test"):
+        resp = admin_client.post(_create(), data=_create_post_data(url=f"https://{host}/mcp"))
+        error = _url_error(resp)
+        answers.add(str(error).replace(host, "HOST"))
+
+    assert len(answers) == 1
+    assert " ".join(error.get_text().split()) == (
+        f"{_REFUSED % 'unknown.test'} To reach an internal host, add its network to Internal networks."
+    )
+    assert error.find("a")["href"] == reverse("site_configuration", args=["internal_networks"])
+
+
+@pytest.mark.django_db
+def test_a_members_refused_address_gets_the_error_alone(member_client, fake_dns):
+    fake_dns.add("private.test", "10.0.0.5")
+
+    resp = member_client.post(_create(), data=_create_post_data(url="https://private.test/mcp"))
+
+    assert _url_error(resp).get_text() == _REFUSED % "private.test"
+
+
+@pytest.mark.django_db
+def test_an_admin_gets_the_link_on_a_service_accounts_new_server(admin_client, service_account, fake_dns):
+    fake_dns.add("private.test", "10.0.0.5")
+
+    resp = admin_client.post(_create_for(service_account), data=_create_post_data(url="https://private.test/mcp"))
+
+    assert _internal_networks_link(resp) == reverse("site_configuration", args=["internal_networks"])
+
+
+@pytest.mark.django_db
+def test_an_admin_gets_the_link_when_an_edit_is_refused(admin_client, admin_user, fake_dns):
+    fake_dns.add("private.test", "10.0.0.5")
+    server = _user_server(admin_user)
+
+    resp = admin_client.post(_detail(server), data=_create_post_data(name="u1", url="https://private.test/mcp"))
+
+    assert _internal_networks_link(resp) == reverse("site_configuration", args=["internal_networks"])
+
+
+@pytest.mark.django_db
+def test_a_malformed_url_gets_no_internal_networks_link(admin_client):
+    resp = admin_client.post(_create(), data=_create_post_data(url="ftp://x.test/mcp"))
+
+    assert _internal_networks_link(resp) is None
+
+
+@pytest.mark.django_db
+def test_a_refused_address_keeps_what_the_admin_typed(admin_client, fake_dns):
+    fake_dns.add("private.test", "10.0.0.5")
+    typed = _create_post_data(name="tickets", url="https://private.test/mcp") | {
+        "description": "Our tickets",
+        "transport": "sse",
+        "status": "on-demand",
+        "scope": "user",
+        "tool_filter_mode": "block",
+        "tool_filter_items": "drop_ticket",
+        "headers-TOTAL_FORMS": "1",
+        "headers-0-name": "X-Team",
+        "headers-0-mode": "literal",
+        "headers-0-value": "platform",
+    }
+
+    page = BeautifulSoup(admin_client.post(_create(), data=typed).content, "html.parser")
+
+    def value(name):
+        return page.select_one(f'[name="{name}"]')["value"]
+
+    assert value("name") == "tickets"
+    assert value("url") == "https://private.test/mcp"
+    assert page.select_one('textarea[name="description"]').get_text(strip=True) == "Our tickets"
+    assert page.select_one('[name="transport"] option[selected]')["value"] == "sse"
+    assert page.select_one('[name="status"][checked]')["value"] == "on-demand"
+    assert page.select_one('[name="scope"][checked]')["value"] == "user"
+    assert (value("tool_filter_mode"), value("tool_filter_items")) == ("block", "drop_ticket")
+    assert (value("headers-0-name"), value("headers-0-value")) == ("X-Team", "platform")
+    assert not MCPServer.objects.filter(name="tickets").exists()

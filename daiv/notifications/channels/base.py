@@ -14,7 +14,8 @@ class NotificationChannel(ABC):
 
     Subclasses must define ``channel_type`` and ``display_name`` class variables,
     implement ``send``, and register themselves with the ``@register_channel``
-    decorator from ``notifications.channels.registry``. ``resolve_address`` has a
+    decorator from ``notifications.channels.registry``. The Configuration section of a
+    channel that can be off has ``channel_type`` as its key. ``resolve_address`` has a
     sensible default (most recent verified ``UserChannelBinding`` for this channel)
     that subclasses may override.
     """

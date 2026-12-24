@@ -161,7 +161,7 @@ Every member, admins included, can add personal MCP servers from the **MCP serve
 
 **Header values are always literal.** A personal server's headers cannot be an `env_ref`, so a member cannot probe the DAIV host's environment through their own configuration.
 
-**Public addresses only.** A personal server's host must resolve, and only to public addresses: never a private, loopback, link-local or Docker service address, and never a name reserved for local use, such as `localhost`, `.local` or `.internal`. DAIV checks the host when you save a new or changed URL, refusing one that does not resolve within 5 seconds, and again on every connection it opens, for **Test connection**, **Refresh tools** and runs, because the host's DNS can change after you save. When the `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` environment variable sends a request through a proxy, the proxy resolves the host, so DAIV checks it before each request instead; a host listed in `NO_PROXY` is connected to directly and checked on every connection. An admin can open internal networks to personal servers in the **Internal networks** group of [Site configuration](../reference/site-configuration.md#setting-groups), or with [`DAIV_ALLOWED_INTERNAL_NETWORKS`](../reference/env-variables.md#internal-networks): a host whose every address is public or in a listed network is accepted, whatever its name; loopback and link-local addresses never are. Otherwise, run an internal MCP server as a global server, which an admin adds.
+**Public addresses only.** A personal server's host must resolve, and only to public addresses: never a private, loopback, link-local or Docker service address, and never a name reserved for local use, such as `localhost`, `.local` or `.internal`. DAIV checks the host when you save a new or changed URL, refusing one that does not resolve within 5 seconds, and again on every connection it opens, for **Test connection**, **Refresh tools** and runs, because the host's DNS can change after you save. When the `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` environment variable sends a request through a proxy, the proxy resolves the host, so DAIV checks it before each request instead; a host listed in `NO_PROXY` is connected to directly and checked on every connection. An admin can open internal networks to personal servers in the **Internal networks** group of [Site configuration](../reference/site-configuration.md#setting-groups), or with [`DAIV_ALLOWED_INTERNAL_NETWORKS`](../reference/env-variables.md#internal-networks): a host whose every address is public or in a listed network is accepted, whatever its name; loopback and link-local addresses never are. Otherwise, run an internal MCP server as a global server, which an admin adds. When DAIV refuses the address of a personal server that an admin saves, the error links to the **Internal networks** group.
 
 **Name collisions.** A personal server cannot take a global server's name when you create it. If an admin later adds a global server with the same name, the global server wins while it is **Active** or **On-demand**: DAIV skips the personal server in every run, and the **MCP servers** page flags it with a **Shadowed by global** badge that names the global server.
 
@@ -178,8 +178,8 @@ You cannot rename a server, so you delete the shadowed personal server and creat
 
 1. In the sidebar, select **Settings** → **MCP servers**.
 2. Select the server that the list marks **Shadowed by global**, and note its settings. Have its header values from your own records, because the form never shows them.
-3. Select **Delete**.
-4. On the confirmation page, select **Delete**.
+3. Open the **More actions** menu and select **Delete**.
+4. In the dialog, select **Delete**.
 5. Select **Add server**.
 6. Enter a **Name** that no global server uses, then re-enter the other settings and headers (see [Add a server](#add-a-server)).
 7. Select **Create server**.

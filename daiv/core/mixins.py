@@ -2,6 +2,7 @@ from typing import NotRequired, TypedDict
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
+from django.views.generic import UpdateView
 from django.views.generic.base import ContextMixin
 
 
@@ -39,3 +40,10 @@ class BreadcrumbMixin(ContextMixin):
         context = super().get_context_data(**kwargs)
         context["breadcrumbs"] = self.get_breadcrumbs()
         return context
+
+
+class StoredObjectUpdateView(UpdateView):
+    def form_invalid(self, form):
+        """The form wrote the rejected values onto ``self.object``: the page around it shows the stored ones."""
+        self.object = self.get_object()
+        return super().form_invalid(form)

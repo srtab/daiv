@@ -1,0 +1,10 @@
+{% load i18n icon_tags %}
+{% comment %}A ⋯ menu's Delete: opens the `deleteDialog` beside it, or `url`'s page without scripts. The menu's Alpine scope has
+`open` and an `x-ref="menuTrigger"`, which takes the focus back when the dialog closes.{% endcomment %}
+<a href="{{ url }}"
+   aria-haspopup="dialog"
+   @click.prevent="open = false; $refs.menuTrigger.focus(); $refs.deleteDialog.showModal()"
+   class="card__menu-item card__menu-item--danger">
+    {% icon "trash" "h-4 w-4 shrink-0" %}
+    {% translate "Delete" %}
+</a>

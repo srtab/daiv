@@ -9,7 +9,7 @@
                aria-label="{% blocktranslate with name=skill.name %}Open {{ name }}{% endblocktranslate %}"></a>
 
             <div class="card__menu" x-data="{ open: false }">
-                <button type="button" @click="open = !open"
+                <button type="button" x-ref="menuButton" @click="open = !open"
                         aria-label="{% translate 'Skill actions' %}" class="card__menu-btn">
                     {% icon "ellipsis-horizontal" "h-4 w-4" %}
                 </button>
@@ -21,11 +21,13 @@
                         {% translate "Download zip" %}
                     </a>
                     <a href="{% url 'skills:delete' skill.name %}"
+                       @click.prevent="open = false; $refs.menuButton.focus(); $refs.confirmDialog.showModal()"
                        class="card__menu-item card__menu-item--danger">
                         {% icon "trash" "h-4 w-4 shrink-0" %}
                         {% translate "Delete" %}
                     </a>
                 </div>
+                {% include "skills/_delete_dialog.html" with name=skill.name %}
             </div>
 
             <span class="card__title flex items-center gap-1.5">

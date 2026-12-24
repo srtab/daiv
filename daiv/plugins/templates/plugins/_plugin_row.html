@@ -22,10 +22,7 @@
         <div class="mcp-row__tools">{{ page.parts_label }}</div>
         {% if owned and plugin.is_shadowed %}
         {% blocktranslate context "plugin" asvar shadowed with name=plugin.name %}Shadowed by global {{ name }}{% endblocktranslate %}
-        <div class="mcp-row__state mcp-row__state--warn" title="{{ shadowed }}">
-            <span class="status-dot status-dot-waiting"></span>
-            <span class="truncate">{{ shadowed }}</span>
-        </div>
+        {% include "core/_row_state.html" with tone="waiting" label=shadowed %}
         {% else %}
         <div class="mcp-row__state"></div>
         {% endif %}

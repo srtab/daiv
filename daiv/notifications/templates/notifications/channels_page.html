@@ -16,7 +16,9 @@
     <div class="flex flex-col gap-3 border-b border-border px-6 py-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between">
       <div>
         <h2 class="schedule-card__title">{{ row.display_name }}</h2>
-        {% if row.binding %}
+        {% if not row.enabled %}
+          <p class="mt-0.5 text-xs text-text-faint">{% translate "Off for everyone" %}</p>
+        {% elif row.binding %}
           <p class="mt-0.5 font-mono text-xs text-text-muted">
             {{ row.binding.extra_config.handle|default:row.binding.address }}
           </p>
@@ -25,22 +27,23 @@
         {% endif %}
       </div>
       <div class="flex items-center gap-2">
-        {% if row.binding and row.binding.is_verified %}
-          <span class="status-badge status-badge-success">
-            {% translate "Verified" %}
-          </span>
+        {% if not row.enabled %}
+          <a href="{{ row.settings_url }}" class="btn-secondary btn-sm">
+            {% blocktranslate with channel=row.display_name %}Open {{ channel }} settings{% endblocktranslate %}
+          </a>
         {% elif row.binding %}
-          <span class="status-badge status-badge-warning">
-            {% translate "Unverified" %}
-          </span>
-        {% endif %}
-
-        {% if row.binding %}
           {% comment %}
             An unverified binding is not a usable one, and only a fresh connect makes it usable
             again — so the connect control is rendered alongside Disconnect, not instead of it.
           {% endcomment %}
-          {% if not row.binding.is_verified %}
+          {% if row.binding.is_verified %}
+            <span class="status-badge status-badge-success">
+              {% translate "Verified" %}
+            </span>
+          {% else %}
+            <span class="status-badge status-badge-warning">
+              {% translate "Unverified" %}
+            </span>
             {% include "notifications/_channel_connect.html" %}
           {% endif %}
           {% if row.disconnect_url %}

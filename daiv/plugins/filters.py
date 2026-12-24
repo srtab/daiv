@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, cast
 import django_filters
 
 from accounts.owners import OwnerPicker
+from core.filters import ParamFilterSet
 from plugins.models import Plugin
 
 if TYPE_CHECKING:
@@ -15,7 +16,7 @@ if TYPE_CHECKING:
     from plugins.models import PluginQuerySet
 
 
-class PluginFilter(django_filters.FilterSet):
+class PluginFilter(ParamFilterSet):
     """Every plugin the viewer may see. An admin may narrow it to one ``owner``'s personal plugins."""
 
     owner = django_filters.CharFilter(method="filter_owner")
@@ -36,7 +37,4 @@ class PluginFilter(django_filters.FilterSet):
 
     @cached_property
     def owner_user(self) -> User | None:
-        if not self.is_bound:
-            return None
-        self.form.is_valid()
-        return OwnerPicker.named(self.form.cleaned_data.get("owner", ""), self.viewer)
+        return OwnerPicker.named(self.cleaned("owner"), self.viewer)

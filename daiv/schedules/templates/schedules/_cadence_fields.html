@@ -1,12 +1,12 @@
 {% load i18n tz %}
-{% comment %}When a schedule runs: Repeats, then its time, date or cron, and the day chips for Weekly. Params: `form`;
-`with_run_at` (Once's date & time; the template form has none); `preview` (re-render `#next-runs` on every edit).{% endcomment %}
+{% comment %}When a schedule runs: Repeats, then its time, date or cron, and the day chips for Weekly. Params: `form`,
+whose `run_at`, if it has one, is Once's date & time; `preview` (re-render `#next-runs` on every edit).{% endcomment %}
 {% get_current_timezone as current_tz %}
 <div id="schedule-cadence"
      class="schedule-cadence"
      x-data="{
          frequency: '{{ form.frequency.value|default:'daily' }}',
-         get showTime() { return ['daily', 'weekdays', 'weekly'].includes(this.frequency){% if not with_run_at %} || this.frequency === 'once'{% endif %} },
+         get showTime() { return ['daily', 'weekdays', 'weekly'].includes(this.frequency){% if not form.run_at %} || this.frequency === 'once'{% endif %} },
          get nowMin() {
              const d = new Date(Date.now() + 60 * 1000);
              const pad = (n) => String(n).padStart(2, '0');
@@ -31,7 +31,7 @@
             {% for error in form.time.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
         </div>
 
-        {% if with_run_at %}
+        {% if form.run_at %}
         <div x-show="frequency === 'once'" x-cloak>
             <label for="id_run_at" class="field-label">{% translate "Date & time" %}</label>
             {{ form.run_at }}

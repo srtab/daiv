@@ -3,13 +3,13 @@
 
 {% block title %}{% translate "Preferences" %} — DAIV{% endblock %}
 
-{% block container_width %}max-w-3xl{% endblock %}
+{% block container_width %}max-w-6xl{% endblock %}
 
 {% block app_content %}
 <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Preferences" %}</h1>
 <p class="page-lede">{% translate "Settings that apply only to you." %}</p>
 
-<form method="post" class="mt-8">
+<form method="post" class="mt-8 max-w-3xl">
     {% csrf_token %}
     {% with field=form.language %}
     <section class="panel">
@@ -17,15 +17,13 @@
             <div class="icon-tile icon-tile--sm">
                 {% icon "language" "h-3.5 w-3.5 text-text-muted" %}
             </div>
-            <h2 class="text-base font-semibold text-text-strong">
+            <h2 class="schedule-card__title">
                 <label for="{{ field.id_for_label }}">{{ field.label }}</label>
             </h2>
         </div>
         <div>
             {{ field }}
-            {% if field.errors %}
-            <p class="field-error" id="{{ field.auto_id }}_error">{{ field.errors.0 }}</p>
-            {% endif %}
+            {% include "core/_field_error.html" with field=field only %}
             <p class="field-help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>
         </div>
     </section>

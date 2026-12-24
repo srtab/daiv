@@ -1,37 +1,61 @@
-{% load humanize i18n %}
+{% load humanize i18n icon_tags %}
 {% if page_obj.object_list %}
-<ul class="divide-y divide-border panel-list">
-  {% for repo in page_obj %}
-  <li class="flex items-center justify-between gap-4 px-4 py-3">
-    <div class="min-w-0">
-      <a href="{% url 'memory:detail' repo.repo_id %}" class="block truncate font-mono text-sm text-text hover:text-text-strong">{{ repo.repo_id }}</a>
-      <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-text-faint">
-        {% if repo.has_document %}
-        <span class="status-badge status-badge-success">{% translate "Document" %}</span>
-        {% else %}
-        <span class="status-badge status-badge-pending">{% translate "No document" %}</span>
-        {% endif %}
-        {% if repo.last_consolidated_at %}
-        <span>{% translate "Consolidated" %} {{ repo.last_consolidated_at|naturaltime }}</span>
-        {% else %}
-        <span>{% translate "Never consolidated" %}</span>
-        {% endif %}
+<section class="panel-list" aria-label="{% translate 'Repositories' %}">
+  <div class="list-summary">
+    <p class="label-caps text-text-muted">
+      {% blocktranslate count counter=summary.total %}{{ counter }} repository{% plural %}{{ counter }} repositories{% endblocktranslate %}
+    </p>
+    <p class="list-summary__counts">
+      {% if summary.document %}
+      <span class="list-summary__count"><span class="status-dot status-dot-success"></span>{% blocktranslate with count=summary.document %}{{ count }} with a document{% endblocktranslate %}</span>
+      {% endif %}
+      {% if summary.no_document %}
+      <span class="list-summary__count"><span class="status-dot status-dot-pending"></span>{% blocktranslate with count=summary.no_document %}{{ count }} without a document{% endblocktranslate %}</span>
+      {% endif %}
+    </p>
+  </div>
+  <div>
+    {% for repo in page_obj %}
+    <div class="schedule-row mcp-row">
+      <a href="{% url 'memory:detail' repo.repo_id %}" class="schedule-row__link"
+         aria-label="{% blocktranslate with name=repo.repo_id %}Open {{ name }}{% endblocktranslate %}"></a>
+
+      <div class="schedule-row__main">
+        <span class="schedule-row__tile">{% icon "light-bulb" "h-4 w-4" %}</span>
+        <div class="min-w-0">
+          <p class="mcp-row__title"><span class="schedule-row__name">{{ repo.repo_id }}</span></p>
+          <p class="schedule-row__meta">
+            {% blocktranslate count n=repo.total %}{{ n }} observation{% plural %}{{ n }} observations{% endblocktranslate %}
+            · {% if repo.last_consolidated_at %}{% translate "Consolidated" %} {{ repo.last_consolidated_at|naturaltime }}{% else %}{% translate "Never consolidated" %}{% endif %}
+          </p>
+        </div>
+      </div>
+
+      <div class="schedule-row__status">
+        <div class="mcp-row__tools">{% blocktranslate with n=repo.pending %}{{ n }} pending{% endblocktranslate %}</div>
+        <div class="mcp-row__state">
+          {% if repo.has_document %}
+          <span class="status-dot status-dot-success"></span>
+          <span class="truncate">{% translate "Document" %}</span>
+          {% else %}
+          <span class="status-dot status-dot-pending"></span>
+          <span class="truncate">{% translate "No document" %}</span>
+          {% endif %}
+        </div>
       </div>
     </div>
-    <div class="flex shrink-0 items-center gap-2 text-xs">
-      <span class="status-badge status-badge-pending">{% blocktranslate with n=repo.pending %}{{ n }} pending{% endblocktranslate %}</span>
-      <span class="text-text-faint">{% blocktranslate count n=repo.total %}{{ n }} observation{% plural %}{{ n }} observations{% endblocktranslate %}</span>
-    </div>
-  </li>
-  {% endfor %}
-</ul>
+    {% endfor %}
+  </div>
+</section>
 {% include "core/_pagination.html" with paginate_swap=True %}
 {% elif has_active_filters %}
-<div class="empty-state">
+<div class="empty-state empty-state--compact">
+  <div class="empty-state__icon">{% icon "magnifying-glass" "h-6 w-6 text-text-muted" %}</div>
   <p class="empty-state__body">{% translate "No repositories match your search." %}</p>
 </div>
 {% else %}
 <div class="empty-state">
+  <div class="empty-state__icon">{% icon "light-bulb" "h-6 w-6 text-text-muted" %}</div>
   <p class="empty-state__body">{% translate "No repository memory yet. Memory is captured automatically as agent runs finish." %}</p>
 </div>
 {% endif %}

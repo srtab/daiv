@@ -22,7 +22,6 @@ Parameters:
 - field_errors (default None)   — Django ErrorList for the repos field
 - extra_errors (default None)   — Django ErrorList for sibling fields rendered inside the same box
 - unique_repos (default False)  — one entry per repository: the same repo on another branch is refused
-- with_x_data (default True)    — wrap in `x-data='promptBox(...)'`; set False when a parent already provides scope
 - on_change_event (default "")  — when set, promptBox dispatches this window event with detail={repos} on every chip mutation
 - limits_event (default "")     — a window event whose detail {maxRepos, uniqueRepos, showMain} replaces those limits
 - variant (default "")          — "card" renders one `.workspace-row` per repo (MAIN tag or "Make main",
@@ -33,7 +32,6 @@ Parameters:
 `prompt-box.js` must be loaded for the Alpine state to bind.
 {% endcomment %}
 
-{% if with_x_data|default_if_none:True %}
 <div x-data='promptBox({
         initialRepos: {{ initial_repos|default:"[]" }},
         maxRepos: {{ max_repos|default:1 }},
@@ -45,7 +43,6 @@ Parameters:
      })'
      {% if limits_event %}@{{ limits_event }}.window="applyLimits($event.detail)"{% endif %}
      class="relative">
-{% endif %}
 
     {% if variant == "card" %}
     <div class="workspace-rows">
@@ -243,15 +240,10 @@ Parameters:
            :value="repos.length > 0 ? 'ok' : ''">
     {% endif %}
 
-    {% if field_errors or extra_errors or show_conflict_message|default_if_none:True %}
     <ul {% if not field_errors and not extra_errors %}x-show="conflictMessage" x-cloak{% endif %}
         class="repo-picker-errors">
         {% for err in extra_errors %}<li>{{ err }}</li>{% endfor %}
         {% for err in field_errors %}<li>{{ err }}</li>{% endfor %}
         <li x-show="conflictMessage" x-cloak x-text="conflictMessage"></li>
     </ul>
-    {% endif %}
-
-{% if with_x_data|default_if_none:True %}
 </div>
-{% endif %}

@@ -3,7 +3,7 @@
 
 {% block title %}{% translate "Remove passkey" %} — DAIV{% endblock %}
 
-{% block container_width %}max-w-3xl{% endblock %}
+{% block container_width %}max-w-6xl{% endblock %}
 
 {% block app_content %}
 <div class="page-header">
@@ -13,7 +13,7 @@
 </div>
 
 <form method="post" action="{% url 'mfa_remove_webauthn' authenticator.pk %}"
-      class="panel mt-8">
+      class="panel mt-8 max-w-3xl">
     {% csrf_token %}
     <div class="flex items-start gap-3">
         {% icon "exclamation-triangle" "mt-0.5 h-5 w-5 shrink-0 text-status-found" %}

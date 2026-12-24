@@ -1,0 +1,50 @@
+{% load avatar_tags i18n icon_tags %}
+{% if u.is_service_account %}{% url 'service_account_detail' u.pk as user_url %}{% else %}{% url 'user_update' u.pk as user_url %}{% endif %}
+<div class="schedule-row mcp-row{% if not u.is_active %} schedule-row--muted{% endif %}" data-testid="user-row"
+     x-data="{ open: false }"
+     :class="{ 'schedule-row--raised': open }">
+    <a href="{{ user_url }}" class="schedule-row__link"
+       aria-label="{% blocktranslate with name=u.name|default:u.email %}Open {{ name }}{% endblocktranslate %}"></a>
+
+    <div class="schedule-row__main">
+        <span class="schedule-row__tile mcp-row__tile" aria-hidden="true">{% if u.is_service_account %}{% icon "cpu-chip" "h-4 w-4" %}{% else %}{% user_initials u %}{% endif %}</span>
+        <div class="min-w-0">
+            <p class="schedule-row__name">{{ u.name|default:u.email }}</p>
+            {% if u.is_service_account %}
+            <p class="schedule-row__meta">{% if u.repository_count %}{% blocktranslate count counter=u.repository_count %}{{ counter }} repository{% plural %}{{ counter }} repositories{% endblocktranslate %}{% else %}{% translate "No repositories" %}{% endif %} · {% if u.usable_key_count %}{% blocktranslate count counter=u.usable_key_count %}{{ counter }} API key{% plural %}{{ counter }} API keys{% endblocktranslate %}{% else %}{% translate "No API keys" %}{% endif %} · {% blocktranslate with date=u.date_joined|date:"DATE_FORMAT" %}Created {{ date }}{% endblocktranslate %}</p>
+            {% else %}
+            <p class="schedule-row__meta" title="{{ u.email }}">{% if u.name %}{{ u.email }} · {% endif %}{% blocktranslate with ago=u.date_joined|timesince %}Joined {{ ago }} ago{% endblocktranslate %}</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="schedule-row__status">
+        <div class="mcp-row__owner">
+            <span class="truncate">{% if u.is_service_account %}{% translate "Service account" %}{% else %}{{ u.get_role_display }}{% endif %}</span>
+        </div>
+        {% if not u.is_active %}
+        {% include "core/_row_state.html" with tone="pending" label=_("Inactive") %}
+        {% elif u.cant_run %}
+        {% include "core/_row_state.html" with tone="failed" label=_("Can't run") %}
+        {% else %}
+        {% include "core/_row_state.html" with tone="success" label=_("Active") %}
+        {% endif %}
+    </div>
+
+    <div class="schedule-row__actions">
+        <div class="relative" @keydown.escape="open = false; $refs.menuToggle.focus()">
+            <button type="button" x-ref="menuToggle"
+                    @click="open = !open"
+                    :aria-expanded="open"
+                    aria-label="{% blocktranslate with name=u.name|default:u.email %}More actions for {{ name }}{% endblocktranslate %}"
+                    class="card__menu-btn">
+                {% icon "ellipsis-horizontal" "h-4 w-4" %}
+            </button>
+            <div x-show="open" @click.outside="open = false" x-cloak data-surface class="card__menu-panel top-full">
+                <a href="{{ user_url }}" class="card__menu-item">
+                    {% if u.is_service_account %}{% icon "adjustments-horizontal" "h-4 w-4 shrink-0" %}{% translate "Manage" %}{% else %}{% icon "pencil" "h-4 w-4 shrink-0" %}{% translate "Edit" %}{% endif %}
+                </a>
+            </div>
+        </div>
+    </div>
+</div>

@@ -103,7 +103,7 @@ def patched_streamer():
         yield m_streamer_cls
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 async def test_missing_repo_id_header_returns_404(client: TestAsyncClient, authed):
     _, raw, user = authed
     response = await client.post(

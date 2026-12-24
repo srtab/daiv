@@ -4,21 +4,22 @@
   when a binding exists but is unverified — that state is only reachable by reconnecting, so
   the control has to stay available beside Disconnect.
 {% endcomment %}
-{% if row.connect_style == "link" %}
-  {% comment %}
-    A link-style channel hands the user off to an external handshake, so the row is a
-    single button. It is suppressed entirely until the deep link has somewhere to point.
-  {% endcomment %}
-  {% if row.connect_ready %}
-    <form method="post" action="{{ row.connect_url }}">
-      {% csrf_token %}
-      <button type="submit" class="btn-secondary btn-sm">
-        {% translate "Connect" %}
-      </button>
-    </form>
+{% if not row.connect_ready %}
+  {% if row.settings_url %}
+    <a href="{{ row.settings_url }}" class="btn-secondary btn-sm">
+      {% blocktranslate with channel=row.display_name %}Finish the {{ channel }} setup{% endblocktranslate %}
+    </a>
   {% else %}
     <span class="text-xs text-text-faint">{{ row.connect_blocked_reason }}</span>
   {% endif %}
+{% elif row.connect_style == "link" %}
+  {# A link-style channel hands the user off to an external handshake, so the row is a single button. #}
+  <form method="post" action="{{ row.connect_url }}">
+    {% csrf_token %}
+    <button type="submit" class="btn-secondary btn-sm">
+      {% translate "Connect" %}
+    </button>
+  </form>
 {% elif row.connect_url %}
   <form method="post" action="{{ row.connect_url }}" class="flex items-center gap-2">
     {% csrf_token %}
