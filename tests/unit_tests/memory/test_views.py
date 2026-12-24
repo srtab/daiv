@@ -51,6 +51,50 @@ def test_list_search_input_has_aria_label(client, member_user):
     assert 'aria-label="Search by repository"' in resp.content.decode()
 
 
+def _view_tabs(response) -> list[tuple[str, str, bool]]:
+    soup = BeautifulSoup(response.content, "html.parser")
+    links = soup.select('main nav[aria-label="Memory"] a')
+    return [(link.get_text(strip=True), link["href"], link.has_attr("aria-current")) for link in links]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("view", "current"), [("memory:list", "Repositories"), ("memory:settings", "Settings")])
+def test_admins_get_the_two_views_with_the_open_one_current(admin_client, view, current):
+    assert _view_tabs(admin_client.get(reverse(view))) == [
+        ("Repositories", reverse("memory:list"), current == "Repositories"),
+        ("Settings", reverse("memory:settings"), current == "Settings"),
+    ]
+
+
+@pytest.mark.django_db
+def test_members_get_no_view_tabs(member_client):
+    assert _view_tabs(member_client.get(reverse("memory:list"))) == []
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("client_fixture", "linked"),
+    [("admin_client", ["memory:settings"]), ("member_client", [])],
+    ids=["admin", "member"],
+)
+def test_the_disabled_notice_links_only_admins_to_the_settings(request, client_fixture, linked):
+    with patch("memory.views.site_settings", _ss(memory_enabled=False)):
+        response = request.getfixturevalue(client_fixture).get(reverse("memory:list"))
+
+    notice = BeautifulSoup(response.content, "html.parser").select_one("main .notice")
+    assert "disabled site-wide" in notice.get_text()
+    assert [link["href"] for link in notice.select("a")] == [reverse(name) for name in linked]
+
+
+@pytest.mark.django_db
+def test_a_repository_under_a_settings_group_keeps_its_page(admin_client):
+    RepositoryMemory.objects.create(repo_id="settings/api", content="# Memory")
+
+    response = admin_client.get("/dashboard/memory/settings/api/")
+
+    assert response.context["repo_id"] == "settings/api"
+
+
 @pytest.mark.django_db
 def test_list_status_is_a_segmented_nav_with_clear_all(client, member_user):
     client.force_login(member_user)

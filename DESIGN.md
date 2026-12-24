@@ -638,9 +638,9 @@ width `sm` names is the content's, less the gutters.
 
 ### Segmented Nav
 
-Links to a page's views, each its own URL: a skill page's tabs, the Insights periods, and a list's
-always-set filter choice of four options or fewer (Mine/Everyone, Memory's status, the Users role,
-§Filter bar). The
+Links to a page's views, each its own URL: a skill page's tabs, the Insights views and periods, the
+Memory page's Repositories and Settings (admins only), and a list's always-set filter choice of four
+options or fewer (Mine/Everyone, Memory's status, the Users role, §Filter bar). The
 current link carries `aria-current`, which puts it on `surface-3` in `text-strong`; a count beside a
 label goes in `.segmented-nav__count`. The same row serves a form's choice (§Form Fields) and
 toggle buttons (`aria-pressed`). Tabs that switch in place without a URL use `.details-tabs`

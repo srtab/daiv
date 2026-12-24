@@ -461,7 +461,7 @@ Generates short titles for sessions and runs from the user's initial prompt.
 
 ### Memory
 
-Learns from finished runs, consolidates what they teach into a per-repository document, and injects it into future runs.
+Learns from finished runs, consolidates what they teach into a per-repository document, and injects it into future runs. Admins can also set these in the **Memory** page's [**Settings** view](../features/memory.md#change-the-memory-settings).
 
 | Variable | Description | Default |
 |----------------------------------------|----------------------------------------------------------|------------------------|

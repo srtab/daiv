@@ -1,29 +1,16 @@
-{% extends "base_app.html" %}
+{% extends "memory/memory_page.html" %}
 {% load i18n icon_tags static %}
-
-{% block title %}{% translate "Memory" %} — DAIV{% endblock %}
-
-{% block container_width %}max-w-6xl{% endblock %}
 
 {% block alpine_plugins %}
 <script defer src="{% static 'core/js/results-swap.js' %}"></script>
 <script defer src="{% static 'memory/js/memory-filters.js' %}"></script>
 {% endblock alpine_plugins %}
 
-{% block app_content %}
-<div class="page-header">
-  <div class="page-header__title">
-    <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Memory" %}</h1>
-    <p class="page-lede">
-      {% translate "Learned memory captured from finished agent runs, per repository." %}
-    </p>
-  </div>
-</div>
-
+{% block memory_view %}
 {% if not memory_enabled %}
 <div class="notice notice--found mt-4">
   {% icon "exclamation-triangle" "notice__icon" %}
-  <p>{% translate "Memory capture is currently disabled site-wide. Existing data is shown below." %}</p>
+  <p>{% translate "Memory capture is currently disabled site-wide. Existing data is shown below." %}{% if user.is_admin %} <a href="{% url 'memory:settings' %}" class="link">{% translate "Open memory settings" %}</a>{% endif %}</p>
 </div>
 {% endif %}
 
@@ -55,4 +42,4 @@
     {% include "memory/_list_results.html" %}
   </div>
 </section>
-{% endblock app_content %}
+{% endblock memory_view %}

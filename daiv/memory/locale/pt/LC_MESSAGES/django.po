@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 23:20+0000\n"
+"POT-Creation-Date: 2026-12-24 01:02+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -191,11 +191,11 @@ msgstr "Ver execução de origem"
 msgid "No observations match the current filters."
 msgstr "Nenhuma observação corresponde aos filtros atuais."
 
-msgid "Learned memory captured from finished agent runs, per repository."
-msgstr "Memória aprendida capturada a partir de execuções concluídas do agente, por repositório."
-
 msgid "Memory capture is currently disabled site-wide. Existing data is shown below."
 msgstr "A captura de memória está atualmente desativada em todo o site. Os dados existentes são apresentados abaixo."
+
+msgid "Open memory settings"
+msgstr "Abrir definições da memória"
 
 msgid "Search by repository"
 msgstr "Pesquisar por repositório"
@@ -205,6 +205,12 @@ msgstr "Estado da memória"
 
 msgid "Clear all"
 msgstr "Limpar tudo"
+
+msgid "Learned memory captured from finished agent runs, per repository."
+msgstr "Memória aprendida capturada a partir de execuções concluídas do agente, por repositório."
+
+msgid "Settings"
+msgstr "Definições"
 
 msgid "Memory capture is disabled site-wide; consolidation was not queued."
 msgstr "A captura de memória está desativada em todo o site; a consolidação não foi colocada em fila."

@@ -144,7 +144,7 @@ slash_commands:
 | `orchestration` | `enabled` | `true` | [Orchestration](../features/orchestration.md): let the agent delegate sub-jobs to other repositories, or to new sessions on this one. |
 | `memory` | `enabled` | `true` | Repository memory: capture observations from finished runs, consolidate them, and add them to the system prompt of later runs. Set it to `false` to opt this repository out. |
 
-`pipeline_watch.enabled` and `memory.enabled` apply only while the matching site-wide setting is on too: **Pipeline Watch** and **Memory** in [Site configuration](../reference/site-configuration.md). The other toggles apply to the repository alone.
+`pipeline_watch.enabled` and `memory.enabled` apply only while the matching site-wide setting is on too: **Pipeline Watch** in [Site configuration](../reference/site-configuration.md), and the switch in the **Memory** page's [**Settings** view](../features/memory.md#change-the-memory-settings). The other toggles apply to the repository alone.
 
 ## Submodules and LFS
 

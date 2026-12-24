@@ -43,11 +43,11 @@ A repository is due when either of these holds:
 
 In both cases DAIV consolidates only if the last attempt was longer ago than the minimum interval. A failed attempt counts, so a repository whose rounds keep failing is retried at the same pace as a healthy one. DAIV applies at most 50 operations from a round. Observations named only by the rest stay pending for the next round.
 
-[Environment variables](../reference/env-variables.md#memory) gives the thresholds and their defaults.
+Admins [set the thresholds and the interval](#change-the-memory-settings). [Environment variables](../reference/env-variables.md#memory) gives their defaults.
 
 ## Read a repository's memory
 
-**Memory**, in the sidebar's **Settings** menu under **Agent setup**, lists the repositories you can read that have memory activity. Each row shows how many observations the repository has in total, when it was last consolidated, how many observations are pending, and whether it has a document (**Document** or **No document**). The line above the rows counts the repositories listed, with and without a document. Search by repository name, or filter by **All**, **Document**, **No document** or **Pending**.
+**Memory**, in the sidebar's **Settings** menu under **Agent setup**, lists the repositories you can read that have memory activity. Each row shows how many observations the repository has in total, when it was last consolidated, how many observations are pending, and whether it has a document (**Document** or **No document**). The line above the rows counts the repositories listed, with and without a document. Search by repository name, or filter by **All**, **Document**, **No document** or **Pending**. For admins this list is the page's **Repositories** view, beside a **Settings** view that [changes the memory settings](#change-the-memory-settings).
 
 Select a repository to open its page:
 
@@ -76,17 +76,26 @@ If the repository's `.daiv.yml` sets `memory.enabled` to `false`, the button sti
 
 From a shell, [`consolidate_memory`](../reference/management-commands.md#consolidate_memory) consolidates one repository in the foreground, and refuses to run while fewer than 10 observations are pending unless you pass `--force`. [`backfill_memory_entries`](../reference/management-commands.md#backfill_memory_entries) rebuilds a repository's entries after an upgrade or a repair.
 
+## Change the memory settings
+
+Admins change how DAIV remembers repositories, for the whole site, in the **Memory** page's **Settings** view. It holds the site-wide switch, the extraction and consolidation models, the consolidation thresholds and interval, and the document's size limits. [Environment variables](../reference/env-variables.md#memory) describes each setting, with its default and the `DAIV_MEMORY_*` variable that sets the same value. A setting whose variable is set is locked in the view.
+
+1. In the sidebar, select **Settings** → **Memory**.
+2. At the top of the page, select **Settings**.
+3. Change the fields. While the switch beside **Memory** is off, the other fields are hidden and keep their values.
+4. Select **Save changes**. DAIV shows "Settings saved."
+
 ## Turn memory off
 
 Memory has two switches, and a repository's memory works only while both are on:
 
-- The site-wide switch, in the **Memory** group of the site configuration. [Site configuration](../reference/site-configuration.md#setting-groups) lists the group, and [Environment variables](../reference/env-variables.md#memory) lists the `DAIV_MEMORY_*` variables that set the same values.
+- The site-wide switch, which an admin [changes in the **Memory** page's **Settings** view](#change-the-memory-settings) or with `DAIV_MEMORY_ENABLED`.
 - A repository's `memory.enabled` in `.daiv.yml`. [Repository configuration](../customization/repository-config.md#feature-toggles) describes it. A repository can opt out, but it cannot switch memory on where the site has it off.
 
-While memory is off, DAIV extracts and consolidates nothing, and later runs get no document. The document and observations stay, and the dashboard shows them.
+While memory is off, DAIV extracts and consolidates nothing, and later runs get no document. The document and observations stay, and the dashboard shows them. While the site-wide switch is off, the **Memory** page says so, with a link to the **Settings** view for admins.
 
 ## Size limit
 
-The document has a limit in lines and in bytes, 200 lines and 10240 bytes by default, so memory stays a short briefing and not an archive. [Environment variables](../reference/env-variables.md#memory) gives the settings that change them.
+The document has a limit in lines and in bytes, 200 lines and 10240 bytes by default, so memory stays a short briefing and not an archive. An admin changes both limits in the **Memory** page's [**Settings** view](#change-the-memory-settings).
 
 While the document fits, DAIV evicts nothing. When a round pushes it over a limit, DAIV evicts the least recently confirmed entry of the category with the most text, and repeats until the document fits. A small category is never drained to make room for a large one. DAIV never evicts the last remaining entry, even if it alone exceeds the limit. An evicted entry no longer appears in the document, and the dashboard does not show it.
