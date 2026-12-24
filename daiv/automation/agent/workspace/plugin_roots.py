@@ -101,6 +101,8 @@ class SandboxPluginRoots(PluginRoots):
     """
 
     ARCHIVES = f"{WORKSPACE_PATH}/.plugins"
+    # More than an upload can bring, so an intact archive is within it; one that isn't is uploaded again.
+    MAX_KEPT_BYTES = 64 * 1024 * 1024
 
     def __init__(self, session: SandboxSession, backend: SandboxFileBackend) -> None:
         super().__init__()
@@ -188,11 +190,13 @@ class SandboxPluginRoots(PluginRoots):
 
     @classmethod
     def _restore_command(cls, plugin: RunPlugin) -> str:
-        """Unpacks the archive the container kept; on an altered or missing one, removes it and fails."""
+        """Unpacks the archive the container kept; on an altered or missing one, removes it and fails. It reads no more
+        than ``MAX_KEPT_BYTES``, since a command may have left a gzip bomb there."""
         path = cls._archive_path(plugin)
+        digest = f"gzip -dc {path} | head -c {cls.MAX_KEPT_BYTES} | sha384sum | cut -c1-96"
         return (
-            f"if [ -f {path} ] && [ ! -L {path} ] && "
-            f'[ "$(gzip -dc {path} | sha384sum | cut -c1-96)" = {plugin.archive_digest} ]; '
+            f'if [ -n "$(find {path} -type f -size -{cls.MAX_KEPT_BYTES}c)" ] && '
+            f'[ "$({digest})" = {plugin.archive_digest} ]; '
             f"then {cls._unpack_command(plugin)}; else rm -rf {path}; exit 1; fi"
         )
 

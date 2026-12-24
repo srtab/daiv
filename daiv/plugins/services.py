@@ -31,6 +31,8 @@ from plugins.storage import PluginArchive
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    from django.tasks import Task
+
     from accounts.models import User
     from plugins.sources import FetchedPlugin
 
@@ -99,7 +101,8 @@ class FetchStatus(StrEnum):
 
 
 class Fetch:
-    """One fetch as its page follows it, kept in the cache under its person and its id.
+    """One fetch as its page follows it, kept in the cache under its person and its id. A person has one at a time, from
+    its start to its end, since each holds a worker that everyone's short tasks share.
 
     Args:
         user_id: Who asked for it.
@@ -125,13 +128,19 @@ class Fetch:
         self.source = source
         self.scope = scope
         self._key = f"plugins:fetch:{user_id}:{fetch_id}"
+        self._slot = f"plugins:fetching:{user_id}"
 
     @classmethod
     def start(
         cls, user_id: int, source: GitSource | ArchiveSource, scope: PluginScope = PluginScope.USER, **data: Any
     ) -> Self:
-        """A fetch for a worker to take, with the ``data`` it needs besides the source and the scope."""
+        """A fetch for a worker to take, with the ``data`` it needs besides the source and the scope.
+
+        Raises :class:`PluginRefusedError` while another of the person's fetches is queued or running.
+        """
         fetch = cls(user_id, secrets.token_urlsafe(16), source, scope)
+        if not cache.add(fetch._slot, fetch.id, settings.REVIEW_TTL):
+            raise PluginRefusedError(Code.FETCH_RUNNING)
         fetch._write(FetchStatus.RUNNING, settings.REVIEW_TTL, **data)
         return fetch
 
@@ -167,13 +176,28 @@ class Fetch:
         return state
 
     def cancel(self) -> None:
+        """End the fetch. One no worker began yet makes way for the person's next at once."""
         cache.set(f"{self._key}:cancelled", True, settings.REVIEW_TTL)
+        # Read after the write above, as ``begin`` does the reverse: one of the two always sees the other.
+        state = cache.get(self._key)
+        if state is not None and not state.get("begun"):
+            self.release()
+
+    def release(self) -> None:
+        """Let the person start another fetch."""
+        if cache.get(self._slot) == self.id:
+            cache.delete(self._slot)
 
     def forget(self) -> None:
         cache.delete(self._key)
 
     def begin(self) -> None:
-        self._write(FetchStatus.RUNNING, settings.FETCH_TIMEOUT_SECONDS + self.MARGIN_SECONDS)
+        """Raises :class:`PluginRefusedError` when the person cancelled the fetch while it was queued."""
+        timeout = settings.FETCH_TIMEOUT_SECONDS + self.MARGIN_SECONDS
+        self._write(FetchStatus.RUNNING, timeout, begun=True)
+        if self.is_cancelled():
+            raise PluginRefusedError(Code.CANCELLED)
+        cache.touch(self._slot, timeout)
 
     def is_cancelled(self) -> bool:
         return cache.get(f"{self._key}:cancelled") is not None
@@ -181,6 +205,7 @@ class Fetch:
     def finish(self, status: FetchStatus, **data: Any) -> None:
         """Keep the outcome for the page: a review, which holds a whole manifest, only until the person has left."""
         self._write(status, self.PAGE_SECONDS if status == FetchStatus.REVIEWED else settings.REVIEW_TTL, **data)
+        self.release()
 
     def _write(self, status: FetchStatus, timeout: int, **data: Any) -> None:
         asked = {"source": self.source.as_dict(), "scope": self.scope.value}
@@ -200,27 +225,35 @@ class PluginService:
     def start_review(self, source: GitSource | ArchiveSource, scope: PluginScope = PluginScope.USER) -> Fetch:
         """Fetch ``source`` in a worker, for a review.
 
-        Raises :class:`PluginRefusedError` when the plugin's owner holds as many plugins as they may.
+        Raises :class:`PluginRefusedError` when the plugin's owner holds as many plugins as they may, or the person has
+        a fetch going.
         """
         from plugins.tasks import review_plugin_task
 
         scope = self._allowed(scope)
         self._check_limit(scope)
         fetch = Fetch.start(self.user.pk, source, scope)
-        review_plugin_task.enqueue(user_id=self.user.pk, fetch_id=fetch.id)
+        self._enqueue(review_plugin_task, fetch)
         return fetch
 
     def start_install(self, token: str) -> Fetch:
         """Fetch what ``token``'s review showed again, in a worker, and install it.
 
-        Raises :class:`PluginRefusedError` when the token isn't valid for the person.
+        Raises :class:`PluginRefusedError` when the token isn't valid for the person, or they have a fetch going.
         """
         from plugins.tasks import install_plugin_task
 
         reviewed = ReviewToken.read(self.user.pk, token)
         fetch = Fetch.start(self.user.pk, reviewed.source, reviewed.scope, reviewed=reviewed.as_dict())
-        install_plugin_task.enqueue(user_id=self.user.pk, fetch_id=fetch.id)
+        self._enqueue(install_plugin_task, fetch)
         return fetch
+
+    def _enqueue(self, task: Task, fetch: Fetch) -> None:
+        try:
+            task.enqueue(user_id=self.user.pk, fetch_id=fetch.id)
+        except Exception:
+            fetch.release()
+            raise
 
     def remove(self, plugin: Plugin) -> None:
         plugin.delete()
@@ -276,6 +309,7 @@ class PluginService:
             scope = self._lock_owner(reviewed.scope)
             self._check_name(manifest.name, scope)
             self._check_limit(scope)
+            archive.lock(archive.digest)
             archive.store()
             plugin = Plugin.objects.install(self.user, scope, manifest.name, reviewed.source, reviewed.repository)
             plugin.active_version = PluginVersion.objects.create(
@@ -290,8 +324,8 @@ class PluginService:
 
     @staticmethod
     def _run(fetch: Fetch, work: Callable[[], None]) -> None:
-        fetch.begin()
         try:
+            fetch.begin()
             work()
         except PluginRefusedError as refused:
             logger.warning("Refused the plugin source %s: %s", fetch.source.label, refused)

@@ -31,6 +31,7 @@ class Code(StrEnum):
     ACCOUNT_INACTIVE = "account_inactive"
     REVIEW_EXPIRED = "review_expired"
     OPTION_VALUES = "option_values"
+    FETCH_RUNNING = "fetch_running"
     INTERRUPTED = "interrupted"
     CANCELLED = "cancelled"
 
@@ -49,6 +50,7 @@ class Code(StrEnum):
     FIELD_PATH = "field_path"
     FIELD_VALUE = "field_value"
     FIELD_URL = "field_url"
+    FIELD_LENGTH = "field_length"
     FIELD_UNKNOWN = "field_unknown"
     PATH_PREFIX = "path_prefix"
     PATH_MISSING = "path_missing"
@@ -108,6 +110,7 @@ _TEXTS = {
     Code.ACCOUNT_INACTIVE: _("Your account is inactive."),
     Code.REVIEW_EXPIRED: _("This review expired. Fetch the plugin again."),
     Code.OPTION_VALUES: _("It needs a value for “%(option)s”, and DAIV can’t collect option values yet."),
+    Code.FETCH_RUNNING: _("DAIV is still fetching another plugin for you. Try again when it finishes."),
     Code.INTERRUPTED: _("DAIV couldn’t finish the fetch. Fetch the plugin again."),
     Code.CANCELLED: _("The fetch was cancelled."),
     Code.NO_PLUGIN: _("no plugin found in the repository"),
@@ -125,6 +128,9 @@ _TEXTS = {
     Code.FIELD_PATH: _("“%(field)s” must be a path or a list of paths"),
     Code.FIELD_VALUE: _("“%(field)s” has a value Claude Code doesn’t accept"),
     Code.FIELD_URL: _("“%(field)s” must be a URL"),
+    Code.FIELD_LENGTH: ngettext_lazy(
+        "“%(field)s” is longer than %(max)d character", "“%(field)s” is longer than %(max)d characters", "max"
+    ),
     Code.FIELD_UNKNOWN: _("“%(field)s” isn’t a field Claude Code knows"),
     Code.PATH_PREFIX: _("the path %(path)s in “%(field)s” must start with ./"),
     Code.PATH_MISSING: _("the path %(path)s in “%(field)s” doesn’t exist"),

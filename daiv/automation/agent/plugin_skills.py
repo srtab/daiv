@@ -9,9 +9,7 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple
 
 from deepagents.middleware.skills import SkillMetadata
-from plugins.manifest import PartKind
-
-from automation.agent.utils import extract_body_from_frontmatter
+from plugins.manifest import ManifestReader, PartKind
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -101,7 +99,7 @@ class PluginSkill(NamedTuple):
             if response.error or response.content is None:
                 return "", response.error or "the file could not be read"
             text = response.content.decode("utf-8-sig", errors="replace")
-        body = self.plugin.fill(extract_body_from_frontmatter(text.strip()))
+        body = self.plugin.fill(ManifestReader.body(text).strip())
         return PluginArguments(arguments).fill(body), None
 
 

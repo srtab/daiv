@@ -208,7 +208,12 @@ class _Text:
 
     @classmethod
     def clean(cls, value: str, limit: int = DESCRIPTION_MAX_LENGTH) -> str:
-        return cls._UNSAFE.sub("", value).strip()[:limit]
+        return cls.safe(value).strip()[:limit]
+
+    @classmethod
+    def safe(cls, value: str) -> str:
+        """``value`` whole, without the characters that can't be stored."""
+        return cls._UNSAFE.sub("", value)
 
     @classmethod
     def is_name(cls, name: str) -> bool:
@@ -299,6 +304,7 @@ class _Fields:
         "max",
     })
     MAX_CHOICE_LENGTH = 64
+    MAX_DEFAULT_LENGTH = 16 * 1024
     MAX_HOMEPAGE_LENGTH = 2048
 
     @classmethod
@@ -426,6 +432,10 @@ class _Fields:
             or (isinstance(default, list) and all(isinstance(item, str) for item in default))
         ):
             raise PluginRefusedError.invalid_manifest(Code.FIELD_VALUE, field=f"{label}.default")
+        if isinstance(default, str | list) and sum(map(len, default)) > cls.MAX_DEFAULT_LENGTH:
+            raise PluginRefusedError.invalid_manifest(
+                Code.FIELD_LENGTH, field=f"{label}.default", max=cls.MAX_DEFAULT_LENGTH
+            )
         if option.get("options") is None:
             return
         choices = cls.strings(option, "options", label=f"{label}.options")
@@ -553,13 +563,16 @@ class ManifestReader:
         return name
 
     def _clean_options(self) -> dict[str, dict[str, Any]]:
-        def clean(value: Any) -> Any:
+        def safe(value: Any) -> Any:
             if isinstance(value, str):
-                return _Text.clean(value)
-            return [clean(item) for item in value] if isinstance(value, list) else value
+                return _Text.safe(value)
+            return [safe(item) for item in value] if isinstance(value, list) else value
+
+        def clean(name: str, value: Any) -> Any:
+            return _Text.clean(value) if name in ("title", "description") else safe(value)
 
         return {
-            key: {name: clean(value) for name, value in option.items()}
+            key: {name: clean(name, value) for name, value in option.items()}
             for key, option in (self._data.get("userConfig") or {}).items()
         }
 
@@ -706,6 +719,12 @@ class ManifestReader:
             hidden_from_model=self._flag(frontmatter.get("disable-model-invocation"), default=False),
             hidden_from_people=not self._flag(frontmatter.get("user-invocable"), default=True),
         )
+
+    @classmethod
+    def body(cls, text: str) -> str:
+        """What follows the frontmatter of a part's file; all of ``text`` when it has none."""
+        match = cls.FRONTMATTER.match(text)
+        return text[match.end() :] if match else text
 
     @classmethod
     def _frontmatter(cls, text: str) -> tuple[dict[str, Any], str]:

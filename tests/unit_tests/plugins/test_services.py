@@ -143,6 +143,44 @@ class TestReview:
         assert refused_code(state) == Code.INTERRUPTED
         assert [record.levelno for record in caplog.records if record.name == "daiv.plugins"] == [logging.ERROR]
 
+    def test_a_person_has_one_fetch_at_a_time(self, member_user, admin_user, source, git_server):
+        running = Fetch.start(member_user.pk, source)
+        reviewed = ReviewToken.sign(member_user.pk, ReviewedVersion(source, "c" * 40, "a" * 96, "b" * 96))
+        service = PluginService(member_user)
+        for start in (lambda: service.start_review(source), lambda: service.start_install(reviewed)):
+            with pytest.raises(PluginRefusedError) as refused:
+                start()
+            assert refused.value.reason.code == Code.FETCH_RUNNING
+        assert git_server.requests == []
+        assert review(admin_user, source)["status"] == FetchStatus.REVIEWED
+
+        PluginService(member_user).run_review(running)
+        assert review(member_user, source)["status"] == FetchStatus.REVIEWED
+
+    def test_a_refused_fetch_makes_way_for_the_next(self, member_user, git_server, source):
+        assert refused_code(review(member_user, GitSource.parse(git_server.url("missing")))) == Code.NOT_FOUND
+        assert review(member_user, source)["status"] == FetchStatus.REVIEWED
+
+    def test_a_cancelled_fetch_makes_way_at_once_only_while_it_is_queued(self, member_user, source, git_server):
+        queued = Fetch.start(member_user.pk, source)
+        queued.cancel()
+        running = Fetch.start(member_user.pk, source)
+        PluginService(member_user).run_review(queued)
+        assert refused_code(queued.read()) == Code.CANCELLED
+        assert git_server.requests == []
+
+        running.begin()
+        running.cancel()
+        with pytest.raises(PluginRefusedError):
+            Fetch.start(member_user.pk, source)
+
+    def test_a_fetch_that_was_not_queued_makes_way(self, member_user, source):
+        with patch("plugins.tasks.review_plugin_task") as task:
+            task.enqueue.side_effect = RuntimeError
+            with pytest.raises(RuntimeError):
+                PluginService(member_user).start_review(source)
+        assert review(member_user, source)["status"] == FetchStatus.REVIEWED
+
     def test_another_persons_fetch_is_unknown(self, member_user, admin_user, source):
         fetch = PluginService(member_user).start_review(source)
         assert Fetch(admin_user.pk, fetch.id).read() is None
@@ -345,6 +383,38 @@ def test_removing_deletes_the_records_and_frees_the_name(member_user, source):
     assert not Plugin.objects.exists()
     assert not PluginVersion.objects.exists()
     assert install_review(member_user, review(member_user, source))["status"] == FetchStatus.INSTALLED
+
+
+class TestStoredArchive:
+    """An archive goes with the last version that holds it."""
+
+    @pytest.fixture(autouse=True)
+    def _installed(self, member_user, admin_user, source):
+        for user in (member_user, admin_user):
+            install_review(user, review(user, source))
+
+    def test_stays_while_another_persons_plugin_holds_it(self, member_user, django_capture_on_commit_callbacks):
+        with django_capture_on_commit_callbacks(execute=True):
+            PluginService(member_user).remove(Plugin.objects.get(user=member_user))
+        assert stored_archives() == [PluginVersion.objects.get().archive_digest]
+
+    def test_goes_with_the_last_plugin_or_account(self, member_user, admin_user, django_capture_on_commit_callbacks):
+        with django_capture_on_commit_callbacks(execute=True):
+            PluginService(member_user).remove(Plugin.objects.get(user=member_user))
+        with django_capture_on_commit_callbacks(execute=True):
+            admin_user.delete()
+        assert stored_archives() == []
+
+    def test_a_failed_deletion_is_logged_and_the_plugin_is_still_removed(
+        self, member_user, admin_user, caplog, django_capture_on_commit_callbacks
+    ):
+        with (
+            patch("plugins.storage.default_storage.delete", side_effect=OSError("read-only")),
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            Plugin.objects.all().delete()
+        assert not Plugin.objects.exists()
+        assert "Could not delete the plugin archive" in caplog.text
 
 
 def test_no_log_holds_a_url_credential(member_client, caplog):

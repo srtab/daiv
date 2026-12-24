@@ -5,8 +5,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class PluginsSettings(BaseSettings):
     model_config = SettingsConfigDict(secrets_dir="/run/secrets", env_prefix="PLUGINS_", env_parse_none_str="None")
 
+    # A plugin reaches the sandbox as base64 in one request, whose body daiv-sandbox caps at 64 MiB.
     MAX_BYTES: int = Field(
-        default=20 * 1024 * 1024, gt=0, description="Maximum size, in bytes, of one plugin's unpacked files."
+        default=20 * 1024 * 1024,
+        gt=0,
+        le=40 * 1024 * 1024,
+        description="Maximum size, in bytes, of one plugin's unpacked files; at most 40 MiB, to fit a sandbox upload.",
     )
     MAX_FILES: int = Field(
         default=2000, gt=0, description="Maximum number of files one plugin may hold, and of parts it may declare."

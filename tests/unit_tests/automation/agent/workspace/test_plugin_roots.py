@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import dataclasses
+import gzip
 import logging
+import shutil
 import subprocess  # noqa: S404
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -245,6 +247,28 @@ class TestSandbox:
         assert _tree(container.plugins / "demo") == DEMO_FILES
         assert (container.plugins / "demo" / "run.sh").read_text() == "echo hi"
         assert (container.plugins / "demo" / "run.sh").stat().st_mode & 0o777 == 0o755
+
+    @pytest.mark.parametrize(
+        ("altered", "hashed"),
+        [(gzip.compress(bytes(5_000_000)), 50_000), (gzip.compress(b"") * 5000, None)],
+        ids=["large when unpacked", "large itself"],
+    )
+    async def test_a_kept_archive_is_read_only_so_far(self, container, tmp_path, monkeypatch, altered, hashed):
+        """What a command left there could take longer to unpack than the whole call may last."""
+        monkeypatch.setattr(SandboxPluginRoots, "MAX_KEPT_BYTES", 50_000)
+        demo = _plugin()
+        await container.start_run(demo, acquisition=SandboxAcquisition.NEW)
+        (container.workspace / ".plugins" / f"{demo.archive_digest}.tar.gz").write_bytes(altered)
+        read, tools = tmp_path / "read", tmp_path / "tools"
+        tools.mkdir()
+        (tools / "sha384sum").write_text(f'#!/bin/sh\ntee "{read}" | {shutil.which("sha384sum")}\n')
+        (tools / "sha384sum").chmod(0o755)
+        monkeypatch.setenv("PATH", str(tools), prepend=":")
+
+        roots = await container.start_run(demo)
+
+        assert (roots.placed, len(container.uploads)) == ((demo,), 1)
+        assert (read.stat().st_size if read.exists() else None) == hashed
 
     async def test_a_link_in_place_of_the_roots_is_not_followed(self, container):
         repo = container.workspace / "repo"
