@@ -47,6 +47,7 @@ class Container:
         self.workspace = tmp_path / "workspace"
         self.workspace.mkdir()
         self.uploads: list[str] = []
+        self.calls: list[tuple[int, int | None]] = []
 
     @property
     def plugins(self):
@@ -65,7 +66,8 @@ class Container:
             responses.append(FileUploadResponse(path=path))
         return responses
 
-    async def run_commands(self, commands, *, fail_fast):
+    async def run_commands(self, commands, *, fail_fast, timeout=None):
+        self.calls.append((len(commands), timeout))
         results = []
         for command in commands:
             done = subprocess.run(  # noqa: ASYNC221, S603
@@ -77,10 +79,13 @@ class Container:
             results.append(
                 RunCommandResult(command=command, output=done.stdout + done.stderr, exit_code=done.returncode)
             )
+            if fail_fast and done.returncode != 0:
+                break
         return RunCommandsResponse(results=results)
 
     async def start_run(self, *plugins, acquisition=SandboxAcquisition.WARM) -> SandboxPluginRoots:
         self.uploads.clear()
+        self.calls.clear()
         roots = SandboxPluginRoots(SimpleNamespace(acquisition=acquisition), self)
         await roots.aplace(plugins)
         return roots
@@ -142,6 +147,25 @@ class TestSandbox:
         assert (container.plugins / "demo" / "run.sh").stat().st_mode & 0o111
         assert not (container.plugins / "demo" / "skills/hello/SKILL.md").stat().st_mode & 0o111
 
+    async def test_a_new_container_unpacks_every_plugin_in_one_call(self, container):
+        """With no per-command limit, since the sandbox skips every command after one that hits it."""
+        plugins = [_plugin(name) for name in ("demo", "other", "third")]
+
+        roots = await container.start_run(*plugins, acquisition=SandboxAcquisition.NEW)
+
+        assert roots.placed == tuple(plugins)
+        assert (len(container.uploads), container.calls) == (3, [(3, 0)])
+
+    async def test_a_warm_container_unpacks_every_missing_plugin_in_one_call(self, container):
+        demo, other, third = (_plugin(name) for name in ("demo", "other", "third"))
+        await container.start_run(demo, acquisition=SandboxAcquisition.NEW)
+
+        roots = await container.start_run(demo, other, third)
+
+        assert roots.placed == (demo, other, third)
+        reconcile, *unpacks = container.calls
+        assert (reconcile[0], unpacks) == (4, [(2, 0)])
+
     async def test_two_plugins_of_the_same_files_are_both_placed(self, container):
         """Without a ``plugin.json`` a plugin is named after its folder, so two can share one archive."""
         demo = _plugin()
@@ -150,6 +174,7 @@ class TestSandbox:
         roots = await container.start_run(demo, fork, acquisition=SandboxAcquisition.NEW)
 
         assert roots.placed == (demo, fork)
+        assert len(container.uploads) == 1
         assert _tree(container.plugins / "fork") == DEMO_FILES
 
     async def test_a_new_container_is_left_alone_without_plugins(self):
@@ -251,12 +276,27 @@ class TestSandbox:
         assert (roots.placed, roots.unplaced) == ((other,), (demo,))
         assert "Could not place the plugin 'demo'" in caplog.text
 
-    async def test_a_container_that_can_not_unpack_leaves_no_partial_root(self, container):
+    async def test_a_plugin_that_does_not_unpack_is_left_out_with_no_partial_root(self, container, caplog):
         name = "n" * 300
-        roots = await container.start_run(_plugin(**{f"{name}.md": "x"}), acquisition=SandboxAcquisition.NEW)
+        demo, other = _plugin(**{f"{name}.md": "x"}), _plugin("other")
 
-        assert [plugin.name for plugin in roots.unplaced] == ["demo"]
-        assert not (container.plugins / "demo").exists()
+        with caplog.at_level(logging.ERROR, logger="daiv.tools"):
+            roots = await container.start_run(demo, other, acquisition=SandboxAcquisition.NEW)
+
+        assert (roots.placed, roots.unplaced) == ((other,), (demo,))
+        assert [path.name for path in container.plugins.iterdir()] == ["other"]
+        assert "Could not place the plugin 'demo'" in caplog.text
+        assert "File name too long" in caplog.text
+
+    async def test_a_lost_unpack_call_leaves_the_run_without_the_new_plugins(self, container, caplog):
+        demo, other = _plugin(), _plugin("other")
+        container.run_commands = AsyncMock(side_effect=httpx.ReadTimeout("slow"))
+
+        with caplog.at_level(logging.ERROR, logger="daiv.tools"):
+            roots = await container.start_run(demo, other, acquisition=SandboxAcquisition.NEW)
+
+        assert (roots.placed, roots.unplaced) == ((), (demo, other))
+        assert [record.getMessage() for record in caplog.records] == ["Could not unpack the plugins 'demo', 'other'"]
 
     async def test_roots_that_can_not_be_cleared_leave_the_run_without_plugins(self, container, caplog):
         demo = _plugin()
