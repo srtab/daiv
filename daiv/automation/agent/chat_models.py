@@ -1,4 +1,5 @@
-"""OpenRouter chat model.
+"""The ``ChatOpenAI`` subclasses: :class:`LimitedChatOpenAI` for a provider with a call limit, and OpenRouter's, which
+the rest of this docstring is about.
 
 OpenRouter speaks the OpenAI Chat Completions API, so DAIV reaches it through a
 :class:`~langchain_openai.ChatOpenAI` *subclass* rather than a dedicated
@@ -69,7 +70,9 @@ from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
 from langchain_openai import ChatOpenAI
+from pydantic import Field
 
+from automation.agent.model_call_slots import ModelCallSlot
 from automation.agent.provider_clients import OPENROUTER_BASE_URL
 from automation.agent.usage_tracking import REPORTED_COST_KEY, usd_amount
 from core.models import ProviderType
@@ -78,7 +81,9 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterator
 
     import openai
+    from langchain_core.callbacks import AsyncCallbackManagerForLLMRun, CallbackManagerForLLMRun
     from langchain_core.language_models import BaseChatModel, LanguageModelInput
+    from langchain_core.messages import BaseMessage
     from langchain_core.outputs import ChatGenerationChunk, ChatResult
 
 logger = logging.getLogger("daiv.automation")
@@ -109,6 +114,49 @@ def no_tool_calls_choice(model: BaseChatModel) -> dict[str, str] | str:
     from langchain_anthropic import ChatAnthropic
 
     return {"type": "none"} if isinstance(model, ChatAnthropic) else "none"
+
+
+class LimitedChatOpenAI(ChatOpenAI):
+    """``ChatOpenAI`` on a provider that limits its concurrent calls: each call holds a :class:`ModelCallSlot`.
+
+    The slot is taken around the whole call, so the wait for it is outside the SDK's request timeout and
+    ``stream_chunk_timeout``, and the SDK's own retries run in the slot the call already holds.
+    """
+
+    provider_slug: str = Field(exclude=True)
+    max_concurrent_calls: int = Field(exclude=True)
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        with self._slot().held():
+            return super()._generate(messages, stop, run_manager, **kwargs)
+
+    async def _agenerate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: AsyncCallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        async with self._slot().aheld():
+            return await super()._agenerate(messages, stop, run_manager, **kwargs)
+
+    def _stream(self, *args: Any, **kwargs: Any) -> Iterator[ChatGenerationChunk]:
+        with self._slot().held():
+            yield from super()._stream(*args, **kwargs)
+
+    async def _astream(self, *args: Any, **kwargs: Any) -> AsyncIterator[ChatGenerationChunk]:
+        async with self._slot().aheld():
+            async for chunk in super()._astream(*args, **kwargs):
+                yield chunk
+
+    def _slot(self) -> ModelCallSlot:
+        return ModelCallSlot(self.provider_slug, self.max_concurrent_calls)
 
 
 class ChatOpenRouter(ChatOpenAI):

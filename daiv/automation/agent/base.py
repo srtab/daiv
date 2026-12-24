@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from langchain.chat_models import init_chat_model
 
-from automation.agent.chat_models import ChatOpenRouter
+from automation.agent.chat_models import ChatOpenRouter, LimitedChatOpenAI
 from automation.agent.model_spec import HTTPX_CLIENT_PROVIDER_TYPES, ResolvedProvider, parse_model_spec
 from automation.agent.provider_clients import MissingApiKeyError, build_sdk_client_kwargs
 from automation.agent.provider_health import ProviderHealthCallback
@@ -338,9 +338,14 @@ def get_model(*, model: str, thinking_level: ThinkingLevel | None = None, **kwar
             # base-URL default). init_chat_model can't return a subclass, so instantiate
             # directly.
             return ChatOpenRouter(**model_kwargs)
-        chat_model = init_chat_model(**model_kwargs)
-        if resolved.row.provider_type == ProviderType.OPENAI:
-            _lower_cap_to_model_limit(chat_model)
+        if resolved.row.provider_type != ProviderType.OPENAI:
+            return init_chat_model(**model_kwargs)
+        if limit := resolved.row.max_concurrent_calls:
+            model_kwargs.pop("model_provider")
+            chat_model = LimitedChatOpenAI(**model_kwargs, provider_slug=resolved.row.slug, max_concurrent_calls=limit)
+        else:
+            chat_model = init_chat_model(**model_kwargs)
+        _lower_cap_to_model_limit(chat_model)
         return chat_model
     except Exception:
         _close_insecure_http_clients(model_kwargs)

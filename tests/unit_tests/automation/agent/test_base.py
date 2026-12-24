@@ -4,9 +4,10 @@ from unittest.mock import patch
 import openai
 import pytest
 from langchain_core.callbacks import UsageMetadataCallbackHandler
+from langchain_openai import ChatOpenAI
 
 from automation.agent.base import CLAUDE_THINKING_MODELS, OPENAI_THINKING_MODELS, get_model, get_model_kwargs
-from automation.agent.chat_models import ChatOpenRouter
+from automation.agent.chat_models import ChatOpenRouter, LimitedChatOpenAI
 from automation.agent.model_spec import parse_model_spec
 from automation.agent.provider_clients import OPENROUTER_BASE_URL
 from automation.agent.provider_health import ProviderHealthCallback
@@ -209,6 +210,17 @@ class TestGetModelKwargs:
         model = self._compatible_model(response_timeout_seconds=300, timeout=caller_timeout)
         assert model.request_timeout.read == expected_read
         assert model.stream_chunk_timeout == expected_chunk
+
+    def test_max_concurrent_calls_builds_a_limited_model(self):
+        model = self._compatible_model("gpt-4.1", max_concurrent_calls=4, max_output_tokens=64_000)
+        assert isinstance(model, LimitedChatOpenAI)
+        assert (model.provider_slug, model.max_concurrent_calls) == ("vllm", 4)
+        payload = model._get_request_payload("hi")
+        assert payload["max_completion_tokens"] == 32_768
+        assert not {"provider_slug", "max_concurrent_calls", "model_provider"} & payload.keys()
+
+    def test_no_limit_builds_the_stock_model(self):
+        assert type(self._compatible_model()) is ChatOpenAI
 
     @pytest.mark.parametrize("thinking_level", [None, ThinkingLevelChoices.HIGH])
     @pytest.mark.parametrize(
