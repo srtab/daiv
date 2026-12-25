@@ -131,7 +131,7 @@ class RunHooks:
 
     ``on_setup(listing)`` is awaited after each change to the run's setup steps, with the whole list
     (``SetupProgress.as_dict``), until the agent starts or setup ends early. An error it raises is logged and it is not
-    called again; the run goes on.
+    called again; the run goes on. An ``execute_run`` that streams sends the list to its own stream instead.
 
     ``on_success`` and ``on_failure`` are awaited after the run's context closes and while the session slot is still
     held. ``on_failure`` sees every ``Exception`` from the lock step through closing the context (a cancellation

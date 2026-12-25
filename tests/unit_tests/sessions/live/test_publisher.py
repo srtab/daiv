@@ -34,7 +34,9 @@ from sessions.live.publisher import (
     RootOutcome,
     _driving_live_run,
     ainvoke_live,
+    open_stream,
     publish_event,
+    publish_setup,
     sanitize_run_error,
 )
 from sessions.live.relay import RunRelay
@@ -164,6 +166,17 @@ async def test_publish_event_stamps_the_emit_time():
     assert isinstance(payload["timestamp"], int)
     assert before <= payload["timestamp"] <= int(time.time() * 1000)
     assert payload == {"type": "RUN_ERROR", "message": "m", "timestamp": payload["timestamp"]}
+
+
+async def test_publish_setup_sends_the_whole_list():
+    run_relay = _relay()
+    step = {"id": "clone", "state": "pending", "started_at": None, "ended_at": None, "repos": ["shop"], "ref": "main"}
+    listing = {"started_at": 1_000, "ended_at": None, "outcome": None, "steps": [step]}
+
+    await publish_setup(run_relay, listing)
+
+    [payload] = _events(await _entries(run_relay))
+    assert (payload["type"], payload["name"], payload["value"]) == ("CUSTOM", "daiv_setup", listing)
 
 
 async def test_publish_event_drops_raw_events():
@@ -579,11 +592,32 @@ async def test_a_reused_holder_id_starts_a_clean_stream():
     await run_relay.publish_event('{"type":"RUN_FINISHED"}')
     await run_relay.publish_end()
 
-    await _live(_agent(AIMessage(content="again")), [HumanMessage(content="hi")], run_relay)
+    assert await open_stream(run_relay) is True
 
-    entries = await _entries(run_relay)
-    assert entries
-    assert not any(entry.is_end for entry in entries)
+    assert await _entries(run_relay) == []
+
+
+async def test_a_stream_that_cannot_be_opened_is_ended_for_its_viewers(caplog):
+    class NoDelete(FakeAsyncRedis):
+        async def delete(self, *keys):
+            raise RedisConnectionError("blip")
+
+    run_relay = _relay(client=NoDelete())
+
+    with caplog.at_level("ERROR", logger="daiv.sessions"):
+        assert await open_stream(run_relay) is False
+
+    assert [entry.is_end for entry in await _entries(run_relay)] == [True]
+    assert "the run carries on unpublished" in caplog.text
+
+
+async def test_a_live_run_keeps_the_setup_steps_its_stream_opened_with():
+    run_relay = _relay()
+    await publish_setup(run_relay, {"started_at": 1_000, "ended_at": 2_000, "outcome": "ready", "steps": []})
+
+    await _live(_agent(AIMessage(content="hello")), [HumanMessage(content="hi")], run_relay)
+
+    assert _events(await _entries(run_relay))[0]["name"] == "daiv_setup"
 
 
 async def test_ag_ui_does_not_report_a_failure_the_executor_reraises(caplog):

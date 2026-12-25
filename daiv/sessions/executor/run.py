@@ -5,7 +5,7 @@ import logging
 import time
 import uuid
 from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
@@ -468,8 +468,12 @@ class _StreamSupervision:
 async def _run_in_slot(
     spec: RunSpec, hooks: RunHooks, holder_id: str | None, should_stop: Callable[[], Awaitable[bool]] | None
 ) -> RunOutcome:
+    from sessions.live.publisher import publish_setup
+
     recovery = _Recovery()
     async with _live_relay(spec, holder_id) as run_relay:
+        if run_relay is not None:
+            hooks = replace(hooks, on_setup=partial(publish_setup, run_relay))
         try:
             invoke = partial(_invoke, spec, hooks, recovery, run_relay)
             outcome = await _until_stopped(invoke, spec.thread_id, should_stop)
@@ -522,10 +526,10 @@ async def _until_stopped(
 
 @asynccontextmanager
 async def _live_relay(spec: RunSpec, holder_id: str | None) -> AsyncGenerator[RunRelay | None]:
-    """The relay a session run streams to under its slot's holder id, ended once the run has settled; ``None`` for a
-    one-shot run, or with no Redis, which runs unpublished."""
+    """The relay a session run streams to under its slot's holder id, from its setup on, ended once the run has
+    settled; ``None`` for a one-shot run, or with no Redis or one that fails, which runs unpublished."""
     from core.redis import SOCKET_TIMEOUT_S, redis_connections
-    from sessions.live.publisher import end_stream
+    from sessions.live.publisher import end_stream, open_stream
     from sessions.live.relay import RunRelay
 
     thread_id = spec.thread_id
@@ -542,7 +546,7 @@ async def _live_relay(spec: RunSpec, holder_id: str | None) -> AsyncGenerator[Ru
         return
     run_relay = RunRelay(thread_id, holder_id, client=client)
     try:
-        yield run_relay
+        yield run_relay if await open_stream(run_relay) else None
     finally:
         await end_stream(run_relay)
         try:
@@ -663,7 +667,7 @@ async def _run_plugins(spec: RunSpec) -> tuple[RunPlugin, ...]:
 
 @asynccontextmanager
 async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> AsyncGenerator[AgentRun]:
-    setup = RunSetup(hooks)
+    setup = RunSetup(hooks, spec.run_id)
     try:
         async with _prepared_run(spec, hooks, recovery, setup) as run:
             await setup.progress.end(SetupOutcome.READY)

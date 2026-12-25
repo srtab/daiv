@@ -88,6 +88,7 @@ def test_server_turns_render_their_run_anchor():
         is_cancelled=False,
         publish_status="",
         repo_publishes=[],
+        setup=None,
     )
     turns = annotate_transcript([_turn("h1"), {"id": "a1", "role": "assistant", "segments": []}], [run])
 

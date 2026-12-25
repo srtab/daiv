@@ -1,12 +1,15 @@
 """What the executor reports of a run's setup: the steps it plans, and how its clone, its MCP servers and its checkout's
-update went. The run's ``SandboxSession`` reports the sandbox steps to the same ``SetupProgress``."""
+update went. The run's ``SandboxSession`` reports the sandbox steps to the same ``SetupProgress``. The finished list is
+kept on the run (``Run.setup``), so its page shows the same after a reload."""
 
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 from automation.agent.setup_progress import SetupProgress, SetupStep, StepState, now_ms
+from sessions.models import Run
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Sequence
@@ -20,15 +23,20 @@ if TYPE_CHECKING:
     from sessions.executor.spec import RunHooks
 
 
+logger = logging.getLogger("daiv.sessions")
+
+
 class RunSetup:
     """One run's setup report.
 
     Args:
         hooks: The run's hooks; ``on_setup`` gets the list after each change.
+        run_id: The ``Run`` that keeps the finished list; ``None`` keeps none.
     """
 
-    def __init__(self, hooks: RunHooks) -> None:
-        self.progress = SetupProgress(hooks.on_setup)
+    def __init__(self, hooks: RunHooks, run_id: str | None) -> None:
+        self.progress = SetupProgress(hooks.on_setup, on_end=self._save)
+        self._run_id = run_id
         self._reuses = False
         self._since = now_ms()
 
@@ -104,3 +112,11 @@ class RunSetup:
                 SetupStep.UPDATE, StepState.GAP if missed else StepState.DONE, result=result or "unreachable"
             )
         return result
+
+    async def _save(self, listing: dict[str, Any]) -> None:
+        if self._run_id is None:
+            return
+        try:
+            await Run.objects.filter(pk=self._run_id).aupdate(setup=listing)
+        except Exception:
+            logger.exception("executor: failed to record the setup steps on run_id=%s", self._run_id)

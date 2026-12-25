@@ -79,7 +79,8 @@ SITE_URL = "https://daiv.test"
 
 @contextmanager
 def _stub_live_relay(stack: SimpleNamespace):
-    """Stub the run relay ``execute_run`` streams to, recording each live invocation in ``stack.live_calls``."""
+    """Stub the run relay ``execute_run`` streams to, recording each live invocation in ``stack.live_calls`` and each
+    list of setup steps in ``stack.setups``."""
 
     async def _ainvoke_live(agent, graph_input, *, config, context, recursion_limit, run_relay):
         stack.live_calls.append(
@@ -87,18 +88,23 @@ def _stub_live_relay(stack: SimpleNamespace):
         )
         return await agent.ainvoke(graph_input, config=config, context=context)
 
+    async def _publish_setup(run_relay, listing):
+        stack.setups.append((run_relay.run_id, listing))
+
     async def _end_stream(run_relay):
         stack.events.append("stream ended")
 
     with (
         patch("sessions.live.publisher.ainvoke_live", _ainvoke_live),
+        patch("sessions.live.publisher.open_stream", AsyncMock(return_value=True)) as open_stream,
+        patch("sessions.live.publisher.publish_setup", _publish_setup),
         patch("sessions.live.publisher.end_stream", _end_stream),
         patch("core.redis.RedisConnections.configured", new_callable=PropertyMock, return_value=True) as configured,
         patch(
             "core.redis.redis_connections.build_async_client", return_value=MagicMock(aclose=AsyncMock())
         ) as build_client,
     ):
-        yield configured, build_client
+        yield configured, build_client, open_stream
 
 
 @contextmanager
@@ -131,6 +137,7 @@ def agent_stack(
         checkpointer=SimpleNamespace(aget_tuple=AsyncMock(return_value=last_checkpoint)),
         claimed=[],
         live_calls=[],
+        setups=[],
         resolve=resolve or MagicMock(return_value=resolved_to("claude-4-7-opus", "fallback", thinking_level="medium")),
         site=site or site_snapshot(),
     )
@@ -172,7 +179,7 @@ def agent_stack(
 
     with (
         stub_sandbox_spec(stack.ctx.sandbox if isinstance(stack.ctx.sandbox, SandboxSpec) else None) as build_spec,
-        _stub_live_relay(stack) as (configured, build_client),
+        _stub_live_relay(stack) as (configured, build_client, open_stream),
         patch("automation.agent.context.set_runtime_ctx", context or _set_runtime_ctx),
         patch("core.checkpointer.open_checkpointer", _open_checkpointer),
         patch.object(site_settings, "snapshot", return_value=stack.site) as snapshot,
@@ -213,6 +220,7 @@ def agent_stack(
         stack.build_spec = build_spec
         stack.build_client = build_client
         stack.configured = configured
+        stack.open_stream = open_stream
         stack.snapshot = snapshot
         stack.create_agent = create_agent
         stack.build_servers = build_servers

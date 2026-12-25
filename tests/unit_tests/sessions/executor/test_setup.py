@@ -1,15 +1,20 @@
 import asyncio
+import uuid
+from contextlib import nullcontext
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
+from sessions.executor.lock import Held
 from sessions.executor.run import RunStoppedError, execute_run
 from sessions.executor.spec import RunHooks
+from sessions.models import Run, SessionOrigin
 
 from automation.agent.mcp.toolkits import McpListing
 from codebase.base import Scope
 from tests.unit_tests.conftest import FakeSandboxClient, sandbox_spec
+from tests.unit_tests.sessions.conftest import amake_job_session
 from tests.unit_tests.sessions.executor.conftest import agent_stack, disk_ctx, make_spec
 
 
@@ -177,6 +182,35 @@ class TestFollowUp:
             ("start", "done"),
             ("copy", "done"),
         ]
+
+
+class TestKeeping:
+    async def test_a_background_run_sends_its_steps_to_its_stream(self):
+        with agent_stack(_agent()) as stack:
+            await execute_run(make_spec(lock=Held(holder_id="h-1")))
+
+        assert {run_id for run_id, _ in stack.setups} == {"h-1"}
+        assert [listing["outcome"] for _, listing in stack.setups][-2:] == [None, "ready"]
+
+    @pytest.mark.django_db(transaction=True)
+    @pytest.mark.parametrize("error", [None, RuntimeError("no such model")], ids=["ready", "failed"])
+    async def test_the_finished_list_is_kept_on_the_run(self, watch, error):
+        thread_id = await amake_job_session()
+        run = await Run.objects.acreate(session_id=thread_id, trigger_type=SessionOrigin.UI_JOB, repo_id="owner/repo")
+
+        with agent_stack(_agent()) as stack, pytest.raises(RuntimeError) if error else nullcontext():
+            stack.create_agent.side_effect = error
+            await execute_run(make_spec(thread_id=thread_id, run_id=str(run.pk)), watch.hooks)
+
+        await run.arefresh_from_db()
+        assert run.setup == watch.lists[-1]
+        assert run.setup["outcome"] == ("failed" if error else "ready")
+
+    async def test_a_list_that_cannot_be_kept_leaves_the_run_going(self, caplog):
+        with agent_stack(_agent()), patch.object(Run.objects, "filter", side_effect=RuntimeError("db down")):
+            await execute_run(make_spec(run_id=str(uuid.uuid4())))
+
+        assert "failed to record the setup steps" in caplog.text
 
 
 class TestEndings:

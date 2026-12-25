@@ -330,6 +330,18 @@ async def test_a_session_run_without_a_relay_still_runs():
     assert outcome.response_text == "done"
 
 
+async def test_a_session_run_whose_stream_cannot_open_still_runs():
+    agent = _agent()
+
+    with agent_stack(agent) as stack:
+        stack.open_stream.return_value = False
+        await execute_run(make_spec(lock=Held(holder_id="h-1")))
+
+    assert (stack.live_calls, stack.setups) == ([], [])
+    agent.ainvoke.assert_awaited_once()
+    stack.build_client.return_value.aclose.assert_awaited_once()
+
+
 @pytest.mark.parametrize("error", [None, RuntimeError("boom")])
 async def test_the_worker_closes_the_redis_client_it_built(error):
     agent = _agent()

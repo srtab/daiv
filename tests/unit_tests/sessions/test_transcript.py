@@ -90,6 +90,7 @@ def _run(
     failure_kind="",
     failure_provider="",
     runs_alone=False,
+    setup=None,
 ):
     return SimpleNamespace(
         id=rid,
@@ -117,6 +118,7 @@ def _run(
         failure_kind=failure_kind,
         failure_provider=failure_provider,
         runs_alone=runs_alone,
+        setup=setup,
     )
 
 
@@ -448,6 +450,78 @@ def test_empty_transcript_recovers_every_failed_run():
     assert [t["id"] for t in result] == ["run-r1", "run-status-r1", "run-r2", "run-status-r2"]
     assert result[0]["segments"][0]["content"] == "first ask"
     assert result[2]["segments"][0]["content"] == "second ask"
+
+
+def _setup(outcome: str = "ready") -> dict:
+    return {"started_at": 1_000, "ended_at": 9_000, "outcome": outcome, "steps": []}
+
+
+def test_a_runs_setup_lands_on_its_first_turn():
+    turns = [_user("m1"), {"id": "a1", "role": "assistant", "segments": []}, _user("m2")]
+    runs = [_run("r1", message_id="m1", setup=_setup()), _run("r2", message_id="m2")]
+
+    first, answer, second = annotate_transcript(turns, runs)
+
+    assert first["setup"] == _setup()
+    assert "setup" not in answer
+    assert "setup" not in second
+
+
+@pytest.mark.parametrize("prompt", ["fix X", ""])
+def test_a_run_that_failed_to_get_ready_shows_its_setup(prompt):
+    run = _run("r1", status=RunStatus.FAILED, message_id="gone", prompt=prompt, setup=_setup("failed"))
+
+    turns = annotate_transcript([], [run])
+
+    assert [turn.get("setup") for turn in turns] == [_setup("failed"), *[None] * (len(turns) - 1)]
+
+
+def test_the_slot_holder_shows_its_setup_before_its_turn_is_checkpointed():
+    holder = _run("r1", status=RunStatus.RUNNING, prompt="fix X", trigger_type=SessionOrigin.UI_JOB, setup=_setup())
+
+    assert annotate_transcript([], [holder], _holding(holder))[0]["setup"] == _setup()
+
+
+def test_a_slot_holder_without_a_prompt_opens_a_run_of_its_own():
+    finished = _run("r1", setup=_setup())
+    holder = _run("r2", status=RunStatus.RUNNING, trigger_type=SessionOrigin.MR_WEBHOOK)
+
+    *_, opening = annotate_transcript([_user("m1"), _assistant("a1")], [finished, holder], _holding(holder))
+
+    assert (opening["role"], opening["segments"], opening["run_id"]) == ("assistant", [], "r2")
+
+
+def test_a_background_run_that_never_got_ready_owns_no_later_turn():
+    failed = _run("r1", status=RunStatus.FAILED, prompt="fix X", setup=_setup("failed"))
+    retried = _run("r2", message_id="m2", setup=_setup())
+
+    turns = annotate_transcript([_user("m2"), _assistant("a2")], [failed, retried])
+
+    assert [(turn["id"], turn.get("setup")) for turn in turns] == [
+        ("run-r1", _setup("failed")),
+        ("run-status-r1", None),
+        ("m2", _setup()),
+        ("a2", None),
+    ]
+
+
+def test_a_job_daiv_did_not_start_shows_no_setup():
+    run = _run("r1", status=RunStatus.FAILED, prompt="fix X", error_message=NOT_STARTED_MERGED, setup=_setup("failed"))
+
+    assert not any("setup" in turn for turn in annotate_transcript([], [run]))
+
+
+@pytest.mark.django_db
+def test_an_expired_sessions_prompts_show_no_setup():
+    session = _db_session()
+    finished = _db_run(session, prompt="fix X", setup=_setup())
+    failed = _db_run(session, status=RunStatus.FAILED, prompt="fix Y", setup=_setup())
+
+    shown = annotate_transcript([], [finished, failed])
+    turns = [*shown, *expired_run_turns([finished, failed], shown)]
+
+    assert {turn["run_id"] for turn in turns if "run_id" in turn} == {str(finished.id), str(failed.id)}
+    assert not any("setup" in turn for turn in turns)
 
 
 def test_slot_holder_not_checkpointed_yet_shows_its_prompt_without_a_marker():
