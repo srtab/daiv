@@ -53,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Give a sandbox a Docker engine of its own, so the agent can run containers, build images and use Compose, in the sandbox environments that turn **Docker** on (default off), when the sandbox service supports it ([#2017](https://github.com/srtab/daiv/pull/2017))
 - Show the steps that prepare a run while they happen, such as cloning the repository and starting the sandbox, and name an MCP server that didn't connect or a branch that couldn't be updated ([#2037](https://github.com/srtab/daiv/pull/2037))
 - Install a Claude Code plugin for yourself or, as an admin, for everyone, from a git repository you can read on the connected platform, a public one on any host, or an https archive, on **Settings → Plugins**, after a review of what it adds and skips, use its skills and commands in runs and in the `/` list, and set it **Active**, **On-demand** or **Disabled** ([#2001](https://github.com/srtab/daiv/pull/2001), [#2024](https://github.com/srtab/daiv/pull/2024), [#2031](https://github.com/srtab/daiv/pull/2031))
 - Let runs install packages from public registries such as PyPI and npm, download only, with **Package registries** in a sandbox environment's **Network access** (on when you turn **Network** on, unchanged in environments that already have it on) ([#2035](https://github.com/srtab/daiv/pull/2035))

@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 from sandbox_envs.models import SandboxEnvironment, Visibility
 
 from accounts.models import Role, User
+from core.sandbox.capabilities import SandboxStatus
 from core.sandbox.registries import PackageRegistries
 from tests.unit_tests.conftest import choose_language, view_tabs
 from tests.unit_tests.test_picker_popovers import CONTAINER as POPOVER_CONTAINER
@@ -358,10 +359,11 @@ def test_create_post_rejected_repo_ids_render_as_field_error(client, user, repo_
         ({"cpu_mode": "custom"}, "id_env_cpus_error", "input[x-model=cpuValue]"),
         ({"memory_mode": "custom"}, "id_env_memory_value_error", "input[x-model=memValue]"),
         ({"network_choice": "on"}, "id_env_network_choice_error", "[role=radiogroup]"),
+        ({"docker_choice": "maybe"}, "id_env_docker_choice_error", "[role=radiogroup]"),
         ({"repo_ids_json": '["bad"]'}, "id_env_repo_ids_json_error", "input[x-model=draft]"),
         ({"base_image": ""}, "id_env_base_image_error", "input[name=base_image]"),
     ],
-    ids=["cpus", "memory", "network", "repositories", "base-image"],
+    ids=["cpus", "memory", "network", "docker", "repositories", "base-image"],
 )
 def test_a_rejected_field_ties_its_control_to_its_error(client, user, fields, error, focusable):
     client.force_login(user)
@@ -810,6 +812,25 @@ def test_the_browser_radio_has_no_note_when_the_site_switch_is_on(client, user, 
 
     assert 'name="browser_choice"' in content
     assert SITE_OFF_NOTE not in content
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("status", "noted"),
+    [
+        pytest.param(SandboxStatus(docker=False), True, id="unsupported"),
+        pytest.param(SandboxStatus(docker=True), False, id="supported"),
+        pytest.param(None, False, id="unreachable"),
+    ],
+)
+def test_the_docker_radio_notes_when_the_service_does_not_support_it(client, user, sandbox_probe, status, noted):
+    sandbox_probe.return_value = status
+    client.force_login(user)
+
+    content = client.get(reverse("sandbox_envs:create"), HTTP_HX_REQUEST="true").content.decode()
+
+    assert 'name="docker_choice"' in content
+    assert ("The sandbox service does not support Docker, so this has no effect yet." in content) is noted
 
 
 SERVICE_CPUS_NOTE = "The sandbox service's own CPU limit applies (DAIV_SANDBOX_DEFAULT_CPUS)."

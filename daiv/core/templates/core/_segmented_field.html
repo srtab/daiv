@@ -1,6 +1,7 @@
 {% comment %}Radio-pill segmented control. Params: `field` (a bound field with choices), `model` (the x-model var), `label` (the
    field's by default), `icon_template` (optional: included per choice, with its value as `intent`, and `size`).{% endcomment %}
-<div role="radiogroup" aria-labelledby="{{ field.auto_id }}_label">
+<div role="radiogroup" aria-labelledby="{{ field.auto_id }}_label"
+     {% include "core/_invalid_attrs.html" with field=field only %}>
     <span id="{{ field.auto_id }}_label" class="field-label">{{ label|default:field.label }}</span>
     <div class="segmented-nav mt-2">
         {% for value, label in field.field.choices %}
@@ -16,5 +17,5 @@
         {% endif %}
         {% endfor %}
     </div>
-    {% for e in field.errors %}<p class="field-error">{{ e }}</p>{% endfor %}
+    {% include "core/_field_error.html" with field=field only %}
 </div>

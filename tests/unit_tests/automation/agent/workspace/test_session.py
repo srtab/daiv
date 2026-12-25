@@ -19,6 +19,7 @@ from automation.agent.workspace.session import (
     acquire_sandbox,
 )
 from codebase.clients.base import GitEgressCredential
+from core.sandbox.capabilities import SandboxCapabilityProbe, SandboxStatus
 from core.sandbox.client import SandboxCapabilityError
 from core.sandbox.egress import PLATFORM_EGRESS_SECRET_NAME, with_platform_credentials
 from core.sandbox.schemas import (
@@ -26,6 +27,7 @@ from core.sandbox.schemas import (
     EgressPolicy,
     EgressRule,
     EgressSecret,
+    SandboxCapabilities,
     SandboxVersion,
     StartSessionRequest,
 )
@@ -431,6 +433,177 @@ class TestAcquire:
         await _stop_in_flight(task, *in_flight, stops=1)
 
         assert client.sessions[prior_id].state == "stopped"
+
+
+class TestDocker:
+    @staticmethod
+    def _client(*, supported: bool) -> FakeSandboxClient:
+        client = FakeSandboxClient.opened()
+        client.capabilities = SandboxCapabilities(docker=supported)
+        return client
+
+    @staticmethod
+    def _errors(caplog) -> list[str]:
+        return [r.getMessage() for r in caplog.records if r.name == "daiv.tools" and r.levelname == "ERROR"]
+
+    async def test_a_spec_with_docker_starts_a_container_with_docker(self):
+        client = self._client(supported=True)
+        session = _session(client, sandbox_spec(docker=True))
+
+        await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
+
+        assert client.sessions[session.session_id].request.docker is True
+        assert session.spec.docker is True
+
+    async def test_a_spec_without_docker_neither_asks_for_it_nor_asks_the_service(self):
+        client = self._client(supported=True)
+        session = _session(client)
+
+        await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
+
+        assert client.sessions[session.session_id].request.docker is False
+        assert client.calls_to("get_capabilities") == []
+
+    async def test_a_service_without_docker_runs_the_session_without_it_and_logs_why(self, caplog):
+        client = self._client(supported=False)
+        session = _session(client, sandbox_spec(docker=True))
+
+        await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
+
+        [(request,)] = client.calls_to("start_session")
+        assert request.docker is False
+        assert session.spec.docker is False
+        assert session.fingerprint == sandbox_spec().fingerprint
+        [error] = self._errors(caplog)
+        assert "does not support it" in error
+
+    async def test_a_start_refused_for_docker_is_retried_without_it(self, caplog):
+        """The cached answer is stale, so only the start finds out."""
+        client = self._client(supported=False)
+        session = _session(client, sandbox_spec(docker=True))
+
+        with patch.object(SandboxCapabilityProbe, "aget", AsyncMock(return_value=SandboxStatus(docker=True))):
+            await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
+
+        assert [request.docker for (request,) in client.calls_to("start_session")] == [True, False]
+        assert session.is_acquired
+        assert session.spec.docker is False
+        [error] = self._errors(caplog)
+        assert "does not support it" in error
+
+    async def test_a_new_container_does_not_ask_for_docker_while_the_service_gives_no_answer(self, caplog):
+        """A service older than Docker ignores the field, so its start would not tell that there is no engine."""
+        client = self._client(supported=True)
+        client.fail("get_capabilities", status=None)
+        session = _session(client, sandbox_spec(docker=True))
+
+        await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
+
+        [(request,)] = client.calls_to("start_session")
+        assert request.docker is False
+        assert session.fingerprint == sandbox_spec().fingerprint
+        [error] = self._errors(caplog)
+        assert "could not be asked" in error
+
+    @pytest.mark.parametrize("status", [500, 503])
+    async def test_an_engine_that_does_not_start_leaves_the_run_without_docker(self, caplog, status):
+        client = self._client(supported=True)
+        start = client.start_session
+
+        async def start_without_engine(request: StartSessionRequest) -> str:
+            session_id = await start(request)
+            if request.docker:
+                raise client._status_error("start_session", status, "Sandbox could not be started")
+            return session_id
+
+        session = _session(client, sandbox_spec(docker=True))
+        with patch.object(client, "start_session", start_without_engine):
+            await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
+
+        assert [request.docker for (request,) in client.calls_to("start_session")] == [True, False]
+        assert session.is_acquired
+        assert session.spec.docker is False
+        [error] = self._errors(caplog)
+        assert str(status) in error
+
+    async def test_a_service_that_starts_no_sandbox_at_all_fails_the_run(self):
+        client = self._client(supported=True)
+        client.fail("start_session", status=503, detail="Sandbox could not be started")
+        session = _session(client, sandbox_spec(docker=True))
+
+        with pytest.raises(httpx.HTTPStatusError):
+            await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
+
+        assert [request.docker for (request,) in client.calls_to("start_session")] == [True, False]
+
+    async def test_another_refused_start_is_not_retried(self):
+        client = self._client(supported=True)
+        client.fail("start_session", status=400, detail="base_image is not a valid image reference")
+        session = _session(client, sandbox_spec(docker=True))
+
+        with pytest.raises(httpx.HTTPStatusError):
+            await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
+
+        assert len(client.calls_to("start_session")) == 1
+
+    @pytest.mark.parametrize("docker", [True, False], ids=["turned-on", "turned-off"])
+    async def test_turning_docker_on_or_off_replaces_the_warm_container(self, docker):
+        client = self._client(supported=True)
+        prior_id = await _running(client, None)
+        session = _session(client, sandbox_spec(docker=docker))
+
+        await session.acquire(
+            prior_id=prior_id, prior_fingerprint=sandbox_spec(docker=not docker).fingerprint, seed=_seed()
+        )
+
+        assert prior_id not in client.sessions
+        assert session.acquisition is SandboxAcquisition.ENV_CHANGED
+
+    @pytest.mark.parametrize("answers", [True, False], ids=["supported", "no-answer"])
+    async def test_a_warm_container_with_docker_is_reused(self, answers):
+        client = self._client(supported=True)
+        if not answers:
+            client.fail("get_capabilities", status=None)
+        prior_id = await _running(client, None)
+        session = _session(client, sandbox_spec(docker=True))
+
+        await session.acquire(prior_id=prior_id, prior_fingerprint=sandbox_spec(docker=True).fingerprint, seed=_seed())
+
+        assert (session.session_id, session.acquisition) == (prior_id, SandboxAcquisition.WARM)
+        assert session.spec.docker is True
+
+    async def test_a_warm_container_with_docker_is_replaced_once_the_service_has_none(self, caplog):
+        """The service no longer starts its engine, so the agent must not be told it has one."""
+        client = self._client(supported=False)
+        prior_id = await _running(client, None)
+        session = _session(client, sandbox_spec(docker=True))
+
+        await session.acquire(prior_id=prior_id, prior_fingerprint=sandbox_spec(docker=True).fingerprint, seed=_seed())
+
+        assert prior_id not in client.sessions
+        assert session.acquisition is SandboxAcquisition.ENV_CHANGED
+        assert session.spec.docker is False
+        assert len(self._errors(caplog)) == 1
+
+    async def test_a_warm_container_of_a_checkpoint_without_a_fingerprint_is_replaced_for_docker(self):
+        client = self._client(supported=True)
+        prior_id = await _running(client, None)
+        session = _session(client, sandbox_spec(docker=True))
+
+        await session.acquire(prior_id=prior_id, prior_fingerprint=None, seed=_seed())
+
+        assert prior_id not in client.sessions
+        assert client.sessions[session.session_id].request.docker is True
+
+    async def test_a_warm_container_that_had_to_go_without_docker_is_reused_while_the_service_has_none(self):
+        client = self._client(supported=False)
+        prior_id = await _running(client, None)
+        session = _session(client, sandbox_spec(docker=True))
+
+        await session.acquire(prior_id=prior_id, prior_fingerprint=sandbox_spec().fingerprint, seed=_seed())
+
+        assert (session.session_id, session.acquisition) == (prior_id, SandboxAcquisition.WARM)
+        assert session.spec.docker is False
 
 
 class TestAcquisition:

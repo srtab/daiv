@@ -149,6 +149,7 @@ def sandbox_spec(
     egress: EgressConfigRequest | None = None,
     package_registries: bool = False,
     browser: bool = False,
+    docker: bool = False,
     name: str = "",
 ) -> SandboxSpec:
     return SandboxSpec(
@@ -159,6 +160,7 @@ def sandbox_spec(
         egress=egress,
         package_registries=package_registries,
         browser=browser,
+        docker=docker,
         name=name,
     )
 
@@ -237,7 +239,8 @@ class FakeSandboxClient:
     to the run), a call on a closed client raises ``AttributeError`` without reaching the log, and
     ``session_exists`` returns ``False`` on a 404. Like the real sandbox, commands 404 on a missing
     session and restart a stopped one, ``fail_fast`` stops at the first non-zero exit,
-    ``close_session`` is idempotent, and ``update_egress`` 409s on a session started without egress.
+    ``close_session`` is idempotent, ``update_egress`` 409s on a session started without egress, and
+    ``start_session`` 400s on a request for Docker while ``capabilities`` has none.
 
     ``responses`` maps a command substring to ``(exit_code, output)``; the first match wins and
     unmatched commands succeed with empty output, except git's ``MERGE_HEAD`` check, which finds no merge, and
@@ -326,6 +329,10 @@ class FakeSandboxClient:
 
     async def start_session(self, request: StartSessionRequest) -> str:
         self._record("start_session", request)
+        if request.docker and not self.capabilities.docker:
+            raise self._status_error(
+                "start_session", 400, "docker requires a node with a Docker engine runtime, and no live node has one"
+            )
         self._next_id += 1
         session_id = f"sess-{self._next_id}"
         self.sessions[session_id] = FakeSandboxSession(request=request, egress=request.egress)

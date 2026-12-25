@@ -17,6 +17,11 @@ class StartSessionRequest(BaseModel):
     environment: dict[str, str] | None = Field(
         default=None, description="Environment variables to set for the session."
     )
+    docker: bool = Field(
+        default=False,
+        exclude_if=lambda docker: not docker,
+        description="Run a Docker engine beside the session; left out of the request unless on.",
+    )
 
     @classmethod
     @field_validator("base_image", "dockerfile")
@@ -250,6 +255,7 @@ class FsDeleteResponse(BaseModel):
 
 class SandboxCapabilities(BaseModel):
     browser: bool = Field(default=False, description="Whether the service can run a browser beside a session.")
+    docker: bool = Field(default=False, description="Whether the service can run a Docker engine beside a session.")
 
 
 class SandboxVersion(BaseModel):

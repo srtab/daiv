@@ -78,6 +78,9 @@ the heading.
                 </div>
                 {% endif %}
             {% endfor %}
+            {% if sandbox_status %}
+                {% include "configuration/_sandbox_docker.html" %}
+            {% endif %}
             {% if sandbox_status.runtime %}
                 {% include "configuration/_sandbox_runtime.html" %}
             {% endif %}

@@ -41,7 +41,7 @@
         "type": "integer"
       },
       "profile": {
-        "description": "'empty' on the browser container's first start; 'reset' when its profile could not be read or the container was recreated after a removal the service did not initiate; 'restored' otherwise.",
+        "description": "'empty' on the browser container's first start; 'reset' when its profile could not be read or the container was recreated after a removal the service did not initiate or after a forced stop; 'restored' otherwise.",
         "enum": [
           "empty",
           "restored",
@@ -1328,6 +1328,12 @@
         "description": "Whether the service can run a browser beside a session.",
         "title": "Browser",
         "type": "boolean"
+      },
+      "docker": {
+        "default": false,
+        "description": "Whether the service can run a Docker engine beside a session.",
+        "title": "Docker",
+        "type": "boolean"
       }
     },
     "title": "SandboxCapabilities",
@@ -1473,6 +1479,12 @@
         "default": null,
         "description": "CPUs to be used for the sandbox.",
         "title": "Cpus"
+      },
+      "docker": {
+        "default": false,
+        "description": "Run a Docker engine beside the session, which the sandbox reaches through DOCKER_HOST. Immutable for the session's life.",
+        "title": "Docker",
+        "type": "boolean"
       },
       "egress": {
         "anyOf": [

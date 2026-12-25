@@ -124,6 +124,7 @@ class SandboxEnvironment(TimeStampedModel):
 
     package_registries_enabled = models.BooleanField(_("package registries"), default=False)
     browser_enabled = models.BooleanField(_("browser"), default=False)
+    docker_enabled = models.BooleanField(_("Docker"), default=False)
 
     objects = SandboxEnvironmentQuerySet.as_manager()
 
@@ -179,7 +180,7 @@ class SandboxEnvironment(TimeStampedModel):
         Format: ``"<base_image> · <N> CPU · <memory> · net"`` with each
         segment omitted when its source value is missing. Memory renders
         as ``GiB`` for whole-GiB values, ``MiB`` otherwise. Network is
-        included only when an egress policy is configured, and browser only when the field is on."""
+        included only when an egress policy is configured, and browser and docker only when their field is on."""
         parts: list[str] = []
         if self.base_image:
             parts.append(self.base_image)
@@ -191,13 +192,15 @@ class SandboxEnvironment(TimeStampedModel):
             parts.append(gettext("net"))
         if self.browser_enabled:
             parts.append(gettext("browser"))
+        if self.docker_enabled:
+            parts.append("docker")
         return " · ".join(parts)
 
     @property
     def short_summary(self) -> str:
         """Compact ``"<base_image>"`` description, with ``" · net"`` appended
-        when an egress policy is configured and ``" · browser"`` when the browser is on. Segments are omitted
-        when their source value is missing."""
+        when an egress policy is configured, ``" · browser"`` when the browser is on and ``" · docker"`` when
+        Docker is. Segments are omitted when their source value is missing."""
         parts: list[str] = []
         if self.base_image:
             parts.append(self.base_image)
@@ -205,6 +208,8 @@ class SandboxEnvironment(TimeStampedModel):
             parts.append("net")
         if self.browser_enabled:
             parts.append("browser")
+        if self.docker_enabled:
+            parts.append("docker")
         return " · ".join(parts)
 
     @property

@@ -66,16 +66,17 @@ If a value isn't valid, the drawer stays open and moves to the first error. If y
 | **Repositories** | The repositories the environment claims, as `owner/repo` or `group/subgroup/repo`. See [Repository bindings](#repository-bindings). |
 | **Network** | **Off** (the default) or **On**. **On** shows the **Network access** section, with **Package registries** on. See [Network access and egress policy](#network-access-and-egress-policy). |
 | **Browser** | **Off** (the default) or **On**. **On** lets the agent use a headless browser beside the sandbox, when the site's **Browser** setting is on too. See [Browser](#browser). |
+| **Docker** | **Off** (the default) or **On**. **On** gives the sandbox a Docker engine of its own, when the sandbox service supports it. See [Docker](#docker). |
 | **Resources** | Expand it to set **Memory** and **CPUs**. Each is **Use default** or **Custom**. |
 | **Memory** | A whole number of at least 1, with the unit **MiB** or **GiB**. |
 | **CPUs** | A number of at least 0.25, in steps of 0.25. |
 
-**Use default** leaves **Memory** or **CPUs** unset, so the value comes from the global default environment. If that sets none either, the [sandbox service's defaults](../getting-started/deployment.md#sandbox-service) apply: no memory limit and 2 CPUs. On the global default itself, the option reads **Unconstrained** for **Memory** and **Service default** for **CPUs**. **Network** never comes from the global default: each environment sets its own.
+**Use default** leaves **Memory** or **CPUs** unset, so the value comes from the global default environment. If that sets none either, the [sandbox service's defaults](../getting-started/deployment.md#sandbox-service) apply: no memory limit and 2 CPUs. On the global default itself, the option reads **Unconstrained** for **Memory** and **Service default** for **CPUs**. **Network**, **Browser** and **Docker** never come from the global default: each environment sets its own.
 
 ## Change an environment
 
 !!! warning "Changing an environment replaces the sandbox"
-    A change to the base image, memory, CPUs, environment variables or egress policy replaces the sandbox of every existing session that uses the environment, on that session's next turn. The new sandbox starts from the repository, so anything installed in the old one, and anything a stopped turn left uncommitted, is lost.
+    A change to the base image, memory, CPUs, environment variables, egress policy or **Docker** replaces the sandbox of every existing session that uses the environment, on that session's next turn. The new sandbox starts from the repository, so anything installed in the old one, and anything a stopped turn left uncommitted, is lost.
 
 To change an environment:
 
@@ -174,6 +175,29 @@ If DAIV cannot decrypt an environment's egress credentials at run time, or its e
 
 With **Browser** set to **On**, runs in the environment get a headless browser beside the sandbox, as long as an administrator turned on the site's **Browser** setting. Changing the field never replaces a session's sandbox. In a session's **Environment** field, an environment's summary ends in `browser` when it is on. For what the browser needs and reaches, what it keeps between a session's runs, and its limits, see [Browser](browser.md).
 
+## Docker
+
+With **Docker** set to **On**, each sandbox of the environment gets a Docker engine of its own, so the agent can run containers, build images, and use Compose or Testcontainers, for example to start the database your tests need. It is off by default. With it off, DAIV tells the agent not to use Docker.
+
+Docker needs two things besides the field:
+
+- **A sandbox service that supports it.** An operator registers a gVisor runtime for the engines and names it in `DAIV_SANDBOX_ENGINE_RUNTIME` on the sandbox service, as daiv-sandbox's [Docker in a session](https://github.com/srtab/daiv-sandbox#docker-in-a-session) describes. For admins, the page's **Settings** view shows whether the service supports Docker, under [**Docker in sandboxes**](sandbox.md#sandbox-service-status).
+- **A base image with the `docker` CLI**, and with its Compose plugin if you use Compose.
+
+When the service does not support Docker, the environment's runs start without it, and the environment form shows `The sandbox service does not support Docker, so this has no effect yet.` under **On**. A new sandbox also starts without Docker when the service does not answer whether it supports it, or cannot start the engine. DAIV logs the cause at ERROR each time. A session's sandbox is replaced on its next turn when the service gains Docker, which gives it an engine, and when the service loses it.
+
+What containers can reach and how long they last:
+
+- **Network.** Pulls, builds and containers follow the environment's [network access](#network-access-and-egress-policy). With **Network** **Off** no image can be pulled. With **Unlisted hosts** on **Deny**, allow the image registry's hosts, which [**Package registries**](#package-registries) does not cover: for Docker Hub, `registry-1.docker.io`, `auth.docker.io`, `production.cloudfront.docker.com` and `production.cloudflare.docker.com`.
+- **HTTPS from inside a container.** Containers and build steps trust the certificate authority of the egress proxy, with no change to the image, the Dockerfile or the command. HTTPS still fails certificate checks in clients with built-in roots or pinned certificates, and in the steps of a builder from `docker buildx create`.
+- **HTTP between services.** Containers get the proxy's address in `HTTP_PROXY`, so services that call each other by name over HTTP need those names in `NO_PROXY`.
+- **Files.** Only paths under `/workspace`, which holds the repository, can be bind-mounted into a container. Containers run as root by default, and the agent cannot edit or delete the files root writes there, so DAIV tells it to run such a container as its own user.
+- **Ports.** A published TCP port opens on the sandbox's `localhost`, where the agent's [browser](browser.md) reaches it too. UDP ports and the ports of containers on the host network do not.
+- **Lifetime.** The engine starts with the sandbox, and the first Docker command waits about 10 seconds for it. A command that times out leaves the containers it started running. Images, containers and volumes last until the sandbox is removed.
+- **Resources.** The engine and its containers share limits of their own, set on the sandbox service and separate from the environment's **Memory** and **CPUs**.
+
+In a session's **Environment** field, an environment's summary ends in `docker` when it is on.
+
 ## Repository bindings
 
 The **Repositories** field lists the repositories the environment claims. To add one, type `owner/repo` or `group/subgroup/repo` and select **+ Add**. When a run targets a claimed repository and no environment is selected, DAIV picks this one (see [How an environment is resolved](#how-an-environment-is-resolved)).
@@ -205,7 +229,7 @@ flowchart TD
 
 Runs that a webhook starts, such as [issue addressing](issue-addressing.md), skip step 2: DAIV does not match User environments for them, even when the author has a DAIV account. They start at step 3.
 
-DAIV then merges the chosen environment over the global default to get the effective runtime. The chosen environment wins for the base image, memory and CPUs when it sets a value, and the global default fills the rest. The environment variables of both are combined, and the chosen environment's variables replace same-named ones of the default. The egress policy is the exception: it comes from the chosen environment alone, so an environment with **Network** **Off** never inherits the default's policy.
+DAIV then merges the chosen environment over the global default to get the effective runtime. The chosen environment wins for the base image, memory and CPUs when it sets a value, and the global default fills the rest. The environment variables of both are combined, and the chosen environment's variables replace same-named ones of the default. The egress policy, **Browser** and **Docker** are the exceptions: they come from the chosen environment alone, so an environment with **Network** **Off** never inherits the default's policy.
 
 The run starts from the recorded choice, so changing a binding afterwards moves no existing run. A run that a session's inbox starts, such as a [pipeline watch](pipeline-watch.md) CI fix, uses the environment recorded on the session. For a run on behalf of someone else, such as a reply to another person's mention, DAIV never uses the session owner's User environment. It resolves one for that person instead: their own, a repository binding, or the global default. A session with no recorded environment, because its publishing run had none, it started before any environment existed, or its environment was deleted, runs on the global default.
 

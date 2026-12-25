@@ -60,9 +60,9 @@ def _make_bash_runtime(repo: Repo) -> Mock:
     return runtime
 
 
-def _make_middleware() -> SandboxMiddleware:
+def _make_middleware(spec: SandboxSpec | None = None) -> SandboxMiddleware:
     """A SandboxMiddleware over a session nothing acquired, for tests of the bash policy and the system prompt."""
-    return SandboxMiddleware(workspace=SandboxWorkspace(SandboxSession(FakeSandboxClient(), sandbox_spec())))
+    return SandboxMiddleware(workspace=SandboxWorkspace(SandboxSession(FakeSandboxClient(), spec or sandbox_spec())))
 
 
 def _bash_tool_with_fake_client(client: Mock):
@@ -505,9 +505,9 @@ class TestSandboxMiddleware:
     ):
         from langchain.agents.middleware import ModelRequest, ModelResponse
 
-        runtime = _make_agent_runtime(repo_working_dir=str(tmp_path / "repoX"), spec=sandbox_spec(egress=egress))
+        runtime = _make_agent_runtime(repo_working_dir=str(tmp_path / "repoX"))
 
-        middleware = _make_middleware()
+        middleware = _make_middleware(sandbox_spec(egress=egress))
 
         seen_prompt: str | None = None
 
@@ -523,6 +523,52 @@ class TestSandboxMiddleware:
         assert seen_prompt.startswith("base prompt")
         assert sandbox_system_prompt(networked=networked) in seen_prompt
         assert ("no general network access" in seen_prompt) is not networked
+
+
+class TestDockerGuidance:
+    async def _system_prompt(self, tmp_path: Path, *, docker: bool, egress: EgressConfigRequest | None = None) -> str:
+        from langchain.agents.middleware import ModelRequest, ModelResponse
+
+        handler = AsyncMock(return_value=ModelResponse(result=[]))
+        runtime = _make_agent_runtime(tmp_path)
+        request = ModelRequest(model=Mock(), messages=[], system_prompt="base", state=Mock(), runtime=runtime)
+        await _make_middleware(sandbox_spec(egress=egress, docker=docker)).awrap_model_call(request, handler)
+        return handler.await_args.args[0].system_prompt
+
+    def test_the_tool_forbids_docker_in_a_sandbox_without_it(self):
+        description = _make_middleware(sandbox_spec(docker=False)).tools[0].description
+
+        assert "Docker is often unavailable" in description
+        assert "No Docker image/container build/push/run actions." in description
+
+    def test_the_tool_allows_docker_in_a_sandbox_that_has_it(self):
+        description = _make_middleware(sandbox_spec(docker=True)).tools[0].description
+
+        assert "this sandbox has its own engine" in description
+        assert "Never push a Docker image." in description
+        assert "Docker is often unavailable" not in description
+        assert "No Docker image/container" not in description
+
+    async def test_the_prompt_says_nothing_of_docker_in_a_sandbox_without_it(self, tmp_path: Path):
+        assert "docker" not in (await self._system_prompt(tmp_path, docker=False)).lower()
+
+    async def test_the_prompt_states_the_limits_of_docker(self, tmp_path: Path):
+        prompt = await self._system_prompt(tmp_path, docker=True, egress=EgressConfigRequest())
+
+        assert "## Docker" in prompt
+        assert "about 10 seconds" in prompt
+        assert "only from paths under `/workspace`" in prompt
+        assert "UDP ports and the ports of `--network host` containers do not." in prompt
+        assert "leaves the containers it started running" in prompt
+        assert "already trust the certificate authority" in prompt
+        assert '--user "$(id -u):$(id -g)"' in prompt
+        assert "no image can be pulled" not in prompt
+
+    async def test_the_prompt_says_nothing_can_be_pulled_without_network(self, tmp_path: Path):
+        prompt = await self._system_prompt(tmp_path, docker=True)
+
+        assert "no image can be pulled" in prompt
+        assert "certificate authority" not in prompt
 
 
 def test_sandbox_prompt_uses_workspace_paths():

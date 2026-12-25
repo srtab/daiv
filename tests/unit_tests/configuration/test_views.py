@@ -2189,6 +2189,7 @@ class TestSandboxServiceStatus:
         content = page(None)
 
         assert "daiv-sandbox 1.0 or later" not in content
+        assert "Docker in sandboxes" not in content
         assert "Sandbox runtime" not in content
         assert self.CLOCK_PREFIX not in content
 
@@ -2203,6 +2204,13 @@ class TestSandboxServiceStatus:
         fields = row.parent
         assert row is fields.find_all(recursive=False)[-1]
         assert fields.find("input", attrs={"name": "sandbox_timeout"}) is not None
+
+    @pytest.mark.parametrize(("docker", "shown"), [(True, "Supported"), (False, "Not supported")])
+    def test_shows_whether_the_service_supports_docker(self, page, docker, shown):
+        soup = BeautifulSoup(page(SandboxStatus(docker=docker)), "html.parser")
+
+        row = soup.find("span", string="Docker in sandboxes").parent
+        assert row.find("p").get_text(strip=True) == shown
 
     def test_shows_the_clock_warning_right_after_the_browser_field(self, page):
         status = SandboxStatus(browser=True, runtime="runsc", clock_warning="clocksource is hpet")

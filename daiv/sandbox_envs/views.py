@@ -14,7 +14,10 @@ from django.views import View
 from django.views.decorators.vary import vary_on_headers
 from django.views.generic import ListView
 
+from asgiref.sync import async_to_sync
+
 from core.mixins import AdminRequiredMixin
+from core.sandbox.capabilities import SandboxCapabilityProbe
 from core.utils import is_htmx
 from sandbox_envs.forms import SandboxEnvironmentForm
 from sandbox_envs.models import SandboxEnvironment
@@ -73,6 +76,12 @@ class EnvFormView(LoginRequiredMixin, View):
     def _global_default_summary(self):
         return humanise_global_default()
 
+    @staticmethod
+    def _docker_unsupported() -> bool:
+        """Whether the sandbox service says it cannot run Docker; not when it could not be asked."""
+        status = async_to_sync(SandboxCapabilityProbe().aget)()
+        return status is not None and not status.docker
+
     def _render(self, form, *, instance):
         return render(
             self.request,
@@ -83,6 +92,7 @@ class EnvFormView(LoginRequiredMixin, View):
                 "show_delete": instance is not None,
                 "is_default_form": self._is_default_form(instance),
                 "global_default_summary": self._global_default_summary,
+                "docker_unsupported": self._docker_unsupported(),
             },
         )
 

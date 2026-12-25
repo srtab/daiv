@@ -245,6 +245,21 @@ msgstr "Personalizado"
 msgid "Add custom provider"
 msgstr "Adicionar fornecedor personalizado"
 
+msgid "Docker in sandboxes"
+msgstr "Docker nas sandboxes"
+
+msgid "Supported"
+msgstr "Suportado"
+
+msgid "Not supported"
+msgstr "Não suportado"
+
+msgid "Reported by the sandbox service, not set here. Runs get a Docker engine in the sandbox environments that turn Docker on."
+msgstr "Indicado pelo serviço de sandbox, não se define aqui. As execuções têm um motor Docker nos ambientes de sandbox que ligam o Docker."
+
+msgid "Reported by the sandbox service, not set here. Sandbox environments that turn Docker on run without it."
+msgstr "Indicado pelo serviço de sandbox, não se define aqui. Os ambientes de sandbox que ligam o Docker funcionam sem ele."
+
 msgid "Sandbox runtime"
 msgstr "Runtime da sandbox"
 

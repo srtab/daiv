@@ -446,6 +446,22 @@ async def test_start_session_sends_policy_only_egress_with_empty_secrets(fake_se
     assert egress["policy"]["rules"] == []
 
 
+@pytest.mark.parametrize("docker", [True, False], ids=["on", "off"])
+async def test_start_session_names_docker_only_when_it_is_on(fake_settings, httpx_mock, docker):
+    """An older sandbox service, which does not know the field, must still accept the request."""
+    import json
+
+    from core.sandbox.client import DAIVSandboxClient
+    from core.sandbox.schemas import StartSessionRequest
+
+    httpx_mock.add_response(json={"session_id": "s1"})
+    async with DAIVSandboxClient() as client:
+        await client.start_session(StartSessionRequest(base_image="python:3.14", docker=docker))
+
+    body = json.loads(httpx_mock.get_requests()[0].read())
+    assert ("docker" in body) is docker
+
+
 async def test_update_egress_puts_wire_egress(fake_settings, mock_put):
     from core.sandbox.client import DAIVSandboxClient
     from core.sandbox.schemas import EgressConfigRequest, EgressPolicy, EgressRule

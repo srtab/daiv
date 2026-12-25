@@ -93,13 +93,14 @@ The view also shows the [sandbox service's status](#sandbox-service-status).
 
 ## Sandbox service status
 
-The **Settings** view of the **Sandbox environments** page shows admins what the sandbox service reports about itself. DAIV asks the service when the view opens, and when a run that can use the [browser](browser.md) starts, and keeps the answer for 5 minutes, or for 1 minute when the service does not answer. No answer stops a run from starting.
+The **Settings** view of the **Sandbox environments** page shows admins what the sandbox service reports about itself. DAIV asks the service when the view or the form of a sandbox environment opens, and when a run starts that can use the [browser](browser.md) needs a sandbox with [Docker](sandbox-environments.md#docker) or reaches the [package registries](sandbox-environments.md#package-registries), and keeps the answer for 5 minutes, or for 1 minute when the service does not answer. No answer stops a run from starting.
 
 - **Version.** DAIV requires daiv-sandbox 1.0 or later. While the service reports an older version, the view shows `DAIV requires daiv-sandbox 1.0 or later, and the sandbox service reports v0.6.1. Runs still start, but upgrade the sandbox service.`, with the reported version in place of `v0.6.1`, whatever the **Browser** setting. DAIV logs the same message at ERROR each time it asks. A version that does not read as a release number, such as a commit build's `sha-badc0cc`, gets no warning. The [deployment requirements](../getting-started/deployment.md#requirements) name the sandbox image to run.
 - **Sandbox runtime.** The container runtime of the sandbox node that answered: `runsc` is gVisor, and `runc` shares the host kernel with the code the agent runs. The sandbox uses `runsc` when Docker has gVisor registered, as the [deployment requirements](../getting-started/deployment.md#requirements) describe.
+- **Docker in sandboxes.** Whether the service can give a sandbox a Docker engine, for the environments that turn [Docker](sandbox-environments.md#docker) on: **Supported** or **Not supported**.
 - **Clock warning.** When the node reports that timers in its sandboxes may fire early or late, for example because the host's clock source does not suit gVisor, the view shows `The sandbox service reports:` and the node's warning under **Browser**.
 
-When the service does not answer, or does not report on its node, the view shows neither the runtime nor a clock warning.
+When the service does not answer, or does not report on its node, the view shows neither the runtime nor a clock warning. When the service does not answer, the view does not show **Docker in sandboxes** either.
 
 ## Sandbox configuration
 

@@ -870,6 +870,7 @@ async def get_environment(
         "network_enabled": env.is_networked,
         "package_registries_enabled": env.package_registries_enabled,
         "browser_enabled": env.browser_enabled,
+        "docker_enabled": env.docker_enabled,
         "memory_bytes": env.memory_bytes,
         "cpus": float(env.cpus) if env.cpus is not None else None,
         "env_vars": [
