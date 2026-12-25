@@ -136,6 +136,7 @@ The hosts accept `GET`, `HEAD` and `OPTIONS` only, so the agent can download pac
 DAIV allows these paths only when the sandbox service reports version 1.0 or later, because an older one can open the whole host instead. Without them, audits and large Go downloads fail. The list ships with DAIV, so an upgrade can change it.
 
 - **Your rules replace the list's.** When a rule under [Allowed hosts](#allowed-hosts) matches a registry's host, by name or by glob, only your rules apply to that host. The registry keeps the methods and credential you gave it, so its audit fails if you set it to **Read-only**.
+- **Missing public registries.** Add the registry's host under **Allowed hosts**, and [open a feature request](https://github.com/srtab/daiv/issues/new?template=feature_request.yml) to have it added to the list.
 - **Private registries.** Add the registry's host under **Allowed hosts**, with a credential if it needs one.
 - **Git dependencies on GitHub.** `git clone` sends `POST` requests, so it fails for `github.com` unless GitHub is the run's git platform. To allow it, add `github.com` under **Allowed hosts** with **All methods**.
 - **Unlisted hosts set to Allow.** Every host is already reachable, so the switch is hidden and has no effect.

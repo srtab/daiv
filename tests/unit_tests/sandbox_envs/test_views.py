@@ -774,6 +774,7 @@ def test_the_form_shows_the_registries_switch_and_its_hosts(client, user, enable
     hosts = form.select_one("dl").get_text()
     assert all(address in hosts for group in PackageRegistries.GROUPS for address in group.addresses)
     assert "storage.googleapis.com/proxy-golang-org-prod" in hosts
+    assert form.select_one("dl + p a")["href"].endswith("/issues/new?template=feature_request.yml")
 
 
 SITE_OFF_NOTE = "The site's Browser setting is off, so this has no effect yet."

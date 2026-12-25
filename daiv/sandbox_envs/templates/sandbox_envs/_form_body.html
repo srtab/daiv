@@ -223,14 +223,17 @@
                         {% icon "chevron-right" "h-3 w-3 transition-transform group-open:rotate-90" %}
                         {% translate "Registry hosts" %}
                     </summary>
-                    <dl class="mt-2 space-y-2 border-l-2 border-border pl-4 text-xs">
-                        {% for group in form.registry_groups %}
-                        <div>
-                            <dt class="text-text-muted">{{ group.name }}</dt>
-                            <dd class="mt-0.5 break-words font-mono text-text-faint">{{ group.addresses|join:", " }}</dd>
-                        </div>
-                        {% endfor %}
-                    </dl>
+                    <div class="mt-2 space-y-3 border-l-2 border-border pl-4 text-xs text-text-muted">
+                        <dl class="space-y-2">
+                            {% for group in form.registry_groups %}
+                            <div>
+                                <dt>{{ group.name }}</dt>
+                                <dd class="mt-0.5 break-words font-mono text-text-faint">{{ group.addresses|join:", " }}</dd>
+                            </div>
+                            {% endfor %}
+                        </dl>
+                        <p>{% blocktranslate with url=build_info.feature_request_url %}Missing a public registry? Add its host under Allowed hosts, and <a href="{{ url }}" class="link" target="_blank" rel="noopener noreferrer">open an issue</a> so we can add it to this list.{% endblocktranslate %}</p>
+                    </div>
                 </details>
             </div>
 

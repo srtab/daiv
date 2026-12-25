@@ -422,6 +422,9 @@ msgstr "Permite que os comandos instalem pacotes de registos públicos como o Py
 msgid "Registry hosts"
 msgstr "Hosts dos registos"
 
+msgid "Missing a public registry? Add its host under Allowed hosts, and <a href=\"%(url)s\" class=\"link\" target=\"_blank\" rel=\"noopener noreferrer\">open an issue</a> so we can add it to this list."
+msgstr "Falta um registo público? Adicione o respetivo host em Hosts permitidos e <a href=\"%(url)s\" class=\"link\" target=\"_blank\" rel=\"noopener noreferrer\">abra uma issue</a> para o podermos adicionar a esta lista."
+
 msgid "Allowed hosts"
 msgstr "Hosts permitidos"
 
