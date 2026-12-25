@@ -187,7 +187,7 @@
                   {% include "core/_invalid_attrs.html" with field=form.egress_json describe_only=True only %}>
             <legend class="text-[15px] font-medium text-text">{% translate "Network access" %}</legend>
             <p class="mt-1 text-sm text-text-muted">
-                {% translate "Restricts which hosts the sandbox can reach. With Default set to deny, only the listed hosts are reachable — plus this environment's own git platform, which DAIV always allows for git operations. Leave the list empty to apply no egress policy; to block all outbound access, set Network to off." %}
+                {% translate "Restricts which hosts the sandbox can reach. With Unlisted hosts set to Deny, it reaches only what you allow here, plus the repository's git platform, which DAIV always allows for git operations. To block all outbound access, set Network to Off." %}
             </p>
 
             <div class="mt-3 flex flex-wrap gap-6">
@@ -207,7 +207,35 @@
                 </div>
             </div>
 
-            <div class="mt-4">
+            <div x-show="defaultPolicy === 'deny'" x-cloak x-data="{ hostsOpen: false }" class="mt-5">
+                <label class="inline-flex cursor-pointer items-center gap-3">
+                    <span class="toggle-switch">
+                        <input type="checkbox" name="package_registries" value="on" role="switch" class="toggle-switch__input"
+                               aria-describedby="{{ form.package_registries.auto_id }}_help"
+                               {% if form.package_registries.value %}checked{% endif %}>
+                        <span class="toggle-switch__track"></span>
+                    </span>
+                    <span class="text-[15px] font-medium text-text">{% translate "Package registries" %}</span>
+                </label>
+                <p id="{{ form.package_registries.auto_id }}_help" class="mt-1 text-sm text-text-muted">
+                    {% translate "Lets commands install packages from public registries such as PyPI and npm. Read-only: nothing can be published." %}
+                </p>
+                <button type="button" @click="hostsOpen = !hostsOpen" :aria-expanded="hostsOpen"
+                        class="mt-2 inline-flex items-center gap-1 text-[13px] font-medium text-text transition-colors hover:text-text-strong">
+                    <span class="inline-flex transition-transform" :class="{ 'rotate-90': hostsOpen }">{% icon "chevron-right" "h-3 w-3" %}</span>
+                    {% translate "Registry hosts" %}
+                </button>
+                <dl x-show="hostsOpen" x-cloak class="mt-2 space-y-2 border-l-2 border-border pl-4 text-xs">
+                    {% for group in form.registry_groups %}
+                    <div>
+                        <dt class="text-text-muted">{{ group.name }}</dt>
+                        <dd class="mt-0.5 break-words font-mono text-text-faint">{{ group.hosts|join:", " }}</dd>
+                    </div>
+                    {% endfor %}
+                </dl>
+            </div>
+
+            <div class="mt-5">
                 <span class="text-[15px] font-medium text-text">
                     {% translate "Allowed hosts" %}
                     <span class="font-mono tabular-nums text-text-faint" x-text="hosts.length ? '(' + hosts.length + ')' : ''"></span>

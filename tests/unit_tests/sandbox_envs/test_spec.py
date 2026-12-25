@@ -118,6 +118,20 @@ class TestMergeSandboxSpec:
         assert spec.egress is egress
 
 
+class TestMergePackageRegistries:
+    def test_they_come_from_the_per_run_env_alone(self):
+        """They travel with the egress policy: an env that turned them off never inherits the default's."""
+        assert merge_sandbox_spec(
+            per_run=_ov(package_registries=True), global_default=_ov(package_registries=False)
+        ).package_registries
+        assert not merge_sandbox_spec(
+            per_run=_ov(package_registries=False), global_default=_ov(package_registries=True)
+        ).package_registries
+
+    def test_without_a_per_run_env_the_global_default_decides(self):
+        assert merge_sandbox_spec(per_run=None, global_default=_ov(package_registries=True)).package_registries
+
+
 class TestMergeBrowser:
     def test_the_per_run_env_decides_the_browser(self):
         merged = merge_sandbox_spec(per_run=_ov(browser=True), global_default=_ov(browser=False))

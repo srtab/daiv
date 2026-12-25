@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 23:46+0000\n"
+"POT-Creation-Date: 2026-12-25 01:41+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -106,8 +106,8 @@ msgstr "Introduza um valor de memória ou volte à predefinição."
 msgid "Enter a CPU value or switch back to default."
 msgstr "Introduza um valor de CPU ou volte à predefinição."
 
-msgid "Network is On but the egress policy permits nothing. Add at least one allowed host, set the default to allow, or switch Network to Off."
-msgstr "A rede está Ligada mas a política de egress não permite nada. Adicione pelo menos um host permitido, defina a predefinição como allow ou desligue a rede."
+msgid "Network is On but the egress policy permits nothing. Turn on Package registries, add at least one allowed host, set Unlisted hosts to Allow, or switch Network to Off."
+msgstr "A rede está Ligada mas a política de egress não permite nada. Ligue os Registos de pacotes, adicione pelo menos um host permitido, defina Hosts não listados como Permitir ou desligue a rede."
 
 msgid "Existing egress secrets could not be decrypted. Re-enter all credential values before saving, or restore DAIV_ENCRYPTION_KEY."
 msgstr "Não foi possível desencriptar os segredos de egress existentes. Volte a introduzir todos os valores de credencial antes de guardar, ou restaure a DAIV_ENCRYPTION_KEY."
@@ -144,6 +144,9 @@ msgstr "é predefinição"
 
 msgid "egress policy"
 msgstr "política de egress"
+
+msgid "package registries"
+msgstr "registos de pacotes"
 
 msgid "browser"
 msgstr "navegador"
@@ -252,6 +255,12 @@ msgstr "Continuar a editar"
 
 msgid "Discard"
 msgstr "Descartar"
+
+#, python-format
+msgid "%(counter)s environment"
+msgid_plural "%(counter)s environments"
+msgstr[0] "%(counter)s ambiente"
+msgstr[1] "%(counter)s ambientes"
 
 msgid "Paste .env contents"
 msgstr "Cole o conteúdo do .env"
@@ -362,12 +371,6 @@ msgstr "Variáveis de ambiente"
 msgid "Paste .env"
 msgstr "Colar .env"
 
-msgid "keep existing"
-msgstr "manter existente"
-
-msgid "value"
-msgstr "valor"
-
 msgid "Secret"
 msgstr "Secreto"
 
@@ -395,8 +398,8 @@ msgstr "Rede"
 msgid "Network access"
 msgstr "Acesso à rede"
 
-msgid "Restricts which hosts the sandbox can reach. With Default set to deny, only the listed hosts are reachable — plus this environment's own git platform, which DAIV always allows for git operations. Leave the list empty to apply no egress policy; to block all outbound access, set Network to off."
-msgstr "Restringe quais os hosts que o sandbox pode alcançar. Com a predefinição definida como deny, apenas os hosts listados são alcançáveis — além da própria plataforma git deste ambiente, que o DAIV permite sempre para operações git. Deixe a lista vazia para não aplicar nenhuma política de egress; para bloquear todo o acesso de saída, desligue a rede."
+msgid "Restricts which hosts the sandbox can reach. With Unlisted hosts set to Deny, it reaches only what you allow here, plus the repository's git platform, which DAIV always allows for git operations. To block all outbound access, set Network to Off."
+msgstr "Restringe quais os hosts que o sandbox pode alcançar. Com Hosts não listados definido como Negar, alcança apenas o que permitir aqui, além da plataforma git do repositório, que o DAIV permite sempre para operações git. Para bloquear todo o acesso de saída, desligue a rede."
 
 msgid "Unlisted hosts"
 msgstr "Hosts não listados"
@@ -409,6 +412,15 @@ msgstr "Permitir"
 
 msgid "All hosts reachable unless a rule restricts them."
 msgstr "Todos os hosts são alcançáveis a menos que uma regra os restrinja."
+
+msgid "Package registries"
+msgstr "Registos de pacotes"
+
+msgid "Lets commands install packages from public registries such as PyPI and npm. Read-only: nothing can be published."
+msgstr "Permite que os comandos instalem pacotes de registos públicos como o PyPI e o npm. Apenas leitura: nada pode ser publicado."
+
+msgid "Registry hosts"
+msgstr "Hosts dos registos"
 
 msgid "Allowed hosts"
 msgstr "Hosts permitidos"
@@ -465,17 +477,23 @@ msgstr "Aplica-se o limite de CPUs do próprio serviço de sandbox (DAIV_SANDBOX
 msgid "Save"
 msgstr "Guardar"
 
-#, python-format
-msgid "%(counter)s environment"
-msgid_plural "%(counter)s environments"
-msgstr[0] "%(counter)s ambiente"
-msgstr[1] "%(counter)s ambientes"
-
 msgid "No global environments yet."
 msgstr "Ainda não há ambientes globais."
 
+msgid "keep existing"
+msgstr "manter existente"
+
+msgid "value"
+msgstr "valor"
+
 msgid "No personal environments yet."
 msgstr "Ainda não há ambientes pessoais."
+
+msgid "Global environments"
+msgstr "Ambientes globais"
+
+msgid "My environments"
+msgstr "Os meus ambientes"
 
 msgid "Sandbox environments"
 msgstr "Ambientes sandbox"
@@ -488,12 +506,6 @@ msgstr "Ambientes"
 
 msgid "Settings"
 msgstr "Definições"
-
-msgid "Global environments"
-msgstr "Ambientes globais"
-
-msgid "My environments"
-msgstr "Os meus ambientes"
 
 #~ msgid "Edit sandbox environment"
 #~ msgstr "Editar ambiente sandbox"

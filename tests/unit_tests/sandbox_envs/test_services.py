@@ -235,6 +235,22 @@ async def test_row_to_override_carries_the_browser_field(browser_enabled):
 
 @pytest.mark.asyncio
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_row_to_override_carries_the_package_registries(enabled):
+    from sandbox_envs.services import row_to_override
+
+    env = await SandboxEnvironment.objects.acreate(
+        scope=Visibility.GLOBAL,
+        name="r",
+        base_image="node:22",
+        egress_policy={"default": "deny", "intercept": "all", "rules": []},
+        package_registries_enabled=enabled,
+    )
+    assert row_to_override(env).package_registries is enabled
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
 async def test_row_to_override_fails_closed_to_none_when_malformed():
     from sandbox_envs.services import row_to_override
 
@@ -300,6 +316,7 @@ def test_row_to_override_fails_closed_to_none_no_db():
         base_image="python:3.12",
         memory_bytes=None,
         cpus=None,
+        package_registries_enabled=True,
         browser_enabled=False,
     )
     override = row_to_override(env)

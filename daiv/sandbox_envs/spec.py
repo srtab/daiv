@@ -1,8 +1,8 @@
 """The sandbox a run asks for, resolved from its environment and the GLOBAL default.
 
-A :class:`SandboxSpec` holds only what the environments configure. A run's ``SandboxSession`` adds the git-platform
-rule and credential when it starts or reuses a container, and never stores them here, so
-:attr:`SandboxSpec.fingerprint` changes only when the environment does.
+A :class:`SandboxSpec` holds only what the environments configure. A run's ``SandboxSession`` adds the package
+registries' rules, and the git-platform rule and credential, when it starts or reuses a container, and never stores them
+here, so :attr:`SandboxSpec.fingerprint` changes only when the environment does.
 """
 
 import json
@@ -23,6 +23,7 @@ class SandboxEnvOverride:
     cpus: float | None
     env_vars: dict[str, str]
     egress: EgressConfigRequest | None = None
+    package_registries: bool = False
     browser: bool | None = None
 
 
@@ -35,6 +36,7 @@ class SandboxSpec:
     cpus: float | None
     env_vars: dict[str, str]
     egress: EgressConfigRequest | None = None
+    package_registries: bool = False
     browser: bool = False
 
     @property
@@ -45,9 +47,9 @@ class SandboxSpec:
     def fingerprint(self) -> str:
         """A stable digest of what a sandbox container is built from.
 
-        Covers the base image, memory, CPUs, env vars and the egress policy. Egress secrets are left
-        out: a warm session gets their current values through ``update_egress``. ``browser`` is left out too,
-        because turning the browser on or off must never replace a sandbox. Keyed on
+        Covers the base image, memory, CPUs, env vars and the egress policy. Egress secrets and
+        ``package_registries`` are left out: a warm session gets their current values through ``update_egress``.
+        ``browser`` is left out too, because turning the browser on or off must never replace a sandbox. Keyed on
         ``SECRET_KEY`` so a checkpoint never holds a plain hash of env var values, which may be secrets.
         """
         payload = json.dumps(
@@ -72,8 +74,9 @@ def merge_sandbox_spec(*, per_run: SandboxEnvOverride | None, global_default: Sa
     wins; otherwise the field's runtime default applies.
 
     ``env_vars`` are unioned with per-run keys shadowing GLOBAL keys.
-    ``egress`` and ``browser`` are taken from the effective env as-is (see inline comment).
+    ``egress``, ``package_registries`` and ``browser`` are taken from the effective env as-is (see inline comment).
     """
+    effective = per_run if per_run is not None else global_default
 
     def pick(field: str, runtime_default):
         if per_run is not None:
@@ -93,10 +96,7 @@ def merge_sandbox_spec(*, per_run: SandboxEnvOverride | None, global_default: Sa
         env_vars={**(global_default.env_vars if global_default else {}), **(per_run.env_vars if per_run else {})},
         # Network and browser are explicit per env (no inherit): a per-run env with either Off must NOT inherit
         # the global default's, so these are not pick().
-        egress=(
-            per_run.egress if per_run is not None else (global_default.egress if global_default is not None else None)
-        ),
-        browser=bool(
-            per_run.browser if per_run is not None else (global_default.browser if global_default is not None else None)
-        ),
+        egress=effective.egress if effective is not None else None,
+        package_registries=effective is not None and effective.package_registries,
+        browser=effective is not None and bool(effective.browser),
     )

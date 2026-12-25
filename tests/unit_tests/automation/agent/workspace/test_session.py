@@ -134,6 +134,36 @@ class TestAcquire:
         ]
         assert _injected(egress) == [credential.value.get_secret_value()]
 
+    @pytest.mark.parametrize("token", [pytest.param("tok", id="push-token"), pytest.param(None, id="token-less")])
+    async def test_the_package_registries_follow_the_environments_rules(self, token):
+        """An environment with nothing but the switch on still reaches them, with or without a push token."""
+        spec = sandbox_spec(
+            egress=EgressConfigRequest(policy=EgressPolicy(rules=[EgressRule(host="api.example.com")])),
+            package_registries=True,
+        )
+
+        hosts = [rule.host for rule in (await _started_request(spec, _credential(token))).egress.policy.rules]
+
+        assert hosts[:2] == ["github.com", "api.example.com"]
+        assert "pypi.org" in hosts[2:]
+
+    async def test_the_package_registries_never_open_a_network_off_env(self):
+        """An unusable egress config fails closed to no network, and the stored switch must not reopen it."""
+        assert (await _started_request(sandbox_spec(package_registries=True), None)).egress is None
+
+    async def test_turning_the_package_registries_on_reaches_a_warm_container(self):
+        """The switch is no environment change: the next turn keeps the container and pushes the new rules onto it."""
+        client = FakeSandboxClient.opened()
+        policy = EgressConfigRequest(policy=EgressPolicy(rules=[EgressRule(host="api.example.com")]))
+        before = sandbox_spec(egress=policy)
+        session_id = await _running(client, policy)
+
+        session = _session(client, sandbox_spec(egress=policy, package_registries=True), credential=None)
+        await session.acquire(prior_id=session_id, prior_fingerprint=before.fingerprint, seed=_seed())
+
+        assert session.session_id == session_id
+        assert "pypi.org" in [rule.host for rule in client.sessions[session_id].egress.policy.rules]
+
     async def test_a_new_token_is_not_an_environment_change(self):
         """A GitHub installation token is minted for every run, and the fingerprint covers the policy, never the
         secret: the next turn reuses the container and pushes the new token onto it."""

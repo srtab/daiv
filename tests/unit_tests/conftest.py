@@ -144,9 +144,21 @@ def agent_settings(
 
 
 def sandbox_spec(
-    *, base_image: str | None = "python:3.12", egress: EgressConfigRequest | None = None, browser: bool = False
+    *,
+    base_image: str | None = "python:3.12",
+    egress: EgressConfigRequest | None = None,
+    package_registries: bool = False,
+    browser: bool = False,
 ) -> SandboxSpec:
-    return SandboxSpec(base_image=base_image, memory_bytes=None, cpus=None, env_vars={}, egress=egress, browser=browser)
+    return SandboxSpec(
+        base_image=base_image,
+        memory_bytes=None,
+        cpus=None,
+        env_vars={},
+        egress=egress,
+        package_registries=package_registries,
+        browser=browser,
+    )
 
 
 @contextmanager

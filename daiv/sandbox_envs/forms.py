@@ -10,6 +10,7 @@ from django.core.exceptions import NON_FIELD_ERRORS
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
 
+from core.sandbox.registries import PackageRegistries
 from core.site_settings import site_settings
 from sandbox_envs.models import _ENV_VAR_NAME_RE, _REPO_ID_RE, ENV_VARS_MAX_ENTRIES, SandboxEnvironment, Visibility
 
@@ -52,6 +53,7 @@ class SandboxEnvironmentForm(forms.ModelForm):
     memory_value = forms.IntegerField(required=False, min_value=1)
     memory_unit = forms.ChoiceField(required=False, choices=[("MiB", "MiB"), ("GiB", "GiB")], initial="MiB")
     network_choice = forms.ChoiceField(required=False, choices=_SWITCH_CHOICES, initial="off")
+    package_registries = forms.BooleanField(required=False, initial=True)
     browser_choice = forms.ChoiceField(
         required=False,
         choices=_SWITCH_CHOICES,
@@ -88,7 +90,10 @@ class SandboxEnvironmentForm(forms.ModelForm):
             self.fields["scope"].choices = [(Visibility.USER.value, Visibility.USER.label)]
             self.fields["scope"].initial = Visibility.USER
         self.site_browser_enabled = site_settings.sandbox_browser_enabled
+        self.registry_groups = PackageRegistries.GROUPS
         instance = self.instance
+        if instance.is_networked:
+            self.initial.setdefault("package_registries", instance.package_registries_enabled)
         if instance.pk is not None:
             self.initial.setdefault("network_choice", "on" if instance.is_networked else "off")
             self.initial.setdefault("browser_choice", "on" if instance.browser_enabled else "off")
@@ -316,16 +321,19 @@ class SandboxEnvironmentForm(forms.ModelForm):
         if choice == "off":
             # Off forces no network regardless of any editor state.
             policy, secrets = None, {}
+            cleaned["package_registries"] = False
         else:
             egress_parsed = cleaned.get("egress_json") or _empty_egress_state()
-            policy, secrets = self._build_egress(egress_parsed)
+            policy, secrets = self._build_egress(
+                egress_parsed, package_registries=cleaned.get("package_registries", False)
+            )
             if policy is None:
-                # On must permit something: at least one allowed host, or default=allow.
+                # On must permit something: the package registries, at least one allowed host, or default=allow.
                 self.add_error(
                     "network_choice",
                     _(
-                        "Network is On but the egress policy permits nothing. Add at least one allowed host, "
-                        "set the default to allow, or switch Network to Off."
+                        "Network is On but the egress policy permits nothing. Turn on Package registries, add at "
+                        "least one allowed host, set Unlisted hosts to Allow, or switch Network to Off."
                     ),
                 )
         cleaned["egress_policy"], cleaned["egress_secrets"] = policy, secrets
@@ -348,6 +356,7 @@ class SandboxEnvironmentForm(forms.ModelForm):
             egress_secrets = self._preserve_unchanged_egress_secrets(instance, egress_secrets)
         instance.egress_policy = self.cleaned_data.get("egress_policy")
         instance.egress_secrets = egress_secrets
+        instance.package_registries_enabled = self.cleaned_data["package_registries"]
         instance.browser_enabled = self.cleaned_data.get("browser_choice") == "on"
         if commit:
             instance.full_clean()
@@ -355,18 +364,19 @@ class SandboxEnvironmentForm(forms.ModelForm):
         return instance
 
     @staticmethod
-    def _build_egress(parsed: dict) -> tuple[dict | None, dict]:
+    def _build_egress(parsed: dict, *, package_registries: bool) -> tuple[dict | None, dict]:
         """Translate the normalised egress editor state into the stored
         ``(egress_policy, egress_secrets)`` shapes. A host with a credential
         synthesises a named secret (``inject``); hosts without one get
         ``inject=None``.
 
-        Returns ``(None, {})`` only when there are no rules **and** the default
-        is ``deny`` (a deny-all with no allowed hosts stores no policy rather than
-        an explicit deny-all, so re-saving an env without touching egress does not
-        change its runtime behaviour). An allow-default with no rules *does* store
-        a policy (allow-all). To block all outbound traffic, set **Network** to
-        Off instead."""
+        Returns ``(None, {})`` only when there are no rules, the default is
+        ``deny`` **and** ``package_registries`` is off (a deny-all with nothing
+        allowed stores no policy rather than an explicit deny-all, so re-saving an
+        env without touching egress does not change its runtime behaviour). An
+        allow-default or the registries with no rules *do* store a policy, the
+        registries' rules being added at runtime. To block all outbound traffic,
+        set **Network** to Off instead."""
         rules: list[dict] = []
         secrets: dict[str, dict] = {}
         for host in parsed["hosts"]:
@@ -376,7 +386,7 @@ class SandboxEnvironmentForm(forms.ModelForm):
                 secrets[name] = {"header": host["header"], "value": host["value"]}
                 inject = name
             rules.append({"host": host["host"], "methods": host["methods"], "inject": inject})
-        if not rules and parsed["default"] != "allow":
+        if not rules and parsed["default"] != "allow" and not package_registries:
             return None, {}
         # TLS inspection is not user-configurable: the proxy always intercepts every reachable
         # host so per-host credentials and method rules are enforceable. Always store "all".
