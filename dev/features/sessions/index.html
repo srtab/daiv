@@ -3022,6 +3022,7 @@
 <h2 id="chat-workspace">Chat workspace</h2>
 <p>As the agent works, the workspace shows:</p>
 <ul>
+<li><strong>Setup</strong>: before the agent starts, a list shows the steps that prepare the run, such as cloning the repository, connecting the MCP servers and starting the sandbox, each checked as it finishes. The list then folds to one line, such as <strong>Ready in 9s</strong>, which you can open again. When the run goes on without something, the line says so: <strong>without sentry</strong> when that MCP server didn't connect, or <strong>main not updated</strong> when the sandbox kept its own copy of the branch. If a step fails, the list stays open at it. The line stays with the run: when a run that took steps ends, it is the first row under <strong>Worked for</strong>. Otherwise it stays above the answer.</li>
 <li><strong>Assistant text</strong>: replies render as Markdown.</li>
 <li><strong>Steps</strong>: consecutive steps (thinking and tool calls) collapse into one line that summarizes what they did, such as <code>read 3 files · ran 2 commands</code>, with any failures. Open it to list the steps, and open a step for its details.</li>
 <li><strong>Finished runs</strong>: when a run ends, its steps fold behind one <strong>Worked for 3m 12s · 14 steps</strong> line. The answer, its artifacts and any question the agent asked stay visible below it, and an answered question collapses to one quiet line.</li>
@@ -3240,7 +3241,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 15:09:30 UTC">December 24, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 25, 2026 17:32:47 UTC">December 25, 2026</span>
   </span>
 
     
