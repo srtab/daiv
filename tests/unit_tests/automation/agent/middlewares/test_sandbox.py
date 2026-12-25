@@ -1,5 +1,6 @@
 import json
 import re
+from dataclasses import replace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -44,13 +45,13 @@ def _make_agent_runtime(repo_working_dir: str | Path, *, spec: SandboxSpec | Non
     return runtime
 
 
-def _make_bash_runtime(repo: Repo) -> Mock:
+def _make_bash_runtime(repo: Repo, *, spec: SandboxSpec | None = None) -> Mock:
     """Build a ToolRuntime-compatible mock for bash_tool tests."""
     from langchain.tools import ToolRuntime
 
     runtime = ToolRuntime(
         state={"session_id": "sess_1"},
-        context=Mock(gitrepo=repo, sandbox=sandbox_spec()),
+        context=Mock(gitrepo=repo, sandbox=spec or sandbox_spec()),
         config={},
         stream_writer=Mock(),
         tool_call_id="call_1",
@@ -89,6 +90,37 @@ class TestBashTool:
         assert payload == {"commands": [{"command": "echo ok", "output": "ok", "exit_code": 0}]}
         assert "files_changed" not in payload
         client.run_commands.assert_awaited_once()
+
+    async def test_bash_tool_redacts_secret_env_vars_and_leaves_plain_and_short_values(self):
+        secret_value = "ghp_superSecretToken123456"  # noqa: S105
+        plain_value = "public-plain-value-123456"
+        short_secret = "short12"  # noqa: S105
+        spec = replace(
+            sandbox_spec(),
+            env_vars={"API_TOKEN": secret_value, "PUBLIC_URL": plain_value, "SHORT_FLAG": short_secret},
+            secret_env_var_names=frozenset({"API_TOKEN", "SHORT_FLAG"}),
+        )
+        raw_output = f"API_TOKEN={secret_value}\nPUBLIC_URL={plain_value}\nSHORT_FLAG={short_secret}\n"
+        response = RunCommandsResponse(results=[RunCommandResult(command="env", output=raw_output, exit_code=0)])
+
+        runtime = _make_bash_runtime(Mock(), spec=spec)
+        client = Mock()
+        client.run_commands = AsyncMock(return_value=response)
+        bash_tool = _bash_tool_with_fake_client(client)
+
+        output = await bash_tool.coroutine(command="env", runtime=runtime)
+        result_output = json.loads(output)["commands"][0]["output"]
+
+        assert secret_value not in result_output
+        assert "API_TOKEN=[redacted: API_TOKEN]" in result_output
+        assert f"PUBLIC_URL={plain_value}" in result_output
+        assert f"SHORT_FLAG={short_secret}" in result_output
+
+        # Internal callers of run_commands still see unredacted output.
+        backend_response = await SandboxWorkspace(acquired_session(client, "sess_1")).bash.run_commands(
+            ["env"], fail_fast=True, timeout=60
+        )
+        assert secret_value in backend_response.results[0].output
 
     async def test_bash_tool_transient_failure_invites_single_retry(self, tmp_path: Path):
         """A transport error (no HTTP response) yields transient guidance: retry once, then stop."""

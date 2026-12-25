@@ -56,6 +56,7 @@ async def test_resolve_returns_override_with_decrypted_env_vars():
     assert override.base_image == "python:3.12"
     assert override.memory_bytes == 4_000_000_000
     assert override.env_vars == {"FOO": "bar", "TOKEN": "abc"}
+    assert override.secret_env_var_names == frozenset({"TOKEN"})
 
 
 @pytest.mark.asyncio

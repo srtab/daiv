@@ -45,15 +45,14 @@ def row_to_override(env: SandboxEnvironment) -> SandboxEnvOverride:
             )
             egress = None
 
+    valid_env_rows = [entry for entry in env_vars_rows if entry.get("name") and entry.get("value") is not None]
+
     return SandboxEnvOverride(
         base_image=env.base_image or None,
         memory_bytes=env.memory_bytes,
         cpus=float(env.cpus) if isinstance(env.cpus, Decimal) else env.cpus,
-        env_vars={
-            entry["name"]: entry["value"]
-            for entry in env_vars_rows
-            if entry.get("name") and entry.get("value") is not None
-        },
+        env_vars={entry["name"]: entry["value"] for entry in valid_env_rows},
+        secret_env_var_names=frozenset(entry["name"] for entry in valid_env_rows if entry.get("is_secret")),
         egress=egress,
         browser=env.browser_enabled,
     )

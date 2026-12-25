@@ -46,6 +46,10 @@ class TestFingerprint:
         """Turning the browser on or off must never replace a sandbox."""
         assert _spec(browser=True).fingerprint == _spec(browser=False).fingerprint
 
+    def test_secret_env_var_names_do_not_change_it(self):
+        """Marking an env var secret must never replace a sandbox container."""
+        assert _spec(secret_env_var_names=frozenset({"A"})).fingerprint == _spec().fingerprint
+
     def test_an_egress_secret_value_does_not_change_it(self):
         """A warm session gets current secret values through ``update_egress``, so a rotation is no rebuild."""
         assert _spec(egress=_egress(secret="sk-2")).fingerprint == _spec().fingerprint  # noqa: S106
@@ -116,6 +120,27 @@ class TestMergeSandboxSpec:
         egress = _egress("global.example")
         spec = merge_sandbox_spec(per_run=None, global_default=_ov(egress=egress))
         assert spec.egress is egress
+
+    def test_secret_env_var_names_follow_winning_entry_on_shadowing(self):
+        global_default = _ov(
+            base_image="python:3.14",
+            env_vars={
+                "GLOBAL_SECRET": "global-secret-value",
+                "SHADOWED_BY_PLAIN": "old-secret-value",
+                "SHADOWED_BY_SECRET": "old-plain-value",
+            },
+            secret_env_var_names=frozenset({"GLOBAL_SECRET", "SHADOWED_BY_PLAIN"}),
+        )
+        per_run = _ov(
+            env_vars={
+                "SHADOWED_BY_PLAIN": "new-plain-value",
+                "SHADOWED_BY_SECRET": "new-secret-value",
+                "PER_RUN_SECRET": "per-run-secret-value",
+            },
+            secret_env_var_names=frozenset({"SHADOWED_BY_SECRET", "PER_RUN_SECRET"}),
+        )
+        spec = merge_sandbox_spec(per_run=per_run, global_default=global_default)
+        assert spec.secret_env_var_names == frozenset({"GLOBAL_SECRET", "SHADOWED_BY_SECRET", "PER_RUN_SECRET"})
 
 
 class TestMergeBrowser:

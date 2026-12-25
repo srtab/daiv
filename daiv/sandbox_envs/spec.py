@@ -22,6 +22,7 @@ class SandboxEnvOverride:
     memory_bytes: int | None
     cpus: float | None
     env_vars: dict[str, str]
+    secret_env_var_names: frozenset[str] = frozenset()
     egress: EgressConfigRequest | None = None
     browser: bool | None = None
 
@@ -34,6 +35,7 @@ class SandboxSpec:
     memory_bytes: int | None
     cpus: float | None
     env_vars: dict[str, str]
+    secret_env_var_names: frozenset[str] = frozenset()
     egress: EgressConfigRequest | None = None
     browser: bool = False
 
@@ -86,11 +88,18 @@ def merge_sandbox_spec(*, per_run: SandboxEnvOverride | None, global_default: Sa
                 return v
         return runtime_default
 
+    merged_env_vars = {**(global_default.env_vars if global_default else {}), **(per_run.env_vars if per_run else {})}
+    global_secrets = global_default.secret_env_var_names if global_default else frozenset()
+    per_run_keys = set(per_run.env_vars) if per_run else set()
+    per_run_secrets = per_run.secret_env_var_names if per_run else frozenset()
+    secret_env_var_names = frozenset(((global_secrets - per_run_keys) | per_run_secrets) & merged_env_vars.keys())
+
     return SandboxSpec(
         base_image=pick("base_image", None),
         memory_bytes=pick("memory_bytes", None),
         cpus=pick("cpus", None),
-        env_vars={**(global_default.env_vars if global_default else {}), **(per_run.env_vars if per_run else {})},
+        env_vars=merged_env_vars,
+        secret_env_var_names=secret_env_var_names,
         # Network and browser are explicit per env (no inherit): a per-run env with either Off must NOT inherit
         # the global default's, so these are not pick().
         egress=(

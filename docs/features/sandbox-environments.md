@@ -100,8 +100,10 @@ Each variable has a name and a value. A name is a shell identifier: letters, dig
 - Select **+ Add variable** to add a row, or **Paste .env** to import lines such as `KEY=value`. DAIV skips comments and blank lines, and you choose whether to merge (names that already exist are kept) or to replace all current variables.
 - Set a row's toggle to **Secret** to hide its value. DAIV never shows a stored secret again: the dashboard shows the placeholder `keep existing`, and API and MCP responses show `******`. When you save, a secret keeps its stored value unless you type a new one.
 
-!!! warning "The agent can read secret variables"
-    **Secret** hides a value only in the dashboard and in API and MCP responses. In the sandbox it is an ordinary environment variable, which the agent and its commands can read (`printenv`) and leak into a file, a commit or a reply. To use a token for HTTP requests without exposing it, add it as a credential on an [allowed host](#allowed-hosts): the egress proxy adds it, and it never enters the sandbox.
+!!! warning "Secret redaction limits"
+    **Secret** hides a value in the dashboard, in API and MCP responses, and in `bash` tool output: DAIV replaces every secret value of at least 8 characters with `[redacted: NAME]` before returning command output to the model. Values shorter than 8 characters are left alone so common tokens like `1` or `true` do not mangle unrelated output.
+
+    Inside the sandbox it is still an ordinary environment variable, so encoded or transformed forms (such as base64 or URL-encoded output) and values written to files and read back with `read_file`, `grep`, or committed to git are not redacted. To use a token for HTTP requests without exposing it to the sandbox at all, add it as a credential on an [allowed host](#allowed-hosts): the egress proxy adds it on the way out.
 
 DAIV encrypts the values with AES-256-GCM before it stores them and decrypts them when a run needs them, using `DAIV_ENCRYPTION_KEY` (see [Environment variables](../reference/env-variables.md#external-url-and-encryption-key)). If the key changes and DAIV can no longer decrypt the stored values, the form refuses to save until you re-enter every secret value. Agent runs continue without the unreadable variables.
 

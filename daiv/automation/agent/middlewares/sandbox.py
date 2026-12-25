@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from langgraph.runtime import Runtime
+    from sandbox_envs.spec import SandboxSpec
 
     from automation.agent.workspace.base import Workspace
     from automation.agent.workspace.sandbox_backend import SandboxFileBackend
@@ -41,6 +42,8 @@ logger = logging.getLogger("daiv.tools")
 BASH_TOOL_NAME = "bash"
 
 BASH_DEFAULT_TIMEOUT = 300
+
+MIN_REDACTED_SECRET_LENGTH = 8
 
 BASH_TOOL_DESCRIPTION = """\
 Executes a bash command in a fresh shell.
@@ -329,6 +332,38 @@ async def _run_bash_commands(
         return BashFailure.PERMANENT
 
 
+def _redact_secret_env_vars(output: str, sandbox: SandboxSpec | None) -> str:
+    """Replace secret sandbox env var values in bash output with ``[redacted: NAME]``.
+
+    Values shorter than :data:`MIN_REDACTED_SECRET_LENGTH` are left alone so short tokens
+    such as ``1`` or ``true`` do not mangle unrelated output. Longer secret values are
+    replaced before shorter ones so overlapping secrets redact cleanly.
+    """
+    if not output or sandbox is None or not sandbox.secret_env_var_names:
+        return output
+
+    secrets = [
+        (name, value)
+        for name in sandbox.secret_env_var_names
+        if (value := sandbox.env_vars.get(name)) is not None and len(value) >= MIN_REDACTED_SECRET_LENGTH
+    ]
+    if not secrets:
+        return output
+
+    secrets.sort(key=lambda item: (-len(item[1]), item[0]))
+    redacted = output
+    for name, value in secrets:
+        redacted = redacted.replace(value, f"[redacted: {name}]")
+    return redacted
+
+
+def _redact_command_result(result: RunCommandResult, sandbox: SandboxSpec | None) -> RunCommandResult:
+    redacted = _redact_secret_env_vars(result.output, sandbox)
+    if redacted == result.output:
+        return result
+    return result.model_copy(update={"output": redacted})
+
+
 class SandboxState(AgentState):
     """
     Schema for the sandbox state.
@@ -406,7 +441,10 @@ class SandboxMiddleware(AgentMiddleware):
 
             # The sandbox is authoritative: bash mutations already live in /workspace/repo,
             # so there is no local repo to keep in sync here.
-            results = [_explain_sandbox_timeout(r, limit, max_timeout) for r in result.results]
+            sandbox = runtime.context.sandbox
+            results = [
+                _redact_command_result(_explain_sandbox_timeout(r, limit, max_timeout), sandbox) for r in result.results
+            ]
             return json.dumps({"commands": [r.model_dump(mode="json") for r in results]})
 
         return bash_tool
