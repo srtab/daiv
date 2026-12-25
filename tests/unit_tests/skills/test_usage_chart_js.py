@@ -41,6 +41,7 @@ process.stdout.write(JSON.stringify({
   title: options.plugins.tooltip.callbacks.title([{ label: payload.series[0].day }]),
   counts: [1, 1234].map((y) => options.plugins.tooltip.callbacks.label({ parsed: { y } })),
   tick: options.scales.x.ticks.callback(null, 0),
+  animation: options.animation,
 }));
 """
 
@@ -53,12 +54,19 @@ def _chart(lang: str, catalog: dict | None = None) -> dict:
 
 
 def test_the_chart_reads_in_english_on_an_english_page():
-    assert _chart("en") == {
+    chart = _chart("en")
+
+    assert {key: chart[key] for key in ("locale", "title", "counts", "tick")} == {
         "locale": "en",
         "title": "Sun, Dec 20",
         "counts": ["1 invocation", "1,234 invocations"],
         "tick": "Dec 20",
     }
+
+
+def test_the_chart_draws_at_once():
+    """Chart.js grows the bars for a second by default, and ignores `prefers-reduced-motion`."""
+    assert _chart("en")["animation"] is False
 
 
 def test_the_chart_takes_the_pages_language_whatever_the_browsers():

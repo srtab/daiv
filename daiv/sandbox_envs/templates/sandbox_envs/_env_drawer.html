@@ -13,19 +13,17 @@
      x-show="open"
      x-cloak
      class="fixed inset-0 z-40">
-    <div x-show="open" x-transition.opacity
+    <div x-show="open" data-fades="slow"
          @click="onBackdropClick($event)"
          class="drawer-backdrop"></div>
 
     <aside x-show="open"
            x-ref="panel"
            tabindex="-1"
-           x-transition:enter="transition duration-(--motion-slow) ease-(--ease-enter)"
-           x-transition:enter-start="translate-x-full"
-           x-transition:enter-end="translate-x-0"
-           x-transition:leave="transition duration-(--motion-fast) ease-(--ease-exit)"
-           x-transition:leave-start="translate-x-0"
-           x-transition:leave-end="translate-x-full"
+           x-transition:enter="slide-in"
+           x-transition:enter-start="slide-off-right"
+           x-transition:leave="slide-out"
+           x-transition:leave-end="slide-off-right"
            role="dialog" aria-modal="true" aria-labelledby="env-drawer-title"
            class="drawer-panel max-w-xl">
 

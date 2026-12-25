@@ -308,7 +308,7 @@
         </template>
 
         <div class="chat-thinking" :class="{ 'chat-thinking--waiting': waiting }"
-             x-show="streaming || resuming || waiting" x-transition.opacity aria-live="polite">
+             x-show="streaming || resuming || waiting" data-fades aria-live="polite">
           <span class="chat-thinking__dot"></span>
           {# aria-hidden: the region is live, and a per-second timer would make it announce nonstop. #}
           <span class="chat-thinking__timer"
