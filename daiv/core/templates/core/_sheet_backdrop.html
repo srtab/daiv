@@ -13,4 +13,4 @@ anchored popover and the scrim is `display: none`.
 Parameters:
 - show_expr (required) — the Alpine expression the surface's own ``x-show`` carries.
 {% endcomment %}
-<div class="sheet-backdrop" x-show="{{ show_expr }}" x-cloak aria-hidden="true"></div>
+<div class="sheet-backdrop" data-fades x-show="{{ show_expr }}" x-cloak aria-hidden="true"></div>

@@ -18,7 +18,7 @@
         </div>
 
         <!-- Icon + message -->
-        <div class="animate-fade-up text-center mb-8" style="animation-delay: 80ms">
+        <div class="animate-fade-up text-center mb-8" style="--stagger: 1">
             <div class="empty-state__icon text-text-muted">
                 {% icon "envelope" "h-5 w-5" %}
             </div>
@@ -28,7 +28,7 @@
             </p>
         </div>
 
-        <form method="post" class="animate-fade-up" style="animation-delay: 160ms">
+        <form method="post" class="animate-fade-up" style="--stagger: 2">
             {% csrf_token %}
             <div class="space-y-3">
                 {% for field in form %}
@@ -56,7 +56,7 @@
 
         {# Not a link: allauth redirects the login page back here until logout drops the pending code. #}
         <form method="post" action="{% url 'account_logout' %}"
-              class="animate-fade-up mt-6 text-center text-[14px]" style="animation-delay: 220ms">
+              class="animate-fade-up mt-6 text-center text-[14px]" style="--stagger: 3">
             {% csrf_token %}
             <input type="hidden" name="next" value="{% url 'account_login' %}">
             <button type="submit" class="auth-link">{% translate "Back to sign in" %}</button>

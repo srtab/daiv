@@ -25,7 +25,7 @@
 
         <!-- Primary: sign-in code by email -->
         <form method="post" action="{% url 'account_request_login_code' %}" data-login-method="email"
-              class="animate-fade-up" style="animation-delay: 80ms">
+              class="animate-fade-up" style="--stagger: 1">
             {% csrf_token %}
             {{ redirect_field }}
             <div class="space-y-3">
@@ -43,14 +43,14 @@
         {% get_providers as socialaccount_providers %}
         {% if PASSKEY_LOGIN_ENABLED or socialaccount_providers %}
         <!-- Divider -->
-        <div class="animate-fade-up my-7 flex items-center gap-4" style="animation-delay: 140ms">
+        <div class="animate-fade-up my-7 flex items-center gap-4" style="--stagger: 2">
             <div class="h-px flex-1 bg-border"></div>
             <span class="label-caps text-text-muted">{% translate "or" %}</span>
             <div class="h-px flex-1 bg-border"></div>
         </div>
 
         <!-- Alternatives: passkey + social providers -->
-        <div class="animate-fade-up space-y-2.5" style="animation-delay: 200ms">
+        <div class="animate-fade-up space-y-2.5" style="--stagger: 3">
             {% if PASSKEY_LOGIN_ENABLED %}
             <button type="button" id="passkey_login" form="mfa_login" data-login-method="passkey"
                     class="btn-secondary group w-full gap-3 px-4 py-3 text-text">
@@ -75,7 +75,7 @@
             {% endfor %}
         </div>
         {% if PASSKEY_LOGIN_ENABLED %}
-        <p class="animate-fade-up auth-hint" style="animation-delay: 200ms">
+        <p class="animate-fade-up auth-hint" style="--stagger: 3">
             {% translate "Touch ID, Face ID, Windows Hello, or a security key" %}
         </p>
         {% endif %}
