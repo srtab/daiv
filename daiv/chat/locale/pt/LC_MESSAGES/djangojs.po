@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 11:59+0000\n"
+"POT-Creation-Date: 2026-12-25 17:08+0000\n"
 "PO-Revision-Date: 2026-12-20 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -571,6 +571,114 @@ msgstr "passou"
 
 msgid "exit %(code)s"
 msgstr "código %(code)s"
+
+msgid "Getting ready…"
+msgstr "A preparar…"
+
+msgid "Ready in %(duration)s"
+msgstr "Pronta em %(duration)s"
+
+msgid "Couldn't get ready"
+msgstr "Não foi possível preparar a execução"
+
+msgid "Stopped while getting ready"
+msgstr "Parada durante a preparação"
+
+msgid "Getting ready"
+msgstr "A preparar"
+
+msgid "Ready in %(count)s second"
+msgid_plural "Ready in %(count)s seconds"
+msgstr[0] "Pronta em %(count)s segundo"
+msgstr[1] "Pronta em %(count)s segundos"
+
+msgid "Couldn't get ready: %(step)s"
+msgstr "Não foi possível preparar a execução: %(step)s"
+
+msgid "Wake the sandbox"
+msgstr "Acordar a sandbox"
+
+msgid "Clone %(name)s"
+msgstr "Clonar %(name)s"
+
+msgid "Clone %(count)s repository"
+msgid_plural "Clone %(count)s repositories"
+msgstr[0] "Clonar %(count)s repositório"
+msgstr[1] "Clonar %(count)s repositórios"
+
+msgid "Connect %(count)s MCP server"
+msgid_plural "Connect %(count)s MCP servers"
+msgstr[0] "Ligar a %(count)s servidor MCP"
+msgstr[1] "Ligar a %(count)s servidores MCP"
+
+msgid "Start the sandbox"
+msgstr "Iniciar a sandbox"
+
+msgid "Copy the code in"
+msgstr "Copiar o código"
+
+msgid "Update %(branch)s"
+msgstr "Atualizar %(branch)s"
+
+msgid "Update the branch"
+msgstr "Atualizar o ramo"
+
+msgid "no longer there"
+msgstr "já não existe"
+
+msgid "environment changed"
+msgstr "o ambiente mudou"
+
+msgid "couldn't be reused"
+msgstr "não pôde ser reutilizada"
+
+msgid "kept unpublished changes"
+msgstr "manteve alterações por publicar"
+
+msgid "kept the sandbox's copy"
+msgstr "manteve a cópia da sandbox"
+
+msgid "couldn't connect to %(names)s"
+msgstr "não foi possível ligar a %(names)s"
+
+msgid "without %(name)s"
+msgstr "sem %(name)s"
+
+msgid "without %(count)s MCP server"
+msgid_plural "without %(count)s MCP servers"
+msgstr[0] "sem %(count)s servidor MCP"
+msgstr[1] "sem %(count)s servidores MCP"
+
+msgid "%(branch)s not updated"
+msgstr "%(branch)s não atualizado"
+
+msgctxt "setup step state"
+msgid "to come"
+msgstr "por fazer"
+
+msgctxt "setup step state"
+msgid "running"
+msgstr "em curso"
+
+msgctxt "setup step state"
+msgid "done"
+msgstr "concluído"
+
+msgctxt "setup step state"
+msgid "done with a gap"
+msgstr "concluído com algo em falta"
+
+msgctxt "setup step state"
+msgid "not needed"
+msgstr "não necessário"
+
+msgctxt "setup step state"
+msgid "stopped"
+msgstr "parado"
+
+msgctxt "setup step state"
+msgid "failed"
+msgstr "falhado"
 
 msgid "What went wrong"
 msgstr "O que correu mal"
