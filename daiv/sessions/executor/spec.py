@@ -11,6 +11,7 @@ if TYPE_CHECKING:
 
     from automation.agent.agent_settings import RunOverrides
     from automation.agent.references import ExternalRef
+    from automation.agent.setup_progress import SetupListener
     from automation.agent.workspace.git_manager import FastForward
     from codebase.base import Issue, MergeRequest, Scope
     from sessions.executor.lock import LockPolicy
@@ -128,6 +129,10 @@ class RunHooks:
     before the model is resolved; ``ref`` is the ref the clone landed on. An error it raises fails the run as a setup
     error.
 
+    ``on_setup(listing)`` is awaited after each change to the run's setup steps, with the whole list
+    (``SetupProgress.as_dict``), until the agent starts or setup ends early. An error it raises is logged and it is not
+    called again; the run goes on. Without one, an ``execute_run`` that streams sends the list to its own stream.
+
     ``on_success`` and ``on_failure`` are awaited after the run's context closes and while the session slot is still
     held. ``on_failure`` sees every ``Exception`` from the lock step through closing the context (a cancellation
     skips it), and the executor re-raises once it returns. Any lock-step error — a ``SessionLockTimeoutError`` or
@@ -137,5 +142,6 @@ class RunHooks:
     """
 
     on_context_ready: Callable[[str], Awaitable[None]] | None = None
+    on_setup: SetupListener | None = None
     on_success: Callable[[RunOutcome], Awaitable[None]] | None = None
     on_failure: FailureHook | None = None

@@ -150,6 +150,7 @@ def sandbox_spec(
     package_registries: bool = False,
     browser: bool = False,
     docker: bool = False,
+    name: str = "",
 ) -> SandboxSpec:
     return SandboxSpec(
         base_image=base_image,
@@ -160,6 +161,7 @@ def sandbox_spec(
         package_registries=package_registries,
         browser=browser,
         docker=docker,
+        name=name,
     )
 
 

@@ -71,6 +71,7 @@
          cancelEndpoint: "{% url 'api:chat_run_cancel' %}",
          spendEndpoint: "{% url 'api:chat_session_spend' %}",
          activeRunId: "{{ live_run_id|default:''|escapejs }}",
+         activeRunRecordId: "{{ live_run_record_id|default:''|escapejs }}",
          activeRunStartedAt: "{{ live_run_started_at|default:''|escapejs }}",
          liveRunStoppable: {{ live_run_stoppable|yesno:"true,false" }},
          {% comment %}
@@ -241,6 +242,10 @@
               </article>
             </template>
 
+            <template x-if="!block.folded && (block.preparing || block.setup)">
+              {% include "sessions/_run_setup.html" %}
+            </template>
+
             <template x-if="block.folded">
               <details class="run-fold"
                        :data-run-ending="block.endingText.length ? false : ''"
@@ -255,6 +260,9 @@
                 </summary>
                 <template x-if="isOpen(block.key)">
                   <div class="run-items run-fold__body">
+                    <template x-if="block.setup">
+                      {% include "sessions/_run_setup.html" %}
+                    </template>
                     <template x-for="item in block.items" :key="item.key">
                       {% include "sessions/_run_item.html" %}
                     </template>
@@ -307,7 +315,8 @@
           </div>
         </template>
 
-        <div class="chat-thinking" :class="{ 'chat-thinking--waiting': waiting }"
+        {# Taken out at once: fading, it would show beside the run's own "Getting ready…" line. #}
+        <div class="chat-thinking" :class="{ 'chat-thinking--waiting': waiting, 'hidden transition-none!': unready }"
              x-show="streaming || resuming || waiting" data-fades aria-live="polite">
           <span class="chat-thinking__dot"></span>
           {# aria-hidden: the region is live, and a per-second timer would make it announce nonstop. #}
@@ -318,6 +327,7 @@
                 aria-hidden="true"></span>
           <span x-text="runStatus.label"></span>
         </div>
+        <p class="sr-only" aria-live="polite" x-text="setupSpoken"></p>
 
         {% if session %}
           {% include "sessions/_up_next.html" %}

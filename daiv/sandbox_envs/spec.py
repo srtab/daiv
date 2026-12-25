@@ -26,6 +26,7 @@ class SandboxEnvOverride:
     package_registries: bool = False
     browser: bool = False
     docker: bool = False
+    name: str = ""
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,8 @@ class SandboxSpec:
     package_registries: bool = False
     browser: bool = False
     docker: bool = False
+    name: str = ""
+    """The environment's name, for display only: renaming one never replaces a sandbox."""
 
     @property
     def enabled(self) -> bool:
@@ -103,4 +106,5 @@ def merge_sandbox_spec(*, per_run: SandboxEnvOverride | None, global_default: Sa
         package_registries=effective is not None and effective.package_registries,
         browser=effective is not None and effective.browser,
         docker=effective is not None and effective.docker,
+        name=effective.name if effective is not None else "",
     )
