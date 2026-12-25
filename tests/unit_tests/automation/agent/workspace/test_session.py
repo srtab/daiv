@@ -159,7 +159,7 @@ class TestAcquire:
         hosts = [rule.host for rule in (await _started_request(spec, _credential(token))).egress.policy.rules]
 
         assert hosts[:2] == ["github.com", "api.example.com"]
-        assert "pypi.org" in hosts[2:]
+        assert {"pypi.org"} <= set(hosts[2:])
 
     @pytest.mark.parametrize(
         ("version", "by_path"), [("v1.0.0", True), ("0.6.1", False), pytest.param("", False, id="unread")]
@@ -171,7 +171,7 @@ class TestAcquire:
         egress = await _registries_egress(client)
 
         assert any(rule.path_prefix for rule in egress.policy.rules) is by_path
-        assert "registry.npmjs.org" in [rule.host for rule in egress.policy.rules]
+        assert {"registry.npmjs.org"} <= {rule.host for rule in egress.policy.rules}
 
     async def test_the_registries_path_rules_stay_out_when_the_sandbox_does_not_say_what_it_is(self):
         client = FakeSandboxClient.opened()
@@ -197,7 +197,7 @@ class TestAcquire:
         await session.acquire(prior_id=session_id, prior_fingerprint=before.fingerprint, seed=_seed())
 
         assert session.session_id == session_id
-        assert "pypi.org" in [rule.host for rule in client.sessions[session_id].egress.policy.rules]
+        assert {"pypi.org"} <= {rule.host for rule in client.sessions[session_id].egress.policy.rules}
 
     async def test_a_new_token_is_not_an_environment_change(self):
         """A GitHub installation token is minted for every run, and the fingerprint covers the policy, never the

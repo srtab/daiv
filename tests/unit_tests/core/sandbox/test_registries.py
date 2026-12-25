@@ -26,7 +26,7 @@ def test_the_registries_come_after_the_environments_rules():
     result = PackageRegistries.allow_in(egress, by_path=True)
 
     assert result.policy.rules[0] == own
-    assert "registry.npmjs.org" in [rule.host for rule in result.policy.rules[1:]]
+    assert {"registry.npmjs.org"} <= {rule.host for rule in result.policy.rules[1:]}
     assert result.secrets == egress.secrets
     assert egress.policy.rules == [own]
 
@@ -37,14 +37,14 @@ def test_a_registry_the_environment_lists_gets_no_rule_from_the_list(glob):
     environment's read-only one, and without its credential."""
     hosts = {rule.host for rule in _added(EgressRule(host=glob, methods=READ_ONLY, inject="s"))}
 
-    assert "registry.npmjs.org" not in hosts
+    assert not {"registry.npmjs.org"} & hosts
     assert {"registry.yarnpkg.com", "pypi.org"} <= hosts
 
 
 def test_a_glob_leaves_the_hosts_it_does_not_match_to_the_list():
     hosts = {rule.host for rule in _added(EgressRule(host="*.github.com"))}
 
-    assert "github.com" in hosts
+    assert {"github.com"} <= hosts
     assert not {"api.github.com", "codeload.github.com"} & hosts
 
 
