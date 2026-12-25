@@ -19,6 +19,7 @@ from redisvl.exceptions import RedisSearchError
 from automation.agent.git_state import checkpointed_repo_publishes
 from automation.agent.provider_errors import provider_failure_of
 from automation.agent.session_links import SessionLinks
+from automation.agent.setup_progress import SetupOutcome, SetupProgress
 from automation.agent.validators import is_usable_default
 from core import worker_shutdown
 from core.constants import INTERRUPTED_MESSAGE
@@ -35,6 +36,7 @@ from sessions.executor.lock import (
     still_held,
 )
 from sessions.executor.recovery import recover_draft
+from sessions.executor.setup import RunSetup
 from sessions.executor.spec import RunHooks, RunOutcome
 from sessions.inbox.ownership import Ownerships
 from sessions.live.notify import asession_changed
@@ -65,7 +67,6 @@ if TYPE_CHECKING:
     from contextlib import AbstractAsyncContextManager
 
     from langchain_core.runnables import RunnableConfig
-    from langchain_core.tools import BaseTool
     from langgraph.checkpoint.base import BaseCheckpointSaver
     from langgraph.graph.state import CompiledStateGraph
     from langgraph.types import StateSnapshot
@@ -651,14 +652,6 @@ async def _record_publish_result(
         logger.exception("executor: failed to record the publish result on run_id=%s", run_id)
 
 
-async def _list_mcp_tools(spec: RunSpec) -> list[BaseTool]:
-    from mcp_connectors.services import build_runtime_servers
-
-    from automation.agent.mcp.toolkits import list_mcp_tools
-
-    return await list_mcp_tools(await sync_to_async(build_runtime_servers)(spec.acting_user_id, spec.mcp_overrides))
-
-
 async def _run_plugins(spec: RunSpec) -> tuple[RunPlugin, ...]:
     from mcp_connectors.selection import effective_selection
     from plugins.runs import RunPlugin
@@ -670,8 +663,23 @@ async def _run_plugins(spec: RunSpec) -> tuple[RunPlugin, ...]:
 
 @asynccontextmanager
 async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> AsyncGenerator[AgentRun]:
+    setup = RunSetup(hooks)
+    try:
+        async with _prepared_run(spec, hooks, recovery, setup) as run:
+            await setup.progress.end(SetupOutcome.READY)
+            yield run
+    except BaseException as exc:
+        await setup.progress.end_with(exc)
+        raise
+
+
+@asynccontextmanager
+async def _prepared_run(
+    spec: RunSpec, hooks: RunHooks, recovery: _Recovery, setup: RunSetup
+) -> AsyncGenerator[AgentRun]:
     # Deferred so importing this module never loads the agent stack.
     from langgraph.checkpoint.memory import InMemorySaver
+    from mcp_connectors.services import build_runtime_servers
     from sandbox_envs.services import build_sandbox_spec
 
     from automation.agent.agent_settings import resolve_agent_settings
@@ -703,38 +711,48 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
     if extra_rows and not main_ref:
         main_ref = await aget_session_ref(thread_id=thread_id) or None
     main_merged = spec.repo_id in hints.merged_parents
+    servers = await sync_to_async(build_runtime_servers)(spec.acting_user_id, spec.mcp_overrides)
     async with AsyncExitStack() as run_contexts:
-        mcp_listing = asyncio.create_task(_list_mcp_tools(spec))
+        mcp_listing = asyncio.create_task(setup.list_mcp_tools(servers))
         run_contexts.push_async_callback(_discard, mcp_listing)
         checkpointer = await run_contexts.enter_async_context(checkpoints)
         checkpointed = await _checkpointed_values(checkpointer, thread_id) if sandbox_spec.enabled else {}
         extra_repos = [
             ExtraRepo(row.repo_id, "" if row.repo_id in hints.merged_parents else row.ref) for row in extra_rows
         ]
-        ctx = await run_contexts.enter_async_context(
-            set_runtime_ctx(
-                repo_id=spec.repo_id,
-                scope=spec.scope,
-                ref=None if main_merged else main_ref,
-                issue=spec.issue,
-                merge_request=None if main_merged else spec.merge_request,
-                fallback_ref_on_missing=spec.fallback_ref_on_missing,
-                extra_repos=extra_repos,
-                access=PersonRepoAccess(spec.run_id),
-                submodule_branches=hints.branches,
-                submodule_pins=hints.pins,
-                sandbox_spec=sandbox_spec,
-                acting_user_id=spec.acting_user_id,
-                plugins=plugins,
-                references=spec.references,
-                defer_clone=bool(checkpointed.get("session_id")),
-                **spec.context_options,
-            )
+        await setup.plan(
+            [spec.repo_id, *(row.repo_id for row in extra_rows)],
+            main_ref,
+            sandbox_spec,
+            servers=servers,
+            reuses=bool(checkpointed.get("session_id")),
         )
-        workspace = _build_workspace(ctx)
+        async with setup.cloning():
+            ctx = await run_contexts.enter_async_context(
+                set_runtime_ctx(
+                    repo_id=spec.repo_id,
+                    scope=spec.scope,
+                    ref=None if main_merged else main_ref,
+                    issue=spec.issue,
+                    merge_request=None if main_merged else spec.merge_request,
+                    fallback_ref_on_missing=spec.fallback_ref_on_missing,
+                    extra_repos=extra_repos,
+                    access=PersonRepoAccess(spec.run_id),
+                    submodule_branches=hints.branches,
+                    submodule_pins=hints.pins,
+                    sandbox_spec=sandbox_spec,
+                    acting_user_id=spec.acting_user_id,
+                    plugins=plugins,
+                    references=spec.references,
+                    defer_clone=bool(checkpointed.get("session_id")),
+                    **spec.context_options,
+                )
+            )
+        workspace = _build_workspace(ctx, setup.progress)
         logger.info("executor: %s for thread_id=%s", type(workspace).__name__, thread_id)
         handed_over = False
         try:
+            await setup.context_ready(ctx, sandboxed=workspace.session is not None)
             if spec.thread_id is not None:
                 await _arecord_submodules(spec.thread_id, ctx)
             if spec.fallback_ref_on_missing and main_ref and ctx.repo.ref != main_ref:
@@ -752,9 +770,11 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
             session_links = await _abuild_session_links(spec.thread_id)
             if workspace.session is not None and not skips_sandbox(spec.input_messages, ctx, settings):
                 ctx = await acquire_sandbox(workspace.session, ctx, checkpointed)
+            else:
+                await setup.without_sandbox()
             await workspace.aplace_plugins(ctx.plugins)
             await workspace.aresolve_browser(site)
-            fast_forward = await _fast_forward(spec, ctx, workspace)
+            fast_forward = await setup.update(partial(_fast_forward, spec, ctx, workspace))
             await _move_to_default_branch(
                 spec, ctx, workspace, {extra.repo_id for extra in extra_repos if not extra.ref}
             )
@@ -822,6 +842,10 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
                         )
                         if archiving:
                             await _archive_thread(checkpointer, thread_id, reset=reset)
+        except BaseException as exc:
+            # Before the release below, which can take seconds the setup did not.
+            await setup.progress.end_with(exc)
+            raise
         finally:
             try:
                 try:
@@ -876,7 +900,7 @@ async def _is_merged(merge_request: MergeRequest) -> bool:
     )
 
 
-def _build_workspace(ctx: RuntimeCtx) -> Workspace:
+def _build_workspace(ctx: RuntimeCtx, progress: SetupProgress) -> Workspace:
     """A sandbox workspace when ``set_runtime_ctx`` opened a sandbox client (its session is acquired later, before the
     agent is built), else a disk workspace over the worker's clone."""
     from automation.agent.workspace.disk import DiskWorkspace
@@ -894,6 +918,7 @@ def _build_workspace(ctx: RuntimeCtx) -> Workspace:
             ctx.sandbox,
             credential_source=ctx.credential_source,
             fetched_submodules=ctx.fetched_submodules,
+            progress=progress,
         )
     )
 

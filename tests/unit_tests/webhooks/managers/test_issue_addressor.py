@@ -65,7 +65,7 @@ def _sandbox_ctx(client: FakeSandboxClient) -> SimpleNamespace:
     sandbox = {
         "merge_request": None,
         "gitrepo": None,
-        "repo": SimpleNamespace(ref="main", current_ref="daiv/issue-42", submodules=()),
+        "repo": SimpleNamespace(ref="main", current_ref="daiv/issue-42", head_detached=False, submodules=()),
         "sandbox": sandbox_spec(),
         "sandbox_client": client,
         "bot_username": "daiv",

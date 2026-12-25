@@ -47,6 +47,7 @@ from sessions.models import Run, RunStatus, Session, SessionOrigin, SpendRecord
 from automation.agent.agent_settings import RunOverrides, resolve_agent_settings
 from automation.agent.events import PUBLISH_RESULT_EVENT, publish_result_payload, repo_publish_payload
 from automation.agent.git_state import RepoPublish
+from automation.agent.mcp.toolkits import McpListing
 from automation.agent.provider_errors import tag_provider_failure
 from automation.agent.publishers import PublishOutcome
 from automation.agent.questions import render_questions
@@ -150,7 +151,7 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         workspace=ANY,
         artifact_store=ANY,
         tool_media_store=ANY,
-        mcp_tools=stack.list_tools.return_value,
+        mcp_tools=stack.list_tools.return_value.tools,
         session_links=_session_links(spec.thread_id),
         is_merged=ANY,
         delegator=ANY,
@@ -177,7 +178,7 @@ async def test_it_lists_the_mcp_tools_while_the_workspace_is_prepared():
             stack.events.append("listing started")
             listing_started.set()
             await workspace_prepared.wait()
-            return ["listed"]
+            return McpListing(["listed"], [])
 
         async def _fast_forward(*args):
             await listing_started.wait()
@@ -1962,7 +1963,7 @@ async def test_an_unknown_environment_id_fails_the_run_before_the_clone():
 def _sandbox_ctx(client: FakeSandboxClient, *, credential_source=None, browser: bool = False) -> MagicMock:
     """The stubbed clone's ``RuntimeCtx`` for a sandbox run: its spec, its open client and its credential source."""
     ctx = MagicMock(
-        repo=SimpleNamespace(ref="main", clone_seconds=2.5),
+        repo=SimpleNamespace(ref="main", current_ref="main", head_detached=False, clone_seconds=2.5),
         sandbox=sandbox_spec(browser=browser),
         sandbox_client=client,
         credential_source=credential_source,

@@ -1,0 +1,246 @@
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from langchain_core.messages import AIMessage, HumanMessage
+from sessions.executor.run import RunStoppedError, execute_run
+from sessions.executor.spec import RunHooks
+
+from automation.agent.mcp.toolkits import McpListing
+from codebase.base import Scope
+from tests.unit_tests.conftest import FakeSandboxClient, sandbox_spec
+from tests.unit_tests.sessions.executor.conftest import agent_stack, disk_ctx, make_spec
+
+
+def _agent() -> AsyncMock:
+    agent = AsyncMock()
+    agent.get_name = MagicMock(return_value="DAIV Agent")
+    agent.ainvoke = AsyncMock(return_value={"messages": [AIMessage(content="done")]})
+    agent.aget_state = AsyncMock(return_value=SimpleNamespace(values={}))
+    return agent
+
+
+def _repo(**attrs) -> SimpleNamespace:
+    fields = {"repo_id": "owner/repo", "ref": "main", "current_ref": "main", "head_detached": False, "submodules": ()}
+    return SimpleNamespace(**(fields | {"clone_seconds": 2.5} | attrs))
+
+
+def _sandbox_ctx(client: FakeSandboxClient, **repo) -> MagicMock:
+    main = _repo(**repo)
+    ctx = MagicMock(
+        repo=main,
+        repos=(main,),
+        extra_repos=(),
+        sandbox=sandbox_spec(name="Python"),
+        sandbox_client=client,
+        credential_source=None,
+        bot_username="daiv",
+        scope=Scope.GLOBAL,
+        fetched_submodules=(),
+    )
+    ctx.adownload_deferred_lfs = AsyncMock(return_value=ctx)
+    return ctx
+
+
+def _warm(client: FakeSandboxClient) -> dict:
+    return {
+        "session_id": client.add_running_session("sess-1"),
+        "sandbox_fingerprint": sandbox_spec(name="Python").fingerprint,
+    }
+
+
+class _Watch:
+    """The lists one run sends."""
+
+    def __init__(self) -> None:
+        self.lists: list[dict] = []
+        self.hooks = RunHooks(on_setup=self._record)
+
+    async def _record(self, listing: dict) -> None:
+        self.lists.append(listing)
+
+    @property
+    def opened(self) -> list[str]:
+        return [step["id"] for step in self.lists[0]["steps"]]
+
+    @property
+    def ended(self) -> list[tuple[str, str]]:
+        return [(step["id"], step["state"]) for step in self.lists[-1]["steps"]]
+
+    @property
+    def outcome(self) -> str | None:
+        return self.lists[-1]["outcome"]
+
+    def step(self, step_id: str) -> dict:
+        return next(step for step in self.lists[-1]["steps"] if step["id"] == step_id)
+
+
+@pytest.fixture
+def watch() -> _Watch:
+    return _Watch()
+
+
+class TestFirstMessage:
+    async def test_it_clones_connects_starts_and_copies(self, watch):
+        with agent_stack(_agent(), ctx=_sandbox_ctx(FakeSandboxClient.opened())):
+            await execute_run(make_spec(), watch.hooks)
+
+        assert watch.opened == ["clone", "connect", "start", "copy"]
+        assert watch.ended == [("clone", "done"), ("connect", "done"), ("start", "done"), ("copy", "done")]
+        assert watch.outcome == "ready"
+        assert (watch.step("clone")["repos"], watch.step("clone")["ref"]) == (["repo"], "main")
+        assert watch.step("connect")["count"] == 1
+        assert watch.step("start")["env"] == "Python"
+
+    async def test_without_a_sandbox_it_clones_and_connects(self, watch):
+        with agent_stack(_agent(), ctx=disk_ctx(repo=_repo(ref="develop"))):
+            await execute_run(make_spec(ref=None), watch.hooks)
+
+        assert watch.ended == [("clone", "done"), ("connect", "done")]
+        assert watch.step("clone")["ref"] == "develop"
+
+    async def test_without_servers_nothing_connects(self, watch):
+        with agent_stack(_agent()) as stack:
+            stack.build_servers.return_value = []
+            await execute_run(make_spec(), watch.hooks)
+
+        assert watch.ended == [("clone", "done")]
+
+    async def test_a_command_that_needs_no_sandbox_drops_its_steps(self, watch):
+        with agent_stack(_agent(), ctx=_sandbox_ctx(FakeSandboxClient.opened())):
+            await execute_run(make_spec(input_messages=(HumanMessage(content="/help"),)), watch.hooks)
+
+        assert watch.opened == ["clone", "connect", "start", "copy"]
+        assert watch.ended == [("clone", "done"), ("connect", "done")]
+
+
+class TestFollowUp:
+    async def test_it_wakes_connects_and_updates(self, watch):
+        client = FakeSandboxClient.opened()
+        ctx = _sandbox_ctx(client, clone_seconds=None, current_ref="feat/x")
+
+        with agent_stack(_agent(), ctx=ctx, checkpointed=_warm(client)) as stack:
+            stack.fast_forward.return_value = "advanced"
+            await execute_run(make_spec(), watch.hooks)
+
+        assert watch.opened == ["wake", "connect", "update"]
+        assert watch.ended == [("wake", "done"), ("connect", "done"), ("update", "done")]
+        assert (watch.step("update")["ref"], watch.step("update")["result"]) == ("feat/x", "advanced")
+
+    @pytest.mark.parametrize("result", [None, "unreachable"])
+    async def test_a_branch_it_could_not_fetch_is_a_gap(self, watch, result):
+        client = FakeSandboxClient.opened()
+        with agent_stack(_agent(), ctx=_sandbox_ctx(client, clone_seconds=None), checkpointed=_warm(client)) as stack:
+            stack.fast_forward.return_value = result
+            await execute_run(make_spec(), watch.hooks)
+
+        assert (watch.step("update")["state"], watch.step("update")["result"]) == ("gap", "unreachable")
+        assert watch.outcome == "ready"
+
+    async def test_a_detached_checkout_has_nothing_to_update(self, watch):
+        client = FakeSandboxClient.opened()
+        ctx = _sandbox_ctx(client, clone_seconds=None, head_detached=True)
+        with agent_stack(_agent(), ctx=ctx, checkpointed=_warm(client)):
+            await execute_run(make_spec(), watch.hooks)
+
+        assert watch.ended == [("wake", "done"), ("connect", "done")]
+
+    async def test_a_clone_it_needed_all_the_same_comes_first(self, watch):
+        client = FakeSandboxClient.opened()
+        with agent_stack(_agent(), ctx=_sandbox_ctx(client), checkpointed=_warm(client)):
+            await execute_run(make_spec(), watch.hooks)
+
+        assert [step for step, _ in watch.ended] == ["clone", "wake", "connect", "update"]
+
+    async def test_only_the_repositories_it_cloned_are_named(self, watch):
+        client = FakeSandboxClient.opened()
+        ctx = _sandbox_ctx(client, clone_seconds=None)
+        ctx.repos = (ctx.repo, _repo(repo_id="owner/lib", ref="next"))
+        with agent_stack(_agent(), ctx=ctx, checkpointed=_warm(client)):
+            await execute_run(make_spec(), watch.hooks)
+
+        assert (watch.step("clone")["repos"], watch.step("clone")["ref"]) == (["lib"], "next")
+
+    async def test_a_sandbox_that_is_gone_brings_in_the_steps_of_a_new_one(self, watch):
+        client = FakeSandboxClient.opened()
+        with agent_stack(
+            _agent(), ctx=_sandbox_ctx(client, clone_seconds=None), checkpointed={"session_id": "missing"}
+        ):
+            await execute_run(make_spec(), watch.hooks)
+
+        assert watch.opened == ["wake", "connect", "update"]
+        assert watch.ended == [
+            ("wake", "skipped"),
+            ("connect", "done"),
+            ("clone", "done"),
+            ("start", "done"),
+            ("copy", "done"),
+        ]
+
+
+class TestEndings:
+    async def test_a_server_that_did_not_connect_is_named(self, watch):
+        with agent_stack(_agent()) as stack:
+            stack.list_tools.return_value = McpListing([], ["sentry"])
+            await execute_run(make_spec(), watch.hooks)
+
+        assert (watch.step("connect")["state"], watch.step("connect")["missing"]) == ("gap", ["sentry"])
+        assert watch.outcome == "ready"
+
+    async def test_the_steps_end_before_the_agent_starts(self, watch):
+        agent, outcomes = _agent(), []
+
+        async def _invoke(*_args, **_kwargs):
+            outcomes.append(watch.outcome)
+            raise RuntimeError("the agent failed")
+
+        agent.ainvoke = _invoke
+        with agent_stack(agent), pytest.raises(RuntimeError, match="the agent failed"):
+            await execute_run(make_spec(), watch.hooks)
+
+        assert (outcomes, watch.outcome) == (["ready"], "ready")
+
+    async def test_a_failed_step_ends_the_setup_before_the_sandbox_is_released(self, watch):
+        client = FakeSandboxClient.opened()
+        outcome_at_release = []
+        close_session = client.close_session
+
+        async def _close(session_id, *, force=False):
+            outcome_at_release.append(watch.outcome)
+            await close_session(session_id, force=force)
+
+        client.close_session = _close
+        with (
+            agent_stack(_agent(), ctx=_sandbox_ctx(client)) as stack,
+            pytest.raises(RuntimeError, match="no such model"),
+        ):
+            stack.create_agent.side_effect = RuntimeError("no such model")
+            await execute_run(make_spec(), watch.hooks)
+
+        assert outcome_at_release == ["failed"]
+        assert watch.outcome == "failed"
+
+    async def test_a_clone_that_fails_is_the_step_that_failed(self, watch):
+        failing = MagicMock(side_effect=RuntimeError("no such repository"))
+        with agent_stack(_agent(), context=failing), pytest.raises(RuntimeError, match="no such repository"):
+            await execute_run(make_spec(), watch.hooks)
+
+        assert (watch.step("clone")["state"], watch.outcome) == ("failed", "failed")
+
+    async def test_a_stop_while_it_gets_ready_leaves_the_setup_stopped(self, watch, monkeypatch):
+        monkeypatch.setattr("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01)
+        preparing = asyncio.Event()
+
+        async def _hang(*_args):
+            preparing.set()
+            await asyncio.Event().wait()
+
+        async def _should_stop():
+            return preparing.is_set()
+
+        with agent_stack(_agent()) as stack, pytest.raises(RunStoppedError):
+            stack.fast_forward.side_effect = _hang
+            await asyncio.wait_for(execute_run(make_spec(), watch.hooks, should_stop=_should_stop), timeout=5)
+
+        assert watch.outcome == "stopped"

@@ -25,6 +25,7 @@ class SandboxEnvOverride:
     egress: EgressConfigRequest | None = None
     package_registries: bool = False
     browser: bool | None = None
+    name: str = ""
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,8 @@ class SandboxSpec:
     egress: EgressConfigRequest | None = None
     package_registries: bool = False
     browser: bool = False
+    name: str = ""
+    """The environment's name, for display only: renaming one never replaces a sandbox."""
 
     @property
     def enabled(self) -> bool:
@@ -99,4 +102,5 @@ def merge_sandbox_spec(*, per_run: SandboxEnvOverride | None, global_default: Sa
         egress=effective.egress if effective is not None else None,
         package_registries=effective is not None and effective.package_registries,
         browser=effective is not None and bool(effective.browser),
+        name=effective.name if effective is not None else "",
     )
