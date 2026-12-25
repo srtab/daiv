@@ -141,7 +141,7 @@ The sandbox service has its own settings; see [Deployment files](#deployment-fil
 
 DAIV uses [django-allauth](https://docs.allauth.org/) for web authentication. Users sign in with a Git platform account (GitHub or GitLab) or with a passwordless sign-in code sent by email. Email signup is off. For how accounts are created, see [Accounts and roles](../getting-started/accounts.md#sign-in), and for [who becomes the first admin](../getting-started/accounts.md#the-first-admin), the section of that page.
 
-The OAuth variables below override the matching fields of the **Authentication** group of Site Configuration and lock them; the group also holds an **Enable OAuth login** toggle. To create the OAuth app that gives you the client ID and secret, see [Create the OAuth app](../getting-started/accounts.md#create-the-oauth-app).
+The OAuth variables below override the matching fields of the **Users** page's **Sign-in** view, where admins [turn on OAuth login](site-configuration.md#turn-on-oauth-login), and lock them. To create the OAuth app that gives you the client ID and secret, see [Create the OAuth app](../getting-started/accounts.md#create-the-oauth-app).
 
 | Variable                | Description                        | Default        | Example         |
 |-------------------------|------------------------------------|:--------------:|-----------------|

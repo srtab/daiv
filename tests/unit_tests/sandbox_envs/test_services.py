@@ -223,15 +223,15 @@ async def test_row_to_override_builds_egress():
 
 @pytest.mark.asyncio
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("switch", ["browser", "docker", "package_registries"])
 @pytest.mark.parametrize("enabled", [True, False])
-@pytest.mark.parametrize("field", ["browser", "docker"])
-async def test_row_to_override_carries_the_switches(field, enabled):
+async def test_row_to_override_carries_a_switch(switch, enabled):
     from sandbox_envs.services import row_to_override
 
     env = await SandboxEnvironment.objects.acreate(
-        scope=Visibility.GLOBAL, name="b", base_image="node:22", **{f"{field}_enabled": enabled}
+        scope=Visibility.GLOBAL, name="b", base_image="node:22", **{f"{switch}_enabled": enabled}
     )
-    assert getattr(row_to_override(env), field) is enabled
+    assert getattr(row_to_override(env), switch) is enabled
 
 
 @pytest.mark.asyncio
@@ -301,6 +301,7 @@ def test_row_to_override_fails_closed_to_none_no_db():
         base_image="python:3.12",
         memory_bytes=None,
         cpus=None,
+        package_registries_enabled=True,
         browser_enabled=False,
         docker_enabled=False,
     )

@@ -868,6 +868,7 @@ async def get_environment(
     return {
         **_serialize_environment_summary(env),
         "network_enabled": env.is_networked,
+        "package_registries_enabled": env.package_registries_enabled,
         "browser_enabled": env.browser_enabled,
         "docker_enabled": env.docker_enabled,
         "memory_bytes": env.memory_bytes,

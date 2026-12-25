@@ -44,7 +44,11 @@ logger = logging.getLogger("daiv.configuration")
 
 SUBAGENT_MODELS_PREFIX = "subagent_models"
 
-MOVED_GROUPS = {"memory": "memory:settings", "sandbox": "sandbox_envs:settings"}
+MOVED_GROUPS = {
+    "memory": "memory:settings",
+    "sandbox": "sandbox_envs:settings",
+    "authentication": "user_sign_in_settings",
+}
 
 
 def _explore_default_label():
@@ -346,6 +350,13 @@ class SandboxSettingsView(SettingsGroupView):
                 [gettext(message) % {"version": status.version} for message in status.warnings()] if status else []
             ),
         }
+
+
+class SignInSettingsView(SettingsGroupView):
+    """The Users page's Sign-in view: who can sign in with the git platform, and through which OAuth app."""
+
+    template_name = "configuration/sign_in_settings.html"
+    group_key = "authentication"
 
 
 def _mono(text: str) -> str:

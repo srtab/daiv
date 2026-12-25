@@ -122,6 +122,7 @@ class SandboxEnvironment(TimeStampedModel):
     _egress_secrets_encrypted = models.TextField(blank=True, null=True, editable=False)  # noqa: DJ001 — NULL = no secrets
     egress_secrets = EncryptedJSONFieldDescriptor("egress_secrets")
 
+    package_registries_enabled = models.BooleanField(_("package registries"), default=False)
     browser_enabled = models.BooleanField(_("browser"), default=False)
     docker_enabled = models.BooleanField(_("Docker"), default=False)
 

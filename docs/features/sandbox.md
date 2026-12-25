@@ -21,7 +21,7 @@ With a sandbox, the agent can:
 The agent runs commands only when it has a sandbox, and installs only when the sandbox has network access:
 
 - **A base image.** A run has a sandbox only when its [sandbox environment](sandbox-environments.md) sets a base image. When no environment matches the run (none selected, none bound to the repository, and no global default), the run has no sandbox and the agent gets no `bash` tool. A fresh install seeds a global **Default** environment, so a fresh install starts with a sandbox. See [How an environment is resolved](sandbox-environments.md#how-an-environment-is-resolved).
-- **Network access for installs.** Installing or updating dependencies reaches package registries such as npm and PyPI. A sandbox has no outbound network access unless its environment has **Network** set to **On** and an egress policy that allows the registries, so these commands fail until you set both. See [Network access and egress policy](sandbox-environments.md#network-access-and-egress-policy).
+- **Network access for installs.** Installing or updating dependencies reaches package registries such as npm and PyPI. A sandbox has no outbound network access unless its environment has **Network** set to **On**, and it reaches the public registries through that environment's **Package registries** switch, so these commands fail until both are on. See [Package registries](sandbox-environments.md#package-registries).
 
 ## Sandbox session lifetime
 
@@ -93,7 +93,7 @@ The view also shows the [sandbox service's status](#sandbox-service-status).
 
 ## Sandbox service status
 
-The **Settings** view of the **Sandbox environments** page shows admins what the sandbox service reports about itself. DAIV asks the service when the view or the form of a sandbox environment opens, and when a run starts that can use the [browser](browser.md) or needs a sandbox with [Docker](sandbox-environments.md#docker), and keeps the answer for 5 minutes, or for 1 minute when the service does not answer. No answer stops a run from starting.
+The **Settings** view of the **Sandbox environments** page shows admins what the sandbox service reports about itself. DAIV asks the service when the view or the form of a sandbox environment opens, and when a run starts that can use the [browser](browser.md) needs a sandbox with [Docker](sandbox-environments.md#docker) or reaches the [package registries](sandbox-environments.md#package-registries), and keeps the answer for 5 minutes, or for 1 minute when the service does not answer. No answer stops a run from starting.
 
 - **Version.** DAIV requires daiv-sandbox 1.0 or later. While the service reports an older version, the view shows `DAIV requires daiv-sandbox 1.0 or later, and the sandbox service reports v0.6.1. Runs still start, but upgrade the sandbox service.`, with the reported version in place of `v0.6.1`, whatever the **Browser** setting. DAIV logs the same message at ERROR each time it asks. A version that does not read as a release number, such as a commit build's `sha-badc0cc`, gets no warning. The [deployment requirements](../getting-started/deployment.md#requirements) name the sandbox image to run.
 - **Sandbox runtime.** The container runtime of the sandbox node that answered: `runsc` is gVisor, and `runc` shares the host kernel with the code the agent runs. The sandbox uses `runsc` when Docker has gVisor registered, as the [deployment requirements](../getting-started/deployment.md#requirements) describe.

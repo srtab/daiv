@@ -62,6 +62,8 @@
      reserved for transient overlays (menus / popovers / dialogs). */
   --shadow-overlay: 0 16px 40px -24px rgba(0, 0, 0, 0.85);
 
+  /* What `transition` and `transition-colors` take when no `duration-*` is named. */
+  --default-transition-duration: var(--motion-fast);
 }
 
 /* Motion tokens (DESIGN.md "Motion"). Outside `@theme`: Tailwind has no duration namespace, and
@@ -71,6 +73,10 @@
   --motion-base: 180ms;
   --motion-slow: 240ms;
   --motion-tint: 1600ms;
+  --motion-loop: 2000ms;
+  --motion-spin: 900ms;
+  --motion-reveal: 500ms;
+  --motion-stagger: 60ms;
   --ease-enter: cubic-bezier(0.2, 0, 0, 1);
   --ease-exit: cubic-bezier(0.3, 0, 1, 1);
   --loading-delay: 150ms;
@@ -261,7 +267,7 @@
   }
 
   .nav-panel {
-    @apply flex min-h-0 min-w-0 flex-col transition-transform duration-250 ease-out;
+    @apply flex min-h-0 min-w-0 flex-col transition-transform duration-(--motion-slow) ease-(--ease-enter);
   }
 
   .nav-panels--settings > .nav-panel {
@@ -476,7 +482,7 @@
 
   /* New, or its run changed state, in a live refresh (`core/js/sidebar-lists.js`). */
   .nav-row--changed {
-    animation: row-changed var(--motion-tint) var(--ease-enter);
+    animation: row-changed var(--motion-tint) linear;
   }
 
   @keyframes row-changed {
@@ -527,6 +533,7 @@
 
   .nav-session__menu--up {
     @apply top-auto bottom-full mt-0 mb-1;
+    --surface-rise-from: 8px;
   }
 
   @media (hover: none) {
@@ -591,6 +598,7 @@
   /* Opens upward over the full sidebar and the sheet; the rail tier above moves it beside. */
   .sidebar__account-menu {
     @apply bottom-full left-0 mb-2 w-56;
+    --surface-rise-from: 8px;
   }
 }
 
@@ -599,7 +607,7 @@
 @keyframes fade-up {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(var(--fade-up-from, 10px));
   }
 }
 
@@ -609,12 +617,18 @@
   }
 }
 
-/* Travel is `--surface-rise-from`: bottom sheets come from further out than a small menu
-   anchored to its trigger. */
+/* Negative drops, positive rises. Layered so a component can override it, and set on every surface
+   so one nested in another never inherits its parent's. */
+@layer base {
+  [data-surface] {
+    --surface-rise-from: -8px;
+  }
+}
+
 @keyframes surface-rise {
   from {
     opacity: 0;
-    transform: translateY(var(--surface-rise-from, 8px));
+    transform: translateY(var(--surface-rise-from));
   }
 }
 
@@ -626,10 +640,38 @@
     display var(--motion-fast) allow-discrete, overlay var(--motion-fast) allow-discrete;
 }
 
+/* The hook for what `x-show` toggles without travel; `slow` keeps a drawer's backdrop in step with it. */
+[data-fades] {
+  animation: fade-in var(--motion-base) var(--ease-enter) backwards;
+  transition: opacity var(--motion-fast) var(--ease-exit), display var(--motion-fast) allow-discrete;
+}
+
+[data-fades="slow"] {
+  animation-duration: var(--motion-slow);
+}
+
 /* `x-show` hides with an inline `display: none`; `allow-discrete` keeps the box drawn while it fades. */
-[data-surface][style*="display: none"] {
+[data-surface][style*="display: none"],
+[data-fades][style*="display: none"] {
   opacity: 0;
   pointer-events: none;
+}
+
+/* `x-transition` stages of a panel that slides off an edge, as a drawer does. */
+.slide-in {
+  transition: translate var(--motion-slow) var(--ease-enter), opacity var(--motion-slow) var(--ease-enter);
+}
+
+.slide-out {
+  transition: translate var(--motion-fast) var(--ease-exit), opacity var(--motion-fast) var(--ease-exit);
+}
+
+.slide-off-left {
+  translate: -100%;
+}
+
+.slide-off-right {
+  translate: 100%;
 }
 
 /* Reduce, don't remove: opacity and colour stay (WCAG doesn't count them as motion); travel,
@@ -661,7 +703,7 @@
 
   /* A new property list re-pairs the element's durations and `allow-discrete` by index, so the surfaces
      that fade out through `display` keep their own lists; the dialog's scale is the only motion in them. */
-  :not([data-surface], .chat-jump, .confirm-dialog),
+  :not([data-surface], [data-fades], .chat-jump, .confirm-dialog, .session-details),
   ::before,
   ::after {
     transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke,
@@ -672,10 +714,16 @@
     scale: none !important;
   }
 
+  .slide-off-left,
+  .slide-off-right {
+    translate: none;
+    opacity: 0;
+  }
+
   .chat-spinner,
   button[data-busy]::before {
     border-top-color: currentColor !important;
-    animation: pulse-dot 1.4s ease-in-out infinite !important;
+    animation: pulse-dot var(--motion-loop) ease-in-out infinite !important;
   }
 
   .shimmer-text {
@@ -758,9 +806,10 @@ html {
   display: none !important;
 }
 
-/* Public pages only (DESIGN.md "Motion"): signed-in pages get `.page-enter`. */
+/* Public pages only (DESIGN.md "Motion"): signed-in pages get `.page-enter`. `--stagger` is the
+   element's place in the sequence, set inline. */
 .animate-fade-up {
-  animation: fade-up 0.5s var(--ease-enter) backwards;
+  animation: fade-up var(--motion-reveal) var(--ease-enter) calc(var(--stagger, 0) * var(--motion-stagger)) backwards;
 }
 
 .page-enter {
@@ -999,7 +1048,7 @@ html {
     border: 1.5px solid currentColor;
     border-top-color: transparent;
     border-radius: 999px;
-    animation: spin 0.9s linear infinite;
+    animation: spin var(--motion-spin) linear infinite;
   }
   /* An icon-only button swaps its icon for the spinner, so it keeps its size. */
   .btn-icon[data-busy] > svg {
@@ -1057,7 +1106,7 @@ html {
   }
 
   .mcp-tool-row {
-    @apply flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 transition-colors duration-150 hover:bg-surface-3;
+    @apply flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 transition-colors hover:bg-surface-3;
   }
 
   .mcp-tool-row__name {
@@ -1271,12 +1320,12 @@ html {
   input[type="url"],
   textarea {
     @apply block w-full rounded-xl border border-border bg-ground px-4 py-2
-           text-[15px] text-text placeholder-text-faint transition-colors duration-200;
+           text-[15px] text-text placeholder-text-faint transition-colors;
   }
 
   select {
     @apply block w-full rounded-xl border border-border bg-ground px-4 py-2
-           text-[15px] text-text transition-colors duration-200;
+           text-[15px] text-text transition-colors;
   }
 
   input[type="checkbox"] {
@@ -1336,7 +1385,7 @@ html {
     border: 1px solid var(--color-border);
     border-radius: 12px;
     background: var(--color-ground);
-    transition: border-color 200ms;
+    transition: border-color var(--motion-fast) var(--ease-enter);
   }
   .field-group:focus-within {
     border-color: var(--color-accent);
@@ -1435,6 +1484,7 @@ html {
     @apply pointer-events-auto relative flex items-start gap-2 overflow-hidden rounded-lg border border-l-[3px]
       border-border bg-surface-2 py-3 pr-2.5 pl-4 text-sm text-text shadow-overlay sm:max-w-md;
     border-left-color: var(--toast-color, var(--color-text-faint));
+    --fade-up-from: -10px;
     animation: fade-up var(--motion-slow) var(--ease-enter) backwards;
     transition: opacity var(--motion-fast) var(--ease-exit);
   }
@@ -1743,7 +1793,7 @@ html {
 
   .status-dot-running {
     @apply bg-status-attn;
-    animation: pulse-dot 2s ease-in-out infinite;
+    animation: pulse-dot var(--motion-loop) ease-in-out infinite;
   }
 
   /* Shape carries the state alongside colour: hollow ring = queued, diamond = needs input. */
@@ -1768,7 +1818,7 @@ html {
   }
   .leg-dot--running {
     @apply bg-status-found;
-    animation: pulse-dot 2s ease-in-out infinite;
+    animation: pulse-dot var(--motion-loop) ease-in-out infinite;
   }
   .leg-dot--waiting_input {
     @apply rotate-45 rounded-[1.5px] bg-status-found;
@@ -2089,6 +2139,18 @@ html {
       right: auto;
     }
   }
+  /* Only as a sheet, so no `data-surface`: the column is part of the page. */
+  @media (width < 1100px) {
+    .session-details {
+      --fade-up-from: 12px;
+      animation: fade-up var(--motion-base) var(--ease-enter) backwards;
+      transition: opacity var(--motion-fast) var(--ease-exit), display var(--motion-fast) allow-discrete;
+    }
+    .session-details[style*="display: none"] {
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
   .session-details__head {
     @apply flex items-center gap-2 px-3 pt-3 pb-1;
   }
@@ -2175,7 +2237,7 @@ html {
     @apply text-text-faint;
   }
   .details-fold__chevron {
-    @apply ml-auto h-3 w-3 shrink-0 text-text-faint transition-transform duration-150;
+    @apply ml-auto h-3 w-3 shrink-0 text-text-faint transition-transform;
   }
   .details-fold__head[aria-expanded="true"] .details-fold__chevron {
     @apply rotate-90;
@@ -2371,7 +2433,8 @@ html {
     color: var(--color-text);
     font-size: 13px;
     font-weight: 500;
-    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    transition: background-color var(--motion-fast) var(--ease-enter),
+      border-color var(--motion-fast) var(--ease-enter), color var(--motion-fast) var(--ease-enter);
   }
 
   /* Conflict state used by the picker when the chosen repo is already in the list. */
@@ -2409,7 +2472,7 @@ html {
     font-size: 13px;
     font-weight: 500;
     color: var(--color-text);
-    transition: background-color 0.15s ease, color 0.15s ease;
+    transition: background-color var(--motion-fast) var(--ease-enter), color var(--motion-fast) var(--ease-enter);
   }
 
   .repo-picker-trigger:hover {
@@ -2537,7 +2600,7 @@ html {
     row-gap: 6px;
     padding: 7px 10px;
     border-radius: 8px;
-    transition: background-color 0.15s ease;
+    transition: background-color var(--motion-fast) var(--ease-enter);
   }
 
   .workspace-row > * + * {
@@ -2717,7 +2780,8 @@ html {
     border-top-right-radius: 6px;
     color: var(--color-text);
     text-align: left;
-    transition: background-color 0.45s ease, border-color 0.45s ease, color 0.45s ease;
+    transition: background-color var(--motion-slow) var(--ease-enter),
+      border-color var(--motion-slow) var(--ease-enter), color var(--motion-slow) var(--ease-enter);
   }
 
   .chat-turn--pending .chat-segment--text {
@@ -2788,7 +2852,7 @@ html {
     font-size: 12px;
     color: var(--color-text-faint);
     opacity: 0.6;
-    transition: opacity 0.15s ease;
+    transition: opacity var(--motion-fast) var(--ease-enter);
   }
   .chat-turn:hover .chat-turn__actions,
   .run-block:hover > .run-block__actions,
@@ -3192,7 +3256,7 @@ html {
     text-decoration-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
     text-underline-offset: 2px;
     text-decoration-thickness: 1px;
-    transition: color 0.15s ease, text-decoration-color 0.15s ease;
+    transition: color var(--motion-fast) var(--ease-enter), text-decoration-color var(--motion-fast) var(--ease-enter);
   }
 
   .chat-text a:hover {
@@ -3265,7 +3329,7 @@ html {
     border: 1.5px solid currentColor;
     border-top-color: transparent;
     color: var(--color-status-found);
-    animation: spin 0.9s linear infinite;
+    animation: spin var(--motion-spin) linear infinite;
   }
 
   @keyframes spin {
@@ -3336,6 +3400,7 @@ html {
     display: flex;
     flex-direction: column;
     gap: 10px;
+    --fade-up-from: -10px;
     animation: fade-up var(--motion-base) var(--ease-enter) backwards;
   }
 
@@ -3512,7 +3577,7 @@ html {
   .body-more > summary::before,
   .body-raw > summary::before {
     content: "›";
-    transition: transform 0.15s ease;
+    transition: transform var(--motion-fast) var(--ease-enter);
   }
 
   .body-more[open] > summary::before,
@@ -3765,7 +3830,7 @@ html {
     font-size: 11.5px;
     color: var(--color-accent);
     overflow-wrap: anywhere;
-    transition: background 0.15s ease, color 0.15s ease;
+    transition: background var(--motion-fast) var(--ease-enter), color var(--motion-fast) var(--ease-enter);
   }
 
   .body-button:hover {
@@ -3853,7 +3918,7 @@ html {
   }
 
   .chat-tool__highlight {
-    animation: tool-highlight 600ms ease-out both;
+    animation: tool-highlight var(--motion-tint) linear;
   }
 
   @keyframes tool-highlight {
@@ -3861,7 +3926,7 @@ html {
       box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-focus) 60%, transparent);
     }
     to {
-      box-shadow: 0 0 0 0 transparent;
+      box-shadow: 0 0 0 2px transparent;
     }
   }
 
@@ -3904,7 +3969,7 @@ html {
   .chat-chev {
     flex-shrink: 0;
     color: var(--color-text-faint);
-    transition: transform 0.15s ease;
+    transition: transform var(--motion-fast) var(--ease-enter);
   }
 
   details[open] > summary > .chat-chev--down {
@@ -3921,7 +3986,7 @@ html {
     border-bottom: 1px solid var(--color-border);
     font-size: 13.5px;
     color: var(--color-text-muted);
-    transition: color 0.15s ease;
+    transition: color var(--motion-fast) var(--ease-enter);
   }
 
   .run-fold__summary:hover {
@@ -3985,7 +4050,7 @@ html {
   .step-group__line > .step-group__text {
     flex: 0 1 auto;
     min-width: 0;
-    transition: color 0.15s ease;
+    transition: color var(--motion-fast) var(--ease-enter);
   }
 
   .step-group__line:hover > .step-group__text {
@@ -4096,7 +4161,7 @@ html {
       0 0 / 250% 100%;
     background-clip: text;
     color: transparent;
-    animation: shimmer 2s linear infinite;
+    animation: shimmer var(--motion-loop) linear infinite;
   }
 
   @keyframes shimmer {
@@ -4120,7 +4185,7 @@ html {
     height: 6px;
     border-radius: 999px;
     background: var(--color-brand-bright);
-    animation: pulse-dot 1.4s ease-in-out infinite;
+    animation: pulse-dot var(--motion-loop) ease-in-out infinite;
   }
 
   .step-row__body {
@@ -4144,7 +4209,7 @@ html {
     padding: 3px 0;
     font-size: 13.5px;
     color: var(--color-text-muted);
-    transition: color 0.15s ease;
+    transition: color var(--motion-fast) var(--ease-enter);
   }
 
   .question-answered__summary:hover {
@@ -4205,7 +4270,7 @@ html {
 
   .chat-question__option {
     @apply flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-ground
-      px-3 py-2 text-left transition-colors duration-150;
+      px-3 py-2 text-left transition-colors;
   }
 
   .chat-question__option:has(:disabled) {
@@ -4402,15 +4467,16 @@ html {
     border-radius: 999px;
     background: var(--color-status-found);
     box-shadow: 0 0 10px color-mix(in srgb, var(--color-status-found) 50%, transparent);
-    animation: pulse-dot 1.4s ease-in-out infinite;
-    transition: background-color 0.45s ease, border-color 0.45s ease, box-shadow 0.45s ease;
+    animation: pulse-dot var(--motion-loop) ease-in-out infinite;
+    transition: background-color var(--motion-slow) var(--ease-enter),
+      border-color var(--motion-slow) var(--ease-enter), box-shadow var(--motion-slow) var(--ease-enter);
   }
 
   .chat-thinking--waiting .chat-thinking__dot {
     border-color: var(--color-text-faint);
     background: transparent;
     box-shadow: none;
-    animation-duration: 2.6s;
+    animation: none;
   }
 
   .chat-thinking__timer {
@@ -4496,7 +4562,7 @@ html {
     border: 1px solid var(--color-border);
     border-radius: 16px;
     background: var(--color-surface-2);
-    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    transition: border-color var(--motion-fast) var(--ease-enter), box-shadow var(--motion-fast) var(--ease-enter);
   }
 
   /* Mirrors the 16px every touch textarea is forced to, so the rows below measure the real line. */
@@ -4620,12 +4686,17 @@ html {
     border-radius: 999px;
     background: var(--color-accent);
     color: var(--color-accent-ink);
-    transition: transform 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+    transition: background-color var(--motion-fast) var(--ease-enter), opacity var(--motion-fast) var(--ease-enter),
+      scale var(--motion-fast) var(--ease-enter);
   }
 
   .composer-send:hover:not(:disabled) {
-    transform: translateY(-1px);
     background: var(--color-accent-bright);
+  }
+
+  /* Deeper than the 0.98 of a full-size button, which moves a 30px one by half a pixel. */
+  .composer-send:active:not(:disabled) {
+    scale: 0.94;
   }
 
   .composer-send:disabled {
@@ -4704,7 +4775,7 @@ html {
 
   .model-label--button {
     cursor: pointer;
-    transition: color 0.15s ease;
+    transition: color var(--motion-fast) var(--ease-enter);
   }
 
   .model-label--button:hover {
@@ -4746,7 +4817,7 @@ html {
     border: 1px solid var(--color-border);
     background: var(--color-surface-3);
     color: var(--color-text-muted);
-    transition: border-color 0.15s ease, color 0.15s ease;
+    transition: border-color var(--motion-fast) var(--ease-enter), color var(--motion-fast) var(--ease-enter);
   }
 
   .composer-trigger:hover:not(:disabled) {
@@ -4789,7 +4860,7 @@ html {
        read as a mistake. */
     font-size: 12.5px;
     font-variant-numeric: tabular-nums;
-    transition: color 0.15s ease;
+    transition: color var(--motion-fast) var(--ease-enter);
     --meter-color: var(--color-text-muted);
   }
 
@@ -4949,7 +5020,8 @@ html {
     @apply font-mono;
     cursor: pointer;
     backdrop-filter: blur(8px);
-    transition: border-color 0.15s ease, color 0.15s ease, opacity var(--motion-fast) var(--ease-exit),
+    transition: border-color var(--motion-fast) var(--ease-enter), color var(--motion-fast) var(--ease-enter),
+      opacity var(--motion-fast) var(--ease-exit),
       display var(--motion-fast) allow-discrete;
     animation: fade-up var(--motion-base) var(--ease-enter) backwards;
   }
@@ -4974,6 +5046,7 @@ html {
       bottom: 100%;
       margin-top: 0;
       margin-bottom: 8px;
+      --surface-rise-from: 8px;
     }
 
     /* Its trigger sits at the right edge, beside Send. */
@@ -5051,7 +5124,7 @@ html {
     height: 5px;
     border-radius: 999px;
     background: var(--color-status-attn);
-    animation: pulse-dot 1.4s ease-in-out infinite;
+    animation: pulse-dot var(--motion-loop) ease-in-out infinite;
   }
 
   .progress-drawer__step {
@@ -5083,7 +5156,7 @@ html {
     width: 11px;
     height: 11px;
     transform: rotate(180deg);
-    transition: transform 0.2s ease;
+    transition: transform var(--motion-fast) var(--ease-enter);
   }
 
   .progress-drawer--open .progress-drawer__chevron {
@@ -5804,7 +5877,7 @@ html {
   }
 
   .model-menu__skeleton i {
-    @apply animate-pulse rounded bg-surface-3;
+    @apply rounded bg-surface-3;
     width: 62%;
     height: 12px;
   }
@@ -5883,8 +5956,8 @@ html {
     /* `--model-menu-room`, set as it opens in the chat, is the height free above the composer box. */
     .model-menu {
       max-height: min(500px, var(--model-menu-room, 80vh));
-      /* It scrolls into view while its entrance still holds it `--surface-rise-from` too low. */
-      scroll-margin-block: calc(8px + var(--surface-rise-from));
+      /* It scrolls into view while its entrance still holds it `--surface-rise-from` out of place, either way. */
+      scroll-margin-block: calc(8px + max(var(--surface-rise-from), -1 * var(--surface-rise-from)));
     }
 
     /* The composer box is then the menu's containing block, so it opens above the box and their edges line up. */
@@ -5899,6 +5972,7 @@ html {
     .model-menu--below {
       top: calc(100% + 8px);
       bottom: auto;
+      --surface-rise-from: -8px;
     }
 
     .model-entry .model-menu {
@@ -6035,7 +6109,7 @@ html {
   }
 
   .toggle-switch__track {
-    @apply h-5 w-9 rounded-full border border-border bg-surface-3 transition-colors duration-200
+    @apply h-5 w-9 rounded-full border border-border bg-surface-3 transition-colors
            after:absolute after:left-[3px] after:top-[3px] after:h-3.5 after:w-3.5 after:rounded-full
            after:bg-text-muted after:transition after:duration-(--motion-fast);
   }
@@ -6065,7 +6139,7 @@ html {
   .agent-pill {
     @apply inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-3 px-2.5 py-1
       text-[13px] font-medium text-text;
-    transition: border-color 150ms ease, color 150ms ease;
+    transition: border-color var(--motion-fast) var(--ease-enter), color var(--motion-fast) var(--ease-enter);
   }
   .env-pill:hover,
   .agent-pill:hover {
@@ -6098,7 +6172,7 @@ html {
     @apply font-mono;
     font-size: 12px;
     color: var(--color-text);
-    transition: background-color 0.15s ease;
+    transition: background-color var(--motion-fast) var(--ease-enter);
   }
 
   .env-field:hover {
@@ -6221,7 +6295,7 @@ html {
   /* Hidden for `--loading-delay`, so a fast response never flashes it, then fades in and pulses. */
   .skeleton-pulse {
     animation: fade-in var(--motion-fast) var(--ease-enter) var(--loading-delay) backwards,
-      skeleton-pulse 2s ease-in-out calc(var(--loading-delay) + var(--motion-fast)) infinite;
+      skeleton-pulse var(--motion-loop) ease-in-out calc(var(--loading-delay) + var(--motion-fast)) infinite;
   }
   @keyframes skeleton-pulse {
     50% { opacity: 0.5; }
@@ -6533,12 +6607,12 @@ html {
     @apply mx-auto max-w-5xl px-4 sm:px-6;
   }
   .landing-link {
-    @apply text-[14px] text-text-muted transition-colors duration-200 hover:text-text;
+    @apply text-[14px] text-text-muted transition-colors hover:text-text;
   }
   .skip-link,
   .landing-signin {
     @apply rounded-lg border border-border bg-surface-2 px-3.5 py-1.5 text-[14px] font-medium
-      text-text-muted transition-colors duration-200 hover:bg-surface-3 hover:text-text;
+      text-text-muted transition-colors hover:bg-surface-3 hover:text-text;
   }
 
   .landing-hero {
@@ -6707,7 +6781,7 @@ html {
   }
   .landing-faq__question {
     @apply flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-[16px] font-semibold
-      text-text-strong transition-colors duration-200 hover:text-text [&::-webkit-details-marker]:hidden;
+      text-text-strong transition-colors hover:text-text [&::-webkit-details-marker]:hidden;
   }
   .landing-faq__answer {
     @apply pb-6 text-[14px] leading-relaxed text-text-muted;
@@ -6717,7 +6791,7 @@ html {
     @apply rounded-2xl border border-border bg-surface-2 p-6;
   }
   .landing-card--link {
-    @apply block transition-colors duration-200 hover:border-(--edge-strong) hover:bg-surface-3;
+    @apply block transition-colors hover:border-(--edge-strong) hover:bg-surface-3;
   }
   .landing-card__icon {
     @apply mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-surface-3;
@@ -6830,7 +6904,7 @@ html {
     @apply border-t border-border py-8;
   }
   .landing-footer__link {
-    @apply text-[13px] text-text-muted transition-colors duration-200 hover:text-text;
+    @apply text-[13px] text-text-muted transition-colors hover:text-text;
   }
 }
 
@@ -6912,7 +6986,7 @@ html {
   .run-strip__bar--stopped { @apply bg-transparent ring-1 ring-inset ring-text-muted; }
   .run-strip__bar--running {
     @apply bg-status-attn;
-    animation: pulse-dot 2s ease-in-out infinite;
+    animation: pulse-dot var(--motion-loop) ease-in-out infinite;
   }
   .run-strip__bar--empty { background-color: color-mix(in srgb, var(--color-text-faint) 22%, transparent); }
   .run-strip__legend {

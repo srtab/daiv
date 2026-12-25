@@ -2,7 +2,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    dependencies = [("sandbox_envs", "0008_sandboxenvironment_browser_enabled")]
+    dependencies = [("sandbox_envs", "0009_sandboxenvironment_package_registries_enabled")]
 
     operations = [
         migrations.AddField(

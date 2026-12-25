@@ -147,11 +147,19 @@ def sandbox_spec(
     *,
     base_image: str | None = "python:3.12",
     egress: EgressConfigRequest | None = None,
+    package_registries: bool = False,
     browser: bool = False,
     docker: bool = False,
 ) -> SandboxSpec:
     return SandboxSpec(
-        base_image=base_image, memory_bytes=None, cpus=None, env_vars={}, egress=egress, browser=browser, docker=docker
+        base_image=base_image,
+        memory_bytes=None,
+        cpus=None,
+        env_vars={},
+        egress=egress,
+        package_registries=package_registries,
+        browser=browser,
+        docker=docker,
     )
 
 

@@ -320,9 +320,9 @@ async def test_submit_job_auth_failure_returns_error_without_running():
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("field", ["browser_enabled", "docker_enabled", "package_registries_enabled"])
 @pytest.mark.parametrize("enabled", [True, False])
-@pytest.mark.parametrize("field", ["browser_enabled", "docker_enabled"])
-async def test_get_environment_reports_the_switches(field, enabled):
+async def test_get_environment_reports_a_switch(field, enabled):
     from accounts.models import User
 
     await SandboxEnvironment.objects.filter(scope=Visibility.GLOBAL).adelete()

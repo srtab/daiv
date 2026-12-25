@@ -124,21 +124,21 @@ class TestMergeSandboxSpec:
         assert spec.egress is egress
 
 
-@pytest.mark.parametrize("field", ["browser", "docker"])
+@pytest.mark.parametrize("switch", ["browser", "docker", "package_registries"])
 class TestMergeSwitches:
-    def test_the_per_run_env_decides(self, field):
-        merged = merge_sandbox_spec(per_run=_ov(**{field: True}), global_default=_ov(**{field: False}))
-        assert getattr(merged, field) is True
+    def test_the_per_run_env_decides(self, switch):
+        merged = merge_sandbox_spec(per_run=_ov(**{switch: True}), global_default=_ov(**{switch: False}))
+        assert getattr(merged, switch) is True
 
-    def test_a_per_run_env_with_it_off_does_not_inherit_the_default_on(self, field):
-        merged = merge_sandbox_spec(per_run=_ov(**{field: False}), global_default=_ov(**{field: True}))
-        assert getattr(merged, field) is False
+    def test_a_per_run_env_with_it_off_does_not_inherit_the_default_on(self, switch):
+        merged = merge_sandbox_spec(per_run=_ov(**{switch: False}), global_default=_ov(**{switch: True}))
+        assert getattr(merged, switch) is False
 
-    def test_without_a_per_run_env_the_global_default_decides(self, field):
-        assert getattr(merge_sandbox_spec(per_run=None, global_default=_ov(**{field: True})), field) is True
+    def test_without_a_per_run_env_the_global_default_decides(self, switch):
+        assert getattr(merge_sandbox_spec(per_run=None, global_default=_ov(**{switch: True})), switch) is True
 
     @pytest.mark.parametrize(
         ("per_run", "global_default"), [(None, None), (_ov(), None), (None, _ov())], ids=["none", "per-run", "global"]
     )
-    def test_unset_reads_as_off(self, field, per_run, global_default):
-        assert getattr(merge_sandbox_spec(per_run=per_run, global_default=global_default), field) is False
+    def test_unset_reads_as_off(self, switch, per_run, global_default):
+        assert getattr(merge_sandbox_spec(per_run=per_run, global_default=global_default), switch) is False

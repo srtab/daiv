@@ -55,6 +55,7 @@ def row_to_override(env: SandboxEnvironment) -> SandboxEnvOverride:
             if entry.get("name") and entry.get("value") is not None
         },
         egress=egress,
+        package_registries=env.package_registries_enabled,
         browser=env.browser_enabled,
         docker=env.docker_enabled,
     )

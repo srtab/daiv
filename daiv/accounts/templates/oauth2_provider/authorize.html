@@ -25,7 +25,7 @@
         </div>
 
         <!-- Application info -->
-        <div class="animate-fade-up panel" style="animation-delay: 80ms">
+        <div class="animate-fade-up panel" style="--stagger: 1">
             <!-- App identity -->
             <div class="flex items-center gap-4">
                 <div class="icon-tile h-12 w-12">
@@ -69,7 +69,7 @@
 
         <!-- Form errors -->
         {% if form.errors %}
-        <div class="animate-fade-up notice notice--fail mt-4" style="animation-delay: 120ms">
+        <div class="animate-fade-up notice notice--fail mt-4" style="--stagger: 2">
             {% icon "exclamation-circle" "notice__icon" %}
             <div class="min-w-0">{{ form.errors }}</div>
         </div>
@@ -77,7 +77,7 @@
 
         <!-- Actions -->
         <form id="authorizationForm" method="post"
-              class="animate-fade-up mt-5 flex gap-3" style="animation-delay: 160ms">
+              class="animate-fade-up mt-5 flex gap-3" style="--stagger: 3">
             {% csrf_token %}
 
             {% for field in form %}
@@ -96,7 +96,7 @@
         </form>
 
         <!-- Fine print -->
-        <p class="animate-fade-up mt-5 text-center text-[13px] font-light tracking-wide text-text-muted" style="animation-delay: 220ms">
+        <p class="animate-fade-up mt-5 text-center text-[13px] font-light tracking-wide text-text-muted" style="--stagger: 4">
             {% translate "Authorizing will grant this application access to your DAIV account" %}
         </p>
 
@@ -108,7 +108,7 @@
             </a>
         </div>
 
-        <div class="animate-fade-up panel text-center" style="animation-delay: 80ms">
+        <div class="animate-fade-up panel text-center" style="--stagger: 1">
             <div class="empty-state__icon empty-state__icon--fail">
                 {% icon "exclamation-triangle" "h-6 w-6" %}
             </div>

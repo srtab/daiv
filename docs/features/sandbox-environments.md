@@ -47,7 +47,7 @@ You cannot delete the global default: DAIV shows `Set another global environment
 
 ## Create an environment
 
-You need a base image for the environment, such as `python:3.14`. To let the agent install dependencies, you also need to know which hosts it must reach.
+You need a base image for the environment, such as `python:3.14`. To let the agent install dependencies, set **Network** to **On**, which allows the public [package registries](#package-registries). For anything else the agent must reach, such as a private registry, you also need the host names.
 
 1. In the sidebar, select **Settings** → **Sandbox environments**.
 2. Select **New environment**. The **New sandbox environment** drawer opens.
@@ -64,7 +64,7 @@ If a value isn't valid, the drawer stays open and moves to the first error. If y
 | **Base image** | The image the sandbox runs, for example `python:3.14`, `node:22` or `ubuntu:24.04`. Required. |
 | **Environment variables** | Name and value pairs for the sandbox, each plain or secret. See [Environment variables](#environment-variables). |
 | **Repositories** | The repositories the environment claims, as `owner/repo` or `group/subgroup/repo`. See [Repository bindings](#repository-bindings). |
-| **Network** | **Off** (the default) or **On**. **On** shows the **Network access** section. See [Network access and egress policy](#network-access-and-egress-policy). |
+| **Network** | **Off** (the default) or **On**. **On** shows the **Network access** section, with **Package registries** on. See [Network access and egress policy](#network-access-and-egress-policy). |
 | **Browser** | **Off** (the default) or **On**. **On** lets the agent use a headless browser beside the sandbox, when the site's **Browser** setting is on too. See [Browser](#browser). |
 | **Docker** | **Off** (the default) or **On**. **On** gives the sandbox a Docker engine of its own, when the sandbox service supports it. See [Docker](#docker). |
 | **Resources** | Expand it to set **Memory** and **CPUs**. Each is **Use default** or **Custom**. |
@@ -84,7 +84,7 @@ To change an environment:
 2. Change the fields, as in [Create an environment](#create-an-environment).
 3. Select **Save**.
 
-DAIV replaces a session's sandbox when the environment the turn resolves to differs from the one the sandbox started from. The comparison uses the environment merged over the global default, so switching the session to another environment, or changing the global default, replaces the sandbox too. DAIV updates a new git token on the running sandbox instead of replacing it.
+DAIV replaces a session's sandbox when the environment the turn resolves to differs from the one the sandbox started from. The comparison uses the environment merged over the global default, so switching the session to another environment, or changing the global default, replaces the sandbox too. DAIV updates a new git token on the running sandbox instead of replacing it, and does the same when you turn **Package registries** on or off while **Network** stays **On**.
 
 ## Delete an environment
 
@@ -114,6 +114,40 @@ The egress proxy needs a CA certificate and key on the sandbox service (see [Dep
 
 DAIV runs git, including the push that publishes a run, from inside the sandbox. So DAIV always allows the run's git platform (GitLab or GitHub) and authenticates it with a short-lived token that the git platform mints at DAIV's request for the run, even when **Network** is **Off**. You never list it. Otherwise a **Network** **Off** environment stays isolated, and the git platform is opened only when the run holds a push token, so evaluation runs without one stay fully isolated.
 
+### Package registries
+
+**Package registries** lets commands install packages from public registries without listing each host. It is on when you set **Network** to **On** for an environment that had it **Off**, and off in an environment that already lists its own hosts. To see the hosts in the form, select **Registry hosts**:
+
+| Group | Hosts |
+|-------|-------|
+| Python | `pypi.org`, `files.pythonhosted.org` |
+| JavaScript | `registry.npmjs.org`, `registry.yarnpkg.com`, `repo.yarnpkg.com`, `jsr.io`, `npm.jsr.io`, `nodejs.org` |
+| Go | `proxy.golang.org`, `sum.golang.org`, `storage.googleapis.com/proxy-golang-org-prod` |
+| Rust | `index.crates.io`, `static.crates.io`, `static.rust-lang.org` |
+| Ruby | `rubygems.org`, `index.rubygems.org` |
+| PHP | `packagist.org`, `repo.packagist.org` |
+| .NET | `api.nuget.org` |
+| GitHub downloads | `github.com`, `api.github.com`, `codeload.github.com`, `release-assets.githubusercontent.com` |
+
+The hosts accept `GET`, `HEAD` and `OPTIONS` only, so the agent can download packages but not publish them. Two kinds of path accept every method:
+
+- The paths that `npm audit`, `yarn audit` and `composer audit` post to.
+- `storage.googleapis.com/proxy-golang-org-prod`, the Google bucket that `proxy.golang.org` redirects large modules and Go toolchains to. The rest of `storage.googleapis.com` stays closed.
+
+DAIV allows these paths only when the sandbox service reports version 1.0 or later, because an older one can open the whole host instead. Without them, audits and large Go downloads fail. The list ships with DAIV, so an upgrade can change it.
+
+- **Your rules replace the list's.** When a rule under [Allowed hosts](#allowed-hosts) matches a registry's host, by name or by glob, only your rules apply to that host. The registry keeps the methods and credential you gave it, so its audit fails if you set it to **Read-only**.
+- **Missing public registries.** Add the registry's host under **Allowed hosts**, and [open a feature request](https://github.com/srtab/daiv/issues/new?template=feature_request.yml) to have it added to the list.
+- **Private registries.** Add the registry's host under **Allowed hosts**, with a credential if it needs one.
+- **Git dependencies on GitHub.** `git clone` sends `POST` requests, so it fails for `github.com` unless GitHub is the run's git platform. To allow it, add `github.com` under **Allowed hosts** with **All methods**.
+- **Unlisted hosts set to Allow.** Every host is already reachable, so the switch is hidden and has no effect.
+- **System packages.** Commands don't run as root, so `apt install` fails whatever the network allows. Use a base image that has the packages.
+- **Corepack and Yarn 4.** They ignore the sandbox's standard proxy variables. Under **Environment variables**, set `NODE_USE_ENV_PROXY` to `1`, and set `YARN_HTTP_PROXY` and `YARN_HTTPS_PROXY` to `http://127.0.0.1:3128`.
+- **Java.** The list has no Java registry, because Maven does not work through the sandbox's proxy.
+
+!!! warning "Read-only is not leak-proof"
+    An agent misled by text it reads can still put data in the address of a download. `proxy.golang.org` is the clearest case: it fetches a module from the server its name points to, and that server sees the name. For a repository whose code must not leave, turn **Package registries** off and list only the hosts you trust.
+
 ### Allowed hosts
 
 **Allowed hosts** lists one rule per host:
@@ -129,7 +163,7 @@ DAIV runs git, including the push that publishes a run, from inside the sandbox.
 - **Deny** blocks it.
 - **Allow** lets it through.
 
-With **Network** **On**, the policy must permit something. DAIV rejects a policy that has no allowed host and sets **Unlisted hosts** to **Deny**, with `Network is On but the egress policy permits nothing. Add at least one allowed host, set the default to allow, or switch Network to Off.` To block all general outbound traffic, set **Network** to **Off**. DAIV then stores no egress policy.
+With **Network** **On**, the policy must permit something. DAIV rejects a policy that has no allowed host, turns **Package registries** off and sets **Unlisted hosts** to **Deny**, with `Network is On but the egress policy permits nothing. Turn on Package registries, add at least one allowed host, set Unlisted hosts to Allow, or switch Network to Off.` To block all general outbound traffic, set **Network** to **Off**. DAIV then stores no egress policy.
 
 The proxy always inspects the TLS traffic of every reachable host, which is what lets it add credentials and enforce the method rules. You cannot turn that off.
 
@@ -154,7 +188,7 @@ When the service does not support Docker, the environment's runs start without i
 
 What containers can reach and how long they last:
 
-- **Network.** Pulls, builds and containers follow the environment's [network access](#network-access-and-egress-policy). With **Network** **Off** no image can be pulled. With **Unlisted hosts** on **Deny**, allow the registry's hosts: for Docker Hub, `registry-1.docker.io`, `auth.docker.io`, `production.cloudfront.docker.com` and `production.cloudflare.docker.com`.
+- **Network.** Pulls, builds and containers follow the environment's [network access](#network-access-and-egress-policy). With **Network** **Off** no image can be pulled. With **Unlisted hosts** on **Deny**, allow the image registry's hosts, which [**Package registries**](#package-registries) does not cover: for Docker Hub, `registry-1.docker.io`, `auth.docker.io`, `production.cloudfront.docker.com` and `production.cloudflare.docker.com`.
 - **HTTPS from inside a container.** Containers and build steps trust the certificate authority of the egress proxy, with no change to the image, the Dockerfile or the command. HTTPS still fails certificate checks in clients with built-in roots or pinned certificates, and in the steps of a builder from `docker buildx create`.
 - **HTTP between services.** Containers get the proxy's address in `HTTP_PROXY`, so services that call each other by name over HTTP need those names in `NO_PROXY`.
 - **Files.** Only paths under `/workspace`, which holds the repository, can be bind-mounted into a container. Containers run as root by default, and the agent cannot edit or delete the files root writes there, so DAIV tells it to run such a container as its own user.

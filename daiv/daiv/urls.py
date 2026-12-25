@@ -2,7 +2,7 @@ from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path
 
 from blog.sitemaps import BlogIndexSitemap, BlogPostSitemap
-from configuration.views import MemorySettingsView, SandboxSettingsView, SkillModelsView
+from configuration.views import MemorySettingsView, SandboxSettingsView, SignInSettingsView, SkillModelsView
 from dashboard.sitemaps import ComparisonSitemap, StaticSitemap
 from dashboard.views import ComparisonView, HomepageView, PrivacyContactView, PrivacyView, SkillUsageView
 from mcp_api.oauth import AuthorizationView, oauth_metadata
@@ -51,6 +51,7 @@ urlpatterns = [
     path("accounts/api-keys/", include("accounts.urls.api_keys")),
     path("accounts/channels/", UserChannelsView.as_view(), name="user_channels"),
     path("accounts/preferences/", PreferencesView.as_view(), name="preferences"),
+    path("accounts/users/sign-in/", SignInSettingsView.as_view(), name="user_sign_in_settings"),
     path("accounts/users/", include("accounts.urls.users")),
     path("dashboard/", include("dashboard.urls")),
     path("dashboard/configuration/", include("configuration.urls")),
