@@ -144,6 +144,87 @@
     return "";
   };
 
+  const wakeSkipKey = (reason) => {
+    const key = `setup_wake_${reason}`;
+    return key in window.TranscriptLabels.defaults ? key : "setup_wake_egress_failed";
+  };
+
+  // Words the steps of `setup_progress.py`; `gap` is what the line adds when the step ended with one.
+  const SETUP_STEPS = {
+    wake: ({ state, reason }, T) => ({
+      label: T.t("setup_wake"),
+      detail: state === "skipped" ? T.t(wakeSkipKey(reason)) : "",
+    }),
+    clone: ({ repos = [], ref }, T) =>
+      repos.length === 1
+        ? { label: T.t("setup_clone_one", { name: repos[0] }), detail: ref }
+        : { label: T.tn("setup_clone", repos.length), detail: repos.join(", ") },
+    connect: ({ count, missing = [] }, T) => ({
+      label: T.tn("setup_connect", count),
+      detail: missing.length ? T.t("setup_connect_missing", { names: missing.join(", ") }) : "",
+      gap: missing.length === 1 ? T.t("setup_without_one", { name: missing[0] }) : T.tn("setup_without", missing.length),
+    }),
+    start: ({ env }, T) => ({ label: T.t("setup_start"), detail: env }),
+    copy: (_step, T) => ({ label: T.t("setup_copy") }),
+    update: ({ ref, result }, T) => ({
+      label: ref ? T.t("setup_update", { branch: ref }) : T.t("setup_update_blank"),
+      detail: result === "diverged" || result === "unreachable" ? T.t(`setup_update_${result}`) : "",
+      gap: T.t("setup_not_updated", { branch: ref }),
+    }),
+  };
+
+  const wholeSeconds = ({ started_at, ended_at }) => Math.max(1, Math.round((ended_at - started_at) / 1000));
+
+  const setupStepOf = (step) => {
+    const T = window.TranscriptLabels;
+    const { label, detail, gap } = SETUP_STEPS[step.id](step, T);
+    return {
+      id: step.id,
+      state: step.state,
+      stateName: T.t(`setup_state_${step.state}`),
+      label,
+      detail: detail || "",
+      gap: step.state === "gap" ? gap : "",
+      startedAt: step.state === "running" ? step.started_at : 0,
+      time: step.started_at && step.ended_at && step.state !== "skipped" ? T.duration(wholeSeconds(step)) : "",
+    };
+  };
+
+  const buildSetupView = (listing) => {
+    const T = window.TranscriptLabels;
+    const steps = listing.steps.filter((step) => Object.hasOwn(SETUP_STEPS, step.id)).map(setupStepOf);
+    const view = { outcome: listing.outcome, steps, gap: "", label: "", spoken: T.t("setup_say_preparing") };
+    if (listing.outcome === "ready") {
+      const seconds = wholeSeconds(listing);
+      view.label = T.t("setup_ready", { duration: T.duration(seconds) });
+      view.gap = steps.map((step) => step.gap).filter(Boolean).join(" · ");
+      view.spoken = [seconds < 60 ? T.tn("setup_say_ready", seconds) : view.label, view.gap].filter(Boolean).join(", ");
+    } else if (listing.outcome) {
+      const failed = steps.find((step) => step.state === "failed");
+      view.label = T.t(`setup_${listing.outcome}`);
+      view.spoken = failed ? T.t("setup_say_failed", { step: failed.label }) : view.label;
+    }
+    return view;
+  };
+
+  const setupViews = new WeakMap();
+
+  // Cached by listing: a page replaces one whole, never changes it in place.
+  window.setupView = (listing) => {
+    if (!setupViews.has(listing)) setupViews.set(listing, buildSetupView(listing));
+    return setupViews.get(listing);
+  };
+
+  // An ended listing outranks those that led to it, whichever of the run's turns holds it; one that never ended says
+  // nothing once the run got past its setup.
+  const setupFor = (run, streaming, started) => {
+    const listings = [...run.turns.map(({ turn }) => turn), ...run.statuses].map(({ setup }) => setup).filter(Boolean);
+    const ended = listings.findLast(({ outcome }) => outcome);
+    const preparing = streaming && !started && !ended;
+    const listing = ended ?? (preparing ? listings.at(-1) : null);
+    return { preparing, setup: listing ? window.setupView(listing) : null };
+  };
+
   const turnKey = (turn, ti) => turn.id || `@${ti}`;
 
   const answered = (run) => run.turns.some(({ turn }) => turn.role === "assistant" && turn.segments?.length);
@@ -387,6 +468,7 @@
         // A run's answer is copyable once nothing in it streams; a later tool-only turn does not hide it.
         copyTurn: !streaming && lastText ? lastText.turn : null,
         activity: live ? activityOf(entries, servers, serversId, latest) : "",
+        ...setupFor(run, streaming, entries.length > 0 || run.turns.some(({ turn }) => turn.ready)),
       };
     });
     return reuse(blocks, opts.previous);

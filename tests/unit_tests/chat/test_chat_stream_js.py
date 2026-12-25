@@ -24,6 +24,8 @@ from tests.unit_tests.chat.transcript_fixtures import (
     read,
     refused_question,
     screenshot,
+    setup_listing,
+    setup_step,
     status_turn,
     text,
     thinking,
@@ -1919,3 +1921,171 @@ process.stdout.write(JSON.stringify([...before, offered("/"), offered("/hello")]
         ["help", "picked:hello"],
         ["picked:hello"],
     ]
+
+
+SETUP_BODY = """
+const chat = reactive(registry.chat({
+  endpoint: "/api/chat",
+  streamEndpoint: "/api/chat/stream",
+  sessionLive: payload.rejoins,
+  activeRunId: payload.rejoins ? "r1" : "",
+  activeRunStartedAt: new Date().toISOString(),
+  thread: { thread_id: "t1", repo_id: "r", ref: "main" },
+}));
+chat.$watch = watchOn(chat);
+chat.$nextTick = () => {};
+chat.scrollToBottom = () => {};
+chat.autosize = () => {};
+chat.turns = payload.turns;
+const out = [];
+const look = () => {
+  const block = chat.runBlocks[chat.runBlocks.length - 1];
+  const opens = chat.opensSetup(block);
+  out.push({
+    status: chat.runStatus.label,
+    unready: chat.unready,
+    line: block.setup?.label ?? null,
+    steps: block.setup?.steps.map((step) => step.state) ?? [],
+    open: chat.isOpen(chat.setupKey(block), opens),
+    spoken: chat.setupSpoken,
+  });
+};
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+chat.init();
+if (!payload.rejoins) {
+  chat.draftMessage = "go";
+  chat.submit();
+}
+look();
+await tick();
+for (const move of payload.moves) {
+  if (move === "select") {
+    const block = chat.runBlocks[chat.runBlocks.length - 1];
+    const [key, opens] = [chat.setupKey(block), chat.opensSetup(block)];
+    chat.setOpen(key, !chat.isOpen(key, opens), opens);
+  } else {
+    opened.onmessage({ data: JSON.stringify(move) });
+  }
+  look();
+}
+opened.listeners.end({ data: JSON.stringify({ reason: "finished" }) });
+await tick();
+look();
+if (payload.fetched) {
+  chat.applyPolledTurns(payload.fetched, "", false);
+  look();
+}
+process.stdout.write(JSON.stringify(out));
+chat.destroy();
+"""
+
+
+def _setup_run(*moves, turns=(), rejoins=False, fetched=None):
+    return run_chat_stream(
+        SETUP_BODY,
+        {"turns": list(turns), "moves": list(moves), "rejoins": rejoins, "fetched": fetched},
+        prelude=REACTIVITY + EVENT_SOURCE,
+        extra_globals=GLOBALS
+        + " EventSource: FakeEventSource, setTimeout, fetch: async () => ({ ok: true, json: async () => ({}) }),",
+    )
+
+
+def _setup_event(*steps, outcome=None):
+    return {"type": "CUSTOM", "name": "daiv_setup", "value": setup_listing(*steps, outcome=outcome)}
+
+
+SETTING_UP = _setup_event(setup_step("copy", "running", took=None))
+GOT_READY = _setup_event(setup_step("copy"), outcome="ready")
+RUN_BEGAN = {"type": "RUN_STARTED"}
+
+
+def test_a_run_gets_ready_before_it_thinks():
+    env = {"type": "CUSTOM", "name": "resolved_env", "value": {}}
+    record = {"type": "CUSTOM", "name": "run_record", "value": {"id": "pk-1"}}
+    sent, *early, setting_up, ready, thinking_, ended = _setup_run(env, record, SETTING_UP, GOT_READY, RUN_BEGAN)
+
+    waiting = {
+        "status": "Getting ready…",
+        "unready": True,
+        "line": None,
+        "steps": [],
+        "open": False,
+        "spoken": "Getting ready",
+    }
+    assert [sent, *early] == [waiting] * 3
+    assert setting_up == {**waiting, "line": "", "steps": ["running"], "open": True}
+    done = {"unready": False, "line": "Ready in 9s", "steps": ["done"], "open": False, "spoken": "Ready in 9 seconds"}
+    assert [ready, thinking_] == [{"status": "Thinking…", **done}] * 2
+    assert ended == {"status": "idle", **done}
+
+
+def test_a_list_that_failed_stays_open():
+    failed = _setup_event(setup_step("copy", "failed"), outcome="failed")
+    *_, after, ended = _setup_run(SETTING_UP, failed, RUN_FAILED)
+
+    assert (after["line"], after["open"], after["spoken"]) == (
+        "Couldn't get ready",
+        True,
+        "Couldn't get ready: Copy the code in",
+    )
+    assert (ended["open"], ended["unready"]) == (True, True)
+
+
+def test_a_run_stopped_while_getting_ready_never_thinks():
+    stopped = _setup_event(setup_step("copy", "stopped"), outcome="stopped")
+    *_, listed, marked, ended = _setup_run(SETTING_UP, stopped, {"type": "RUN_ERROR", "code": "run_cancelled"})
+
+    assert [(seen["line"], seen["open"], seen["unready"]) for seen in (listed, marked, ended)] == [
+        ("Stopped while getting ready", False, True)
+    ] * 3
+
+
+@pytest.mark.parametrize(
+    ("moves", "open_"),
+    [
+        ([SETTING_UP, "select", GOT_READY], [True, False, False, False]),
+        ([SETTING_UP, "select", "select", GOT_READY], [True, False, True, True, True]),
+        ([SETTING_UP, GOT_READY, "select", RUN_BEGAN], [True, False, True, True, True]),
+    ],
+)
+def test_the_setup_list_stays_as_the_reader_left_it(moves, open_):
+    assert [seen["open"] for seen in _setup_run(*moves)[1:]] == open_
+
+
+@pytest.mark.parametrize("follows", [False, True], ids=["sender", "follower"])
+def test_the_setup_list_stays_open_once_the_page_fetches_the_finished_run(follows):
+    record = {"type": "CUSTOM", "name": "run_record", "value": {"id": "pk-1"}}
+    prompt = {**user("run-pk-1"), "run_id": "pk-1"}
+    finished = {**user("m1"), "run_id": "pk-1", "setup": setup_listing(setup_step("copy"))}
+
+    *_, ended, fetched = _setup_run(
+        record,
+        SETTING_UP,
+        GOT_READY,
+        "select",
+        turns=[prompt] if follows else [],
+        rejoins=follows,
+        fetched=[finished, asst("a1", text("Hi."))],
+    )
+
+    assert (ended["open"], fetched["open"]) == (True, True)
+
+
+def test_a_page_reloaded_during_setup_shows_the_steps_so_far():
+    rejoined, setting_up, *_ = _setup_run(SETTING_UP, GOT_READY, turns=[user("u1")], rejoins=True)
+
+    assert (rejoined["status"], rejoined["unready"]) == ("Getting ready…", True)
+    assert (setting_up["steps"], setting_up["open"]) == (["running"], True)
+
+
+def test_a_page_reloaded_after_setup_never_opens_the_replayed_list():
+    prompt = {**user("u1"), "setup": setup_listing(setup_step("copy"))}
+    seen = _setup_run(SETTING_UP, GOT_READY, RUN_BEGAN, turns=[prompt], rejoins=True)
+
+    assert {(s["line"], s["open"], s["unready"], s["spoken"]) for s in seen} == {("Ready in 9s", False, False, "")}
+
+
+def test_a_run_that_reports_no_setup_thinks_from_its_first_event():
+    _, began, _ = _setup_run(RUN_BEGAN)
+
+    assert (began["status"], began["line"]) == ("Thinking…", None)

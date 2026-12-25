@@ -36,6 +36,10 @@
 
   const PUBLISH_RESULT_EVENT = "daiv_publish_result";
   const TOOL_MEDIA_EVENT = "daiv_tool_media";
+  const SETUP_EVENT = "daiv_setup";
+
+  // What a stream may carry before the run's setup is over; any other event means the run got past it.
+  const SETUP_TIME_EVENTS = new Set([SETUP_EVENT, "run_record", "resolved_env"]);
 
   // Structured-response tools of the diff_to_metadata subagents: their lifecycle only names the
   // working line's phase; the raw JSON never surfaces as a tool card.
@@ -478,6 +482,7 @@
     waitingSince: config.waitingSince || "",
     runStoppable: config.liveRunStoppable ?? true,
     publishPhase: "",
+    setupSpoken: "",
     _phaseCalls: new Set(),
     _source: null,
     _activeRun: null,
@@ -1010,6 +1015,7 @@
           // replays the whole run at once, so its own clock measures every thought as 0ms.
           const at = evt.timestamp || Date.now();
           this._lastFrameAt = at;
+          if (!turn.ready && !(evt.type === AGUI.CUSTOM && SETUP_TIME_EVENTS.has(evt.name))) turn.ready = true;
           if (this._isReplayDuplicate(evt)) {
             if (evt.type === AGUI.TOOL_CALL_RESULT) this._fillReplayedResult(evt);
             this._dropReplayedThinking(turn);
@@ -1136,6 +1142,12 @@
       return !!this.waitingSince;
     },
 
+    // While the last run gets ready, and for good once it could not, its own line speaks for it.
+    get unready() {
+      const block = this.runBlocks.findLast(({ event }) => !event);
+      return !this.waiting && Boolean(block?.preparing || (block?.setup && block.setup.outcome !== "ready"));
+    },
+
     get runStatus() {
       if (this.waiting) return { tone: "idle", label: LABELS.waiting };
       const last = this.turns[this.turns.length - 1];
@@ -1148,6 +1160,7 @@
         return { tone: "thinking", label: LABELS.catchingUp };
       }
       if (!this.streaming) return { tone: "idle", label: LABELS.idle };
+      if (this.unready) return { tone: "thinking", label: window.TranscriptLabels.t("setup_preparing") };
       if (this.publishPhase) return { tone: "running", label: `${this.publishPhase}…` };
       const activity = this.runBlocks[this.runBlocks.length - 1]?.activity;
       if (activity) return { tone: "running", label: activity };
@@ -1318,6 +1331,15 @@
     setOpen(key, open, autoOpen = false) {
       if (open === this.isOpen(key, autoOpen)) return;
       this.openKeys[key] = open;
+    },
+
+    // A followed run's block changes its own key once its turns come from the checkpoint.
+    setupKey(block) {
+      return `setup-${block.runId || block.key}`;
+    },
+
+    opensSetup(block) {
+      return Boolean(block.setup?.steps.length) && (block.preparing || block.setup.outcome === "failed");
     },
 
     // A group draws its rows inside its fold, and a question card draws itself.
@@ -1626,6 +1648,7 @@
       this.streaming = true;
       this.runStoppable = true;
       this.runStartedAt = Date.now();
+      this.setupSpoken = window.TranscriptLabels.t("setup_say_preparing");
       this._activeRun = { threadId: this.thread.thread_id, runId, own: true };
 
       let reason = "not_started";
@@ -2046,8 +2069,13 @@
         const v = evt.value || {};
         if (v.using) this._applyRepoState({ ref: v.using });
         console.debug("chat: ref_fallback %o → %o", v.requested, v.using);
+      } else if (type === AGUI.CUSTOM && evt.name === SETUP_EVENT) {
+        this._applySetup(turn, evt.value);
       } else if (type === AGUI.CUSTOM && evt.name === "run_record") {
-        if (this._activeRun && evt.value?.id) this._activeRun.recordId = evt.value.id;
+        if (this._activeRun && evt.value?.id) {
+          this._activeRun.recordId = evt.value.id;
+          if (this._activeRun.own) this.turns.findLast(({ role }) => role === "user").run_id = evt.value.id;
+        }
       } else if (type === AGUI.CUSTOM && evt.name === "resolved_env") {
         // Server resolved Auto → real env for this run. Swap the locked pill text in
         // place when the user is still on Auto client-side; an explicit mid-flight
@@ -2097,6 +2125,13 @@
         console.debug("chat: unhandled AG-UI event", type);
       }
       this.scrollToBottom();
+    },
+
+    // A replay sends every list that led to the ended one; the page may already have that from the server.
+    _applySetup(turn, listing) {
+      if (turn.setup?.outcome || this.runBlocks[this.runBlocks.length - 1]?.setup?.outcome) return;
+      turn.setup = listing;
+      this.setupSpoken = window.setupView(listing).spoken;
     },
 
     _applyRepoState(value) {
