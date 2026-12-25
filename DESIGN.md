@@ -741,6 +741,21 @@ firings is padded on the left with empty slots.
   label. Keyboard users reach the runs through the row's ⋯ menu.
 - **Paused.** A paused row dims its bars, never the strip or the row: opacity there would fade the hover cards too.
 
+### Run setup
+
+How a run got ready, first in its transcript block (`sessions/_run_setup.html`, `.run-setup*` and `.setup-step*` in
+`input.css`; worded by `setupView` in `transcript-blocks.js`): one `<details>` line over its steps.
+
+- **Line.** "Getting ready…" with the working line's dot and timer, then "Ready in 9s", "Couldn't get ready" or
+  "Stopped while getting ready". What the run goes on without follows in `status-found`. The working line stays hidden
+  until the run is ready, so there is one timer.
+- **Open.** The list is open while the run gets ready and when a step failed, else folded, until the reader selects the
+  line: then it stays as they left it. Its height never animates. Without steps there is no chevron.
+- **Steps.** Mark, label, detail, time. Each state has its own mark, named for screen readers: hollow dot (to come),
+  spinner with a shimmering label (running), check in `status-clear` (done), triangle in `status-found` (done with a
+  gap), dash (not needed, stopped), cross and label in `status-fail` (failed). A mark fades in over `--motion-fast`.
+- **Announcements.** One polite live region says that the run is getting ready and how that ended, never each step.
+
 ### Badges / Pills
 
 A neutral chip is `.meta-pill`; a status is `.status-badge` with its tone, the status colour as

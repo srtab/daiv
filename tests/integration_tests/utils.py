@@ -136,7 +136,7 @@ async def default_mcp_tools() -> list[BaseTool]:
 
     from automation.agent.mcp.toolkits import list_mcp_tools
 
-    return await list_mcp_tools(await sync_to_async(build_runtime_servers)())
+    return (await list_mcp_tools(await sync_to_async(build_runtime_servers)())).tools
 
 
 def extract_tool_calls(messages: list[BaseMessage]) -> list[ToolCall]:

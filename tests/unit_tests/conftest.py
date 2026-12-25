@@ -149,6 +149,7 @@ def sandbox_spec(
     egress: EgressConfigRequest | None = None,
     package_registries: bool = False,
     browser: bool = False,
+    name: str = "",
 ) -> SandboxSpec:
     return SandboxSpec(
         base_image=base_image,
@@ -158,6 +159,7 @@ def sandbox_spec(
         egress=egress,
         package_registries=package_registries,
         browser=browser,
+        name=name,
     )
 
 

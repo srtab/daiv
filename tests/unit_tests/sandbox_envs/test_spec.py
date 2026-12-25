@@ -46,6 +46,10 @@ class TestFingerprint:
         """Turning the browser on or off must never replace a sandbox."""
         assert _spec(browser=True).fingerprint == _spec(browser=False).fingerprint
 
+    def test_the_environments_name_does_not_change_it(self):
+        """Renaming an environment must never replace a sandbox."""
+        assert _spec(name="Python").fingerprint == _spec(name="Node").fingerprint
+
     def test_an_egress_secret_value_does_not_change_it(self):
         """A warm session gets current secret values through ``update_egress``, so a rotation is no rebuild."""
         assert _spec(egress=_egress(secret="sk-2")).fingerprint == _spec().fingerprint  # noqa: S106
@@ -63,6 +67,17 @@ def _ov(**fields) -> SandboxEnvOverride:
 
 
 class TestMergeSandboxSpec:
+    @pytest.mark.parametrize(
+        ("per_run", "global_default", "name"),
+        [
+            pytest.param(_ov(name="Python"), _ov(name="Default"), "Python", id="per-run"),
+            pytest.param(None, _ov(name="Default"), "Default", id="global-default"),
+            pytest.param(None, None, "", id="none"),
+        ],
+    )
+    def test_the_spec_is_named_after_the_environment_the_run_uses(self, per_run, global_default, name):
+        assert merge_sandbox_spec(per_run=per_run, global_default=global_default).name == name
+
     def test_per_run_env_supplies_fields_when_set(self):
         per_run = _ov(
             base_image="python:3.14",

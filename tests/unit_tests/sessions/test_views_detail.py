@@ -1000,7 +1000,7 @@ def test_detail_renders_session_live_flag(member_client, member_user):
 def test_any_live_holder_is_exposed_for_streaming(member_client, member_user):
     """Every in-flight holder's id reaches the page; only a chat-only session is stoppable."""
     session_chat = _create_session(user=member_user)
-    _create_run(session_chat, trigger_type=SessionOrigin.CHAT, status=RunStatus.RUNNING)
+    chat_run = _create_run(session_chat, trigger_type=SessionOrigin.CHAT, status=RunStatus.RUNNING)
     session_chat.active_run_id = "agui-run-1"
     session_chat.save(update_fields=["active_run_id"])
 
@@ -1008,6 +1008,7 @@ def test_any_live_holder_is_exposed_for_streaming(member_client, member_user):
         resp = member_client.get(reverse("session_detail", kwargs={"thread_id": session_chat.thread_id}))
 
     assert resp.context["live_run_id"] == "agui-run-1"
+    assert f'activeRunRecordId: "{escapejs(chat_run.pk)}"' in resp.content.decode()
     assert resp.context["live_run_stoppable"] is True
 
     session_bg = _create_session(user=member_user)

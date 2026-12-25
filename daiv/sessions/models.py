@@ -672,6 +672,9 @@ class Run(models.Model):
     usage_by_model = models.JSONField(_("usage by model"), null=True, blank=True)
     clone_seconds = models.FloatField(_("clone seconds"), null=True, blank=True)
     sandbox_acquisition = models.CharField(_("sandbox acquisition"), max_length=16, blank=True, default="")
+    setup = models.JSONField(
+        _("setup"), null=True, blank=True, help_text=_("The steps the run took before its agent started.")
+    )
 
     created_at = models.DateTimeField(_("created at"), default=timezone.now, editable=False)
     started_at = models.DateTimeField(_("started at"), null=True, blank=True)
