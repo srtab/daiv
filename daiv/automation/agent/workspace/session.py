@@ -23,7 +23,9 @@ import httpx
 from skills.services import global_skill_files
 
 from automation.agent.context import in_threads, wait_out
+from core.sandbox.capabilities import SandboxCapabilityProbe
 from core.sandbox.egress import is_platform_secret_name, with_platform_credentials
+from core.sandbox.registries import PackageRegistries
 from core.sandbox.schemas import StartSessionRequest
 
 if TYPE_CHECKING:
@@ -307,7 +309,8 @@ class SandboxSession:
             )
 
     async def _provision_egress(self) -> EgressConfigRequest | None:
-        """The spec's egress plus the git-platform rules.
+        """The spec's egress plus the package registries' rules, when the environment allows them, and the git-platform
+        rules.
 
         DAIV pushes from inside the sandbox, so a network-off environment is still opened to the git host when the run
         holds a push token. Without one (evals' token-less platform) it stays isolated: there is nothing to push, and
@@ -315,11 +318,13 @@ class SandboxSession:
         """
         credentials = await self._credential_source() if self._credential_source is not None else []
         self._credentials = credentials
-        if not any(credentials) or (
-            self._spec.egress is None and all(c is None or c.value is None for c in credentials)
-        ):
-            return self._spec.egress
-        return with_platform_credentials(self._spec.egress, credentials)
+        egress = self._spec.egress
+        if egress is not None and self._spec.package_registries:
+            status = await SandboxCapabilityProbe().aget(self._client)
+            egress = PackageRegistries.allow_in(egress, by_path=status is not None and status.enforces_path_prefix)
+        if not any(credentials) or (egress is None and all(c is None or c.value is None for c in credentials)):
+            return egress
+        return with_platform_credentials(egress, credentials)
 
     async def _reuse(
         self, prior_id: str, prior_fingerprint: str | None, egress: EgressConfigRequest | None

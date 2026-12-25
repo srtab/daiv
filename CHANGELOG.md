@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Install a Claude Code plugin for yourself or, as an admin, for everyone, from a git repository you can read on the connected platform, a public one on any host, or an https archive, on **Settings → Plugins**, after a review of what it adds and skips, use its skills and commands in runs and in the `/` list, and set it **Active**, **On-demand** or **Disabled** ([#2001](https://github.com/srtab/daiv/pull/2001), [#2024](https://github.com/srtab/daiv/pull/2024), [#2031](https://github.com/srtab/daiv/pull/2031))
+- Let runs install packages from public registries such as PyPI and npm, download only, with **Package registries** in a sandbox environment's **Network access** (on when you turn **Network** on, unchanged in environments that already have it on) ([#2035](https://github.com/srtab/daiv/pull/2035))
 - Link admins from **Notification channels** to the settings of a channel that is off, or of Telegram that is on but not ready ([#2020](https://github.com/srtab/daiv/pull/2020))
 - Let admins send the thinking level as `reasoning_effort` to self-hosted and other OpenAI-compatible models, with **Send reasoning effort** on the provider (off by default) ([#1999](https://github.com/srtab/daiv/pull/1999))
 - Let admins cap the length of each reply from an OpenAI-typed provider, with **Maximum output tokens** (empty by default) ([#1999](https://github.com/srtab/daiv/pull/1999))
