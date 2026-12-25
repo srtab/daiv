@@ -229,7 +229,7 @@
                     {% for group in form.registry_groups %}
                     <div>
                         <dt class="text-text-muted">{{ group.name }}</dt>
-                        <dd class="mt-0.5 break-words font-mono text-text-faint">{{ group.hosts|join:", " }}</dd>
+                        <dd class="mt-0.5 break-words font-mono text-text-faint">{{ group.addresses|join:", " }}</dd>
                     </div>
                     {% endfor %}
                 </dl>

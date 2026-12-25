@@ -48,6 +48,12 @@ class SandboxStatus(SandboxCapabilities, SandboxNodeStatus):
         match = re.match(r"v?(\d+)\.(\d+)", self.version)
         return match is not None and (int(match[1]), int(match[2])) < VERSION_FLOOR
 
+    @property
+    def enforces_path_prefix(self) -> bool:
+        """Whether an egress rule's ``path_prefix`` limits it. An older service may run a proxy that ignores the field
+        and applies the rule to the whole host, so an unread version counts as one that does."""
+        return bool(self.version) and not self.below_floor
+
     def warnings(self) -> list[str]:
         """The messages that apply under the current settings, untranslated; each is formatted with ``version``."""
         messages = []

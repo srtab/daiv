@@ -772,7 +772,8 @@ def test_the_form_shows_the_registries_switch_and_its_hosts(client, user, enable
     assert switch.has_attr("checked") is enabled
     assert switch.find_parent("label").get_text(strip=True) == "Package registries"
     hosts = form.select_one("dl").get_text()
-    assert all(host in hosts for group in PackageRegistries.GROUPS for host in group.hosts)
+    assert all(address in hosts for group in PackageRegistries.GROUPS for address in group.addresses)
+    assert "storage.googleapis.com/proxy-golang-org-prod" in hosts
 
 
 SITE_OFF_NOTE = "The site's Browser setting is off, so this has no effect yet."

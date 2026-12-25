@@ -121,16 +121,21 @@ DAIV runs git, including the push that publishes a run, from inside the sandbox.
 |-------|-------|
 | Python | `pypi.org`, `files.pythonhosted.org` |
 | JavaScript | `registry.npmjs.org`, `registry.yarnpkg.com`, `repo.yarnpkg.com`, `jsr.io`, `npm.jsr.io`, `nodejs.org` |
-| Go | `proxy.golang.org`, `sum.golang.org` |
+| Go | `proxy.golang.org`, `sum.golang.org`, `storage.googleapis.com/proxy-golang-org-prod` |
 | Rust | `index.crates.io`, `static.crates.io`, `static.rust-lang.org` |
 | Ruby | `rubygems.org`, `index.rubygems.org` |
 | PHP | `packagist.org`, `repo.packagist.org` |
 | .NET | `api.nuget.org` |
 | GitHub downloads | `github.com`, `api.github.com`, `codeload.github.com`, `release-assets.githubusercontent.com` |
 
-The hosts accept `GET`, `HEAD` and `OPTIONS` only, so the agent can download packages but not publish them. The exceptions are the paths that `npm audit`, `yarn audit` and `composer audit` post to. The list ships with DAIV, so an upgrade can change it.
+The hosts accept `GET`, `HEAD` and `OPTIONS` only, so the agent can download packages but not publish them. Two kinds of path accept every method:
 
-- **Your rules come first.** A rule under [Allowed hosts](#allowed-hosts) for the same host wins, so a registry you list there keeps its methods and credential.
+- The paths that `npm audit`, `yarn audit` and `composer audit` post to.
+- `storage.googleapis.com/proxy-golang-org-prod`, the Google bucket that `proxy.golang.org` redirects large modules and Go toolchains to. The rest of `storage.googleapis.com` stays closed.
+
+DAIV allows these paths only when the sandbox service reports version 1.0 or later, because an older one can open the whole host instead. Without them, audits and large Go downloads fail. The list ships with DAIV, so an upgrade can change it.
+
+- **Your rules replace the list's.** When a rule under [Allowed hosts](#allowed-hosts) matches a registry's host, by name or by glob, only your rules apply to that host. The registry keeps the methods and credential you gave it, so its audit fails if you set it to **Read-only**.
 - **Private registries.** Add the registry's host under **Allowed hosts**, with a credential if it needs one.
 - **Git dependencies on GitHub.** `git clone` sends `POST` requests, so it fails for `github.com` unless GitHub is the run's git platform. To allow it, add `github.com` under **Allowed hosts** with **All methods**.
 - **Unlisted hosts set to Allow.** Every host is already reachable, so the switch is hidden and has no effect.

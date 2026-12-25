@@ -23,6 +23,7 @@ import httpx
 from skills.services import global_skill_files
 
 from automation.agent.context import in_threads, wait_out
+from core.sandbox.capabilities import SandboxCapabilityProbe
 from core.sandbox.egress import is_platform_secret_name, with_platform_credentials
 from core.sandbox.registries import PackageRegistries
 from core.sandbox.schemas import StartSessionRequest
@@ -319,7 +320,8 @@ class SandboxSession:
         self._credentials = credentials
         egress = self._spec.egress
         if egress is not None and self._spec.package_registries:
-            egress = PackageRegistries.allow_in(egress)
+            status = await SandboxCapabilityProbe().aget(self._client)
+            egress = PackageRegistries.allow_in(egress, by_path=status is not None and status.enforces_path_prefix)
         if not any(credentials) or (egress is None and all(c is None or c.value is None for c in credentials)):
             return egress
         return with_platform_credentials(egress, credentials)

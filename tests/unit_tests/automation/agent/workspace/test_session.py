@@ -20,7 +20,14 @@ from automation.agent.workspace.session import (
 from codebase.clients.base import GitEgressCredential
 from core.sandbox.client import SandboxCapabilityError
 from core.sandbox.egress import PLATFORM_EGRESS_SECRET_NAME, with_platform_credentials
-from core.sandbox.schemas import EgressConfigRequest, EgressPolicy, EgressRule, EgressSecret, StartSessionRequest
+from core.sandbox.schemas import (
+    EgressConfigRequest,
+    EgressPolicy,
+    EgressRule,
+    EgressSecret,
+    SandboxVersion,
+    StartSessionRequest,
+)
 from tests.unit_tests.conftest import FakeSandboxClient, acquired_session, sandbox_spec, write_skill
 
 
@@ -60,6 +67,13 @@ async def _started_request(spec: SandboxSpec, credential: GitEgressCredential | 
     session = _session(client, spec, credential=credential)
     await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
     return client.sessions[session.session_id].request
+
+
+async def _registries_egress(client: FakeSandboxClient) -> EgressConfigRequest:
+    """What a fresh container gets on ``client`` from an environment with nothing but the registries on."""
+    session = _session(client, sandbox_spec(egress=EgressConfigRequest(), package_registries=True), credential=None)
+    await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
+    return client.sessions[session.session_id].request.egress
 
 
 def test_a_disabled_spec_has_no_session():
@@ -146,6 +160,27 @@ class TestAcquire:
 
         assert hosts[:2] == ["github.com", "api.example.com"]
         assert "pypi.org" in hosts[2:]
+
+    @pytest.mark.parametrize(
+        ("version", "by_path"), [("v1.0.0", True), ("0.6.1", False), pytest.param("", False, id="unread")]
+    )
+    async def test_the_registries_path_rules_reach_only_a_sandbox_that_enforces_them(self, version, by_path):
+        client = FakeSandboxClient.opened()
+        client.version = SandboxVersion(version=version)
+
+        egress = await _registries_egress(client)
+
+        assert any(rule.path_prefix for rule in egress.policy.rules) is by_path
+        assert "registry.npmjs.org" in [rule.host for rule in egress.policy.rules]
+
+    async def test_the_registries_path_rules_stay_out_when_the_sandbox_does_not_say_what_it_is(self):
+        client = FakeSandboxClient.opened()
+        client.fail("get_capabilities")
+
+        egress = await _registries_egress(client)
+
+        assert egress.policy.rules
+        assert not any(rule.path_prefix for rule in egress.policy.rules)
 
     async def test_the_package_registries_never_open_a_network_off_env(self):
         """An unusable egress config fails closed to no network, and the stored switch must not reopen it."""
