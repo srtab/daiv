@@ -472,7 +472,7 @@ async def _run_in_slot(
 
     recovery = _Recovery()
     async with _live_relay(spec, holder_id) as run_relay:
-        if run_relay is not None:
+        if run_relay is not None and hooks.on_setup is None:
             hooks = replace(hooks, on_setup=partial(publish_setup, run_relay))
         try:
             invoke = partial(_invoke, spec, hooks, recovery, run_relay)
@@ -721,6 +721,7 @@ async def _prepared_run(
         run_contexts.push_async_callback(_discard, mcp_listing)
         checkpointer = await run_contexts.enter_async_context(checkpoints)
         checkpointed = await _checkpointed_values(checkpointer, thread_id) if sandbox_spec.enabled else {}
+        reuses_sandbox = bool(checkpointed.get("session_id"))
         extra_repos = [
             ExtraRepo(row.repo_id, "" if row.repo_id in hints.merged_parents else row.ref) for row in extra_rows
         ]
@@ -729,7 +730,7 @@ async def _prepared_run(
             main_ref,
             sandbox_spec,
             servers=servers,
-            reuses=bool(checkpointed.get("session_id")),
+            reuses=reuses_sandbox,
         )
         async with setup.cloning():
             ctx = await run_contexts.enter_async_context(
@@ -748,7 +749,7 @@ async def _prepared_run(
                     acting_user_id=spec.acting_user_id,
                     plugins=plugins,
                     references=spec.references,
-                    defer_clone=bool(checkpointed.get("session_id")),
+                    defer_clone=reuses_sandbox,
                     **spec.context_options,
                 )
             )
@@ -895,7 +896,7 @@ async def _catch_up(spec: RunSpec, workspace: Workspace, handle: RepoHandle) -> 
         logger.exception(
             "executor: could not fast-forward the checkout of %s for thread_id=%s", handle.repo_id, spec.thread_id
         )
-        return None
+        return "unreachable"
 
 
 async def _is_merged(merge_request: MergeRequest) -> bool:

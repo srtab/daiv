@@ -71,6 +71,7 @@
          cancelEndpoint: "{% url 'api:chat_run_cancel' %}",
          spendEndpoint: "{% url 'api:chat_session_spend' %}",
          activeRunId: "{{ live_run_id|default:''|escapejs }}",
+         activeRunRecordId: "{{ live_run_record_id|default:''|escapejs }}",
          activeRunStartedAt: "{{ live_run_started_at|default:''|escapejs }}",
          liveRunStoppable: {{ live_run_stoppable|yesno:"true,false" }},
          {% comment %}

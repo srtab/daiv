@@ -45,6 +45,7 @@ from automation.agent.provider_errors import tag_provider_failure
 from core.constants import RUN_FAILED_MESSAGE
 from core.models import Provider
 from core.provider_failures import ProviderFailure, failure_message
+from tests.unit_tests.chat.transcript_fixtures import setup_listing, setup_step
 from tests.unit_tests.conftest import FakeAsyncRedis, _FakePipeline
 
 
@@ -170,8 +171,7 @@ async def test_publish_event_stamps_the_emit_time():
 
 async def test_publish_setup_sends_the_whole_list():
     run_relay = _relay()
-    step = {"id": "clone", "state": "pending", "started_at": None, "ended_at": None, "repos": ["shop"], "ref": "main"}
-    listing = {"started_at": 1_000, "ended_at": None, "outcome": None, "steps": [step]}
+    listing = setup_listing(setup_step("clone", "pending", repos=["shop"], ref="main"), outcome=None)
 
     await publish_setup(run_relay, listing)
 
@@ -613,7 +613,7 @@ async def test_a_stream_that_cannot_be_opened_is_ended_for_its_viewers(caplog):
 
 async def test_a_live_run_keeps_the_setup_steps_its_stream_opened_with():
     run_relay = _relay()
-    await publish_setup(run_relay, {"started_at": 1_000, "ended_at": 2_000, "outcome": "ready", "steps": []})
+    await publish_setup(run_relay, setup_listing())
 
     await _live(_agent(AIMessage(content="hello")), [HumanMessage(content="hi")], run_relay)
 

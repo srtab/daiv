@@ -1,4 +1,5 @@
-"""Turn and segment builders shaped like ``build_turns`` / ``annotate_transcript`` output, for the JS suites."""
+"""Turn, segment and setup-list builders shaped like ``build_turns``, ``annotate_transcript`` and
+``SetupProgress.as_dict`` output."""
 
 from __future__ import annotations
 

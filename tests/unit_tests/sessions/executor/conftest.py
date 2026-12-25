@@ -25,13 +25,14 @@ from automation.agent.mcp.toolkits import McpListing
 from automation.agent.workspace.session import SessionSeed
 from codebase.base import Scope
 from core.site_settings import site_settings
-from tests.unit_tests.conftest import agent_settings, site_snapshot, stub_sandbox_spec
+from tests.unit_tests.conftest import agent_settings, sandbox_spec, site_snapshot, stub_sandbox_spec
 from tests.unit_tests.sessions.conftest import claim_recorder
 
 if TYPE_CHECKING:
     from automation.agent.agent_settings import AgentSettings
     from codebase.base import MergeRequest
     from core.site_settings import SiteSnapshot
+    from tests.unit_tests.conftest import FakeSandboxClient
 
 
 def resolved_to(*model_names: str, thinking_level: str | None = None) -> AgentSettings:
@@ -42,6 +43,39 @@ def resolved_to(*model_names: str, thinking_level: str | None = None) -> AgentSe
 def disk_ctx(**attrs) -> MagicMock:
     """A ``RuntimeCtx`` stub with no sandbox, so the executor builds a disk workspace for it."""
     return MagicMock(**{"sandbox": None, "sandbox_client": None, "bot_username": "daiv", **attrs})
+
+
+def stub_repo(**attrs) -> SimpleNamespace:
+    """A ``RepoHandle`` stub of a repository this run cloned; ``clone_seconds=None`` is one it did not."""
+    fields = {"repo_id": "owner/repo", "ref": "main", "current_ref": "main", "head_detached": False, "submodules": ()}
+    return SimpleNamespace(**(fields | {"clone_seconds": 2.5} | attrs))
+
+
+def sandbox_ctx(client: FakeSandboxClient, *, credential_source=None, browser: bool = False, **repo) -> MagicMock:
+    """The stubbed clone's ``RuntimeCtx`` for a sandbox run: its spec, its open client and its credential source.
+    ``repo`` goes to the main repository's :func:`stub_repo`."""
+    main = stub_repo(**repo)
+    ctx = MagicMock(
+        repo=main,
+        repos=(main,),
+        extra_repos=(),
+        sandbox=sandbox_spec(name="Python", browser=browser),
+        sandbox_client=client,
+        credential_source=credential_source,
+        bot_username="daiv",
+        scope=Scope.GLOBAL,
+        fetched_submodules=(),
+    )
+    ctx.adownload_deferred_lfs = AsyncMock(return_value=ctx)
+    return ctx
+
+
+def stub_agent(*, messages: list | None = None, state: dict | None = None) -> AsyncMock:
+    agent = AsyncMock()
+    agent.get_name = MagicMock(return_value="DAIV Agent")
+    agent.ainvoke = AsyncMock(return_value={"messages": [MagicMock(content="done")] if messages is None else messages})
+    agent.aget_state = AsyncMock(return_value=MagicMock(values={} if state is None else state))
+    return agent
 
 
 def make_spec(**overrides) -> RunSpec:

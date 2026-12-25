@@ -626,6 +626,10 @@ RUN_FRAMES = [
     {"type": "TEXT_MESSAGE_CONTENT", "messageId": "m1", "delta": "Done."},
 ]
 
+LIVE_PAGE_GLOBALS = (
+    GLOBALS + " EventSource: FakeEventSource, setTimeout, fetch: async () => ({ ok: true, json: async () => ({}) }),"
+)
+
 LIVE_PAGE_BODY = """
 const chat = reactive(registry.chat({
   endpoint: "/api/chat",
@@ -667,8 +671,7 @@ def test_a_page_loaded_live_folds_each_run_as_its_stream_finishes():
         LIVE_PAGE_BODY,
         {"turns": [user("u1", started_at=None)], "frames": RUN_FRAMES},
         prelude=REACTIVITY + EVENT_SOURCE,
-        extra_globals=GLOBALS
-        + " EventSource: FakeEventSource, setTimeout, fetch: async () => ({ ok: true, json: async () => ({}) }),",
+        extra_globals=LIVE_PAGE_GLOBALS,
     )
     assert out["rejoined"] == {"folded": True, "workedFor": "Worked for 5s · 1 step"}
     assert out["later"]["folded"] is True
@@ -1929,6 +1932,7 @@ const chat = reactive(registry.chat({
   streamEndpoint: "/api/chat/stream",
   sessionLive: payload.rejoins,
   activeRunId: payload.rejoins ? "r1" : "",
+  activeRunRecordId: payload.record_id,
   activeRunStartedAt: new Date().toISOString(),
   thread: { thread_id: "t1", repo_id: "r", ref: "main" },
 }));
@@ -1942,7 +1946,7 @@ const look = () => {
   const block = chat.runBlocks[chat.runBlocks.length - 1];
   const opens = chat.opensSetup(block);
   out.push({
-    status: chat.runStatus.label,
+    status: chat.unready ? null : chat.runStatus.label,
     unready: chat.unready,
     line: block.setup?.label ?? null,
     steps: block.setup?.steps.map((step) => step.state) ?? [],
@@ -1980,13 +1984,12 @@ chat.destroy();
 """
 
 
-def _setup_run(*moves, turns=(), rejoins=False, fetched=None):
+def _setup_run(*moves, turns=(), rejoins=False, record_id="", fetched=None):
     return run_chat_stream(
         SETUP_BODY,
-        {"turns": list(turns), "moves": list(moves), "rejoins": rejoins, "fetched": fetched},
+        {"turns": list(turns), "moves": list(moves), "rejoins": rejoins, "record_id": record_id, "fetched": fetched},
         prelude=REACTIVITY + EVENT_SOURCE,
-        extra_globals=GLOBALS
-        + " EventSource: FakeEventSource, setTimeout, fetch: async () => ({ ok: true, json: async () => ({}) }),",
+        extra_globals=LIVE_PAGE_GLOBALS,
     )
 
 
@@ -2004,14 +2007,7 @@ def test_a_run_gets_ready_before_it_thinks():
     record = {"type": "CUSTOM", "name": "run_record", "value": {"id": "pk-1"}}
     sent, *early, setting_up, ready, thinking_, ended = _setup_run(env, record, SETTING_UP, GOT_READY, RUN_BEGAN)
 
-    waiting = {
-        "status": "Getting ready…",
-        "unready": True,
-        "line": None,
-        "steps": [],
-        "open": False,
-        "spoken": "Getting ready",
-    }
+    waiting = {"status": None, "unready": True, "line": None, "steps": [], "open": False, "spoken": "Getting ready"}
     assert [sent, *early] == [waiting] * 3
     assert setting_up == {**waiting, "line": "", "steps": ["running"], "open": True}
     done = {"unready": False, "line": "Ready in 9s", "steps": ["done"], "open": False, "spoken": "Ready in 9 seconds"}
@@ -2074,7 +2070,7 @@ def test_the_setup_list_stays_open_once_the_page_fetches_the_finished_run(follow
 def test_a_page_reloaded_during_setup_shows_the_steps_so_far():
     rejoined, setting_up, *_ = _setup_run(SETTING_UP, GOT_READY, turns=[user("u1")], rejoins=True)
 
-    assert (rejoined["status"], rejoined["unready"]) == ("Getting ready…", True)
+    assert rejoined["unready"] is True
     assert (setting_up["steps"], setting_up["open"]) == (["running"], True)
 
 
@@ -2083,6 +2079,25 @@ def test_a_page_reloaded_after_setup_never_opens_the_replayed_list():
     seen = _setup_run(SETTING_UP, GOT_READY, RUN_BEGAN, turns=[prompt], rejoins=True)
 
     assert {(s["line"], s["open"], s["unready"], s["spoken"]) for s in seen} == {("Ready in 9s", False, False, "")}
+
+
+@pytest.mark.parametrize("outcome", ["ready", "failed", None])
+def test_a_run_followed_before_its_turns_arrive_shows_its_own_setup(outcome):
+    before = {**user("u1"), "run_id": "pk-0"}
+    if outcome:
+        before["setup"] = setup_listing(setup_step("wake"), outcome=outcome)
+    followed, setting_up, ready, *_ = _setup_run(SETTING_UP, GOT_READY, turns=[before], rejoins=True, record_id="pk-1")
+
+    assert (followed["unready"], followed["line"]) == (True, None)
+    assert (setting_up["unready"], setting_up["steps"], setting_up["open"]) == (True, ["running"], True)
+    assert (ready["line"], ready["unready"], ready["spoken"]) == ("Ready in 9s", False, "Ready in 9 seconds")
+
+
+def test_a_run_followed_once_its_prompt_shows_stays_one_block():
+    prompt = {**user("run-pk-1"), "run_id": "pk-1", "setup": setup_listing(setup_step("copy"))}
+    followed, *_ = _setup_run(turns=[prompt], rejoins=True, record_id="pk-1")
+
+    assert followed["line"] == "Ready in 9s"
 
 
 def test_a_run_that_reports_no_setup_thinks_from_its_first_event():

@@ -637,6 +637,7 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
                 "waiting_since": "",
                 "active_run_id": "",
                 "live_run_id": "",
+                "live_run_record_id": "",
                 "live_run_started_at": "",
                 "live_run_stoppable": False,
                 "merge_request": None,
@@ -675,6 +676,7 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
         ctx["session_spend"] = build_session_spend(runs)
         ctx["is_in_flight"] = is_in_flight
         ctx["live_run_id"] = live.id if live else ""
+        ctx["live_run_record_id"] = live.record_id if live else ""
         ctx["live_run_started_at"] = live.started_at.isoformat() if live else ""
         ctx["live_run_stoppable"] = bool(live and live.stoppable)
         non_terminal = [r for r in runs if r.status not in RunStatus.terminal()]

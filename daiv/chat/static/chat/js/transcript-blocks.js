@@ -25,25 +25,25 @@
     return Object.hasOwn(CALL_KINDS, seg.name) ? CALL_KINDS[seg.name] : "step";
   };
 
-  // Built once per value of `fields` on the segment and per `ctxId`, so a re-derive reuses what did not change.
-  const memoBySeg = (fields, build) => {
+  // Built once per value of `fields` on the object and per `ctxId`, so a re-derive reuses what did not change.
+  const memoByObject = (fields, build) => {
     const cache = new WeakMap();
-    return (seg, ctx, ctxId) => {
-      const hit = cache.get(seg);
-      if (hit && hit.ctxId === ctxId && fields.every((f) => hit.values[f] === seg[f])) return hit.value;
-      const value = build(seg, ctx);
-      cache.set(seg, { ctxId, values: Object.fromEntries(fields.map((f) => [f, seg[f]])), value });
+    return (object, ctx, ctxId) => {
+      const hit = cache.get(object);
+      if (hit && hit.ctxId === ctxId && fields.every((f) => hit.values[f] === object[f])) return hit.value;
+      const value = build(object, ctx);
+      cache.set(object, { ctxId, values: Object.fromEntries(fields.map((f) => [f, object[f]])), value });
       return value;
     };
   };
 
-  const rowFor = memoBySeg(["args", "result", "status", "startedAt", "endedAt"], (seg, ctx) =>
+  const rowFor = memoByObject(["args", "result", "status", "startedAt", "endedAt"], (seg, ctx) =>
     window.toolRow(seg, ctx),
   );
 
-  const artifactFor = memoBySeg(["args", "result", "status"], (seg, latest) => window.artifactItem(seg, latest));
+  const artifactFor = memoByObject(["args", "result", "status"], (seg, latest) => window.artifactItem(seg, latest));
 
-  const delegatedFor = memoBySeg(["args", "result", "status", "legs"], (seg) => window.delegatedItem(seg));
+  const delegatedFor = memoByObject(["args", "result", "status", "legs"], (seg) => window.delegatedItem(seg));
 
   let lastRows = null;
   let lastRowsKey = null;
@@ -149,7 +149,6 @@
     return key in window.TranscriptLabels.defaults ? key : "setup_wake_egress_failed";
   };
 
-  // Words the steps of `setup_progress.py`; `gap` is what the line adds when the step ended with one.
   const SETUP_STEPS = {
     wake: ({ state, reason }, T) => ({
       label: T.t("setup_wake"),
@@ -173,11 +172,10 @@
     }),
   };
 
-  const wholeSeconds = ({ started_at, ended_at }) => Math.max(1, Math.round((ended_at - started_at) / 1000));
-
   const setupStepOf = (step) => {
     const T = window.TranscriptLabels;
     const { label, detail, gap } = SETUP_STEPS[step.id](step, T);
+    const timed = step.started_at && step.ended_at && step.state !== "skipped";
     return {
       id: step.id,
       state: step.state,
@@ -186,7 +184,7 @@
       detail: detail || "",
       gap: step.state === "gap" ? gap : "",
       startedAt: step.state === "running" ? step.started_at : 0,
-      time: step.started_at && step.ended_at && step.state !== "skipped" ? T.duration(wholeSeconds(step)) : "",
+      time: timed ? T.duration(T.wholeSeconds(step.started_at, step.ended_at)) : "",
     };
   };
 
@@ -195,7 +193,7 @@
     const steps = listing.steps.filter((step) => Object.hasOwn(SETUP_STEPS, step.id)).map(setupStepOf);
     const view = { outcome: listing.outcome, steps, gap: "", label: "", spoken: T.t("setup_say_preparing") };
     if (listing.outcome === "ready") {
-      const seconds = wholeSeconds(listing);
+      const seconds = T.wholeSeconds(listing.started_at, listing.ended_at);
       view.label = T.t("setup_ready", { duration: T.duration(seconds) });
       view.gap = steps.map((step) => step.gap).filter(Boolean).join(" · ");
       view.spoken = [seconds < 60 ? T.tn("setup_say_ready", seconds) : view.label, view.gap].filter(Boolean).join(", ");
@@ -207,13 +205,8 @@
     return view;
   };
 
-  const setupViews = new WeakMap();
-
   // Cached by listing: a page replaces one whole, never changes it in place.
-  window.setupView = (listing) => {
-    if (!setupViews.has(listing)) setupViews.set(listing, buildSetupView(listing));
-    return setupViews.get(listing);
-  };
+  window.setupView = memoByObject([], buildSetupView);
 
   // An ended listing outranks those that led to it, whichever of the run's turns holds it; one that never ended says
   // nothing once the run got past its setup.

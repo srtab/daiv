@@ -3998,8 +3998,9 @@ html {
   }
 
   .run-fold__label,
-  .run-setup__label,
-  .run-setup__gap {
+  .run-setup__gap,
+  .setup-step__label,
+  .setup-step__detail {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -4011,8 +4012,6 @@ html {
     padding: 2px 0 6px 12px;
     border-left: 1px solid var(--color-border);
   }
-
-  /* How a run got ready (`sessions/_run_setup.html`): its line, then its steps */
 
   .run-setup__head .chat-thinking {
     padding: 0;
@@ -4034,15 +4033,12 @@ html {
 
   .setup-steps {
     margin: 4px 0 6px;
-    padding: 0;
-    list-style: none;
   }
 
   .setup-step {
     display: flex;
     align-items: center;
     gap: 8px;
-    min-width: 0;
     padding: 3px 0;
     font-size: 13px;
     line-height: 20px;
@@ -4055,16 +4051,6 @@ html {
 
   .setup-step--failed {
     color: var(--color-status-fail);
-  }
-
-  .setup-step__mark {
-    display: inline-flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    width: 16px;
-    height: 20px;
-    color: var(--color-text-faint);
   }
 
   .setup-step__mark > :not(.chat-spinner) {
@@ -4097,14 +4083,6 @@ html {
     width: 9px;
     border-top: 1.5px solid currentColor;
     content: "";
-  }
-
-  .setup-step__label,
-  .setup-step__detail {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .setup-step__label {
@@ -4183,7 +4161,8 @@ html {
   }
 
   .step-group__icon,
-  .step-row__icon {
+  .step-row__icon,
+  .setup-step__mark {
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;

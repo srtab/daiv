@@ -62,7 +62,6 @@ class SetupOutcome(StrEnum):
 
 @dataclass
 class _Entry:
-    step: SetupStep
     state: StepState = StepState.PENDING
     started_at: int | None = None
     ended_at: int | None = None
@@ -73,13 +72,7 @@ class _Entry:
         return 0 if self.started_at is None or self.ended_at is None else self.ended_at - self.started_at
 
     def as_dict(self) -> dict[str, Any]:
-        return {
-            "id": self.step.value,
-            "state": self.state.value,
-            "started_at": self.started_at,
-            "ended_at": self.ended_at,
-            **self.values,
-        }
+        return {"state": self.state.value, "started_at": self.started_at, "ended_at": self.ended_at, **self.values}
 
 
 class SetupProgress:
@@ -115,7 +108,7 @@ class SetupProgress:
             "started_at": self._started_at,
             "ended_at": self._ended_at,
             "outcome": self._outcome and self._outcome.value,
-            "steps": [entry.as_dict() for entry in self._entries.values()],
+            "steps": [{"id": step.value, **entry.as_dict()} for step, entry in self._entries.items()],
         }
 
     def lists(self, step: SetupStep) -> bool:
@@ -126,7 +119,7 @@ class SetupProgress:
         end and updates the values of the others."""
         if self._outcome is not None:
             return
-        named = {step: self._entries.get(step) or _Entry(step) for step in steps}
+        named = {step: self._entries.get(step) or _Entry() for step in steps}
         for step, values in steps.items():
             named[step].values |= values
         self._entries = self._entries | named if self._planned else named | self._entries
@@ -137,7 +130,7 @@ class SetupProgress:
         """Mark ``step`` running, listing it if it is not yet; one that already ran goes on from the time it took."""
         if self._outcome is not None:
             return
-        entry = self._entries.setdefault(step, _Entry(step))
+        entry = self._entries.setdefault(step, _Entry())
         if entry.state is not StepState.RUNNING:
             entry.state, entry.started_at, entry.ended_at = StepState.RUNNING, now_ms() - entry.took, None
         entry.values |= values
@@ -169,7 +162,7 @@ class SetupProgress:
         """List ``step``, which ran from ``since`` until now before the list could say so, ahead of the others."""
         if self._outcome is not None:
             return
-        self._entries = {step: _Entry(step, StepState.DONE, since, now_ms(), values)} | self._entries
+        self._entries = {step: _Entry(StepState.DONE, since, now_ms(), values)} | self._entries
         await self._send()
 
     async def drop(self, *steps: SetupStep) -> None:

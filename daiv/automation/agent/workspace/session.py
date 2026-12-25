@@ -204,7 +204,7 @@ class SandboxSession:
                 return
             await self._progress.drop(SetupStep.UPDATE)
         archives = await seed()
-        async with self._progress.step(SetupStep.START, env=self._spec.name):
+        async with self._progress.step(SetupStep.START):
             session_id = await self._start(egress)
         async with self._progress.step(SetupStep.COPY):
             await self._seed(session_id, archives)

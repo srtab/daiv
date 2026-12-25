@@ -37,8 +37,11 @@ class RunSetup:
     def __init__(self, hooks: RunHooks, run_id: str | None) -> None:
         self.progress = SetupProgress(hooks.on_setup, on_end=self._save)
         self._run_id = run_id
-        self._reuses = False
-        self._since = now_ms()
+        self._since = 0
+
+    @property
+    def _reuses(self) -> bool:
+        return self.progress.lists(SetupStep.WAKE)
 
     async def plan(
         self,
@@ -50,7 +53,6 @@ class RunSetup:
         reuses: bool,
     ) -> None:
         """List the steps the run starts with; ``reuses`` says its checkpoint names a sandbox to wake."""
-        self._reuses = reuses
         connect: dict[SetupStep, dict[str, Any]] = {SetupStep.CONNECT: {"count": len(servers)}} if servers else {}
         if reuses:
             steps = {SetupStep.WAKE: {}, **connect, SetupStep.UPDATE: {"ref": ref or ""}}
@@ -75,8 +77,8 @@ class RunSetup:
     async def cloning(self) -> AsyncGenerator[None]:
         """Run the body, which enters the run's context, as the clone step. It stays open: a new sandbox's archive is
         still to come. A run that reuses a sandbox puts its clone off, so it has no step yet."""
-        self._since = now_ms()
         if self._reuses:
+            self._since = now_ms()
             yield
             return
         async with self.progress.step(SetupStep.CLONE, stays_open=True):
@@ -107,10 +109,8 @@ class RunSetup:
             return await fast_forward()
         async with self.progress.step(SetupStep.UPDATE):
             result = await fast_forward()
-            missed = result is None or result == "unreachable"
-            await self.progress.finish(
-                SetupStep.UPDATE, StepState.GAP if missed else StepState.DONE, result=result or "unreachable"
-            )
+            state = StepState.GAP if result == "unreachable" else StepState.DONE
+            await self.progress.finish(SetupStep.UPDATE, state, result=result)
         return result
 
     async def _save(self, listing: dict[str, Any]) -> None:

@@ -38,9 +38,6 @@
   const TOOL_MEDIA_EVENT = "daiv_tool_media";
   const SETUP_EVENT = "daiv_setup";
 
-  // What a stream may carry before the run's setup is over; any other event means the run got past it.
-  const SETUP_TIME_EVENTS = new Set([SETUP_EVENT, "run_record", "resolved_env"]);
-
   // Structured-response tools of the diff_to_metadata subagents: their lifecycle only names the
   // working line's phase; the raw JSON never surfaces as a tool card.
   const PUBLISH_PHASE_TOOLS = {
@@ -888,6 +885,7 @@
       if (this.resuming && this.thread && config.activeRunId) {
         this._followRun({
           id: config.activeRunId,
+          record_id: config.activeRunRecordId,
           stoppable: this.runStoppable,
           started_at: config.activeRunStartedAt,
         });
@@ -935,14 +933,14 @@
 
     // Rejoin a run executing server-side with a full replay; the clock counts from the
     // server-reported start so a rejoined run doesn't restart at 0.
-    _followRun({ id, stoppable, started_at }) {
+    _followRun({ id, record_id, stoppable, started_at }) {
       this.waitingSince = "";
       this.queuedRunId = "";
       this.runStoppable = stoppable;
       this.sessionLive = true;
       this.resuming = true;
       this.runStartedAt = Date.parse(started_at || "") || Date.now();
-      this._resumeRun(id);
+      this._resumeRun(id, record_id);
     },
 
     // An attached stream owns this state while it runs.
@@ -961,7 +959,7 @@
       if ("waiting_since" in data) this.waitingSince = data.waiting_since || "";
     },
 
-    async _resumeRun(runId) {
+    async _resumeRun(runId, recordId) {
       // LangChain message ids (turn.id) and tool_call ids from the hydrated
       // checkpoint are the same ids the AG-UI events carry — anything already
       // rendered server-side gets skipped during replay. Reasoning is the
@@ -977,7 +975,7 @@
       }
       this._replayDedup = { messages, tools };
 
-      this.turns.push({ id: uuid(), role: "assistant", segments: [], streaming: true });
+      this.turns.push({ id: uuid(), role: "assistant", run_id: recordId, segments: [], streaming: true });
       const turn = this.turns[this.turns.length - 1];
       this._toolIndex.clear();
       this._reasoningIndex.clear();
@@ -1015,7 +1013,8 @@
           // replays the whole run at once, so its own clock measures every thought as 0ms.
           const at = evt.timestamp || Date.now();
           this._lastFrameAt = at;
-          if (!turn.ready && !(evt.type === AGUI.CUSTOM && SETUP_TIME_EVENTS.has(evt.name))) turn.ready = true;
+          // Until its setup is over, a run sends custom events only.
+          if (!turn.ready && evt.type !== AGUI.CUSTOM) turn.ready = true;
           if (this._isReplayDuplicate(evt)) {
             if (evt.type === AGUI.TOOL_CALL_RESULT) this._fillReplayedResult(evt);
             this._dropReplayedThinking(turn);
@@ -1142,7 +1141,6 @@
       return !!this.waitingSince;
     },
 
-    // While the last run gets ready, and for good once it could not, its own line speaks for it.
     get unready() {
       const block = this.runBlocks.findLast(({ event }) => !event);
       return !this.waiting && Boolean(block?.preparing || (block?.setup && block.setup.outcome !== "ready"));
@@ -1160,7 +1158,6 @@
         return { tone: "thinking", label: LABELS.catchingUp };
       }
       if (!this.streaming) return { tone: "idle", label: LABELS.idle };
-      if (this.unready) return { tone: "thinking", label: window.TranscriptLabels.t("setup_preparing") };
       if (this.publishPhase) return { tone: "running", label: `${this.publishPhase}…` };
       const activity = this.runBlocks[this.runBlocks.length - 1]?.activity;
       if (activity) return { tone: "running", label: activity };
@@ -1353,8 +1350,7 @@
       const started = Date.parse(block.startedAt ?? "");
       const ended = Date.parse(block.endedAt ?? "");
       if (!Number.isFinite(started) || !Number.isFinite(ended) || ended < started) return steps;
-      const seconds = Math.max(1, Math.round((ended - started) / 1000));
-      return `${T.t("worked_for", { duration: T.duration(seconds) })} · ${steps}`;
+      return `${T.t("worked_for", { duration: T.duration(T.wholeSeconds(started, ended)) })} · ${steps}`;
     },
 
     // ---------- ask_user_question card ---------------------------------
@@ -2131,7 +2127,7 @@
     _applySetup(turn, listing) {
       if (turn.setup?.outcome || this.runBlocks[this.runBlocks.length - 1]?.setup?.outcome) return;
       turn.setup = listing;
-      this.setupSpoken = window.setupView(listing).spoken;
+      this.setupSpoken = window.setupView(turn.setup).spoken;
     },
 
     _applyRepoState(value) {

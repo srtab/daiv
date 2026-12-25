@@ -291,6 +291,8 @@
 
   const iconHTML = (name) => (Object.hasOwn(icons, name) ? icons[name] : "");
 
+  const wholeSeconds = (startMs, endMs) => Math.max(1, Math.round((endMs - startMs) / 1000));
+
   const duration = (sec) => {
     if (sec < 60) return interpolate(pgettext("duration", "%(seconds)ss"), { seconds: sec }, true);
     const min = Math.floor(sec / 60);
@@ -301,5 +303,16 @@
     return interpolate(pgettext("duration", "%(hours)sh %(minutes)sm"), { hours, minutes: min % 60 }, true);
   };
 
-  window.TranscriptLabels = { defaults: LABELS, fill, t, tn, iconHTML, duration, showRaw, sessionPath, legStates };
+  window.TranscriptLabels = {
+    defaults: LABELS,
+    fill,
+    t,
+    tn,
+    iconHTML,
+    wholeSeconds,
+    duration,
+    showRaw,
+    sessionPath,
+    legStates,
+  };
 })();

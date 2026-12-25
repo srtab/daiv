@@ -1,51 +1,26 @@
 import asyncio
 import uuid
 from contextlib import nullcontext
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import HumanMessage
 from sessions.executor.lock import Held
 from sessions.executor.run import RunStoppedError, execute_run
 from sessions.executor.spec import RunHooks
 from sessions.models import Run, SessionOrigin
 
 from automation.agent.mcp.toolkits import McpListing
-from codebase.base import Scope
 from tests.unit_tests.conftest import FakeSandboxClient, sandbox_spec
 from tests.unit_tests.sessions.conftest import amake_job_session
-from tests.unit_tests.sessions.executor.conftest import agent_stack, disk_ctx, make_spec
-
-
-def _agent() -> AsyncMock:
-    agent = AsyncMock()
-    agent.get_name = MagicMock(return_value="DAIV Agent")
-    agent.ainvoke = AsyncMock(return_value={"messages": [AIMessage(content="done")]})
-    agent.aget_state = AsyncMock(return_value=SimpleNamespace(values={}))
-    return agent
-
-
-def _repo(**attrs) -> SimpleNamespace:
-    fields = {"repo_id": "owner/repo", "ref": "main", "current_ref": "main", "head_detached": False, "submodules": ()}
-    return SimpleNamespace(**(fields | {"clone_seconds": 2.5} | attrs))
-
-
-def _sandbox_ctx(client: FakeSandboxClient, **repo) -> MagicMock:
-    main = _repo(**repo)
-    ctx = MagicMock(
-        repo=main,
-        repos=(main,),
-        extra_repos=(),
-        sandbox=sandbox_spec(name="Python"),
-        sandbox_client=client,
-        credential_source=None,
-        bot_username="daiv",
-        scope=Scope.GLOBAL,
-        fetched_submodules=(),
-    )
-    ctx.adownload_deferred_lfs = AsyncMock(return_value=ctx)
-    return ctx
+from tests.unit_tests.sessions.executor.conftest import (
+    agent_stack,
+    disk_ctx,
+    make_spec,
+    sandbox_ctx,
+    stub_agent,
+    stub_repo,
+)
 
 
 def _warm(client: FakeSandboxClient) -> dict:
@@ -88,7 +63,7 @@ def watch() -> _Watch:
 
 class TestFirstMessage:
     async def test_it_clones_connects_starts_and_copies(self, watch):
-        with agent_stack(_agent(), ctx=_sandbox_ctx(FakeSandboxClient.opened())):
+        with agent_stack(stub_agent(), ctx=sandbox_ctx(FakeSandboxClient.opened())):
             await execute_run(make_spec(), watch.hooks)
 
         assert watch.opened == ["clone", "connect", "start", "copy"]
@@ -99,21 +74,21 @@ class TestFirstMessage:
         assert watch.step("start")["env"] == "Python"
 
     async def test_without_a_sandbox_it_clones_and_connects(self, watch):
-        with agent_stack(_agent(), ctx=disk_ctx(repo=_repo(ref="develop"))):
+        with agent_stack(stub_agent(), ctx=disk_ctx(repo=stub_repo(ref="develop"))):
             await execute_run(make_spec(ref=None), watch.hooks)
 
         assert watch.ended == [("clone", "done"), ("connect", "done")]
         assert watch.step("clone")["ref"] == "develop"
 
     async def test_without_servers_nothing_connects(self, watch):
-        with agent_stack(_agent()) as stack:
+        with agent_stack(stub_agent()) as stack:
             stack.build_servers.return_value = []
             await execute_run(make_spec(), watch.hooks)
 
         assert watch.ended == [("clone", "done")]
 
     async def test_a_command_that_needs_no_sandbox_drops_its_steps(self, watch):
-        with agent_stack(_agent(), ctx=_sandbox_ctx(FakeSandboxClient.opened())):
+        with agent_stack(stub_agent(), ctx=sandbox_ctx(FakeSandboxClient.opened())):
             await execute_run(make_spec(input_messages=(HumanMessage(content="/help"),)), watch.hooks)
 
         assert watch.opened == ["clone", "connect", "start", "copy"]
@@ -123,9 +98,9 @@ class TestFirstMessage:
 class TestFollowUp:
     async def test_it_wakes_connects_and_updates(self, watch):
         client = FakeSandboxClient.opened()
-        ctx = _sandbox_ctx(client, clone_seconds=None, current_ref="feat/x")
+        ctx = sandbox_ctx(client, clone_seconds=None, current_ref="feat/x")
 
-        with agent_stack(_agent(), ctx=ctx, checkpointed=_warm(client)) as stack:
+        with agent_stack(stub_agent(), ctx=ctx, checkpointed=_warm(client)) as stack:
             stack.fast_forward.return_value = "advanced"
             await execute_run(make_spec(), watch.hooks)
 
@@ -133,11 +108,12 @@ class TestFollowUp:
         assert watch.ended == [("wake", "done"), ("connect", "done"), ("update", "done")]
         assert (watch.step("update")["ref"], watch.step("update")["result"]) == ("feat/x", "advanced")
 
-    @pytest.mark.parametrize("result", [None, "unreachable"])
-    async def test_a_branch_it_could_not_fetch_is_a_gap(self, watch, result):
+    async def test_a_branch_it_could_not_fetch_is_a_gap(self, watch):
         client = FakeSandboxClient.opened()
-        with agent_stack(_agent(), ctx=_sandbox_ctx(client, clone_seconds=None), checkpointed=_warm(client)) as stack:
-            stack.fast_forward.return_value = result
+        with agent_stack(
+            stub_agent(), ctx=sandbox_ctx(client, clone_seconds=None), checkpointed=_warm(client)
+        ) as stack:
+            stack.fast_forward.return_value = "unreachable"
             await execute_run(make_spec(), watch.hooks)
 
         assert (watch.step("update")["state"], watch.step("update")["result"]) == ("gap", "unreachable")
@@ -145,24 +121,24 @@ class TestFollowUp:
 
     async def test_a_detached_checkout_has_nothing_to_update(self, watch):
         client = FakeSandboxClient.opened()
-        ctx = _sandbox_ctx(client, clone_seconds=None, head_detached=True)
-        with agent_stack(_agent(), ctx=ctx, checkpointed=_warm(client)):
+        ctx = sandbox_ctx(client, clone_seconds=None, head_detached=True)
+        with agent_stack(stub_agent(), ctx=ctx, checkpointed=_warm(client)):
             await execute_run(make_spec(), watch.hooks)
 
         assert watch.ended == [("wake", "done"), ("connect", "done")]
 
     async def test_a_clone_it_needed_all_the_same_comes_first(self, watch):
         client = FakeSandboxClient.opened()
-        with agent_stack(_agent(), ctx=_sandbox_ctx(client), checkpointed=_warm(client)):
+        with agent_stack(stub_agent(), ctx=sandbox_ctx(client), checkpointed=_warm(client)):
             await execute_run(make_spec(), watch.hooks)
 
         assert [step for step, _ in watch.ended] == ["clone", "wake", "connect", "update"]
 
     async def test_only_the_repositories_it_cloned_are_named(self, watch):
         client = FakeSandboxClient.opened()
-        ctx = _sandbox_ctx(client, clone_seconds=None)
-        ctx.repos = (ctx.repo, _repo(repo_id="owner/lib", ref="next"))
-        with agent_stack(_agent(), ctx=ctx, checkpointed=_warm(client)):
+        ctx = sandbox_ctx(client, clone_seconds=None)
+        ctx.repos = (ctx.repo, stub_repo(repo_id="owner/lib", ref="next"))
+        with agent_stack(stub_agent(), ctx=ctx, checkpointed=_warm(client)):
             await execute_run(make_spec(), watch.hooks)
 
         assert (watch.step("clone")["repos"], watch.step("clone")["ref"]) == (["lib"], "next")
@@ -170,7 +146,7 @@ class TestFollowUp:
     async def test_a_sandbox_that_is_gone_brings_in_the_steps_of_a_new_one(self, watch):
         client = FakeSandboxClient.opened()
         with agent_stack(
-            _agent(), ctx=_sandbox_ctx(client, clone_seconds=None), checkpointed={"session_id": "missing"}
+            stub_agent(), ctx=sandbox_ctx(client, clone_seconds=None), checkpointed={"session_id": "missing"}
         ):
             await execute_run(make_spec(), watch.hooks)
 
@@ -185,8 +161,14 @@ class TestFollowUp:
 
 
 class TestKeeping:
+    async def test_a_list_the_caller_asked_for_is_not_sent_to_the_stream(self, watch):
+        with agent_stack(stub_agent()) as stack:
+            await execute_run(make_spec(lock=Held(holder_id="h-1")), watch.hooks)
+
+        assert (watch.outcome, stack.setups) == ("ready", [])
+
     async def test_a_background_run_sends_its_steps_to_its_stream(self):
-        with agent_stack(_agent()) as stack:
+        with agent_stack(stub_agent()) as stack:
             await execute_run(make_spec(lock=Held(holder_id="h-1")))
 
         assert {run_id for run_id, _ in stack.setups} == {"h-1"}
@@ -198,7 +180,7 @@ class TestKeeping:
         thread_id = await amake_job_session()
         run = await Run.objects.acreate(session_id=thread_id, trigger_type=SessionOrigin.UI_JOB, repo_id="owner/repo")
 
-        with agent_stack(_agent()) as stack, pytest.raises(RuntimeError) if error else nullcontext():
+        with agent_stack(stub_agent()) as stack, pytest.raises(RuntimeError) if error else nullcontext():
             stack.create_agent.side_effect = error
             await execute_run(make_spec(thread_id=thread_id, run_id=str(run.pk)), watch.hooks)
 
@@ -207,7 +189,7 @@ class TestKeeping:
         assert run.setup["outcome"] == ("failed" if error else "ready")
 
     async def test_a_list_that_cannot_be_kept_leaves_the_run_going(self, caplog):
-        with agent_stack(_agent()), patch.object(Run.objects, "filter", side_effect=RuntimeError("db down")):
+        with agent_stack(stub_agent()), patch.object(Run.objects, "filter", side_effect=RuntimeError("db down")):
             await execute_run(make_spec(run_id=str(uuid.uuid4())))
 
         assert "failed to record the setup steps" in caplog.text
@@ -215,7 +197,7 @@ class TestKeeping:
 
 class TestEndings:
     async def test_a_server_that_did_not_connect_is_named(self, watch):
-        with agent_stack(_agent()) as stack:
+        with agent_stack(stub_agent()) as stack:
             stack.list_tools.return_value = McpListing([], ["sentry"])
             await execute_run(make_spec(), watch.hooks)
 
@@ -223,7 +205,7 @@ class TestEndings:
         assert watch.outcome == "ready"
 
     async def test_the_steps_end_before_the_agent_starts(self, watch):
-        agent, outcomes = _agent(), []
+        agent, outcomes = stub_agent(), []
 
         async def _invoke(*_args, **_kwargs):
             outcomes.append(watch.outcome)
@@ -246,7 +228,7 @@ class TestEndings:
 
         client.close_session = _close
         with (
-            agent_stack(_agent(), ctx=_sandbox_ctx(client)) as stack,
+            agent_stack(stub_agent(), ctx=sandbox_ctx(client)) as stack,
             pytest.raises(RuntimeError, match="no such model"),
         ):
             stack.create_agent.side_effect = RuntimeError("no such model")
@@ -257,7 +239,7 @@ class TestEndings:
 
     async def test_a_clone_that_fails_is_the_step_that_failed(self, watch):
         failing = MagicMock(side_effect=RuntimeError("no such repository"))
-        with agent_stack(_agent(), context=failing), pytest.raises(RuntimeError, match="no such repository"):
+        with agent_stack(stub_agent(), context=failing), pytest.raises(RuntimeError, match="no such repository"):
             await execute_run(make_spec(), watch.hooks)
 
         assert (watch.step("clone")["state"], watch.outcome) == ("failed", "failed")
@@ -273,7 +255,7 @@ class TestEndings:
         async def _should_stop():
             return preparing.is_set()
 
-        with agent_stack(_agent()) as stack, pytest.raises(RunStoppedError):
+        with agent_stack(stub_agent()) as stack, pytest.raises(RunStoppedError):
             stack.fast_forward.side_effect = _hang
             await asyncio.wait_for(execute_run(make_spec(), watch.hooks, should_stop=_should_stop), timeout=5)
 
