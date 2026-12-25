@@ -57,7 +57,7 @@ dependencies = [
   "pydantic==2.14.4",
   "pydantic-settings==2.16.4",
   "pygithub==2.11.0",
-  "pygments==2.21.0",
+  "pygments==2.21.1",
   "pyjwt[crypto]==2.15.1",
   "python-decouple==3.8",
   "python-gitlab==9.0.1",
