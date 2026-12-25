@@ -1087,6 +1087,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#package-registries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Package registries
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#allowed-hosts" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1809,6 +1820,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#package-registries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Package registries
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#allowed-hosts" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2017,7 +2039,7 @@
 </ol>
 <p>You cannot delete the global default: DAIV shows <code>Set another global environment as default before deleting this one.</code> Make another environment the default first.</p>
 <h2 id="create-an-environment">Create an environment</h2>
-<p>You need a base image for the environment, such as <code>python:3.14</code>. To let the agent install dependencies, you also need to know which hosts it must reach.</p>
+<p>You need a base image for the environment, such as <code>python:3.14</code>. To let the agent install dependencies, set <strong>Network</strong> to <strong>On</strong>, which allows the public <a href="#package-registries">package registries</a>. For anything else the agent must reach, such as a private registry, you also need the host names.</p>
 <ol>
 <li>In the sidebar, select <strong>Settings</strong> → <strong>Sandbox environments</strong>.</li>
 <li>Select <strong>New environment</strong>. The <strong>New sandbox environment</strong> drawer opens.</li>
@@ -2059,7 +2081,7 @@
 </tr>
 <tr>
 <td><strong>Network</strong></td>
-<td><strong>Off</strong> (the default) or <strong>On</strong>. <strong>On</strong> shows the <strong>Network access</strong> section. See <a href="#network-access-and-egress-policy">Network access and egress policy</a>.</td>
+<td><strong>Off</strong> (the default) or <strong>On</strong>. <strong>On</strong> shows the <strong>Network access</strong> section, with <strong>Package registries</strong> on. See <a href="#network-access-and-egress-policy">Network access and egress policy</a>.</td>
 </tr>
 <tr>
 <td><strong>Browser</strong></td>
@@ -2091,7 +2113,7 @@
 <li>Change the fields, as in <a href="#create-an-environment">Create an environment</a>.</li>
 <li>Select <strong>Save</strong>.</li>
 </ol>
-<p>DAIV replaces a session's sandbox when the environment the turn resolves to differs from the one the sandbox started from. The comparison uses the environment merged over the global default, so switching the session to another environment, or changing the global default, replaces the sandbox too. DAIV updates a new git token on the running sandbox instead of replacing it.</p>
+<p>DAIV replaces a session's sandbox when the environment the turn resolves to differs from the one the sandbox started from. The comparison uses the environment merged over the global default, so switching the session to another environment, or changing the global default, replaces the sandbox too. DAIV updates a new git token on the running sandbox instead of replacing it, and does the same when you turn <strong>Package registries</strong> on or off while <strong>Network</strong> stays <strong>On</strong>.</p>
 <h2 id="delete-an-environment">Delete an environment</h2>
 <div class="admonition warning">
 <p class="admonition-title">Deleting cannot be undone</p>
@@ -2116,6 +2138,70 @@
 <p>An environment with <strong>Network</strong> set to <strong>Off</strong> has no outbound network access. With <strong>Network</strong> set to <strong>On</strong>, the sandbox reaches only the hosts the <strong>Network access</strong> section allows, through the egress proxy of daiv-sandbox. The proxy can add a credential to a request, so a credential never enters the sandbox.</p>
 <p>The egress proxy needs a CA certificate and key on the sandbox service (see <a href="../../reference/env-variables/#deployment-files">Deployment files</a>). Without them, a run that uses an environment with <strong>Network</strong> <strong>On</strong> stops instead of running with unrestricted network access.</p>
 <p>DAIV runs git, including the push that publishes a run, from inside the sandbox. So DAIV always allows the run's git platform (GitLab or GitHub) and authenticates it with a short-lived token that the git platform mints at DAIV's request for the run, even when <strong>Network</strong> is <strong>Off</strong>. You never list it. Otherwise a <strong>Network</strong> <strong>Off</strong> environment stays isolated, and the git platform is opened only when the run holds a push token, so evaluation runs without one stay fully isolated.</p>
+<h3 id="package-registries">Package registries</h3>
+<p><strong>Package registries</strong> lets commands install packages from public registries without listing each host. It is on when you set <strong>Network</strong> to <strong>On</strong> for an environment that had it <strong>Off</strong>, and off in an environment that already lists its own hosts. To see the hosts in the form, select <strong>Registry hosts</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Hosts</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Python</td>
+<td><code>pypi.org</code>, <code>files.pythonhosted.org</code></td>
+</tr>
+<tr>
+<td>JavaScript</td>
+<td><code>registry.npmjs.org</code>, <code>registry.yarnpkg.com</code>, <code>repo.yarnpkg.com</code>, <code>jsr.io</code>, <code>npm.jsr.io</code>, <code>nodejs.org</code></td>
+</tr>
+<tr>
+<td>Go</td>
+<td><code>proxy.golang.org</code>, <code>sum.golang.org</code>, <code>storage.googleapis.com/proxy-golang-org-prod</code></td>
+</tr>
+<tr>
+<td>Rust</td>
+<td><code>index.crates.io</code>, <code>static.crates.io</code>, <code>static.rust-lang.org</code></td>
+</tr>
+<tr>
+<td>Ruby</td>
+<td><code>rubygems.org</code>, <code>index.rubygems.org</code></td>
+</tr>
+<tr>
+<td>PHP</td>
+<td><code>packagist.org</code>, <code>repo.packagist.org</code></td>
+</tr>
+<tr>
+<td>.NET</td>
+<td><code>api.nuget.org</code></td>
+</tr>
+<tr>
+<td>GitHub downloads</td>
+<td><code>github.com</code>, <code>api.github.com</code>, <code>codeload.github.com</code>, <code>release-assets.githubusercontent.com</code></td>
+</tr>
+</tbody>
+</table>
+<p>The hosts accept <code>GET</code>, <code>HEAD</code> and <code>OPTIONS</code> only, so the agent can download packages but not publish them. Two kinds of path accept every method:</p>
+<ul>
+<li>The paths that <code>npm audit</code>, <code>yarn audit</code> and <code>composer audit</code> post to.</li>
+<li><code>storage.googleapis.com/proxy-golang-org-prod</code>, the Google bucket that <code>proxy.golang.org</code> redirects large modules and Go toolchains to. The rest of <code>storage.googleapis.com</code> stays closed.</li>
+</ul>
+<p>DAIV allows these paths only when the sandbox service reports version 1.0 or later, because an older one can open the whole host instead. Without them, audits and large Go downloads fail. The list ships with DAIV, so an upgrade can change it.</p>
+<ul>
+<li><strong>Your rules replace the list's.</strong> When a rule under <a href="#allowed-hosts">Allowed hosts</a> matches a registry's host, by name or by glob, only your rules apply to that host. The registry keeps the methods and credential you gave it, so its audit fails if you set it to <strong>Read-only</strong>.</li>
+<li><strong>Missing public registries.</strong> Add the registry's host under <strong>Allowed hosts</strong>, and <a href="https://github.com/srtab/daiv/issues/new?template=feature_request.yml">open a feature request</a> to have it added to the list.</li>
+<li><strong>Private registries.</strong> Add the registry's host under <strong>Allowed hosts</strong>, with a credential if it needs one.</li>
+<li><strong>Git dependencies on GitHub.</strong> <code>git clone</code> sends <code>POST</code> requests, so it fails for <code>github.com</code> unless GitHub is the run's git platform. To allow it, add <code>github.com</code> under <strong>Allowed hosts</strong> with <strong>All methods</strong>.</li>
+<li><strong>Unlisted hosts set to Allow.</strong> Every host is already reachable, so the switch is hidden and has no effect.</li>
+<li><strong>System packages.</strong> Commands don't run as root, so <code>apt install</code> fails whatever the network allows. Use a base image that has the packages.</li>
+<li><strong>Corepack and Yarn 4.</strong> They ignore the sandbox's standard proxy variables. Under <strong>Environment variables</strong>, set <code>NODE_USE_ENV_PROXY</code> to <code>1</code>, and set <code>YARN_HTTP_PROXY</code> and <code>YARN_HTTPS_PROXY</code> to <code>http://127.0.0.1:3128</code>.</li>
+<li><strong>Java.</strong> The list has no Java registry, because Maven does not work through the sandbox's proxy.</li>
+</ul>
+<div class="admonition warning">
+<p class="admonition-title">Read-only is not leak-proof</p>
+<p>An agent misled by text it reads can still put data in the address of a download. <code>proxy.golang.org</code> is the clearest case: it fetches a module from the server its name points to, and that server sees the name. For a repository whose code must not leave, turn <strong>Package registries</strong> off and list only the hosts you trust.</p>
+</div>
 <h3 id="allowed-hosts">Allowed hosts</h3>
 <p><strong>Allowed hosts</strong> lists one rule per host:</p>
 <table>
@@ -2145,7 +2231,7 @@
 <li><strong>Deny</strong> blocks it.</li>
 <li><strong>Allow</strong> lets it through.</li>
 </ul>
-<p>With <strong>Network</strong> <strong>On</strong>, the policy must permit something. DAIV rejects a policy that has no allowed host and sets <strong>Unlisted hosts</strong> to <strong>Deny</strong>, with <code>Network is On but the egress policy permits nothing. Add at least one allowed host, set the default to allow, or switch Network to Off.</code> To block all general outbound traffic, set <strong>Network</strong> to <strong>Off</strong>. DAIV then stores no egress policy.</p>
+<p>With <strong>Network</strong> <strong>On</strong>, the policy must permit something. DAIV rejects a policy that has no allowed host, turns <strong>Package registries</strong> off and sets <strong>Unlisted hosts</strong> to <strong>Deny</strong>, with <code>Network is On but the egress policy permits nothing. Turn on Package registries, add at least one allowed host, set Unlisted hosts to Allow, or switch Network to Off.</code> To block all general outbound traffic, set <strong>Network</strong> to <strong>Off</strong>. DAIV then stores no egress policy.</p>
 <p>The proxy always inspects the TLS traffic of every reachable host, which is what lets it add credentials and enforce the method rules. You cannot turn that off.</p>
 <p>DAIV encrypts credential values with AES-256-GCM before it stores them, and never sends them back to the browser or in an API or MCP response. A saved credential shows the placeholder <code>keep existing</code>, and saving keeps it unless you type a new value. An environment has at most 100 allowed-host rules and 100 credentials, and the encrypted credentials together may not exceed 32 KiB. A credential header name must be a valid HTTP header name, and its value cannot contain a line break.</p>
 <p>If DAIV cannot decrypt an environment's egress credentials at run time, or its egress configuration is invalid, the run starts with no network access.</p>
@@ -2236,7 +2322,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 13:40:14 UTC">December 24, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 25, 2026 17:29:10 UTC">December 25, 2026</span>
   </span>
 
     
