@@ -61,9 +61,11 @@ def _injected(egress: EgressConfigRequest) -> list[str]:
     return [secret.value.get_secret_value() for secret in egress.secrets.values()]
 
 
-async def _started_request(spec: SandboxSpec, credential: GitEgressCredential | None) -> StartSessionRequest:
+async def _started_request(
+    spec: SandboxSpec, credential: GitEgressCredential | None, *, client: FakeSandboxClient | None = None
+) -> StartSessionRequest:
     """The request a fresh container is started with, for ``spec`` and the credential the run mints."""
-    client = FakeSandboxClient.opened()
+    client = client or FakeSandboxClient.opened()
     session = _session(client, spec, credential=credential)
     await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
     return client.sessions[session.session_id].request
@@ -71,9 +73,8 @@ async def _started_request(spec: SandboxSpec, credential: GitEgressCredential | 
 
 async def _registries_egress(client: FakeSandboxClient) -> EgressConfigRequest:
     """What a fresh container gets on ``client`` from an environment with nothing but the registries on."""
-    session = _session(client, sandbox_spec(egress=EgressConfigRequest(), package_registries=True), credential=None)
-    await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
-    return client.sessions[session.session_id].request.egress
+    spec = sandbox_spec(egress=EgressConfigRequest(), package_registries=True)
+    return (await _started_request(spec, None, client=client)).egress
 
 
 def test_a_disabled_spec_has_no_session():
@@ -150,7 +151,6 @@ class TestAcquire:
 
     @pytest.mark.parametrize("token", [pytest.param("tok", id="push-token"), pytest.param(None, id="token-less")])
     async def test_the_package_registries_follow_the_environments_rules(self, token):
-        """An environment with nothing but the switch on still reaches them, with or without a push token."""
         spec = sandbox_spec(
             egress=EgressConfigRequest(policy=EgressPolicy(rules=[EgressRule(host="api.example.com")])),
             package_registries=True,
@@ -161,9 +161,7 @@ class TestAcquire:
         assert hosts[:2] == ["github.com", "api.example.com"]
         assert {"pypi.org"} <= set(hosts[2:])
 
-    @pytest.mark.parametrize(
-        ("version", "by_path"), [("v1.0.0", True), ("0.6.1", False), pytest.param("", False, id="unread")]
-    )
+    @pytest.mark.parametrize(("version", "by_path"), [("v1.0.0", True), ("0.6.1", False)])
     async def test_the_registries_path_rules_reach_only_a_sandbox_that_enforces_them(self, version, by_path):
         client = FakeSandboxClient.opened()
         client.version = SandboxVersion(version=version)

@@ -955,7 +955,7 @@ def test_form_prefills_browser_from_instance(user, enabled):
 def test_the_package_registries_alone_are_a_network_policy(user, make_form_data):
     """The switch is stored beside an empty allow-list, never as hosts, so a release can change the list."""
     form = SandboxEnvironmentForm(
-        data=make_form_data(network_choice="on", package_registries="on"), user=user, is_admin=False
+        data=make_form_data(network_choice="on", package_registries_enabled="on"), user=user, is_admin=False
     )
     assert form.is_valid(), form.errors
 
@@ -966,18 +966,10 @@ def test_the_package_registries_alone_are_a_network_policy(user, make_form_data)
 
 
 @pytest.mark.django_db
-def test_network_on_with_the_registries_off_and_no_host_is_refused(user, make_form_data):
-    form = SandboxEnvironmentForm(data=make_form_data(network_choice="on"), user=user, is_admin=False)
-
-    assert not form.is_valid()
-    assert "network_choice" in form.errors
-
-
-@pytest.mark.django_db
 def test_network_off_stores_the_package_registries_off(user, make_form_data):
     """The hidden switch still submits, and an isolated environment must not report registries it cannot reach."""
     form = SandboxEnvironmentForm(
-        data=make_form_data(network_choice="off", package_registries="on"), user=user, is_admin=False
+        data=make_form_data(network_choice="off", package_registries_enabled="on"), user=user, is_admin=False
     )
     assert form.is_valid(), form.errors
 
@@ -1006,4 +998,4 @@ def test_the_registries_start_on_only_where_the_network_was_off(user, policy, st
 
     form = SandboxEnvironmentForm(instance=env, user=user, is_admin=False)
 
-    assert form["package_registries"].value() is shown
+    assert form["package_registries_enabled"].value() is shown

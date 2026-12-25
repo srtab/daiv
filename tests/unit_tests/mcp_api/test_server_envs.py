@@ -320,36 +320,19 @@ async def test_submit_job_auth_failure_returns_error_without_running():
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("field", ["browser_enabled", "package_registries_enabled"])
 @pytest.mark.parametrize("enabled", [True, False])
-async def test_get_environment_reports_the_browser_field(enabled):
+async def test_get_environment_reports_a_switch(field, enabled):
     from accounts.models import User
 
     await SandboxEnvironment.objects.filter(scope=Visibility.GLOBAL).adelete()
     user = await User.objects.acreate_user(username="u", email="u@e.com", password="x")  # noqa: S106
     await SandboxEnvironment.objects.acreate(
-        scope=Visibility.USER, user=user, name="web", base_image="node:22", browser_enabled=enabled
+        scope=Visibility.USER, user=user, name="web", base_image="node:22", **{field: enabled}
     )
     from mcp_api.server import get_environment
 
     with patch("mcp_api.server.get_current_user", new=AsyncMock(return_value=user)):
         result = await get_environment("web")
 
-    assert result is not None and result["browser_enabled"] is enabled
-
-
-@pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("enabled", [True, False])
-async def test_get_environment_reports_the_package_registries(enabled):
-    from accounts.models import User
-
-    await SandboxEnvironment.objects.filter(scope=Visibility.GLOBAL).adelete()
-    user = await User.objects.acreate_user(username="u", email="u@e.com", password="x")  # noqa: S106
-    await SandboxEnvironment.objects.acreate(
-        scope=Visibility.USER, user=user, name="web", base_image="node:22", package_registries_enabled=enabled
-    )
-    from mcp_api.server import get_environment
-
-    with patch("mcp_api.server.get_current_user", new=AsyncMock(return_value=user)):
-        result = await get_environment("web")
-
-    assert result is not None and result["package_registries_enabled"] is enabled
+    assert result is not None and result[field] is enabled

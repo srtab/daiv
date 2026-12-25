@@ -768,7 +768,7 @@ def test_the_form_shows_the_registries_switch_and_its_hosts(client, user, enable
     response = client.get(reverse("sandbox_envs:edit", args=[env.id]), HTTP_HX_REQUEST="true")
 
     form = BeautifulSoup(response.content, "html.parser")
-    switch = form.select_one('input[name="package_registries"]')
+    switch = form.select_one('input[name="package_registries_enabled"]')
     assert switch.has_attr("checked") is enabled
     assert switch.find_parent("label").get_text(strip=True) == "Package registries"
     hosts = form.select_one("dl").get_text()

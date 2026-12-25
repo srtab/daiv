@@ -207,32 +207,31 @@
                 </div>
             </div>
 
-            <div x-show="defaultPolicy === 'deny'" x-cloak x-data="{ hostsOpen: false }" class="mt-5">
+            <div x-show="defaultPolicy === 'deny'" x-cloak class="mt-5">
                 <label class="inline-flex cursor-pointer items-center gap-3">
                     <span class="toggle-switch">
-                        <input type="checkbox" name="package_registries" value="on" role="switch" class="toggle-switch__input"
-                               aria-describedby="{{ form.package_registries.auto_id }}_help"
-                               {% if form.package_registries.value %}checked{% endif %}>
+                        <input type="checkbox" name="package_registries_enabled" value="on" role="switch" class="toggle-switch__input"
+                               aria-describedby="{{ form.package_registries_enabled.auto_id }}_helptext"
+                               {% if form.package_registries_enabled.value %}checked{% endif %}>
                         <span class="toggle-switch__track"></span>
                     </span>
                     <span class="text-[15px] font-medium text-text">{% translate "Package registries" %}</span>
                 </label>
-                <p id="{{ form.package_registries.auto_id }}_help" class="mt-1 text-sm text-text-muted">
-                    {% translate "Lets commands install packages from public registries such as PyPI and npm. Read-only: nothing can be published." %}
-                </p>
-                <button type="button" @click="hostsOpen = !hostsOpen" :aria-expanded="hostsOpen"
-                        class="mt-2 inline-flex items-center gap-1 text-[13px] font-medium text-text transition-colors hover:text-text-strong">
-                    <span class="inline-flex transition-transform" :class="{ 'rotate-90': hostsOpen }">{% icon "chevron-right" "h-3 w-3" %}</span>
-                    {% translate "Registry hosts" %}
-                </button>
-                <dl x-show="hostsOpen" x-cloak class="mt-2 space-y-2 border-l-2 border-border pl-4 text-xs">
-                    {% for group in form.registry_groups %}
-                    <div>
-                        <dt class="text-text-muted">{{ group.name }}</dt>
-                        <dd class="mt-0.5 break-words font-mono text-text-faint">{{ group.addresses|join:", " }}</dd>
-                    </div>
-                    {% endfor %}
-                </dl>
+                <p id="{{ form.package_registries_enabled.auto_id }}_helptext" class="field-help">{{ form.package_registries_enabled.help_text }}</p>
+                <details class="group mt-2">
+                    <summary class="inline-flex cursor-pointer list-none items-center gap-1 text-[13px] font-medium text-text transition-colors hover:text-text-strong [&::-webkit-details-marker]:hidden">
+                        {% icon "chevron-right" "h-3 w-3 transition-transform group-open:rotate-90" %}
+                        {% translate "Registry hosts" %}
+                    </summary>
+                    <dl class="mt-2 space-y-2 border-l-2 border-border pl-4 text-xs">
+                        {% for group in form.registry_groups %}
+                        <div>
+                            <dt class="text-text-muted">{{ group.name }}</dt>
+                            <dd class="mt-0.5 break-words font-mono text-text-faint">{{ group.addresses|join:", " }}</dd>
+                        </div>
+                        {% endfor %}
+                    </dl>
+                </details>
             </div>
 
             <div class="mt-5">

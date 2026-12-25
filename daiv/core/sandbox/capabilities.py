@@ -109,7 +109,9 @@ class SandboxCapabilityProbe:
                     self._aread_or(SandboxNodeStatus(), service.get_node_status(), "the status of its node"),
                 )
         except httpx.HTTPError, ValueError:
-            logger.exception("Could not ask the sandbox service for its capabilities, so runs get no browser tools.")
+            logger.exception(
+                "Could not ask the sandbox service for its capabilities, so runs go without what depends on them."
+            )
             return None
         status = SandboxStatus(**capabilities.model_dump(), **version.model_dump(), **node.model_dump())
         for message in status.warnings():
