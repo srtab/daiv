@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from django.urls import reverse
+
 import pytest
 from asgiref.sync import sync_to_async
 from mcp_connectors import services
@@ -98,6 +100,19 @@ class TestRows:
             PluginServerRows(plugin).sync(LoadStatus.ACTIVE, {"docs": status})
 
         assert synced == ([NAME] if status == LoadStatus.ACTIVE else [])
+
+    def test_reads_no_tools_until_a_disabled_plugin_is_enabled(
+        self, member_client, member_user, monkeypatch, django_capture_on_commit_callbacks
+    ):
+        synced = []
+        monkeypatch.setattr(services, "sync_discovered_tools", lambda row: synced.append(row.name) or {"ok": True})
+        with django_capture_on_commit_callbacks(execute=True):
+            plugin = install(member_user, devkit(), status=LoadStatus.DISABLED)
+        assert synced == []
+
+        with django_capture_on_commit_callbacks(execute=True):
+            member_client.post(reverse("plugins:set_status", args=[plugin.pk]), {"status": "active"})
+        assert synced == [NAME]
 
 
 class TestRuns:

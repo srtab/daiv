@@ -154,20 +154,26 @@ class PluginServerRows:
             ] or None
             row.status = statuses.get(name, row.status)
             row.save()
-        if self._rows().exclude(status=MCPServer.Status.DISABLED).exists():
+        if self._loadable_rows().exists():
             transaction.on_commit(partial(self._enqueue_tool_sync, self.plugin.pk), robust=True)
 
     def sync_tools(self) -> None:
         """Ask each server that can load for its tools, for the pages to show."""
         from mcp_connectors import services
 
-        for row in self._rows().exclude(status=MCPServer.Status.DISABLED).select_related("plugin__active_version"):
+        for row in self._loadable_rows().select_related("plugin__active_version"):
             result = services.sync_discovered_tools(row)
             if not result["ok"]:
                 logger.warning("Could not read the tools of the MCP server %r: %s", row.name, result["error"])
 
     def _rows(self):
         return MCPServer.objects.filter(plugin=self.plugin)
+
+    def _loadable_rows(self):
+        """The rows a run may load: none while the plugin is disabled, so DAIV sends its servers nothing."""
+        if self.plugin.status == MCPServer.Status.DISABLED:
+            return self._rows().none()
+        return self._rows().exclude(status=MCPServer.Status.DISABLED)
 
     def _new_row(self, name: str, status: LoadStatus) -> MCPServer:
         return MCPServer(

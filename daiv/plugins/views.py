@@ -320,8 +320,7 @@ class PluginStatusView(PersonMixin, View):
         status = request.POST.get("status")
         if status not in LoadStatus.values:
             return HttpResponseBadRequest("invalid status")
-        plugin.status = status
-        plugin.save(update_fields=["status", "modified"])
+        PluginService.save_settings(plugin, LoadStatus(status), plugin.user_config.values, {})
         messages.success(
             request,
             gettext("Set %(name)s to %(status)s.") % {"name": plugin.name, "status": plugin.get_status_display()},
