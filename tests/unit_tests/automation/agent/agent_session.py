@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from datetime import date
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -18,19 +19,20 @@ from langgraph.checkpoint.memory import InMemorySaver
 from automation.agent.context import RuntimeCtx
 from automation.agent.deferred.conf import settings as deferred_settings
 from automation.agent.graph import create_daiv_agent
-from automation.agent.middlewares.stable_prompt import CHANGED_FACTS_KIND
+from automation.agent.mcp.schemas import PERSONAL_SERVER_KEY
 from automation.agent.session_links import SessionLinks
-from automation.agent.synthetic import synthetic_kind
+from automation.agent.synthetic import CHANGED_FACTS_KIND, synthetic_kind
 from codebase.base import GitPlatform, Scope
 from core.model_choice import EMPTY_CHOICE
 from tests.unit_tests.automation.agent.conftest import make_repo_handle
 from tests.unit_tests.conftest import FakeArtifactStore, FakeWorkspace, agent_settings, site_snapshot
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
     from langgraph.pregel import Pregel
+    from plugins.runs import RunPlugin
 
     from automation.agent.deferred.inline import InlineFormat
     from codebase.base import MergeRequest
@@ -49,6 +51,11 @@ class ModelCall:
         return self.messages[0].text
 
     @property
+    def sent(self) -> str:
+        """All the text of the request: every message and tool."""
+        return "\n".join([*(message.text for message in self.messages), self.tools])
+
+    @property
     def tool_names(self) -> list[str]:
         return [tool["function"]["name"] for tool in json.loads(self.tools)]
 
@@ -60,6 +67,11 @@ class ModelCall:
 
 class _RecordingModel(GenericFakeChatModel):
     record: Any
+    model_name: str = ""
+
+    def _get_ls_params(self, stop: Any = None, **kwargs: Any) -> Any:
+        params = super()._get_ls_params(stop=stop, **kwargs)
+        return {**params, "ls_provider": "anthropic"} if self.model_name else params
 
     def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> Any:
         return self.bind(bound_tools=tools)
@@ -70,7 +82,9 @@ class _RecordingModel(GenericFakeChatModel):
         return super()._generate(messages, stop=stop, run_manager=run_manager)
 
 
-def mcp_tool(name: str, *, parameter: str = "query", description: str | None = None) -> StructuredTool:
+def mcp_tool(
+    name: str, *, parameter: str = "query", description: str | None = None, personal: bool = False
+) -> StructuredTool:
     """An MCP server's tool, which answers with the arguments it got."""
 
     async def call(**arguments: Any) -> tuple[list[dict[str, str]], None]:
@@ -82,6 +96,7 @@ def mcp_tool(name: str, *, parameter: str = "query", description: str | None = N
         args_schema={"type": "object", "properties": {parameter: {"type": "string"}}, "required": [parameter]},
         coroutine=call,
         response_format="content_and_artifact",
+        metadata={PERSONAL_SERVER_KEY: personal},
     )
 
 
@@ -116,12 +131,22 @@ class AgentSession:
         memory: str | None = "- fact one",
         ask: bool = True,
         mcp: Sequence[str | StructuredTool] = ("mcp_a",),
+        person: int | None = 1,
+        own_mcp: Mapping[str, str] | None = None,
+        plugins: Sequence[RunPlugin] = (),
+        unplaced_plugins: Sequence[RunPlugin] = (),
+        deferred: bool = True,
         extra_repository: bool = False,
         networked: bool = False,
+        claude: str = "",
         scope: Scope = Scope.GLOBAL,
         before: Callable[[Pregel], Any] | None = None,
     ) -> list[ModelCall]:
-        """Run one turn and return its model calls."""
+        """Run one turn, on the direct Anthropic model ``claude`` if given, and return its model calls.
+
+        ``person`` is whom it acts for, with the tools of their own MCP servers in ``own_mcp``, by description, and
+        ``plugins``.
+        """
         handle = make_repo_handle("group/repo", current_ref=branch, workspace_path="/workspace/repo")
         handle.client.git_platform = self.platform
         handle.repository.html_url = "https://git.example.com/group/repo"
@@ -131,12 +156,14 @@ class AgentSession:
             repos=(handle, make_repo_handle("group/lib")) if extra_repository else (handle,),
             sandbox=MagicMock(egress=MagicMock() if networked else None),
             scope=scope,
+            acting_user_id=person,
         )
         workspace = FakeWorkspace(
             backend=FilesystemBackend(root_dir=self.root, virtual_mode=True),
             bash=MagicMock(),
             session=MagicMock(session_id=None),
             provisions_skills=True,
+            plugins=SimpleNamespace(placed=tuple(plugins), unplaced=tuple(unplaced_plugins)),
         )
         calls: list[ModelCall] = []
         script = iter(replies)
@@ -144,7 +171,7 @@ class AgentSession:
         def model(**kwargs: Any) -> _RecordingModel:
             # A copy, because the model gives its reply an id, and one used twice would replace the first in the thread.
             messages = (reply() if callable(reply) else reply.model_copy() for reply in script)
-            return _RecordingModel(messages=messages, record=calls.append)
+            return _RecordingModel(messages=messages, record=calls.append, model_name=claude)
 
         with (
             patch("automation.agent.graph.get_model", side_effect=model),
@@ -158,7 +185,7 @@ class AgentSession:
             ),
             patch("automation.agent.middlewares.git.aopen_branch_merge_request", AsyncMock(return_value=merge_request)),
             patch("django.utils.timezone.localdate", side_effect=lambda: self.today),
-            patch.object(deferred_settings, "ENABLED", True),
+            patch.object(deferred_settings, "ENABLED", deferred),
             patch("automation.agent.middlewares.deferred_tools.inline_format", return_value=self.inline),
         ):
             agent = await create_daiv_agent(
@@ -167,7 +194,13 @@ class AgentSession:
                 workspace=workspace,
                 artifact_store=FakeArtifactStore(),
                 checkpointer=self.saver,
-                mcp_tools=[mcp_tool(tool) if isinstance(tool, str) else tool for tool in mcp],
+                mcp_tools=[
+                    *(mcp_tool(tool) if isinstance(tool, str) else tool for tool in mcp),
+                    *(
+                        mcp_tool(name, description=description, personal=True)
+                        for name, description in (own_mcp or {}).items()
+                    ),
+                ],
                 ask_user_enabled=ask,
                 auto_commit_changes=False,
                 session_links=SessionLinks(detail=LINK, merge_request=LINK),

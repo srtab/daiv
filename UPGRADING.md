@@ -17,10 +17,11 @@ an error each time it finds one.
 1. Run `ghcr.io/srtab/daiv-sandbox:1.0`, as the samples in
    [Deployment](https://docs.daivagent.com/latest/getting-started/deployment/) do. To move an
    older sandbox, follow [Upgrading to 1.0](https://github.com/srtab/daiv-sandbox/blob/v1.0.0/docs/upgrading-to-1.0.md).
-2. At least 5 minutes after you upgrade DAIV, in **Settings** → **Configuration** → **Sandbox**,
-   check that the page shows no `DAIV requires daiv-sandbox 1.0 or later` warning. The page
-   reflects the sandbox service within 5 minutes, and until then can show an answer from before
-   the upgrade, without a version.
+2. At least 5 minutes after you upgrade DAIV, in **Settings** → **Sandbox environments**, select
+   **Settings** at the top of the page and check that it shows no
+   `DAIV requires daiv-sandbox 1.0 or later` warning. The view reflects the sandbox service
+   within 5 minutes, and until then can show an answer from before the upgrade, without a
+   version.
 
 ### Check who can trigger DAIV
 

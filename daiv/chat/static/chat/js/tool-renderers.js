@@ -649,7 +649,7 @@
   const thinkingRow = (seg) => {
     const T = window.TranscriptLabels;
     const timed = seg.startedAt != null && seg.endedAt != null;
-    const secs = timed ? Math.max(1, Math.round((seg.endedAt - seg.startedAt) / 1000)) : null;
+    const secs = timed ? T.wholeSeconds(seg.startedAt, seg.endedAt) : null;
     const phrase = timed ? T.t("thought_for", { duration: T.duration(secs) }) : T.t("thought");
     return {
       icon: "light-bulb",

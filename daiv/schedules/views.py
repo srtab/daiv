@@ -16,7 +16,7 @@ from django.views import View
 from django.views.generic import CreateView, DeleteView, ListView
 from django.views.generic.base import ContextMixin
 
-from mcp_connectors.composer import ComposerServers
+from mcp_connectors.composer import ComposerTools
 from mcp_connectors.models import MCPServer
 from mcp_connectors.selection import override_against_default
 from sandbox_envs.selection import resolve_repo_envs
@@ -69,7 +69,7 @@ def _subscriber_initial_json(schedule) -> str:
 
 
 class _SchedulePageMixin(ContextMixin):
-    """The schedule page's shared context: the pickers, the MCP servers menu and the Next runs preview."""
+    """The schedule page's shared context: the pickers, the Tools menu and the Next runs preview."""
 
     object: ScheduledJob | None
 
@@ -78,7 +78,7 @@ class _SchedulePageMixin(ContextMixin):
         form = context["form"]
         context.update(env_picker_context(form))
         context["agent_picker"] = self._agent_picker(form)
-        context.update(ComposerServers.form_context(form))
+        context.update(ComposerTools.form_context(form))
         context.update(self._cadence_preview(form))
         context["countdown_formats"] = countdown_formats()
         context["max_repos"] = max_handoff_repositories()
@@ -144,10 +144,11 @@ class ScheduleCreateView(
         kwargs = super().get_form_kwargs()
         kwargs["owner"] = self.request.user
         kwargs["user"] = self.request.user
-        # Not an `initial` key: `mcp_overrides` is a pool-relative diff, and the form field holds
+        # Not `initial` keys: both overrides are pool-relative diffs, and the form fields hold
         # names, so only ``AgentRunFieldsMixin`` can resolve one into the other.
         if self._source_schedule is not None:
             kwargs["mcp_overrides"] = self._source_schedule.mcp_overrides
+            kwargs["plugin_overrides"] = self._source_schedule.plugin_overrides
         return kwargs
 
     def get_initial(self):
@@ -297,6 +298,7 @@ class ScheduleRunNowView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
                 trigger_type=SessionOrigin.SCHEDULE,
                 scheduled_job=schedule,
                 mcp_overrides=schedule.mcp_overrides,
+                plugin_overrides=schedule.plugin_overrides,
             )
         except RepoAccessError as err:
             messages.error(

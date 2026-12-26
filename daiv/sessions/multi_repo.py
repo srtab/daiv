@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from django.db import transaction
@@ -259,6 +260,7 @@ async def asubmit_jobs(
     trigger_type: str,
     references: Sequence[RefIn] | None,
     mcp_overrides: dict[str, bool] | None = None,
+    plugin_overrides: dict[str, str] | None = None,
 ) -> BatchSubmitResult:
     """Admit and submit a jobs request: one run on a shared session when ``shared`` is set or ``thread_id`` continues
     a multi-repository session, a run on a merge request for a target that names one, else an independent run per
@@ -270,6 +272,9 @@ async def asubmit_jobs(
     single-repository one. Every refusal is an
     :class:`~sessions.admission.AdmissionError`. The result holds one outcome per entry of ``repos``, or a shared
     session's single one, for its main repository.
+
+    ``plugin_overrides`` are a hand-off's plugin switches, which each session it starts stores. The jobs API and the
+    MCP endpoint take none.
     """
     on_merge_request = any(target.merge_request_iid is not None for target in repos)
     if on_merge_request and (shared or thread_id is not None):
@@ -312,7 +317,7 @@ async def asubmit_jobs(
             mcp_overrides=mcp_overrides,
             references=references,
         )
-    submit = _asubmit_shared_session_run if shared else asubmit_batch_runs
+    submit = _asubmit_shared_session_run if shared else partial(asubmit_batch_runs, plugin_overrides=plugin_overrides)
     return await submit(
         user=user,
         prompt=prompt,

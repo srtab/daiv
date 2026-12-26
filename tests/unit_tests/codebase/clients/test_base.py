@@ -52,6 +52,13 @@ def test_git_auth_env_holds_header_as_secret():
     )
 
 
+def test_git_auth_env_scrubs_the_credential_in_both_its_forms():
+    auth = GitAuthEnv.for_token("https://gitlab.com/group/repo.git", "tok-123")
+    header = auth.as_env()["GIT_CONFIG_VALUE_0"]
+
+    assert auth.scrub(f"sent {header} for tok-123") == "sent Authorization: Basic *** for ***"
+
+
 def test_repo_client_declares_member_listing():
     assert "list_repository_members" in RepoClient.__abstractmethods__
 

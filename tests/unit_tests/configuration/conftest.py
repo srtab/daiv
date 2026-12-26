@@ -5,7 +5,7 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def sandbox_probe():
-    """The Sandbox group asks the sandbox service on every view, so no test reaches a real one."""
+    """The sandbox settings ask the sandbox service on every view, so no test reaches a real one."""
     with patch("configuration.views.SandboxCapabilityProbe.aget", AsyncMock(return_value=None)) as probe:
         yield probe
 

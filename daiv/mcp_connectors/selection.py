@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal, Protocol
 
+from plugins.conf import settings as plugins_settings
+from plugins.manifest import PLUGIN_NAME_MAX_LENGTH
 from pydantic import Field, StrictBool, StringConstraints
 
 from mcp_connectors.models import MCPServer
@@ -12,6 +14,16 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 logger = logging.getLogger("daiv.mcp_connectors")
+
+
+class Switchable(Protocol):
+    """What a session switches on or off by name: an MCP server's pool entry, or a plugin."""
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def is_default(self) -> bool: ...
 
 
 @dataclass(frozen=True)
@@ -51,24 +63,43 @@ McpServerSwitches = Annotated[
 """``{server: enabled}`` as API callers send it: ``True`` adds a server to the default set, ``False`` drops one."""
 
 
+MAX_PLUGIN_NAMES = max(MAX_SERVER_NAMES, 2 * plugins_settings.MAX_PER_PERSON)
+
+
 def parse_server_names(raw: object) -> list[str]:
-    """Validate a raw MCP selection payload into a stripped, deduped list of server names.
-    Raises ``ValueError`` otherwise so each caller can translate it to its own error type
-    (``HttpError`` for the chat endpoint, ``ValidationError`` for the run/schedule form).
+    """The MCP servers a client switched on, from its raw ``mcp_servers`` (:func:`_parse_names`)."""
+    return _parse_names(
+        raw, field="mcp_servers", noun="server", max_names=MAX_SERVER_NAMES, max_length=MAX_SERVER_NAME_LENGTH
+    )
+
+
+def parse_plugin_switches(raw: object) -> dict[str, bool]:
+    """Every plugin a client's page listed and whether it is on, from its raw ``plugins``. Raises ``ValueError``, as
+    :func:`_parse_names` does."""
+    if not isinstance(raw, dict) or not all(isinstance(on, bool) for on in raw.values()):
+        raise ValueError("plugins must map plugin names to true or false.")
+    _parse_names(
+        list(raw), field="plugins", noun="plugin", max_names=MAX_PLUGIN_NAMES, max_length=PLUGIN_NAME_MAX_LENGTH
+    )
+    return raw
+
+
+def _parse_names(raw: object, *, field: str, noun: str, max_names: int, max_length: int) -> list[str]:
+    """Validate a raw selection payload into a stripped, deduped list of names. Raises ``ValueError`` otherwise so each
+    caller can translate it to its own error type (``HttpError`` for the chat endpoint, ``ValidationError`` for the
+    run/schedule form).
 
     Both bounds matter: the count alone leaves each entry unbounded, and every caller here
     parses client-supplied JSON straight into a column ``diff_selection`` will not shrink
     (an unknown name is dropped from the diff, but only after it has been held in memory).
     """
     if not isinstance(raw, list) or not all(isinstance(name, str) for name in raw):
-        raise ValueError("mcp_servers must be a list of server names.")
-    if len(raw) > MAX_SERVER_NAMES:
-        raise ValueError(f"mcp_servers must name at most {MAX_SERVER_NAMES} servers.")
+        raise ValueError(f"{field} must be a list of {noun} names.")
+    if len(raw) > max_names:
+        raise ValueError(f"{field} must name at most {max_names} {noun}s.")
     names = [name.strip() for name in raw]
-    if any(not name or len(name) > MAX_SERVER_NAME_LENGTH for name in names):
-        raise ValueError(
-            f"mcp_servers entries must be non-empty server names of at most {MAX_SERVER_NAME_LENGTH} characters."
-        )
+    if any(not name or len(name) > max_length for name in names):
+        raise ValueError(f"{field} entries must be non-empty {noun} names of at most {max_length} characters.")
     return list(dict.fromkeys(names))
 
 
@@ -95,13 +126,13 @@ def override_against_default(is_default: bool) -> str:
     return OVERRIDE_OFF if is_default else OVERRIDE_ON
 
 
-def default_names(pool: Sequence[PoolEntry]) -> set[str]:
+def default_names(pool: Sequence[Switchable]) -> set[str]:
     return {entry.name for entry in pool if entry.is_default}
 
 
-def diff_selection(selected: set[str], pool: Sequence[PoolEntry]) -> dict[str, str]:
+def diff_selection(selected: set[str], pool: Sequence[Switchable]) -> dict[str, str]:
     """Server-side diff: emit only deviations from the live default set. A name not in ``pool``
-    is ignored, so a stale checked box can never store an override for a vanished server."""
+    is ignored, so a stale checked box can never store an override for something that vanished."""
     overrides: dict[str, str] = {}
     for entry in pool:
         if (entry.name in selected) != entry.is_default:
@@ -109,10 +140,25 @@ def diff_selection(selected: set[str], pool: Sequence[PoolEntry]) -> dict[str, s
     return overrides
 
 
-def effective_selection(overrides: dict, pool: Sequence[PoolEntry], *, warn: bool = False) -> set[str]:
+def apply_switches(switches: dict[str, bool], pool: Sequence[Switchable], stored: dict[str, str]) -> dict[str, str]:
+    """The ``stored`` overrides with ``switches`` applied, as deviations from ``pool``'s defaults. A pool entry that
+    ``switches`` doesn't name keeps its stored setting, and so does a name outside ``pool``, such as a plugin that is
+    disabled for a while."""
+    overrides = dict(stored)
+    for entry in pool:
+        if entry.name not in switches:
+            continue
+        if switches[entry.name] == entry.is_default:
+            overrides.pop(entry.name, None)
+        else:
+            overrides[entry.name] = override_against_default(entry.is_default)
+    return overrides
+
+
+def effective_selection(overrides: dict, pool: Sequence[Switchable], *, warn: bool = False) -> set[str]:
     """The effective checked set: the default set with ``diff_selection``'s deviations applied
     (``"off"`` drops a default, ``"on"`` adds a pool entry), guarding ``"on"`` to pool names
-    (so a disabled/deleted server's stored ``"on"`` self-heals). Inverse of ``diff_selection``.
+    (so a disabled/deleted server's or plugin's stored ``"on"`` self-heals). Inverse of ``diff_selection``.
 
     ``warn`` logs the two override values that resolve to nothing — a stale ``"on"`` and an
     unrecognized value. Only the runtime path sets it: the display paths re-resolve on every
@@ -127,10 +173,10 @@ def effective_selection(overrides: dict, pool: Sequence[PoolEntry], *, warn: boo
                 selected.add(name)
             elif warn:
                 logger.warning(
-                    "MCP override '%s'='on' refers to a server absent from the pool "
+                    "The stored switch '%s'='on' names no server or plugin of the pool "
                     "(disabled/deleted/shadowed); dropping it from the selection",
                     name,
                 )
         elif warn:
-            logger.warning("MCP override for '%s' has unrecognized value %r; ignoring", name, value)
+            logger.warning("The stored switch for '%s' has unrecognized value %r; ignoring", name, value)
     return selected

@@ -19,6 +19,7 @@ from tests.unit_tests.chat.chat_pages import create_session, render_new_chat, re
 from tests.unit_tests.chat.chat_stream_driver import CHAT_STREAM_JS
 from tests.unit_tests.htmltree import ElementStack
 from tests.unit_tests.mcp_connectors.helpers import only_servers
+from tests.unit_tests.plugins.helpers import install, skill
 from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.test_picker_popovers import CONTAINER as POPOVER_CONTAINER
 from tests.unit_tests.test_picker_popovers import INPUT_CSS, SURFACE_CONTAINERS, X_SHOW
@@ -111,28 +112,33 @@ def test_progress_lives_in_a_drawer_not_a_sheet(member_client, member_user):
 
 
 @pytest.mark.django_db
-def test_there_is_no_mcp_servers_trigger_when_there_are_no_servers(member_client):
+def test_there_is_no_tools_trigger_when_there_is_nothing_to_switch(member_client):
     only_servers()
 
     assert 'class="composer-trigger"' not in render_new_chat(member_client)
 
 
 @pytest.mark.django_db
-def test_the_mcp_servers_menu_opens_straight_onto_the_servers(member_client, member_user):
+def test_the_tools_menu_opens_straight_onto_plugins_and_servers(member_client, member_user):
     only_servers(("sentry", "active"), ("grafana", "on-demand"))
+    install(member_user, {"skills/go/SKILL.md": skill()}, name="devkit")
 
     page = BeautifulSoup(render_thread(member_client, create_session(member_user)), "html.parser")
 
-    menu = page.select_one(".chat-composer__tools .mcp-menu")
-    assert [name.get_text(strip=True) for name in menu.select(".mcp-menu__name")] == ["sentry", "grafana"]
-    assert menu.select_one("#mcp-menu-subtitle span").string == "This session, from your next message"
+    menu = page.select_one(".chat-composer__tools .tools-menu")
+    assert [name.get_text(strip=True) for name in menu.select(".tools-menu__name")] == [
+        "devkitPersonal",
+        "sentry",
+        "grafana",
+    ]
+    assert menu.select_one("#tools-menu-subtitle span").string == "This session, from your next message"
 
 
 @pytest.mark.django_db
 def test_a_hand_off_says_the_choice_is_for_every_session_it_starts(member_client):
     only_servers(("sentry", "active"))
 
-    subtitle = BeautifulSoup(render_new_chat(member_client), "html.parser").select_one("#mcp-menu-subtitle")
+    subtitle = BeautifulSoup(render_new_chat(member_client), "html.parser").select_one("#tools-menu-subtitle")
 
     assert {span["x-show"]: span.string for span in subtitle.select("span")} == {
         "!(sendsHandOff)": "This session, from your next message",

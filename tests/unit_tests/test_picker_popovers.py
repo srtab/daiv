@@ -29,7 +29,7 @@ SURFACE_SCRIPTS = (
     "chat/static/chat/js/chat-stream.js",
     "configuration/static/configuration/js/config-section-picker.js",
     "schedules/static/schedules/js/schedule-page.js",
-    "mcp_connectors/static/mcp_connectors/js/mcp-server-list.js",
+    "accounts/static/accounts/js/owner-picker.js",
     "dashboard/static/dashboard/js/service-account-page.js",
 )
 EXPECTED_SURFACES = 12

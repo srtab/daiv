@@ -8,14 +8,19 @@ from asgiref.sync import sync_to_async
 from deepagents.backends.composite import CompositeBackend
 
 from automation.agent.constants import REPO_PATH, WORKSPACE_PATH
+from automation.agent.workspace.backends import PLUGIN_ROOTS_READ_ONLY
 from automation.agent.workspace.git_manager import GitManager
 from automation.agent.workspace.git_runners import SandboxGitRunner
+from automation.agent.workspace.plugin_roots import SandboxPluginRoots
 from automation.agent.workspace.repo_view import RepoWorkspace
 from automation.agent.workspace.sandbox_backend import SandboxFileBackend
 from core.sandbox.capabilities import SandboxCapabilityProbe
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from deepagents.backends.protocol import FileDownloadResponse
+    from plugins.runs import RunPlugin
 
     from automation.agent.context import RepoHandle
     from automation.agent.workspace.base import PublishWorkspace
@@ -32,10 +37,11 @@ class SandboxWorkspace:
     """A sandbox run's workspace: the file tools, the ``bash`` tool and git all reach the container ``session`` holds,
     through one ``SandboxFileBackend``.
 
-    The seed provisions the global skills. The file tools are unfenced, since bash reaches the whole container anyway.
+    The seed provisions the global skills. Bash reaches the whole container, so the file tools are fenced off the plugin
+    roots alone: a skill reads as its plugin's author wrote it unless a command changes it.
     """
 
-    fs_permissions = None
+    fs_permissions = PLUGIN_ROOTS_READ_ONLY
     provisions_skills = True
     repo_path = REPO_PATH
 
@@ -47,6 +53,7 @@ class SandboxWorkspace:
         # defaults to "/", and the sandbox rejects evictions written there.
         self.backend = CompositeBackend(default=self.bash, routes={}, artifacts_root=WORKSPACE_PATH)
         self.git = GitManager(SandboxGitRunner(self.bash))
+        self.plugins = SandboxPluginRoots(session, self.bash)
         self.browser: SandboxBrowser | None = None
 
     @property
@@ -70,6 +77,10 @@ class SandboxWorkspace:
             memory_bytes=site.sandbox_browser_memory_bytes,
             cpus=site.sandbox_browser_cpus,
         )
+
+    async def aplace_plugins(self, plugins: Sequence[RunPlugin]) -> None:
+        if self.is_ready:
+            await self.plugins.aplace(plugins)
 
     @property
     def skills_provisioning_errors(self) -> list[str]:

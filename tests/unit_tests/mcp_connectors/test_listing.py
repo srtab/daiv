@@ -98,27 +98,7 @@ def test_scope_counts(member_user):
 
 
 @pytest.mark.django_db
-def test_top_owners_orders_by_count_and_excludes_requester(admin_user, member_user):
-    busy = User.objects.create_user(username="busy", email="busy@test.com", password="x", name="Busy")  # noqa: S106
-    quiet = User.objects.create_user(username="quiet", email="quiet@test.com", password="x", name="Quiet")  # noqa: S106
-    idle = User.objects.create_user(username="idle", email="idle@test.com", password="x")  # noqa: S106
-    _personal(quiet, "q1")
-    _personal(busy, "b1")
-    _personal(busy, "b2")
-    _personal(admin_user, "mine")
+def test_owner_picker_counts_personal_servers(admin_user, member_user):
     make_server("global-one")
-    owners = ServerList(admin_user).top_owners()
-    assert [(u.pk, u.personal_count) for u in owners] == [(busy.pk, 2), (quiet.pk, 1)]
-    assert idle not in owners
-
-
-@pytest.mark.django_db
-def test_top_owners_skips_inactive_users_and_honours_limit(admin_user):
-    gone = User.objects.create_user(username="gone", email="gone@test.com", password="x", is_active=False)  # noqa: S106
-    _personal(gone, "g1")
-    for i in range(3):
-        owner = User.objects.create_user(username=f"o{i}", email=f"o{i}@test.com", password="x")  # noqa: S106
-        _personal(owner, f"s{i}")
-    owners = ServerList(admin_user).top_owners(limit=2)
-    assert len(owners) == 2
-    assert gone not in owners
+    _personal(member_user, "s1")
+    assert ServerList(admin_user).owner_picker(None).options() == [(member_user, "1 personal server")]

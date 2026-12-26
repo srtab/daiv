@@ -1,7 +1,9 @@
 import json
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime, time
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 from django.contrib.messages import get_messages
@@ -15,8 +17,10 @@ from django.urls import reverse
 import pytest
 from bs4 import BeautifulSoup
 from configuration.forms import WEB_FETCH_AUTH_HEADERS_FORMSET_PREFIX as PREFIX
+from configuration.views import SiteConfigurationGroupView
 
 from accounts.models import Role, User
+from codebase.base import GitPlatform
 from core.models import Provider, ProviderType, SiteConfiguration, WebFetchAuthHeader
 from core.sandbox.capabilities import BELOW_FLOOR_MESSAGE, NO_BROWSER_MESSAGE, SandboxStatus
 from core.site_settings import site_settings
@@ -37,6 +41,48 @@ def _enable_seed_provider(slug: str, api_key: str = "sk-test") -> Provider:
     provider.is_enabled = True
     provider.save()
     return provider
+
+
+def _page(response) -> BeautifulSoup:
+    return BeautifulSoup(response.content, "html.parser")
+
+
+def _text(tag) -> str:
+    return " ".join(tag.get_text(" ", strip=True).split())
+
+
+@dataclass(frozen=True)
+class MovedGroup:
+    """A group edited outside Configuration, with a setting of it, the value it starts from and another to give it."""
+
+    key: str
+    url: str
+    field: str
+    stored: Any
+    other: Any
+
+    @property
+    def old_url(self) -> str:
+        return reverse("site_configuration", kwargs={"group_key": self.key})
+
+    def store(self) -> None:
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={self.field: self.stored})
+
+    def value(self) -> Any:
+        return getattr(SiteConfiguration.objects.get(pk=1), self.field)
+
+
+MOVED_GROUPS = [
+    MovedGroup("memory", reverse("memory:settings"), "memory_max_lines", 150, 300),
+    MovedGroup("sandbox", reverse("sandbox_envs:settings"), "sandbox_timeout", 150.0, 300.0),
+    MovedGroup(
+        "authentication",
+        reverse("user_sign_in_settings"),
+        "auth_gitlab_url",
+        "https://gitlab.example.com",
+        "https://git.example.org",
+    ),
+]
 
 
 @pytest.fixture
@@ -67,10 +113,25 @@ def url():
 
 @pytest.fixture
 def group_url():
-    def _build(group_key: str) -> str:
-        return reverse("site_configuration", kwargs={"group_key": group_key})
+    """The address of the page that edits a group, in Configuration or not."""
+    return SiteConfigurationGroupView.url_for
 
-    return _build
+
+@pytest.fixture
+def save_concurrently(monkeypatch):
+    """Store the given values as another admin's save would, while the request under test is being validated."""
+    from configuration.forms import SiteConfigurationForm
+
+    is_valid = SiteConfigurationForm.is_valid
+
+    def _arrange(**values):
+        def is_valid_after_a_concurrent_save(form):
+            SiteConfiguration.objects.update(**values)
+            return is_valid(form)
+
+        monkeypatch.setattr(SiteConfigurationForm, "is_valid", is_valid_after_a_concurrent_save)
+
+    return _arrange
 
 
 @pytest.fixture
@@ -135,16 +196,6 @@ class TestGetContent:
         content = response.content.decode()
         assert 'placeholder="20/hour"' in content
 
-    def test_renders_memory_group(self, client, admin_user, group_url):
-        # The memory group mixes an agent picker, a toggle, and number fields; smoke-test that
-        # it renders so a mis-wired widget/icon surfaces as a failure instead of a 500.
-        client.force_login(admin_user)
-        response = client.get(group_url("memory"))
-        assert response.status_code == 200
-        content = response.content.decode()
-        assert "Memory" in content
-        assert 'placeholder="10240"' in content  # memory_max_bytes default
-
     def test_renders_internal_networks_group(self, client, admin_user, group_url):
         client.force_login(admin_user)
         response = client.get(group_url("internal_networks"))
@@ -168,11 +219,12 @@ class TestSectionPicker:
 
     def test_offers_every_section(self, client, admin_user, url):
         # Both lists render every group: a sheet holding a subset would strand the missing
-        # sections at widths where the sidebar is hidden.
+        # sections at widths where the sidebar is hidden. A moved group links to its own page.
         client.force_login(admin_user)
         page = BeautifulSoup(client.get(url).content, "html.parser")
+        moved = {group.key: group.url for group in MOVED_GROUPS}
         targets = [
-            reverse("site_configuration", kwargs={"group_key": group.key})
+            moved.get(group.key) or reverse("site_configuration", kwargs={"group_key": group.key})
             for group in SiteConfiguration.get_field_groups()
         ]
         for section_list in ("aside[aria-label='Configuration sections']", ".popover\\:hidden .picker-popover"):
@@ -633,36 +685,6 @@ class TestEnvLockedSecretSave:
         assert config.web_search_api_key == "sk-original"
 
 
-class TestAuthFieldFiltering:
-    def _get_form_fields(self, platform):
-        from configuration.forms import SiteConfigurationForm
-
-        from codebase.base import GitPlatform
-        from core.models import SiteConfiguration
-
-        config = SiteConfiguration.objects.get_instance()
-        with patch("codebase.conf.settings") as mock_codebase:
-            mock_codebase.CLIENT = getattr(GitPlatform, platform)
-            form = SiteConfigurationForm(instance=config)
-        return set(form.fields.keys())
-
-    def test_gitlab_shows_all_auth_fields(self, db):
-        fields = self._get_form_fields("GITLAB")
-        assert "auth_login_enabled" in fields
-        assert "auth_client_id" in fields
-        assert "auth_client_secret" in fields
-        assert "auth_gitlab_url" in fields
-        assert "auth_gitlab_server_url" in fields
-
-    def test_github_hides_gitlab_specific_fields(self, db):
-        fields = self._get_form_fields("GITHUB")
-        assert "auth_login_enabled" in fields
-        assert "auth_client_id" in fields
-        assert "auth_client_secret" in fields
-        assert "auth_gitlab_url" not in fields
-        assert "auth_gitlab_server_url" not in fields
-
-
 class TestAuthCredentialValidation:
     def _make_form(self, data, *, instance=None, cleared_secrets=None, env_locked_fields=None):
         from configuration.forms import SiteConfigurationForm
@@ -1002,7 +1024,7 @@ class TestPerGroupSaveIsolation:
         ("group", "locked", "env_value", "kept", "stored"),
         [
             ("memory", "memory_max_lines", "99", "memory_max_lines", None),
-            ("memory", "memory_enabled", "false", "memory_enabled", True),
+            ("web_search", "web_search_enabled", "false", "web_search_enabled", True),
             ("agent", "agent_thinking_level", "off", "agent_thinking_level", "high"),
             (
                 "agent",
@@ -1028,6 +1050,25 @@ class TestPerGroupSaveIsolation:
 
         config.refresh_from_db()
         assert getattr(config, kept) == stored
+
+    @pytest.mark.parametrize("switch", ["on", ""], ids=["switch-on", "switch-off"])
+    def test_a_refused_value_shows_its_error_whatever_the_switch(self, admin_client, group_url, switch):
+        SiteConfiguration.objects.update_or_create(
+            pk=1, defaults={"web_search_max_results": 5, "web_search_enabled": True}
+        )
+
+        response = admin_client.post(
+            group_url("web_search"), {"web_search_enabled": switch, "web_search_max_results": "-1"}
+        )
+
+        errors = BeautifulSoup(response.content, "html.parser").select(".field-error")
+        assert [error.parent.select_one("input")["name"] for error in errors] == ["web_search_max_results"]
+        settings = errors[0].find_parent(attrs={"x-show": True})
+        assert settings["x-show"] == "enabled || refused"
+        assert "refused: true" in settings.find_parent("section")["x-data"]
+        assert "refused = true" in settings["@invalid.capture"]
+        config = SiteConfiguration.objects.get(pk=1)
+        assert (config.web_search_enabled, config.web_search_max_results) == (True, 5)
 
     def test_a_save_beside_an_env_locked_setting_still_writes_the_others(self, admin_client, group_url, monkeypatch):
         config = SiteConfiguration.objects.get_instance()
@@ -1753,16 +1794,8 @@ class TestAgentGroupSubagentModels:
 
         assert self._explore_default(admin_client) == "gpt-5.4-mini"
 
-    def test_saving_keeps_a_model_entry_saved_while_the_request_ran(self, admin_client, monkeypatch):
-        from configuration.forms import SiteConfigurationForm
-
-        is_valid = SiteConfigurationForm.is_valid
-
-        def is_valid_after_a_concurrent_save(form):
-            SiteConfiguration.objects.update(agent_skill_models={"plan": "openai:gpt-5.4"})
-            return is_valid(form)
-
-        monkeypatch.setattr(SiteConfigurationForm, "is_valid", is_valid_after_a_concurrent_save)
+    def test_saving_keeps_a_model_entry_saved_while_the_request_ran(self, admin_client, save_concurrently):
+        save_concurrently(agent_skill_models={"plan": "openai:gpt-5.4"})
 
         admin_client.post(AGENT_GROUP_URL, {"agent_recursion_limit": 100})
 
@@ -1786,6 +1819,295 @@ class TestAgentGroupSubagentModels:
         config = SiteConfiguration.objects.get_instance()
         assert config.agent_subagent_models == {"cr-security": "openai:gpt-5.4"}
         assert config.agent_skill_models == {"plan": "openai:gpt-5.4"}
+
+
+@pytest.mark.django_db
+class TestMovedGroups:
+    """What every group whose settings left Configuration for the page they affect has in common."""
+
+    @pytest.fixture(params=MOVED_GROUPS, ids=lambda group: group.key)
+    def moved(self, request) -> MovedGroup:
+        return request.param
+
+    def test_only_a_section_with_a_switch_keeps_its_heading(self, admin_client, moved):
+        page = _page(admin_client.get(moved.url))
+
+        group = SiteConfiguration.get_group_by_key(moved.key)
+        headings = [heading.get_text(strip=True) for heading in page.select("form h2.schedule-card__title")]
+        assert headings == ([group.title] if group.toggle_field else [])
+
+    def test_a_section_in_configuration_keeps_its_heading(self, admin_client, group_url):
+        page = _page(admin_client.get(group_url("titling")))
+
+        assert [heading.get_text(strip=True) for heading in page.select("form h2.schedule-card__title")] == ["Titling"]
+
+    def test_an_environment_variable_shows_its_value_locked(self, admin_client, monkeypatch, moved):
+        moved.store()
+        monkeypatch.setenv(site_settings.get_env_var_name(moved.field), str(moved.other))
+
+        field = _page(admin_client.get(moved.url)).select_one(f'input[name="{moved.field}"]')
+
+        assert field["value"] == str(moved.other)
+        assert field.has_attr("disabled")
+
+    def test_a_save_is_confirmed_there_and_keeps_another_admins_concurrent_change(
+        self, admin_client, save_concurrently, moved
+    ):
+        save_concurrently(agent_model_name="openai:gpt-5.4")
+
+        response = admin_client.post(moved.url, {moved.field: str(moved.other)}, follow=True)
+
+        assert response.redirect_chain == [(moved.url, 302)]
+        assert [str(message) for message in response.context["messages"]] == ["Settings saved."]
+        assert moved.value() == moved.other
+        assert SiteConfiguration.objects.get(pk=1).agent_model_name == "openai:gpt-5.4"
+
+    @pytest.mark.parametrize("address", ["url", "old_url"])
+    def test_a_member_can_neither_open_nor_save_it(self, member_client, moved, address):
+        moved.store()
+
+        opened = member_client.get(getattr(moved, address))
+        saved = member_client.post(getattr(moved, address), {moved.field: str(moved.other)})
+
+        assert (opened.status_code, saved.status_code) == (403, 403)
+        assert moved.value() == moved.stored
+
+    def test_the_old_address_opens_it(self, admin_client, moved):
+        response = admin_client.get(moved.old_url, follow=True)
+
+        assert response.request["PATH_INFO"] == moved.url
+        assert response.status_code == 200
+
+    def test_a_page_opened_at_the_old_address_still_saves(self, admin_client, moved):
+        response = admin_client.post(moved.old_url, {moved.field: str(moved.other)}, follow=True)
+
+        assert response.request["PATH_INFO"] == moved.url
+        assert moved.value() == moved.other
+
+
+@pytest.mark.django_db
+class TestMemorySettings:
+    URL = reverse("memory:settings")
+
+    LIMITS = {
+        "memory_consolidation_min_pending": "10",
+        "memory_consolidation_max_pending_age_days": "7",
+        "memory_consolidation_min_interval_hours": "24",
+        "memory_max_lines": "200",
+        "memory_max_bytes": "10240",
+    }
+    MODELS = {
+        "memory_extraction_model_name": "openrouter:openai/gpt-6-luna",
+        "memory_extraction_fallback_model_name": "openrouter:anthropic/claude-haiku-5.5",
+        "memory_consolidation_model_name": "",
+    }
+
+    def test_shows_the_eight_settings_with_their_labels_help_and_defaults(self, admin_client):
+        response = admin_client.get(self.URL)
+
+        page = _page(response)
+        text = _text(page.select_one("form section"))
+        for name in (*self.LIMITS, *self.MODELS):
+            field = SiteConfiguration._meta.get_field(name)
+            assert page.select_one(f'form [name="{name}"]') is not None, name
+            assert field.verbose_name.capitalize() in text
+            assert str(field.help_text) in text
+        for name, default in self.LIMITS.items():
+            assert page.select_one(f'input[name="{name}"]')["placeholder"] == default
+        for name, default in self.MODELS.items():
+            assert response.context["form"].fields[name].widget.default_model == default
+
+    @pytest.mark.parametrize("enabled", [True, False], ids=["on", "off"])
+    def test_the_settings_stay_in_reach_and_the_switch_out_of_them(self, admin_client, enabled):
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={"memory_enabled": enabled})
+
+        page = _page(admin_client.get(self.URL))
+
+        assert page.select('[name="memory_enabled"]') == []
+        assert page.select_one('input[name="memory_max_lines"]').find_parent(attrs={"x-show": True}) is None
+        notices = page.select("main .notice--found")
+        assert [link["href"] for notice in notices for link in notice.select("a")] == (
+            [] if enabled else [reverse("memory:list")]
+        )
+
+    def test_a_save_never_changes_the_switch(self, admin_client):
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={"memory_enabled": True})
+
+        admin_client.post(self.URL, {"memory_enabled": "", "memory_max_lines": "150"})
+
+        config = SiteConfiguration.objects.get(pk=1)
+        assert (config.memory_enabled, config.memory_max_lines) == (True, 150)
+
+    def test_a_refused_value_shows_its_error_and_stores_nothing(self, admin_client):
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={"memory_max_lines": 150})
+
+        response = admin_client.post(self.URL, {"memory_max_lines": "0", "memory_max_bytes": "4096"})
+
+        errors = _page(response).select(".field-error")
+        assert [error.parent.select_one("input")["name"] for error in errors] == ["memory_max_lines"]
+        config = SiteConfiguration.objects.get(pk=1)
+        assert (config.memory_max_lines, config.memory_max_bytes) == (150, None)
+
+
+@pytest.mark.django_db
+class TestSandboxSettings:
+    URL = reverse("sandbox_envs:settings")
+    MIB = 1024 * 1024
+
+    @pytest.fixture(autouse=True)
+    def editable_api_key(self, monkeypatch):
+        """The test settings set the key's variable, which would lock the field."""
+        monkeypatch.delenv("DAIV_SANDBOX_API_KEY", raising=False)
+
+    def test_shows_the_five_settings_with_their_labels_help_and_defaults(self, admin_client):
+        page = _page(admin_client.get(self.URL))
+
+        section = page.select_one("form section")
+        text = _text(section)
+        for label, help_text in (
+            ("Sandbox timeout", "Timeout for sandbox requests, in seconds."),
+            ("Sandbox API key", "API key for the sandbox service."),
+            ("Browser", "Let the agent use a headless browser in sandbox environments that turn Browser on."),
+            ("Browser memory", "Memory limit of each run's browser"),
+            ("Browser CPUs", "CPU limit of each run's browser, separate from the environment's. At least 0.25."),
+        ):
+            assert label in text
+            assert help_text in text
+        names = {field["name"] for field in section.select('[name^="sandbox_"]')}
+        assert names == {
+            "sandbox_timeout",
+            "sandbox_api_key",
+            "sandbox_browser_enabled",
+            "sandbox_browser_memory_bytes",
+            "sandbox_browser_memory_bytes_unit",
+            "sandbox_browser_cpus",
+        }
+        assert {
+            name: section.select_one(f'input[name="{name}"]')["placeholder"]
+            for name in ("sandbox_timeout", "sandbox_browser_memory_bytes", "sandbox_browser_cpus")
+        } == {"sandbox_timeout": "600", "sandbox_browser_memory_bytes": "1", "sandbox_browser_cpus": "1.0"}
+
+    def test_a_save_stores_the_timeout_and_the_browser_memory(self, admin_client):
+        admin_client.post(
+            self.URL,
+            {"sandbox_timeout": "300", "sandbox_browser_memory_bytes": "2", "sandbox_browser_memory_bytes_unit": "GiB"},
+        )
+
+        config = SiteConfiguration.objects.get(pk=1)
+        assert (config.sandbox_timeout, config.sandbox_browser_memory_bytes) == (300, 2048 * self.MIB)
+
+    def test_a_refused_value_shows_its_error_and_stores_nothing(self, admin_client):
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={"sandbox_timeout": 150})
+
+        response = admin_client.post(
+            self.URL,
+            {
+                "sandbox_timeout": "300",
+                "sandbox_browser_memory_bytes": "100",
+                "sandbox_browser_memory_bytes_unit": "MiB",
+            },
+        )
+
+        errors = _page(response).select(".field-error")
+        assert [error.parent.select_one("input")["name"] for error in errors] == ["sandbox_browser_memory_bytes"]
+        config = SiteConfiguration.objects.get(pk=1)
+        assert (config.sandbox_timeout, config.sandbox_browser_memory_bytes) == (150, None)
+
+    def test_the_api_key_shows_masked_and_stays_until_it_is_cleared(self, admin_client):
+        config = SiteConfiguration.objects.get_instance()
+        config.sandbox_api_key = "sk-sandbox-0123456789"
+        config.save()
+
+        response = admin_client.get(self.URL)
+
+        assert "sk-sandbox-0123456789" not in response.content.decode()
+        assert config.get_secret_hint("sandbox_api_key") in _text(_page(response).select_one("form section"))
+
+        admin_client.post(self.URL, {"sandbox_api_key": "", "clear_sandbox_api_key": "", "sandbox_timeout": "300"})
+        assert SiteConfiguration.objects.get(pk=1).sandbox_api_key == "sk-sandbox-0123456789"
+
+        admin_client.post(self.URL, {"sandbox_api_key": "", "clear_sandbox_api_key": "on"})
+        assert SiteConfiguration.objects.get(pk=1).sandbox_api_key is None
+
+
+@pytest.mark.django_db
+class TestSignInSettings:
+    URL = reverse("user_sign_in_settings")
+
+    SETTINGS = {"auth_signup_open", "auth_client_id", "auth_client_secret"}
+    GITLAB_SETTINGS = {"auth_gitlab_url", "auth_gitlab_server_url"}
+    CLIENT_ID = "made-up-id"
+    CLIENT_SECRET = "made-up-secret-0123456789"  # noqa: S105
+
+    def test_shows_the_connected_platforms_settings_with_their_labels_help_and_defaults(self, admin_client, platform):
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={"auth_login_enabled": True})
+
+        response = admin_client.get(self.URL)
+
+        section = _page(response).select_one("form section")
+        expected = self.SETTINGS | (self.GITLAB_SETTINGS if platform == GitPlatform.GITLAB else set())
+        assert {field["name"] for field in section.select('[name^="auth_"]')} == {"auth_login_enabled", *expected}
+        assert section.select_one('input[type="checkbox"][name="auth_login_enabled"]').has_attr("checked")
+        text = _text(section)
+        for name in expected:
+            field = response.context["form"].fields[name]
+            assert str(field.label) in text
+            assert str(field.help_text) in text
+        if platform == GitPlatform.GITLAB:
+            assert section.select_one('input[name="auth_gitlab_url"]')["placeholder"] == "https://gitlab.com"
+
+    def test_a_save_without_the_secret_keeps_it_and_it_only_shows_masked(self, admin_client):
+        config = SiteConfiguration.objects.get_instance()
+        config.auth_client_id = self.CLIENT_ID
+        config.auth_client_secret = self.CLIENT_SECRET
+        config.save()
+
+        response = admin_client.post(
+            self.URL,
+            {
+                "auth_login_enabled": "on",
+                "auth_signup_open": "on",
+                "auth_client_id": self.CLIENT_ID,
+                "auth_client_secret": "",
+                "clear_auth_client_secret": "",
+            },
+            follow=True,
+        )
+
+        config = SiteConfiguration.objects.get(pk=1)
+        assert (config.auth_signup_open, config.auth_client_secret) == (True, self.CLIENT_SECRET)
+        assert self.CLIENT_SECRET not in response.content.decode()
+        assert config.get_secret_hint("auth_client_secret") in _text(_page(response).select_one("form section"))
+
+    def test_the_oauth_app_set_in_the_environment_shows_locked(self, admin_client, monkeypatch):
+        monkeypatch.setenv("ALLAUTH_CLIENT_ID", self.CLIENT_ID)
+        monkeypatch.setenv("ALLAUTH_CLIENT_SECRET", self.CLIENT_SECRET)
+
+        response = admin_client.get(self.URL)
+
+        page = _page(response)
+        client_id = page.select_one('input[name="auth_client_id"]')
+        assert (client_id["value"], client_id.has_attr("disabled")) == (self.CLIENT_ID, True)
+        assert page.select_one('input[name="auth_client_secret"]') is None
+        assert self.CLIENT_SECRET not in response.content.decode()
+
+    @pytest.mark.parametrize(
+        ("typed", "missing"),
+        [
+            ({"auth_client_id": CLIENT_ID}, "auth_client_secret"),
+            ({"auth_client_secret": CLIENT_SECRET}, "auth_client_id"),
+        ],
+        ids=["only-an-id", "only-a-secret"],
+    )
+    def test_half_an_oauth_app_is_refused_with_the_error_on_the_other_half(self, admin_client, typed, missing):
+        response = admin_client.post(self.URL, {"auth_signup_open": "on", **typed})
+
+        errors = _page(response).select(".field-error")
+        assert [error.parent.select_one("input")["name"] for error in errors] == [missing]
+        config = SiteConfiguration.objects.get_instance()
+        assert config.auth_client_id is None
+        assert config.auth_client_secret is None
+        assert config.auth_signup_open is None
 
 
 @pytest.mark.django_db
@@ -1820,20 +2142,6 @@ class TestSandboxBrowserWarning:
         assert self.WARNING not in content
         probe.assert_awaited_once()
 
-    def test_the_warning_sits_in_the_form_column_not_its_own_grid_cell(
-        self, client, admin_user, group_url, monkeypatch
-    ):
-        monkeypatch.setenv("DAIV_SANDBOX_BROWSER_ENABLED", "true")
-
-        content, _ = self._get(client, admin_user, group_url, browser=False)
-
-        soup = BeautifulSoup(content, "html.parser")
-        grid = soup.find(class_=lambda classes: classes and "popover:grid-cols-[200px_minmax(0,1fr)]" in classes)
-        form = grid.find("form", attrs={"autocomplete": "off"})
-        warning = grid.find("p", string=lambda text: text and self.WARNING in text)
-        assert form.parent is not grid
-        assert form.parent in warning.parents
-
     def test_no_browser_warning_while_the_switch_is_off_though_the_service_is_asked(
         self, client, admin_user, group_url
     ):
@@ -1847,20 +2155,6 @@ class TestSandboxBrowserWarning:
 
         sandbox_probe.assert_not_awaited()
 
-    def test_the_browser_fields_render_in_the_sandbox_group(self, client, admin_user, group_url):
-        content, _ = self._get(client, admin_user, group_url, browser=True)
-
-        for name in ("sandbox_browser_enabled", "sandbox_browser_memory_bytes", "sandbox_browser_cpus"):
-            assert f'name="{name}"' in content
-
-    def test_an_environment_variable_locks_its_browser_field(self, client, admin_user, group_url, monkeypatch):
-        monkeypatch.setenv("DAIV_SANDBOX_BROWSER_CPUS", "2")
-
-        content, _ = self._get(client, admin_user, group_url, browser=True)
-
-        cpus_input = re.search(r'<input[^>]*name="sandbox_browser_cpus"[^>]*>', content).group(0)
-        assert "disabled" in cpus_input
-
 
 @pytest.mark.django_db
 class TestSandboxServiceStatus:
@@ -1869,7 +2163,7 @@ class TestSandboxServiceStatus:
 
     @pytest.fixture
     def page(self, admin_client, group_url, sandbox_probe):
-        """Renders the Sandbox group as the sandbox service answering ``status`` leaves it."""
+        """Renders the sandbox settings as the sandbox service answering ``status`` leaves them."""
 
         def render(status: SandboxStatus | None) -> str:
             sandbox_probe.return_value = status

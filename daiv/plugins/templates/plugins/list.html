@@ -1,0 +1,76 @@
+{% extends "base_app.html" %}
+{% load i18n icon_tags static %}
+
+{% block title %}{% translate "Plugins" %} — DAIV{% endblock %}
+
+{% block container_width %}max-w-6xl{% endblock %}
+
+{% block alpine_plugins %}
+{% if user.is_admin %}<script defer src="{% static 'accounts/js/owner-picker.js' %}"></script>{% endif %}
+{% endblock alpine_plugins %}
+
+{% block app_content %}
+<div class="page-header">
+    <div class="page-header__title">
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Plugins" %}</h1>
+        <p class="page-lede">{% translate "Claude Code plugins add skills, commands, agents and MCP servers to runs. Global ones load in everyone’s runs; personal ones only in their owner’s." %}</p>
+    </div>
+    {% if rows or owner_picker.owner %}
+    <div class="page-header__actions">
+        <a href="{% url 'plugins:install' %}" class="btn-accent gap-2">
+            {% icon "plus" "h-4 w-4" %}
+            {% translate "Install plugin" %}
+        </a>
+    </div>
+    {% endif %}
+</div>
+
+{% if user.is_admin %}
+{% if rows or owner_picker.owner %}
+<div class="filter-toolbar mt-8 justify-end">{% include "accounts/_owner_picker.html" %}</div>
+{% endif %}
+{% endif %}
+
+{% if rows %}
+<section class="panel-list {% if user.is_admin %}mt-4{% else %}mt-8{% endif %}" aria-label="{% translate 'Plugins' %}">
+    <div class="list-summary">
+        <p class="label-caps text-text-muted">
+            {% blocktranslate count counter=summary.total %}{{ counter }} plugin{% plural %}{{ counter }} plugins{% endblocktranslate %}
+        </p>
+        <p class="list-summary__counts">
+            {% if summary.active %}
+            <span class="list-summary__count"><span class="status-dot status-dot-success"></span>{% blocktranslate with count=summary.active %}{{ count }} active{% endblocktranslate %}</span>
+            {% endif %}
+            {% if summary.on_demand %}
+            <span class="list-summary__count"><span class="status-dot status-dot-running"></span>{% blocktranslate with count=summary.on_demand %}{{ count }} on-demand{% endblocktranslate %}</span>
+            {% endif %}
+            {% if summary.disabled %}
+            <span class="list-summary__count"><span class="status-dot status-dot-pending"></span>{% blocktranslate with count=summary.disabled %}{{ count }} disabled{% endblocktranslate %}</span>
+            {% endif %}
+        </p>
+    </div>
+    <div>
+        {% for plugin, page, owned in rows %}
+        {% include "plugins/_plugin_row.html" %}
+        {% endfor %}
+    </div>
+</section>
+{% include "core/_pagination.html" %}
+{% elif owner_picker.owner %}
+<div class="empty-state empty-state--compact mt-4">
+    <div class="empty-state__icon">{% icon "magnifying-glass" "h-6 w-6 text-text-muted" %}</div>
+    <p class="empty-state__title">{% translate "No plugins match" %}</p>
+    <a href="{% url 'plugins:list' %}" class="btn-secondary btn-sm mt-4">{% translate "Clear filters" %}</a>
+</div>
+{% else %}
+<div class="empty-state mt-8">
+    <div class="empty-state__icon">{% icon "cube" "h-6 w-6 text-text-muted" %}</div>
+    <p class="empty-state__title">{% translate "No plugins yet" %}</p>
+    <p class="empty-state__body">{% translate "Install one from a git repository or an archive." %}</p>
+    <a href="{% url 'plugins:install' %}" class="btn-accent mt-5 gap-2">
+        {% icon "plus" "h-4 w-4" %}
+        {% translate "Install plugin" %}
+    </a>
+</div>
+{% endif %}
+{% endblock app_content %}

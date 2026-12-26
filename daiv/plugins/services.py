@@ -1,0 +1,385 @@
+"""Installs a plugin in two fetches, as a worker runs them, and removes one.
+
+The review's fetch stores nothing: its outcome waits in the cache for the page that asked for it. **Install** sends
+back the review's signed token, and a second fetch stores the plugin only when it finds the reviewed version again.
+"""
+
+from __future__ import annotations
+
+import logging
+import secrets
+from dataclasses import asdict, dataclass
+from enum import StrEnum
+from typing import TYPE_CHECKING, Any, Self
+
+from django.contrib.auth import get_user_model
+from django.core import signing
+from django.core.cache import cache
+from django.db import transaction
+from django.db.models import Q
+
+from accounts.models import Role
+from core.models import LoadStatus
+from plugins.archives import ArchiveFetcher
+from plugins.conf import settings
+from plugins.manifest import Manifest, ManifestReader
+from plugins.models import Plugin, PluginScope, PluginVersion
+from plugins.platform import PlatformAccess, RecordedRepository
+from plugins.reasons import Code, PluginRefusedError, Reason
+from plugins.sources import ArchiveSource, GitSource, PluginFetcher, PluginSource, SourceFetcher
+from plugins.storage import PluginArchive
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
+    from django.tasks import Task
+
+    from accounts.models import User
+    from plugins.sources import FetchedPlugin
+
+logger = logging.getLogger("daiv.plugins")
+
+
+@dataclass(frozen=True)
+class ReviewedVersion:
+    """What a review showed: the only version its **Install** may store."""
+
+    source: GitSource | ArchiveSource
+    commit: str
+    archive_digest: str
+    manifest_digest: str
+    repository: RecordedRepository | None = None
+    scope: PluginScope = PluginScope.USER
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> Self:
+        repository = data.get("repository")
+        fields: dict[str, Any] = {
+            **data,
+            "source": PluginSource.from_dict(data["source"]),
+            "repository": RecordedRepository(**repository) if repository else None,
+            "scope": PluginScope(data.get("scope", PluginScope.USER)),
+        }
+        return cls(**fields)
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+class ReviewToken:
+    """Signs what a review showed to its installer, for ``PLUGINS_REVIEW_TTL``."""
+
+    SALT = "plugins.review"
+
+    @classmethod
+    def _signer(cls) -> signing.TimestampSigner:
+        return signing.TimestampSigner(salt=cls.SALT, algorithm="sha384")
+
+    @classmethod
+    def sign(cls, user_id: int, reviewed: ReviewedVersion) -> str:
+        return cls._signer().sign_object({"user": user_id, "reviewed": reviewed.as_dict()})
+
+    @classmethod
+    def read(cls, user_id: int, token: str) -> ReviewedVersion:
+        """What ``token`` names.
+
+        Raises :class:`PluginRefusedError` when it expired, was altered or is another person's.
+        """
+        try:
+            data = cls._signer().unsign_object(token, max_age=settings.REVIEW_TTL)
+        except signing.BadSignature:
+            raise PluginRefusedError(Code.REVIEW_EXPIRED) from None
+        if data["user"] != user_id:
+            raise PluginRefusedError(Code.REVIEW_EXPIRED)
+        return ReviewedVersion.from_dict(data["reviewed"])
+
+
+class FetchStatus(StrEnum):
+    RUNNING = "running"
+    REVIEWED = "reviewed"
+    INSTALLED = "installed"
+    REFUSED = "refused"
+
+
+class Fetch:
+    """One fetch as its page follows it, kept in the cache under its person and its id. A person has one at a time, from
+    its start to its end, since each holds a worker that everyone's short tasks share.
+
+    Args:
+        user_id: Who asked for it.
+        fetch_id: Its id.
+        source: What it fetches; a page that only follows the fetch leaves it out.
+        scope: Who the plugin is for.
+    """
+
+    # How long a finished review waits for its page to ask: one that polls less often has been left.
+    PAGE_SECONDS = 30
+    # What a worker may need besides the fetch itself; a fetch still running after that lost its worker.
+    MARGIN_SECONDS = 60
+    NO_SOURCE = GitSource(url="")
+
+    def __init__(
+        self,
+        user_id: int,
+        fetch_id: str,
+        source: GitSource | ArchiveSource = NO_SOURCE,
+        scope: PluginScope = PluginScope.USER,
+    ) -> None:
+        self.id = fetch_id
+        self.source = source
+        self.scope = scope
+        self._key = f"plugins:fetch:{user_id}:{fetch_id}"
+        self._slot = f"plugins:fetching:{user_id}"
+
+    @classmethod
+    def start(
+        cls, user_id: int, source: GitSource | ArchiveSource, scope: PluginScope = PluginScope.USER, **data: Any
+    ) -> Self:
+        """A fetch for a worker to take, with the ``data`` it needs besides the source and the scope.
+
+        Raises :class:`PluginRefusedError` while another of the person's fetches is queued or running.
+        """
+        fetch = cls(user_id, secrets.token_urlsafe(16), source, scope)
+        if not cache.add(fetch._slot, fetch.id, settings.REVIEW_TTL):
+            raise PluginRefusedError(Code.FETCH_RUNNING)
+        fetch._write(FetchStatus.RUNNING, settings.REVIEW_TTL, **data)
+        return fetch
+
+    @classmethod
+    def take(cls, user_id: int, fetch_id: str) -> tuple[Self, dict[str, Any]] | None:
+        """The fetch :meth:`start` left for the worker and its state, or ``None`` when it expired in the queue. They
+        aren't in the task's arguments, which the database keeps: an archive's URL may hold a credential."""
+        state = cls(user_id, fetch_id).read()
+        if state is None:
+            logger.warning("The plugin fetch %s expired before a worker took it", fetch_id)
+            return None
+        return cls(user_id, fetch_id, *cls.asked(state)), state
+
+    @staticmethod
+    def asked(state: Mapping[str, Any]) -> tuple[GitSource | ArchiveSource, PluginScope]:
+        """The source and the scope a fetch's ``state`` was started with."""
+        return PluginSource.from_dict(state["source"]), PluginScope(state.get("scope", PluginScope.USER))
+
+    @classmethod
+    def refuse(
+        cls, user_id: int, source: GitSource | ArchiveSource, reason: Reason, scope: PluginScope = PluginScope.USER
+    ) -> Self:
+        """A fetch refused before a worker could take it."""
+        fetch = cls(user_id, secrets.token_urlsafe(16), source, scope)
+        fetch._write(FetchStatus.REFUSED, settings.REVIEW_TTL, reason=reason.as_dict())
+        return fetch
+
+    def read(self) -> dict[str, Any] | None:
+        """The fetch's state. Reading a finished one keeps it for its page."""
+        state = cache.get(self._key)
+        if state is not None and state["status"] != FetchStatus.RUNNING:
+            cache.touch(self._key, settings.REVIEW_TTL)
+        return state
+
+    def cancel(self) -> None:
+        """End the fetch. One no worker began yet makes way for the person's next at once."""
+        cache.set(f"{self._key}:cancelled", True, settings.REVIEW_TTL)
+        # Read after the write above, as ``begin`` does the reverse: one of the two always sees the other.
+        state = cache.get(self._key)
+        if state is not None and not state.get("begun"):
+            self.release()
+
+    def release(self) -> None:
+        """Let the person start another fetch."""
+        if cache.get(self._slot) == self.id:
+            cache.delete(self._slot)
+
+    def forget(self) -> None:
+        cache.delete(self._key)
+
+    def begin(self) -> None:
+        """Raises :class:`PluginRefusedError` when the person cancelled the fetch while it was queued."""
+        timeout = settings.FETCH_TIMEOUT_SECONDS + self.MARGIN_SECONDS
+        self._write(FetchStatus.RUNNING, timeout, begun=True)
+        if self.is_cancelled():
+            raise PluginRefusedError(Code.CANCELLED)
+        cache.touch(self._slot, timeout)
+
+    def is_cancelled(self) -> bool:
+        return cache.get(f"{self._key}:cancelled") is not None
+
+    def finish(self, status: FetchStatus, **data: Any) -> None:
+        """Keep the outcome for the page: a review, which holds a whole manifest, only until the person has left."""
+        self._write(status, self.PAGE_SECONDS if status == FetchStatus.REVIEWED else settings.REVIEW_TTL, **data)
+        self.release()
+
+    def _write(self, status: FetchStatus, timeout: int, **data: Any) -> None:
+        asked = {"source": self.source.as_dict(), "scope": self.scope.value}
+        cache.set(self._key, {"status": status.value, **asked, **data}, timeout)
+
+
+class PluginService:
+    """Fetches, installs and removes plugins for one person, and for everyone when they are an admin.
+
+    Args:
+        user: Who acts.
+    """
+
+    def __init__(self, user: User) -> None:
+        self.user = user
+
+    def start_review(self, source: GitSource | ArchiveSource, scope: PluginScope = PluginScope.USER) -> Fetch:
+        """Fetch ``source`` in a worker, for a review.
+
+        Raises :class:`PluginRefusedError` when the plugin's owner holds as many plugins as they may, or the person has
+        a fetch going.
+        """
+        from plugins.tasks import review_plugin_task
+
+        scope = self._allowed(scope)
+        self._check_limit(scope)
+        fetch = Fetch.start(self.user.pk, source, scope)
+        self._enqueue(review_plugin_task, fetch)
+        return fetch
+
+    def start_install(self, token: str, status: LoadStatus = LoadStatus.ACTIVE) -> Fetch:
+        """Fetch what ``token``'s review showed again, in a worker, and install it with ``status``.
+
+        Raises :class:`PluginRefusedError` when the token isn't valid for the person, or they have a fetch going.
+        """
+        from plugins.tasks import install_plugin_task
+
+        reviewed = ReviewToken.read(self.user.pk, token)
+        fetch = Fetch.start(
+            self.user.pk, reviewed.source, reviewed.scope, reviewed=reviewed.as_dict(), load_status=status.value
+        )
+        self._enqueue(install_plugin_task, fetch)
+        return fetch
+
+    def _enqueue(self, task: Task, fetch: Fetch) -> None:
+        try:
+            task.enqueue(user_id=self.user.pk, fetch_id=fetch.id)
+        except Exception:
+            fetch.release()
+            raise
+
+    def remove(self, plugin: Plugin) -> None:
+        plugin.delete()
+
+    def run_review(self, fetch: Fetch) -> None:
+        """The review's fetch: leaves its outcome in ``fetch`` and stores nothing else."""
+
+        def review() -> None:
+            fetched, archive, manifest = self._read(fetch.source, cancelled=fetch.is_cancelled)
+            if manifest.unset_option:
+                raise PluginRefusedError(Code.OPTION_VALUES, option=manifest.unset_option)
+            self._check_name(manifest.name, fetch.scope)
+            reviewed = ReviewedVersion(
+                fetch.source, fetched.commit, archive.digest, manifest.digest, fetched.repository, fetch.scope
+            )
+            fetch.finish(
+                FetchStatus.REVIEWED,
+                commit=fetched.commit,
+                manifest=manifest.as_dict(),
+                repository=fetched.repository.as_dict() if fetched.repository else None,
+                token=ReviewToken.sign(self.user.pk, reviewed),
+            )
+
+        self._run(fetch, review)
+
+    def run_install(self, fetch: Fetch, reviewed: ReviewedVersion, status: LoadStatus = LoadStatus.ACTIVE) -> None:
+        """**Install**'s fetch: stores the plugin when it finds the reviewed version again."""
+
+        def install() -> None:
+            plugin = self.install(reviewed, status)
+            fetch.finish(FetchStatus.INSTALLED, plugin_id=plugin.pk)
+
+        self._run(fetch, install)
+
+    def install(self, reviewed: ReviewedVersion, status: LoadStatus = LoadStatus.ACTIVE) -> Plugin:
+        """Fetch the reviewed commit again and store it, with ``status``, as the plugin of whom the review was for.
+
+        Raises :class:`PluginRefusedError` when it isn't the reviewed version, or its owner can't hold it anymore.
+        """
+        try:
+            fetched, archive, manifest = self._read(reviewed.source.at(reviewed.commit))
+        except PluginRefusedError as refused:
+            if refused.reason.code != Code.NOT_FOUND:
+                raise
+            logger.warning("Could not fetch %s again to install it: %s", reviewed.source.label, refused)
+            raise PluginRefusedError(Code.REVIEW_EXPIRED) from refused
+        found = ReviewedVersion(
+            reviewed.source, fetched.commit, archive.digest, manifest.digest, fetched.repository, reviewed.scope
+        )
+        if found != reviewed:
+            raise PluginRefusedError(Code.REVIEW_EXPIRED)
+        with transaction.atomic():
+            scope = self._lock_owner(reviewed.scope)
+            self._check_name(manifest.name, scope)
+            self._check_limit(scope)
+            archive.store()
+            plugin = Plugin.objects.install(
+                self.user, scope, manifest.name, reviewed.source, reviewed.repository, status
+            )
+            plugin.active_version = PluginVersion.objects.create(
+                plugin=plugin,
+                commit=fetched.commit,
+                archive_digest=archive.digest,
+                manifest_digest=manifest.digest,
+                manifest_data=manifest.as_dict(),
+            )
+            plugin.save(update_fields=["active_version"])
+        return plugin
+
+    @staticmethod
+    def _run(fetch: Fetch, work: Callable[[], None]) -> None:
+        try:
+            fetch.begin()
+            work()
+        except PluginRefusedError as refused:
+            logger.warning("Refused the plugin source %s: %s", fetch.source.label, refused)
+            fetch.finish(FetchStatus.REFUSED, reason=refused.reason.as_dict())
+        except Exception:
+            # Safe to end here: nothing was stored, and the page says the fetch didn't finish.
+            logger.exception("Could not fetch the plugin source %s", fetch.source.label)
+            fetch.finish(FetchStatus.REFUSED, reason=Reason.of(Code.INTERRUPTED).as_dict())
+
+    def _read(
+        self, source: GitSource | ArchiveSource, *, cancelled: Callable[[], bool] = lambda: False
+    ) -> tuple[FetchedPlugin, PluginArchive, Manifest]:
+        fetcher: SourceFetcher[Any]
+        if isinstance(source, ArchiveSource):
+            fetcher = ArchiveFetcher(source, cancelled=cancelled)
+        else:
+            fetcher = PluginFetcher(source, platform=PlatformAccess(self.user), cancelled=cancelled)
+        fetched = fetcher.fetch()
+        manifest = ManifestReader(
+            fetched.files, folder_name=fetched.folder_name, subdirectory=source.subdirectory, check=fetcher.check
+        ).read()
+        return fetched, PluginArchive.build(fetched.files), manifest
+
+    def _allowed(self, scope: PluginScope) -> PluginScope:
+        """``scope`` for an admin; whatever a member asks for is theirs alone."""
+        return scope if self.user.is_admin else PluginScope.USER
+
+    def _lock_owner(self, scope: PluginScope) -> PluginScope:
+        """Keep every other install of the same owner waiting until the transaction ends, and return the scope the
+        person may still install for. The admins own the global plugins as one group, so all of them are locked.
+
+        Raises :class:`PluginRefusedError` when the person's account is no longer active.
+        """
+        owners = Q(pk=self.user.pk)
+        if scope == PluginScope.GLOBAL:
+            owners |= Q(role=Role.ADMIN)
+        people = get_user_model().objects.select_for_update(no_key=True).order_by("pk")
+        list(people.filter(owners).values_list("pk", flat=True))
+        # Read under the lock: a demotion or deactivation committed before it must count.
+        self.user.refresh_from_db(fields=["role", "is_active"])
+        if not self.user.is_active:
+            raise PluginRefusedError(Code.ACCOUNT_INACTIVE)
+        return self._allowed(scope)
+
+    def _check_name(self, name: str, scope: PluginScope) -> None:
+        if Plugin.objects.of_owner(self.user, scope).filter(name=name).exists():
+            code = Code.GLOBAL_NAME_TAKEN if scope == PluginScope.GLOBAL else Code.NAME_TAKEN
+            raise PluginRefusedError(code, name=name)
+
+    def _check_limit(self, scope: PluginScope) -> None:
+        if Plugin.objects.of_owner(self.user, scope).count() >= settings.MAX_PER_PERSON:
+            code = Code.GLOBAL_LIMIT_REACHED if scope == PluginScope.GLOBAL else Code.LIMIT_REACHED
+            raise PluginRefusedError(code, max=settings.MAX_PER_PERSON)

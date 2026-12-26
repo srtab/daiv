@@ -75,6 +75,7 @@ async def aenqueue_run(
             user_id=run.acting_user_id,
             ask_user_enabled=await _acan_ask_user(run),
             fork_branch=await _afork_branch(run),
+            plugin_switches=await _afollows_plugin_switches(run),
             inbox=inbox,
         )
     except Exception as err:  # noqa: BLE001
@@ -114,6 +115,22 @@ async def _acan_ask_user(run: Run) -> bool:
     if trigger == SessionOrigin.DELEGATION_RESUME:
         trigger = await Session.objects.filter(pk=run.session_id).values_list("origin", flat=True).afirst()
     return trigger not in SessionOrigin.unattended()
+
+
+async def _afollows_plugin_switches(run: Run) -> bool:
+    """Whether ``run`` loads the plugins its session switched on or off. A delegation's resume does as the session's
+    latest run that DAIV didn't start itself, which is the one that delegated unless another came in between."""
+    trigger = run.trigger_type
+    if trigger == SessionOrigin.DELEGATION_RESUME:
+        trigger = await (
+            Run.objects
+            .filter(session_id=run.session_id, created_at__lt=run.created_at)
+            .exclude(trigger_type__in=SessionOrigin.daiv_authored())
+            .order_by("-created_at")
+            .values_list("trigger_type", flat=True)
+            .afirst()
+        )
+    return trigger in SessionOrigin.plugin_switched()
 
 
 async def amark_failed_and_advance(

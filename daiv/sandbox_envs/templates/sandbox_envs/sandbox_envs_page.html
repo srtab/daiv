@@ -1,0 +1,34 @@
+{% extends "base_app.html" %}
+{% load i18n icon_tags %}
+{# The Settings view's template is `configuration`'s, which this app may not import. #}
+
+{% block title %}{% translate "Sandbox environments" %} — DAIV{% endblock %}
+
+{% block container_width %}max-w-6xl{% endblock %}
+
+{% block app_content %}
+<div class="page-header">
+    <div class="page-header__title">
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Sandbox environments" %}</h1>
+        <p class="page-lede">
+            {% translate "Reusable sandbox configurations for agent runs." %}
+        </p>
+    </div>
+    {% block sandbox_envs_action %}{% endblock %}
+</div>
+
+{% if user.is_admin %}
+{% with current=request.resolver_match.view_name %}
+<nav aria-label="{% translate 'Sandbox environments' %}" class="segmented-nav mt-6">
+    <a href="{% url 'sandbox_envs:list' %}" class="segmented-nav__item segmented-nav__item--icon"{% if current == "sandbox_envs:list" %} aria-current="page"{% endif %}>
+        {% icon "sandbox" "h-4 w-4 shrink-0" %}{% translate "Environments" %}
+    </a>
+    <a href="{% url 'sandbox_envs:settings' %}" class="segmented-nav__item segmented-nav__item--icon"{% if current == "sandbox_envs:settings" %} aria-current="page"{% endif %}>
+        {% icon "cog-6-tooth" "h-4 w-4 shrink-0" %}{% translate "Settings" %}
+    </a>
+</nav>
+{% endwith %}
+{% endif %}
+
+{% block sandbox_envs_view %}{% endblock %}
+{% endblock app_content %}

@@ -27,6 +27,7 @@ from skills.models import GlobalSkill, SkillInvocation
 from automation.agent.artifacts import PUBLISH_ARTIFACT_TOOL_NAME
 from automation.agent.constants import SKILLS_TOOL_NAME
 from automation.agent.delegation import DELEGATE_JOBS_TOOL_NAME
+from automation.agent.setup_progress import SetupOutcome
 from core.constants import (
     CANCELLED_BY_COORDINATOR_MESSAGE,
     CANCELLED_BY_USER_MESSAGE,
@@ -217,6 +218,12 @@ def _stamp_run_times(seg_turns: list[dict[str, Any]], run: Run) -> None:
         seg_turns[-1]["received_at"] = run.finished_at.isoformat()
 
 
+def _stamp_setup(run_turns: list[dict[str, Any]], run: Run) -> None:
+    """Stamp ``run``'s setup steps on its first turn, where the page looks for them."""
+    if run_turns and run.setup:
+        run_turns[0]["setup"] = run.setup
+
+
 def _mark_author(user_turn: dict[str, Any], run: Run) -> None:
     """Tag a user turn whose prompt DAIV wrote, so the page shows it as DAIV's notice, not the user's message."""
     if run.trigger_type in SessionOrigin.daiv_authored():
@@ -236,6 +243,11 @@ def _prompt_turns(run: Run, *, pending: bool = False) -> list[dict[str, Any]]:
     return [user_turn]
 
 
+def _never_got_ready(run: Run) -> bool:
+    """Whether ``run`` ended in its setup, so its agent never started and the checkpoint holds none of its turns."""
+    return bool(run.setup) and run.setup["outcome"] != SetupOutcome.READY
+
+
 def _synthetic_turns(run: Run) -> list[dict[str, Any]]:
     """A run that produced no visible user turn. Recover a FAILED run's prompt as a
     user turn plus its marker, flagged ``rebuilt``; a non-failed run with no turn contributes nothing."""
@@ -247,7 +259,18 @@ def _synthetic_turns(run: Run) -> list[dict[str, Any]]:
     _stamp_run_times(run_turns, run)
     if not _red_line_replaces(marker, run):
         run_turns.append(marker)
+    # A run whose agent started has its turns in the checkpoint, unless the session has expired.
+    if _never_got_ready(run) and run.error_message not in NEVER_RAN_MESSAGES:
+        _stamp_setup(run_turns, run)
     return [{**turn, "rebuilt": True} for turn in run_turns]
+
+
+def _holder_turns(run: Run) -> list[dict[str, Any]]:
+    """The turns of the run holding the slot while none of its own is in the checkpoint yet. A webhook run without a
+    prompt gets an empty turn, so the page doesn't add what it streams to the run before."""
+    run_turns = _prompt_turns(run) or [{"id": f"run-{run.id}", "role": "assistant", "segments": []}]
+    _stamp_setup(run_turns, run)
+    return run_turns
 
 
 def _anchor(run_turns: list[dict[str, Any]], run: Run) -> list[dict[str, Any]]:
@@ -301,7 +324,7 @@ def annotate_transcript(
                 if segments[j]["user_id"] == mid:
                     matched = j
                     break
-        elif cursor < len(segments):
+        elif cursor < len(segments) and not _never_got_ready(run):
             matched = cursor  # ordinal
 
         if matched is None:
@@ -315,7 +338,7 @@ def annotate_transcript(
                     run.status,
                     mid,
                 )
-            result.extend(_anchor(_prompt_turns(run) if run == activity.holder else _synthetic_turns(run), run))
+            result.extend(_anchor(_holder_turns(run) if run == activity.holder else _synthetic_turns(run), run))
             continue
 
         # Flush any segments with no owning run (defensive; keeps ordering intact).
@@ -327,6 +350,7 @@ def annotate_transcript(
         owned = _anchor(segments[matched]["turns"], run)
         _stamp_publish(owned, run)
         _stamp_run_times(owned, run)
+        _stamp_setup(owned, run)
         if owned[0].get("role") == "user":
             _mark_author(owned[0], run)
         result.extend(owned)

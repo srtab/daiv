@@ -4,8 +4,11 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 from deepagents.backends.composite import CompositeBackend
+from plugins.manifest import Manifest
+from plugins.runs import RunPlugin
 
 from automation.agent.constants import WORKSPACE_PATH
+from automation.agent.workspace.backends import PLUGIN_ROOTS_READ_ONLY
 from automation.agent.workspace.browser import SandboxBrowser
 from automation.agent.workspace.git_runners import SandboxGitRunner
 from automation.agent.workspace.sandbox import SandboxWorkspace
@@ -36,10 +39,10 @@ def test_the_files_the_shell_and_git_all_reach_the_one_session():
     assert workspace.git._runner == SandboxGitRunner(workspace.bash)
 
 
-def test_a_sandbox_workspace_is_unfenced_and_seeded_with_the_skills():
+def test_a_sandbox_workspace_is_fenced_off_the_plugins_alone_and_seeded_with_the_skills():
     workspace = SandboxWorkspace(SandboxSession(FakeSandboxClient.opened(), sandbox_spec()))
 
-    assert workspace.fs_permissions is None
+    assert workspace.fs_permissions is PLUGIN_ROOTS_READ_ONLY
     assert workspace.provisions_skills is True
     assert workspace.skills_provisioning_errors is workspace.session.skills_seed_errors
 
@@ -246,3 +249,13 @@ async def test_for_repo_submodule_adds_its_scoped_credential_before_its_publish(
     handle.client.get_git_egress_credential.assert_called_once_with(handle.repository, scoped_only=True)
     session.refresh_credential.assert_not_awaited()
     assert git._runner == SandboxGitRunner(workspace.bash, repo_path="/workspace/repo/libs/lib")
+
+
+async def test_plugins_wait_for_an_acquired_session():
+    """A turn that skips the sandbox has no container to put them in."""
+    workspace = SandboxWorkspace(SandboxSession(FakeSandboxClient.opened(), sandbox_spec()))
+    plugin = RunPlugin("demo", "a" * 96, Manifest(name="demo"))
+
+    await workspace.aplace_plugins([plugin])
+
+    assert (workspace.plugins.placed, workspace.plugins.unplaced) == ((), ())

@@ -74,28 +74,28 @@
         </div>
 
         <!-- Headline -->
-        <h1 class="animate-fade-up landing-display mt-8" style="animation-delay: 80ms">
+        <h1 class="animate-fade-up landing-display mt-8" style="--stagger: 1">
             Issues in. <span class="whitespace-nowrap">Merge requests out.</span><br>On your infrastructure.
         </h1>
 
         <!-- Tagline -->
-        <p class="animate-fade-up mt-6 text-lg font-medium sm:text-xl" style="animation-delay: 120ms">
+        <p class="animate-fade-up mt-6 text-lg font-medium sm:text-xl" style="--stagger: 2">
             Open-source, self-hosted SWE agents for GitLab &amp; GitHub
         </p>
 
         <!-- Subheadline -->
-        <p class="animate-fade-up mx-auto mt-4 max-w-2xl text-base font-light text-text-muted sm:text-lg" style="animation-delay: 160ms">
+        <p class="animate-fade-up mx-auto mt-4 max-w-2xl text-base font-light text-text-muted sm:text-lg" style="--stagger: 3">
             {{ definition }} It also plugs into your editor over MCP. You pick the model,
             and every task runs in an isolated sandbox whose network egress you define.
         </p>
 
         <!-- CTAs -->
-        <div class="animate-fade-up mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row sm:gap-4" style="animation-delay: 240ms">
+        <div class="animate-fade-up mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row sm:gap-4" style="--stagger: 4">
             {% include "dashboard/_landing_ctas.html" %}
         </div>
 
         <!-- Platform icons -->
-        <div class="animate-fade-up mt-14 flex items-center justify-center gap-8" style="animation-delay: 320ms">
+        <div class="animate-fade-up mt-14 flex items-center justify-center gap-8" style="--stagger: 5">
             <div class="flex flex-col items-center gap-2">
                 {% icon "github" "h-8 w-8 text-text-muted" %}
                 <span class="landing-eyebrow">GitHub</span>
@@ -112,7 +112,7 @@
 <!-- Demo -->
 <section id="demo" class="landing-demo" aria-label="Demo">
     <div class="landing-container">
-        <figure class="animate-fade-up">
+        <figure>
             <div class="landing-demo__frame">
                 <video class="landing-demo__media" controls muted playsinline preload="none" width="1280" height="720"
                        poster="{% static 'dashboard/img/demo-poster.webp' %}" aria-describedby="demo-description">
@@ -139,7 +139,7 @@
 <!-- How it Works -->
 <section class="landing-section">
     <div class="landing-container">
-        <div class="animate-fade-up">
+        <div>
             <p class="landing-eyebrow">How it works</p>
             <h2 class="landing-heading">From issue to merge request, inside GitLab and GitHub</h2>
             <p class="landing-lede">
@@ -148,7 +148,7 @@
             </p>
         </div>
 
-        <figure class="animate-fade-up mt-12" style="animation-delay: 80ms">
+        <figure class="mt-12">
             <ol class="sr-only">
                 <li>You label an issue <code>daiv</code>.</li>
                 <li>DAIV posts a plan on the issue.</li>
@@ -310,7 +310,7 @@
 <!-- Why DAIV -->
 <section class="landing-section">
     <div class="landing-container">
-        <div class="animate-fade-up">
+        <div>
             <p class="landing-eyebrow">Why DAIV</p>
             <h2 class="landing-heading">Built different</h2>
             <p class="landing-lede">
@@ -319,32 +319,32 @@
         </div>
 
         <div class="mt-12 grid gap-x-8 gap-y-10 sm:grid-cols-3">
-            <div class="animate-fade-up" style="animation-delay: 80ms">
+            <div>
                 <div class="landing-point__rule"></div>
                 <h3 class="landing-item-title">It lives where you already work</h3>
                 <p class="landing-item-body">Issue to plan to merge request, replies to review comments, and CI fixes all happen inside GitLab and GitHub threads, self-managed GitLab included.</p>
             </div>
-            <div class="animate-fade-up" style="animation-delay: 120ms">
+            <div>
                 <div class="landing-point__rule"></div>
                 <h3 class="landing-item-title">Your infrastructure, your model, your network rules</h3>
                 <p class="landing-item-body">Run it on your own servers, with any of the built-in LLM providers or your own OpenAI-compatible server, in a sandbox whose egress you define.</p>
             </div>
-            <div class="animate-fade-up" style="animation-delay: 160ms">
+            <div>
                 <div class="landing-point__rule"></div>
                 <h3 class="landing-item-title">Open source, no per-seat pricing</h3>
                 <p class="landing-item-body">Apache-2.0, with nothing to buy per developer. Read the code, modify it, no black boxes.</p>
             </div>
-            <div class="animate-fade-up" style="animation-delay: 200ms">
+            <div>
                 <div class="landing-point__rule"></div>
                 <h3 class="landing-item-title">Human-in-the-loop</h3>
                 <p class="landing-item-body">Plans require approval before execution. You review, you decide, DAIV implements.</p>
             </div>
-            <div class="animate-fade-up" style="animation-delay: 240ms">
+            <div>
                 <div class="landing-point__rule"></div>
                 <h3 class="landing-item-title">Secure by default</h3>
                 <p class="landing-item-body">Sandboxed execution with command policies. Git history mutation is always blocked.</p>
             </div>
-            <div class="animate-fade-up" style="animation-delay: 280ms">
+            <div>
                 <div class="landing-point__rule"></div>
                 <h3 class="landing-item-title">Fully extensible</h3>
                 <p class="landing-item-body">Custom skills, subagents, MCP servers, per-repo config. Shape DAIV to your team's needs.</p>
@@ -356,7 +356,7 @@
 <!-- Security -->
 <section id="security" class="landing-section">
     <div class="landing-container">
-        <div class="animate-fade-up">
+        <div>
             <p class="landing-eyebrow">Security model</p>
             <h2 class="landing-heading">Each layer limits what a run can reach</h2>
             <p class="landing-lede">
@@ -366,29 +366,29 @@
         </div>
 
         <div class="mt-12 grid gap-4 sm:grid-cols-2">
-            <div class="animate-fade-up landing-card" style="animation-delay: 80ms">
+            <div class="landing-card">
                 <div class="landing-card__icon">{% icon "sandbox" "h-5 w-5 text-text-muted" %}</div>
                 <h3 class="landing-item-title">A sandbox per session</h3>
                 <p class="landing-item-body">Every command the agent runs executes in a Docker container managed by <a href="https://github.com/srtab/daiv-sandbox" rel="noopener noreferrer" class="landing-inline-link">daiv-sandbox</a>, optionally under gVisor for a stronger boundary against container escape.</p>
             </div>
-            <div class="animate-fade-up landing-card" style="animation-delay: 120ms">
+            <div class="landing-card">
                 <div class="landing-card__icon">{% icon "lock-closed" "h-5 w-5 text-text-muted" %}</div>
                 <h3 class="landing-item-title">No network unless you allow it</h3>
                 <p class="landing-item-body">The sandbox has no network by default. A sandbox environment can open it with an egress allow-list that blocks every other host; if the egress proxy is unavailable, the run aborts rather than falling back to an open network.</p>
             </div>
-            <div class="animate-fade-up landing-card" style="animation-delay: 160ms">
+            <div class="landing-card">
                 <div class="landing-card__icon">{% icon "key" "h-5 w-5 text-text-muted" %}</div>
                 <h3 class="landing-item-title">Credentials stay outside the container</h3>
                 <p class="landing-item-body">A credential for an allowed host, such as a private registry token, is stored encrypted and added to matching requests by the egress proxy, so the agent never sees it.</p>
             </div>
-            <div class="animate-fade-up landing-card" style="animation-delay: 200ms">
+            <div class="landing-card">
                 <div class="landing-card__icon">{% icon "clock" "h-5 w-5 text-text-muted" %}</div>
                 <h3 class="landing-item-title">Short-lived, scoped git tokens</h3>
                 <p class="landing-item-body">On GitLab, DAIV clones and pushes with a short-lived token scoped to one project (on GitLab.com this needs Premium or Ultimate, otherwise it uses its main token). On GitHub, it uses a short-lived installation token scoped to the one repository.</p>
             </div>
         </div>
 
-        <div class="animate-fade-up landing-note mt-8" style="animation-delay: 240ms">
+        <div class="landing-note mt-8">
             <p>
                 <strong class="font-semibold text-text">People stay in charge.</strong>
                 On an issue, DAIV writes code only after someone approves its plan, and <code>allowed_usernames</code> in
@@ -407,7 +407,7 @@
 <!-- Capabilities -->
 <section class="landing-section">
     <div class="landing-container">
-        <div class="animate-fade-up">
+        <div>
             <p class="landing-eyebrow">Capabilities</p>
             <h2 class="landing-heading">More than just code generation</h2>
             <p class="landing-lede">
@@ -417,56 +417,56 @@
 
         <div class="mt-12 grid gap-4 sm:grid-cols-2">
             <!-- Slash Commands -->
-            <div class="animate-fade-up landing-card" style="animation-delay: 80ms">
+            <div class="landing-card">
                 <div class="landing-card__icon">{% icon "command-line" "h-5 w-5 text-text-muted" %}</div>
                 <h3 class="landing-item-title">Slash Commands & Skills</h3>
                 <p class="landing-item-body">Invoke <code class="text-text">/plan</code>, <code class="text-text">/code-review</code>, <code class="text-text">/security-audit</code> from any issue or MR. Built-in skills cover common tasks. Create your own for anything else.</p>
             </div>
 
             <!-- Sandbox -->
-            <div class="animate-fade-up landing-card" style="animation-delay: 120ms">
+            <div class="landing-card">
                 <div class="landing-card__icon">{% icon "cube" "h-5 w-5 text-text-muted" %}</div>
                 <h3 class="landing-item-title">Secure Sandbox</h3>
                 <p class="landing-item-body">Tests, builds, and linters run in isolated Docker containers. Full shell access for the agent, strict safety policies for you.</p>
             </div>
 
             <!-- MCP -->
-            <div class="animate-fade-up landing-card" style="animation-delay: 160ms">
+            <div class="landing-card">
                 <div class="landing-card__icon">{% icon "plug" "h-5 w-5 text-text-muted" %}</div>
                 <h3 class="landing-item-title">MCP Tool Integrations</h3>
                 <p class="landing-item-body">Connect external services via Model Context Protocol. Sentry error tracking, documentation lookup, or your own custom servers.</p>
             </div>
 
             <!-- Subagents -->
-            <div class="animate-fade-up landing-card" style="animation-delay: 200ms">
+            <div class="landing-card">
                 <div class="landing-card__icon">{% icon "squares-2x2" "h-5 w-5 text-text-muted" %}</div>
                 <h3 class="landing-item-title">Subagents</h3>
                 <p class="landing-item-body">Specialized agents for exploration vs. execution. The main agent delegates automatically — fast read-only lookups or complex multi-step work.</p>
             </div>
 
             <!-- Multi-provider -->
-            <div class="animate-fade-up landing-card" style="animation-delay: 240ms">
+            <div class="landing-card">
                 <div class="landing-card__icon">{% icon "cpu-chip" "h-5 w-5 text-text-muted" %}</div>
                 <h3 class="landing-item-title">Multi-provider LLMs</h3>
                 <p class="landing-item-body">OpenRouter, Anthropic, OpenAI, Google Gemini. Mix providers, swap models, no vendor lock-in.</p>
             </div>
 
             <!-- Jobs API -->
-            <div class="animate-fade-up landing-card" style="animation-delay: 280ms">
+            <div class="landing-card">
                 <div class="landing-card__icon">{% icon "bolt" "h-5 w-5 text-text-muted" %}</div>
                 <h3 class="landing-item-title">Jobs API</h3>
                 <p class="landing-item-body">Trigger agents programmatically via REST. Chain tasks from CI/CD, or integrate with Slack bots.</p>
             </div>
 
             <!-- MCP Endpoint -->
-            <div class="animate-fade-up landing-card" style="animation-delay: 320ms">
+            <div class="landing-card">
                 <div class="landing-card__icon">{% icon "link" "h-5 w-5 text-text-muted" %}</div>
                 <h3 class="landing-item-title">MCP Endpoint</h3>
                 <p class="landing-item-body">The inverse direction: DAIV itself is an MCP server. Delegate tasks to it from Claude Code, Cursor, or Codex CLI without leaving your editor.</p>
             </div>
 
             <!-- Scheduled Jobs -->
-            <div class="animate-fade-up landing-card" style="animation-delay: 360ms">
+            <div class="landing-card">
                 <div class="landing-card__icon">{% icon "clock" "h-5 w-5 text-text-muted" %}</div>
                 <h3 class="landing-item-title">Scheduled Jobs</h3>
                 <p class="landing-item-body">Run agents on a recurring basis — hourly, daily, weekly, or custom cron. Automate dependency audits, code scans, and maintenance tasks.</p>
@@ -478,7 +478,7 @@
 <!-- Dashboard -->
 <section class="landing-section">
     <div class="landing-container">
-        <div class="animate-fade-up">
+        <div>
             <p class="landing-eyebrow">Dashboard</p>
             <h2 class="landing-heading">A self-hosted control plane</h2>
             <p class="landing-lede">
@@ -488,28 +488,28 @@
 
         <div class="mt-12 grid gap-4 sm:grid-cols-2">
             <!-- Sessions -->
-            <div class="animate-fade-up landing-card" style="animation-delay: 80ms">
+            <div class="landing-card">
                 <div class="landing-card__icon">{% icon "chat-bubble" "h-5 w-5 text-text-muted" %}</div>
                 <h3 class="landing-item-title">Sessions</h3>
                 <p class="landing-item-body">Chat with the agent live, start background runs, and browse the full history in one list — with retries when something needs another pass.</p>
             </div>
 
             <!-- Sandbox Environments -->
-            <div class="animate-fade-up landing-card" style="animation-delay: 120ms">
+            <div class="landing-card">
                 <div class="landing-card__icon">{% icon "sandbox" "h-5 w-5 text-text-muted" %}</div>
                 <h3 class="landing-item-title">Sandbox Environments</h3>
                 <p class="landing-item-body">Define a runtime once and reuse it: base image, CPU and memory, network egress policy, and encrypted secrets — scoped to the repositories you choose.</p>
             </div>
 
             <!-- Notifications -->
-            <div class="animate-fade-up landing-card" style="animation-delay: 160ms">
+            <div class="landing-card">
                 <div class="landing-card__icon">{% icon "bell" "h-5 w-5 text-text-muted" %}</div>
                 <h3 class="landing-item-title">Notifications</h3>
                 <p class="landing-item-body">Know the moment work finishes, in the app, by email, in Rocket Chat or on Telegram.</p>
             </div>
 
             <!-- Merge Metrics -->
-            <div class="animate-fade-up landing-card" style="animation-delay: 200ms">
+            <div class="landing-card">
                 <div class="landing-card__icon">{% icon "chart-bar" "h-5 w-5 text-text-muted" %}</div>
                 <h3 class="landing-item-title">Merge Metrics</h3>
                 <p class="landing-item-body">Track code velocity with commit-level attribution — what DAIV wrote versus what your team wrote.</p>
@@ -521,7 +521,7 @@
 <!-- Compare -->
 <section id="compare" class="landing-section">
     <div class="landing-container">
-        <div class="animate-fade-up">
+        <div>
             <p class="landing-eyebrow">How it compares</p>
             <h2 class="landing-heading">Pick the tool that fits your team</h2>
             <p class="landing-lede">
@@ -532,10 +532,10 @@
 
         <div class="mt-12 grid gap-4 sm:grid-cols-2">
             {% for comparison in comparisons %}
-            <a href="{% url 'comparison' comparison.slug %}" class="animate-fade-up landing-card landing-card--link group">
+            <a href="{% url 'comparison' comparison.slug %}" class="landing-card landing-card--link group">
                 <h3 class="landing-item-title flex items-center justify-between gap-3">
                     DAIV and {{ comparison.name }}
-                    {% icon "arrow-right" "h-4 w-4 shrink-0 text-text-faint transition-colors duration-200 group-hover:text-accent" %}
+                    {% icon "arrow-right" "h-4 w-4 shrink-0 text-text-faint transition-colors group-hover:text-accent" %}
                 </h3>
                 <p class="landing-item-body">{{ comparison.choose_them }}</p>
             </a>
@@ -548,16 +548,16 @@
 <!-- Blog -->
 <section id="blog" class="landing-section">
     <div class="landing-container">
-        <div class="animate-fade-up">
+        <div>
             <p class="landing-eyebrow">From the blog</p>
             <h2 class="landing-heading">Building DAIV in the open</h2>
         </div>
 
-        <a href="{% url 'blog:post' blog_latest_post.slug %}" class="animate-fade-up landing-card landing-card--link group mt-12">
+        <a href="{% url 'blog:post' blog_latest_post.slug %}" class="landing-card landing-card--link group mt-12">
             <p class="landing-eyebrow"><time datetime="{{ blog_latest_post.date|date:'Y-m-d' }}">{{ blog_latest_post.date|date:"j M Y" }}</time></p>
             <h3 class="landing-item-title mt-3 flex items-center justify-between gap-3">
                 {{ blog_latest_post.title }}
-                {% icon "arrow-right" "h-4 w-4 shrink-0 text-text-faint transition-colors duration-200 group-hover:text-accent" %}
+                {% icon "arrow-right" "h-4 w-4 shrink-0 text-text-faint transition-colors group-hover:text-accent" %}
             </h3>
             <p class="landing-item-body">{{ blog_latest_post.summary }}</p>
         </a>
@@ -569,17 +569,17 @@
 <!-- FAQ -->
 <section id="faq" class="landing-section">
     <div class="landing-container">
-        <div class="animate-fade-up">
+        <div>
             <p class="landing-eyebrow">FAQ</p>
             <h2 class="landing-heading">Questions teams ask first</h2>
         </div>
 
-        <div class="animate-fade-up landing-faq mt-10" style="animation-delay: 80ms">
+        <div class="landing-faq mt-10">
             {% for faq in faqs %}
             <details class="landing-faq__item group">
                 <summary class="landing-faq__question">
                     <span>{{ faq.question }}</span>
-                    {% icon "chevron-down" "h-4 w-4 shrink-0 text-text-faint transition-transform duration-200 group-open:rotate-180" %}
+                    {% icon "chevron-down" "h-4 w-4 shrink-0 text-text-faint transition-transform group-open:rotate-180" %}
                 </summary>
                 <div class="landing-faq__answer">{{ faq.answer|safe }}</div>
             </details>
@@ -591,7 +591,7 @@
 <!-- CTA Banner -->
 <section class="landing-section">
     <div class="landing-container">
-        <div class="animate-fade-up landing-cta">
+        <div class="landing-cta">
             <h2 class="text-3xl font-bold tracking-tight sm:text-4xl">Try DAIV in 15 minutes</h2>
             <p class="mx-auto mt-4 max-w-xl text-[16px] font-light text-text-muted">
                 The Quickstart runs DAIV on one machine with Docker Compose and turns a GitLab issue into a merge request.

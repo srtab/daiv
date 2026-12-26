@@ -80,6 +80,7 @@ class ChatMessagePayload(TypedDict):
     agent_thinking_level: NotRequired[str]
     attachments: NotRequired[list[dict[str, Any]]]
     mcp_overrides: NotRequired[dict[str, Any]]
+    plugin_overrides: NotRequired[dict[str, Any]]
 
 
 class DelegationFinishedPayload(TypedDict):

@@ -171,7 +171,10 @@ class FsGrepMatch(BaseModel):
 
 
 class FsGrepResponse(BaseModel):
-    matches: list[FsGrepMatch] = Field(default_factory=list, description="Matches found (empty on error).")
+    matches: list[FsGrepMatch] = Field(
+        default_factory=list,
+        description="Matches found. With an error, those from the files that could be read; empty if none.",
+    )
     truncated: bool = Field(
         default=False, description="True when matches were capped server-side; narrow the search to see the rest."
     )

@@ -2,12 +2,14 @@ from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path
 
 from blog.sitemaps import BlogIndexSitemap, BlogPostSitemap
-from configuration.views import SkillModelsView
+from configuration.views import MemorySettingsView, SandboxSettingsView, SignInSettingsView, SkillModelsView
 from dashboard.sitemaps import ComparisonSitemap, StaticSitemap
 from dashboard.views import ComparisonView, HomepageView, PrivacyContactView, PrivacyView, SkillUsageView
 from mcp_api.oauth import AuthorizationView, oauth_metadata
+from memory import urls as memory_urls
 from notifications.views import UserChannelsView
 from oauth2_provider import views as oauth2_views
+from sandbox_envs import urls as sandbox_envs_urls
 from skills import urls as skills_urls
 
 from accounts.views import PreferencesView
@@ -28,6 +30,14 @@ skills_patterns = [
     path("<slug:name>/usage/", SkillUsageView.as_view(), name="usage"),
 ]
 
+# Ahead of the memory routes: a repository's page takes any path.
+memory_patterns = [path("settings/", MemorySettingsView.as_view(), name="settings"), *memory_urls.urlpatterns]
+
+sandbox_envs_patterns = [
+    *sandbox_envs_urls.urlpatterns,
+    path("settings/", SandboxSettingsView.as_view(), name="settings"),
+]
+
 handler403 = "dashboard.views.permission_denied"
 handler404 = "dashboard.views.page_not_found"
 
@@ -41,6 +51,7 @@ urlpatterns = [
     path("accounts/api-keys/", include("accounts.urls.api_keys")),
     path("accounts/channels/", UserChannelsView.as_view(), name="user_channels"),
     path("accounts/preferences/", PreferencesView.as_view(), name="preferences"),
+    path("accounts/users/sign-in/", SignInSettingsView.as_view(), name="user_sign_in_settings"),
     path("accounts/users/", include("accounts.urls.users")),
     path("dashboard/", include("dashboard.urls")),
     path("dashboard/configuration/", include("configuration.urls")),
@@ -48,10 +59,14 @@ urlpatterns = [
     path("dashboard/artifacts/", include("sessions.urls_artifacts")),
     path("dashboard/runs/", include("sessions.urls_runs", namespace="runs")),
     path("dashboard/notifications/", include("notifications.urls")),
-    path("dashboard/sandbox-envs/", include("sandbox_envs.urls", namespace="sandbox_envs")),
+    path(
+        "dashboard/sandbox-envs/",
+        include((sandbox_envs_patterns, sandbox_envs_urls.app_name), namespace="sandbox_envs"),
+    ),
     path("dashboard/schedules/", include("schedules.urls")),
-    path("dashboard/memory/", include("memory.urls", namespace="memory")),
+    path("dashboard/memory/", include((memory_patterns, memory_urls.app_name), namespace="memory")),
     path("dashboard/skills/", include((skills_patterns, skills_urls.app_name), namespace="skills")),
+    path("dashboard/plugins/", include("plugins.urls", namespace="plugins")),
     path("dashboard/mcp-servers/", include("mcp_connectors.urls", namespace="mcp_connectors")),
     path("codebase/", include("codebase.urls")),
     path("api/", api.urls),

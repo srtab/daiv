@@ -1,0 +1,671 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the PACKAGE package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-24 14:30+0000\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Plugins"
+msgstr "Plugins"
+
+msgid "Git repository"
+msgstr "Repositório git"
+
+msgctxt "noun"
+msgid "Archive"
+msgstr "Arquivo"
+
+msgid "Choose who it’s for."
+msgstr "Escolha para quem é."
+
+msgid "Enter an https, ssh or git@host:path URL."
+msgstr "Introduza um URL https, ssh ou git@host:caminho."
+
+msgid "An archive URL starts with https://."
+msgstr "O URL de um arquivo começa por https://."
+
+msgid "A SHA-256 is 64 hexadecimal characters."
+msgstr "Um SHA-256 tem 64 caracteres hexadecimais."
+
+msgid "Who it’s for"
+msgstr "Para quem é"
+
+msgid "Source"
+msgstr "Origem"
+
+msgid "Repository URL"
+msgstr "URL do repositório"
+
+msgid "Branch, tag or commit"
+msgstr "Ramo, tag ou commit"
+
+msgid "Default branch"
+msgstr "Ramo predefinido"
+
+msgid "Subdirectory"
+msgstr "Subdiretório"
+
+msgid "Repository root"
+msgstr "Raiz do repositório"
+
+msgid "Archive URL"
+msgstr "URL do arquivo"
+
+msgid "SHA-256"
+msgstr "SHA-256"
+
+msgid "Skill"
+msgstr "Competência"
+
+msgid "Command"
+msgstr "Comando"
+
+msgid "Agent"
+msgstr "Agente"
+
+msgid "Hooks"
+msgstr "Hooks"
+
+msgid "MCP server"
+msgstr "Servidor MCP"
+
+msgid "LSP server"
+msgstr "Servidor LSP"
+
+msgid "Output styles"
+msgstr "Estilos de saída"
+
+msgctxt "plugin part"
+msgid "Themes"
+msgstr "Temas"
+
+msgctxt "plugin part"
+msgid "Monitors"
+msgstr "Monitores"
+
+msgctxt "plugin part"
+msgid "Workflows"
+msgstr "Fluxos de trabalho"
+
+msgctxt "plugin part"
+msgid "Channel"
+msgstr "Canal"
+
+msgid "Executables"
+msgstr "Executáveis"
+
+msgid "Global"
+msgstr "Global"
+
+msgid "Personal"
+msgstr "Pessoal"
+
+msgid "scope"
+msgstr "âmbito"
+
+msgid "name"
+msgstr "nome"
+
+msgid "repository or archive URL"
+msgstr "URL do repositório ou do arquivo"
+
+msgid "branch, tag or commit"
+msgstr "ramo, tag ou commit"
+
+msgid "subdirectory"
+msgstr "subdiretório"
+
+msgid "archive SHA-256"
+msgstr "SHA-256 do arquivo"
+
+msgid "platform"
+msgstr "plataforma"
+
+msgid "platform repository id"
+msgstr "id do repositório na plataforma"
+
+msgid "platform repository"
+msgstr "repositório na plataforma"
+
+msgid "status"
+msgstr "estado"
+
+msgid "plugin"
+msgstr "plugin"
+
+msgid "plugins"
+msgstr "plugins"
+
+msgid "commit or archive SHA-256"
+msgstr "commit ou SHA-256 do arquivo"
+
+msgid "archive SHA-384"
+msgstr "SHA-384 do arquivo"
+
+msgid "manifest SHA-384"
+msgstr "SHA-384 do manifesto"
+
+msgid "manifest"
+msgstr "manifesto"
+
+msgid "created"
+msgstr "criado"
+
+msgid "plugin version"
+msgstr "versão do plugin"
+
+msgid "plugin versions"
+msgstr "versões do plugin"
+
+msgid "Skills"
+msgstr "Competências"
+
+msgid "Commands"
+msgstr "Comandos"
+
+#, python-format
+msgid "%(count)d skill"
+msgid_plural "%(count)d skills"
+msgstr[0] "%(count)d competência"
+msgstr[1] "%(count)d competências"
+
+#, python-format
+msgid "%(count)d command"
+msgid_plural "%(count)d commands"
+msgstr[0] "%(count)d comando"
+msgstr[1] "%(count)d comandos"
+
+#, python-format
+msgid "%(count)d part"
+msgid_plural "%(count)d parts"
+msgstr[0] "%(count)d parte"
+msgstr[1] "%(count)d partes"
+
+#, python-format
+msgid "Its skills add about %(count)s tokens to every request while on"
+msgstr "As suas competências acrescentam cerca de %(count)s tokens a cada pedido enquanto estiver ativo"
+
+msgid "Its skills add under 100 tokens to every request while on"
+msgstr "As suas competências acrescentam menos de 100 tokens a cada pedido enquanto estiver ativo"
+
+msgid "Remove the user name and password."
+msgstr "Remova o nome de utilizador e a palavra-passe."
+
+#, python-format
+msgid "Remove the user name and password. DAIV uses its own access to %(host)s."
+msgstr "Remova o nome de utilizador e a palavra-passe. O DAIV usa o seu próprio acesso a %(host)s."
+
+msgid "Use a git repository URL, or an https archive with its SHA-256."
+msgstr "Use o URL de um repositório git, ou um arquivo https com o seu SHA-256."
+
+msgid "Not found. Check the URL, or ask for access to the repository."
+msgstr "Não encontrado. Verifique o URL, ou peça acesso ao repositório."
+
+#, python-format
+msgid "DAIV couldn’t fetch with its access to %(host)s; ask an admin."
+msgstr "O DAIV não conseguiu obter o plugin com o seu acesso a %(host)s; fale com um administrador."
+
+msgid "The archive’s SHA-256 doesn’t match the one you gave."
+msgstr "O SHA-256 do arquivo não corresponde ao que indicou."
+
+#, python-format
+msgid "It’s larger than %(size)s or %(files)s files, the most a plugin may hold."
+msgstr "Tem mais de %(size)s ou de %(files)s ficheiros, o máximo que um plugin pode ter."
+
+#, python-format
+msgid "The fetch took longer than %(seconds)d second. Try again, or ask an admin to raise the limit."
+msgid_plural "The fetch took longer than %(seconds)d seconds. Try again, or ask an admin to raise the limit."
+msgstr[0] "A obtenção demorou mais de %(seconds)d segundo. Tente novamente, ou peça a um administrador que aumente o limite."
+msgstr[1] "A obtenção demorou mais de %(seconds)d segundos. Tente novamente, ou peça a um administrador que aumente o limite."
+
+msgid "It holds a link, a special file, or a path that leads outside the plugin’s folder."
+msgstr "Contém uma ligação, um ficheiro especial ou um caminho que leva para fora da pasta do plugin."
+
+#, python-format
+msgid "Its plugin.json isn’t valid: %(problem)s."
+msgstr "O seu plugin.json não é válido: %(problem)s."
+
+#, python-format
+msgid "You already have a plugin named %(name)s."
+msgstr "Já tem um plugin chamado %(name)s."
+
+#, python-format
+msgid "You have %(max)d plugin, the most allowed. Remove it first."
+msgid_plural "You have %(max)d plugins, the most allowed. Remove one first."
+msgstr[0] "Tem %(max)d plugin, o máximo permitido. Remova-o primeiro."
+msgstr[1] "Tem %(max)d plugins, o máximo permitido. Remova um primeiro."
+
+#, python-format
+msgid "A global plugin named %(name)s is already installed."
+msgstr "Já está instalado um plugin global chamado %(name)s."
+
+#, python-format
+msgid "The instance has %(max)d global plugin, the most allowed. Remove it first."
+msgid_plural "The instance has %(max)d global plugins, the most allowed. Remove one first."
+msgstr[0] "A instância tem %(max)d plugin global, o máximo permitido. Remova-o primeiro."
+msgstr[1] "A instância tem %(max)d plugins globais, o máximo permitido. Remova um primeiro."
+
+msgid "Your account is inactive."
+msgstr "A sua conta está inativa."
+
+msgid "This review expired. Fetch the plugin again."
+msgstr "Esta revisão expirou. Obtenha o plugin novamente."
+
+#, python-format
+msgid "It needs a value for “%(option)s”, and DAIV can’t collect option values yet."
+msgstr "Precisa de um valor para “%(option)s”, e o DAIV ainda não consegue recolher valores de opções."
+
+msgid "DAIV is still fetching another plugin for you. Try again when it finishes."
+msgstr "O DAIV ainda está a obter outro plugin para si. Tente novamente quando acabar."
+
+msgid "DAIV couldn’t finish the fetch. Fetch the plugin again."
+msgstr "O DAIV não conseguiu acabar de obter o plugin. Obtenha-o novamente."
+
+msgid "The fetch was cancelled."
+msgstr "A obtenção foi cancelada."
+
+msgid "no plugin found in the repository"
+msgstr "nenhum plugin encontrado no repositório"
+
+#, python-format
+msgid "no plugin found at %(path)s"
+msgstr "nenhum plugin encontrado em %(path)s"
+
+msgid "it isn’t UTF-8 text"
+msgstr "não é texto UTF-8"
+
+msgid "it isn’t valid JSON"
+msgstr "não é JSON válido"
+
+msgid "it must hold a JSON object"
+msgstr "tem de conter um objeto JSON"
+
+#, python-format
+msgid "“%(field)s” is missing"
+msgstr "falta “%(field)s”"
+
+#, python-format
+msgid "“%(field)s” must be a string"
+msgstr "“%(field)s” tem de ser texto"
+
+#, python-format
+msgid "“%(field)s” must be true or false"
+msgstr "“%(field)s” tem de ser true ou false"
+
+#, python-format
+msgid "“%(field)s” must be a number"
+msgstr "“%(field)s” tem de ser um número"
+
+#, python-format
+msgid "“%(field)s” must be an object"
+msgstr "“%(field)s” tem de ser um objeto"
+
+#, python-format
+msgid "“%(field)s” must be a list"
+msgstr "“%(field)s” tem de ser uma lista"
+
+#, python-format
+msgid "“%(field)s” must be a list of strings"
+msgstr "“%(field)s” tem de ser uma lista de textos"
+
+#, python-format
+msgid "“%(field)s” must be a path or a list of paths"
+msgstr "“%(field)s” tem de ser um caminho ou uma lista de caminhos"
+
+#, python-format
+msgid "“%(field)s” has a value Claude Code doesn’t accept"
+msgstr "“%(field)s” tem um valor que o Claude Code não aceita"
+
+#, python-format
+msgid "“%(field)s” must be a URL"
+msgstr "“%(field)s” tem de ser um URL"
+
+#, python-format
+msgid "“%(field)s” is longer than %(max)d character"
+msgid_plural "“%(field)s” is longer than %(max)d characters"
+msgstr[0] "“%(field)s” tem mais de %(max)d carácter"
+msgstr[1] "“%(field)s” tem mais de %(max)d caracteres"
+
+#, python-format
+msgid "“%(field)s” isn’t a field Claude Code knows"
+msgstr "“%(field)s” não é um campo que o Claude Code conheça"
+
+#, python-format
+msgid "the path %(path)s in “%(field)s” must start with ./"
+msgstr "o caminho %(path)s em “%(field)s” tem de começar por ./"
+
+#, python-format
+msgid "the path %(path)s in “%(field)s” doesn’t exist"
+msgstr "o caminho %(path)s em “%(field)s” não existe"
+
+#, python-format
+msgid "the path %(path)s in “%(field)s” isn’t a directory"
+msgstr "o caminho %(path)s em “%(field)s” não é um diretório"
+
+#, python-format
+msgid "the path %(path)s in “%(field)s” isn’t a .md file"
+msgstr "o caminho %(path)s em “%(field)s” não é um ficheiro .md"
+
+#, python-format
+msgid "the path %(path)s in “%(field)s” isn’t a .json file"
+msgstr "o caminho %(path)s em “%(field)s” não é um ficheiro .json"
+
+#, python-format
+msgid "“%(field)s” must set either source or content"
+msgstr "“%(field)s” tem de definir source ou content"
+
+#, python-format
+msgid "the option key “%(key)s” may hold only letters, digits and underscores"
+msgstr "a chave de opção “%(key)s” só pode ter letras, algarismos e traços inferiores"
+
+#, python-format
+msgid "the name “%(name)s” holds a space or a character that Claude Code doesn’t allow"
+msgstr "o nome “%(name)s” tem um espaço ou um carácter que o Claude Code não permite"
+
+#, python-format
+msgid "the name is longer than %(max)d character"
+msgid_plural "the name is longer than %(max)d characters"
+msgstr[0] "o nome tem mais de %(max)d carácter"
+msgstr[1] "o nome tem mais de %(max)d caracteres"
+
+msgid "Its frontmatter isn’t valid YAML"
+msgstr "O seu frontmatter não é YAML válido"
+
+msgid "Its frontmatter isn’t a list of fields"
+msgstr "O seu frontmatter não é uma lista de campos"
+
+#, python-format
+msgid "Its frontmatter is larger than %(size)s"
+msgstr "O seu frontmatter tem mais de %(size)s"
+
+#, python-format
+msgid "Another part is already named %(name)s"
+msgstr "Outra parte já se chama %(name)s"
+
+msgid "It has a URL but no type"
+msgstr "Tem um URL mas não tem tipo"
+
+msgid "DAIV doesn’t run hooks"
+msgstr "O DAIV não executa hooks"
+
+msgid "Only HTTP and SSE MCP servers are supported"
+msgstr "Só são suportados servidores MCP HTTP e SSE"
+
+msgid "DAIV doesn’t load MCP servers from plugins yet"
+msgstr "O DAIV ainda não carrega servidores MCP de plugins"
+
+msgid "DAIV doesn’t load agents yet"
+msgstr "O DAIV ainda não carrega agentes"
+
+msgid "DAIV doesn’t support LSP servers"
+msgstr "O DAIV não suporta servidores LSP"
+
+msgid "DAIV doesn’t support output styles"
+msgstr "O DAIV não suporta estilos de saída"
+
+msgid "DAIV doesn’t support themes"
+msgstr "O DAIV não suporta temas"
+
+msgid "DAIV doesn’t support monitors"
+msgstr "O DAIV não suporta monitores"
+
+msgid "DAIV doesn’t support workflows"
+msgstr "O DAIV não suporta fluxos de trabalho"
+
+msgid "DAIV doesn’t support channels"
+msgstr "O DAIV não suporta canais"
+
+msgid "DAIV doesn’t support bin/"
+msgstr "O DAIV não suporta bin/"
+
+msgid "When it loads"
+msgstr "Quando é carregado"
+
+msgid "Just me"
+msgstr "Só para mim"
+
+msgid "Loads only in runs you start."
+msgstr "É carregado apenas nas execuções que iniciar."
+
+msgid "Everyone"
+msgstr "Todos"
+
+msgid "A global plugin, loaded in every member’s runs."
+msgstr "Um plugin global, carregado nas execuções de todos os membros."
+
+msgid "Hidden from the model"
+msgstr "Oculto do modelo"
+
+msgid "Not in the / list"
+msgstr "Fora da lista /"
+
+#, python-format
+msgid "Show all %(count)s"
+msgstr "Mostrar todos (%(count)s)"
+
+#, python-format
+msgid "Open %(name)s"
+msgstr "Abrir %(name)s"
+
+#, python-format
+msgctxt "plugin"
+msgid "Shadowed by global %(name)s"
+msgstr "Sobreposto pelo plugin global %(name)s"
+
+#, python-format
+msgid "More actions for %(name)s"
+msgstr "Mais ações para %(name)s"
+
+msgid "Set status"
+msgstr "Definir estado"
+
+msgid "Remove"
+msgstr "Remover"
+
+msgctxt "plugin parts"
+msgid "Skipped"
+msgstr "Ignoradas"
+
+msgid "DAIV installs the rest. These parts don’t load."
+msgstr "O DAIV instala o resto. Estas partes não são carregadas."
+
+#, python-format
+msgid "Repository: <span class=\"font-mono break-all\">%(path)s</span> on %(platform)s"
+msgstr "Repositório: <span class=\"font-mono break-all\">%(path)s</span> no %(platform)s"
+
+msgid "Commit"
+msgstr "Commit"
+
+#, python-format
+msgid "Remove %(name)s?"
+msgstr "Remover %(name)s?"
+
+msgid "Runs that start from now on won’t load it or its MCP servers. Runs already going keep it until they finish. Its options are deleted."
+msgstr "As execuções que começarem a partir de agora não o carregam, nem aos seus servidores MCP. As que já estão em curso mantêm-no até terminarem. As suas opções são eliminadas."
+
+#, python-format
+msgid "Members’ own plugins named %(name)s load again."
+msgstr "Os plugins pessoais dos membros chamados %(name)s voltam a ser carregados."
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "optional"
+msgstr "opcional"
+
+#, python-format
+msgid "Repositories on <span class=\"font-mono\">%(platform_host)s</span> are fetched with DAIV’s access. Other hosts must be public."
+msgstr "Os repositórios em <span class=\"font-mono\">%(platform_host)s</span> são obtidos com o acesso do DAIV. Os de outros servidores têm de ser públicos."
+
+#, python-format
+msgid "Repositories on <span class=\"font-mono\">%(platform_host)s</span> are fetched with your access. Other hosts must be public."
+msgstr "Os repositórios em <span class=\"font-mono\">%(platform_host)s</span> são obtidos com o seu acesso. Os de outros servidores têm de ser públicos."
+
+msgid "In every run, unless a chat switches it off"
+msgstr "Em todas as execuções, a menos que uma conversa o desative"
+
+msgid "Only in chats that switch it on"
+msgstr "Só nas conversas que o ativem"
+
+msgid "Never loads; options are kept"
+msgstr "Nunca é carregado; as opções são mantidas"
+
+msgid "More actions"
+msgstr "Mais ações"
+
+#, python-format
+msgid "A global plugin named %(name)s is installed, so yours doesn’t load. It loads again if an admin removes it."
+msgstr "Está instalado um plugin global chamado %(name)s, por isso o seu não é carregado. Volta a ser carregado se um administrador remover o global."
+
+#, python-format
+msgid "%(owner)s’s personal plugin. Only %(owner)s can change it."
+msgstr "Plugin pessoal de %(owner)s. Só %(owner)s pode alterá-lo."
+
+msgid "What it adds"
+msgstr "O que acrescenta"
+
+#, python-format
+msgid "Nothing in %(name)s loads in DAIV. Every part is skipped."
+msgstr "Nada em %(name)s é carregado no DAIV. Todas as partes são ignoradas."
+
+msgid "Unsaved changes"
+msgstr "Alterações por guardar"
+
+msgid "Discard"
+msgstr "Descartar"
+
+msgid "Save changes"
+msgstr "Guardar alterações"
+
+msgid "About"
+msgstr "Sobre"
+
+#, python-format
+msgid "Installed on %(installed)s"
+msgstr "Instalado em %(installed)s"
+
+#, python-format
+msgid "Installed by you on %(installed)s"
+msgstr "Instalado por si em %(installed)s"
+
+#, python-format
+msgid "Installed by %(name)s on %(installed)s"
+msgstr "Instalado por %(name)s em %(installed)s"
+
+msgid "Loads in everyone’s runs."
+msgstr "É carregado nas execuções de todos."
+
+#, python-format
+msgid "Loads only in runs %(owner)s starts."
+msgstr "É carregado apenas nas execuções que %(owner)s iniciar."
+
+#, python-format
+msgid "By %(author)s"
+msgstr "Por %(author)s"
+
+msgid "Install plugin"
+msgstr "Instalar plugin"
+
+msgid "Paste where it lives. DAIV fetches it and shows you what it adds before anything installs."
+msgstr "Cole o endereço onde está. O DAIV obtém o plugin e mostra-lhe o que acrescenta antes de instalar seja o que for."
+
+msgid "Paste where it lives. DAIV fetches it and shows you what it adds before anything installs. It installs for you only."
+msgstr "Cole o endereço onde está. O DAIV obtém o plugin e mostra-lhe o que acrescenta antes de instalar seja o que for. É instalado apenas para si."
+
+msgid "Fetch plugin"
+msgstr "Obter plugin"
+
+msgid "Fetching…"
+msgstr "A obter…"
+
+msgid "Claude Code plugins add skills, commands, agents and MCP servers to runs. Global ones load in everyone’s runs; personal ones only in their owner’s."
+msgstr "Os plugins do Claude Code acrescentam competências, comandos, agentes e servidores MCP às execuções. Os globais são carregados nas execuções de todos; os pessoais apenas nas do seu proprietário."
+
+#, python-format
+msgid "%(counter)s plugin"
+msgid_plural "%(counter)s plugins"
+msgstr[0] "%(counter)s plugin"
+msgstr[1] "%(counter)s plugins"
+
+#, python-format
+msgid "%(count)s active"
+msgstr "%(count)s ativos"
+
+#, python-format
+msgid "%(count)s on-demand"
+msgstr "%(count)s a pedido"
+
+#, python-format
+msgid "%(count)s disabled"
+msgstr "%(count)s desativados"
+
+msgid "No plugins match"
+msgstr "Nenhum plugin corresponde"
+
+msgid "Clear filters"
+msgstr "Limpar filtros"
+
+msgid "No plugins yet"
+msgstr "Ainda não há plugins"
+
+msgid "Install one from a git repository or an archive."
+msgstr "Instale um a partir de um repositório git ou de um arquivo."
+
+#, python-format
+msgid "Review %(name)s"
+msgstr "Rever %(name)s"
+
+#, python-format
+msgid "Members’ own plugins named %(name)s stop loading while this one is installed."
+msgstr "Os plugins pessoais dos membros chamados %(name)s deixam de ser carregados enquanto este estiver instalado."
+
+#, python-format
+msgid "A global plugin named %(name)s is installed. Yours won’t load while it is."
+msgstr "Está instalado um plugin global chamado %(name)s. O seu não será carregado enquanto o global estiver instalado."
+
+msgid "Nothing installs until you select Install."
+msgstr "Nada é instalado até selecionar Instalar."
+
+msgid "Installing…"
+msgstr "A instalar…"
+
+msgid "Install"
+msgstr "Instalar"
+
+#, python-format
+msgid "%(count)d personal plugin"
+msgid_plural "%(count)d personal plugins"
+msgstr[0] "%(count)d plugin pessoal"
+msgstr[1] "%(count)d plugins pessoais"
+
+msgid "Review"
+msgstr "Revisão"
+
+#, python-format
+msgid "Installed %(name)s. No run loads it while it’s disabled."
+msgstr "%(name)s instalado. Nenhuma execução o carrega enquanto estiver desativado."
+
+#, python-format
+msgid "Installed %(name)s. Runs that start from now on can use it."
+msgstr "%(name)s instalado. As execuções que começarem a partir de agora podem usá-lo."
+
+#, python-format
+msgid "Set %(name)s to %(status)s."
+msgstr "%(name)s definido como %(status)s."
+
+#, python-format
+msgid "Removed %(name)s."
+msgstr "%(name)s removido."

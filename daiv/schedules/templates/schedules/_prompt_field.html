@@ -1,10 +1,10 @@
 {% load i18n %}
-{% comment %}The composer box: the prompt and the model, with the MCP servers menu when the form has them. Params: `form`; `agent_picker`;
+{% comment %}The composer box: the prompt and the model, with the Tools menu when the form has its switches. Params: `form`; `agent_picker`;
 `subtitle`, what a change in its menus affects; `repos_expr`, for `_agent_picker.html`.{% endcomment %}
 <div class="chat-composer mt-3">
     {% if form.mcp_servers %}
     <div class="chat-composer__tools">
-        {% include "mcp_connectors/_mcp_menu.html" %}
+        {% include "mcp_connectors/_tools_menu.html" %}
     </div>
     {% endif %}
     <label for="id_prompt" class="sr-only">{% translate "Prompt" %}</label>
@@ -19,16 +19,18 @@
         </span>
     </div>
     {% if form.mcp_servers %}
-    {% comment %}Server-rendered `value` as well as `:value`: without Alpine an empty string would read as every server off.{% endcomment %}
+    {% comment %}Server-rendered `value` as well as `:value`: without Alpine an empty string would read as everything off.{% endcomment %}
     <input type="hidden" name="mcp_servers" value="{{ mcp_selected_json }}" :value="JSON.stringify(mcpSelected)">
+    <input type="hidden" name="plugins" value="{{ plugin_switches_json }}" :value="JSON.stringify(pluginSwitches)">
     {% endif %}
 </div>
 <p class="field-help px-1">{% translate "The prompt runs once per repository, every time the schedule fires." %}</p>
-{% if form.prompt.errors or form.agent_model.errors or form.agent_thinking_level.errors or form.mcp_servers.errors %}
+{% if form.prompt.errors or form.agent_model.errors or form.agent_thinking_level.errors or form.mcp_servers.errors or form.plugins.errors %}
 <ul class="mt-2 space-y-1 px-1 text-[13px] text-status-fail">
     {% for error in form.prompt.errors %}<li>{{ error }}</li>{% endfor %}
     {% for error in form.agent_model.errors %}<li>{{ error }}</li>{% endfor %}
     {% for error in form.agent_thinking_level.errors %}<li>{{ error }}</li>{% endfor %}
     {% for error in form.mcp_servers.errors %}<li>{{ error }}</li>{% endfor %}
+    {% for error in form.plugins.errors %}<li>{{ error }}</li>{% endfor %}
 </ul>
 {% endif %}

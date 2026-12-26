@@ -1,0 +1,23 @@
+{% load i18n %}
+{% comment %}The rows of one part group, eight until the button shows the rest. Rows that take focus use `:hidden`: `x-show`
+shows an element a frame later, when focus has already missed it.{% endcomment %}
+<div x-data="{ all: false }">
+    <ul class="plugin-parts">
+        {% for part in group.parts %}
+        <li class="plugin-part"{% if forloop.counter > 8 %} :hidden="!all" x-cloak{% endif %}{% if forloop.counter == 9 %} x-ref="more" tabindex="-1"{% endif %}>
+            <div class="plugin-part__head">
+                <span class="plugin-part__name">/{{ part.name }}</span>
+                {% if part.hidden_from_model %}<span class="meta-pill">{% translate "Hidden from the model" %}</span>{% endif %}
+                {% if part.hidden_from_people %}<span class="meta-pill">{% translate "Not in the / list" %}</span>{% endif %}
+            </div>
+            {% if part.description %}<p class="plugin-part__desc">{{ part.description }}</p>{% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% if group.parts|length > 8 %}
+    <button type="button" class="btn-ghost-dashed mt-3 w-full justify-center" x-show="!all"
+            @click="all = true; $nextTick(() => $refs.more.focus())">
+        {% blocktranslate with count=group.parts|length %}Show all {{ count }}{% endblocktranslate %}
+    </button>
+    {% endif %}
+</div>

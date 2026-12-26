@@ -8,6 +8,7 @@ import httpx
 import pytest
 from sandbox_envs.spec import SandboxSpec
 
+from automation.agent.setup_progress import SetupProgress, SetupStep
 from automation.agent.workspace.session import (
     SandboxAcquisition,
     SandboxSession,
@@ -20,8 +21,27 @@ from automation.agent.workspace.session import (
 from codebase.clients.base import GitEgressCredential
 from core.sandbox.client import SandboxCapabilityError
 from core.sandbox.egress import PLATFORM_EGRESS_SECRET_NAME, with_platform_credentials
-from core.sandbox.schemas import EgressConfigRequest, EgressPolicy, EgressRule, EgressSecret, StartSessionRequest
+from core.sandbox.schemas import (
+    EgressConfigRequest,
+    EgressPolicy,
+    EgressRule,
+    EgressSecret,
+    SandboxVersion,
+    StartSessionRequest,
+)
 from tests.unit_tests.conftest import FakeSandboxClient, acquired_session, sandbox_spec, write_skill
+
+
+def _ctx(**attrs) -> Mock:
+    """A run's context stub for ``acquire_sandbox``: ``g/app`` on ``main``, with any ``extra_repos``."""
+    attrs = {"extra_repos": (), "repo": Mock(repo_id="g/app", ref="main")} | attrs
+    ctx = Mock(repos=(attrs["repo"], *attrs["extra_repos"]), **attrs)
+    ctx.adownload_deferred_lfs = attrs.get("adownload_deferred_lfs") or AsyncMock(return_value=ctx)
+    return ctx
+
+
+def _steps(progress: SetupProgress) -> list[tuple[str, str]]:
+    return [(step["id"], step["state"]) for step in progress.as_dict()["steps"]]
 
 
 def _repo_archive() -> bytes:
@@ -54,12 +74,20 @@ def _injected(egress: EgressConfigRequest) -> list[str]:
     return [secret.value.get_secret_value() for secret in egress.secrets.values()]
 
 
-async def _started_request(spec: SandboxSpec, credential: GitEgressCredential | None) -> StartSessionRequest:
+async def _started_request(
+    spec: SandboxSpec, credential: GitEgressCredential | None, *, client: FakeSandboxClient | None = None
+) -> StartSessionRequest:
     """The request a fresh container is started with, for ``spec`` and the credential the run mints."""
-    client = FakeSandboxClient.opened()
+    client = client or FakeSandboxClient.opened()
     session = _session(client, spec, credential=credential)
     await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
     return client.sessions[session.session_id].request
+
+
+async def _registries_egress(client: FakeSandboxClient) -> EgressConfigRequest:
+    """What a fresh container gets on ``client`` from an environment with nothing but the registries on."""
+    spec = sandbox_spec(egress=EgressConfigRequest(), package_registries=True)
+    return (await _started_request(spec, None, client=client)).egress
 
 
 def test_a_disabled_spec_has_no_session():
@@ -133,6 +161,54 @@ class TestAcquire:
             ("api.example.com", None),
         ]
         assert _injected(egress) == [credential.value.get_secret_value()]
+
+    @pytest.mark.parametrize("token", [pytest.param("tok", id="push-token"), pytest.param(None, id="token-less")])
+    async def test_the_package_registries_follow_the_environments_rules(self, token):
+        spec = sandbox_spec(
+            egress=EgressConfigRequest(policy=EgressPolicy(rules=[EgressRule(host="api.example.com")])),
+            package_registries=True,
+        )
+
+        hosts = [rule.host for rule in (await _started_request(spec, _credential(token))).egress.policy.rules]
+
+        assert hosts[:2] == ["github.com", "api.example.com"]
+        assert {"pypi.org"} <= set(hosts[2:])
+
+    @pytest.mark.parametrize(("version", "by_path"), [("v1.0.0", True), ("0.6.1", False)])
+    async def test_the_registries_path_rules_reach_only_a_sandbox_that_enforces_them(self, version, by_path):
+        client = FakeSandboxClient.opened()
+        client.version = SandboxVersion(version=version)
+
+        egress = await _registries_egress(client)
+
+        assert any(rule.path_prefix for rule in egress.policy.rules) is by_path
+        assert {"registry.npmjs.org"} <= {rule.host for rule in egress.policy.rules}
+
+    async def test_the_registries_path_rules_stay_out_when_the_sandbox_does_not_say_what_it_is(self):
+        client = FakeSandboxClient.opened()
+        client.fail("get_capabilities")
+
+        egress = await _registries_egress(client)
+
+        assert egress.policy.rules
+        assert not any(rule.path_prefix for rule in egress.policy.rules)
+
+    async def test_the_package_registries_never_open_a_network_off_env(self):
+        """An unusable egress config fails closed to no network, and the stored switch must not reopen it."""
+        assert (await _started_request(sandbox_spec(package_registries=True), None)).egress is None
+
+    async def test_turning_the_package_registries_on_reaches_a_warm_container(self):
+        """The switch is no environment change: the next turn keeps the container and pushes the new rules onto it."""
+        client = FakeSandboxClient.opened()
+        policy = EgressConfigRequest(policy=EgressPolicy(rules=[EgressRule(host="api.example.com")]))
+        before = sandbox_spec(egress=policy)
+        session_id = await _running(client, policy)
+
+        session = _session(client, sandbox_spec(egress=policy, package_registries=True), credential=None)
+        await session.acquire(prior_id=session_id, prior_fingerprint=before.fingerprint, seed=_seed())
+
+        assert session.session_id == session_id
+        assert {"pypi.org"} <= {rule.host for rule in client.sessions[session_id].egress.policy.rules}
 
     async def test_a_new_token_is_not_an_environment_change(self):
         """A GitHub installation token is minted for every run, and the fingerprint covers the policy, never the
@@ -651,8 +727,7 @@ async def test_acquire_sandbox_seeds_a_fresh_session_with_the_repo_and_the_globa
     write_skill(builtin, "skill-one", "x")
     client = FakeSandboxClient.opened()
     session = _session(client)
-    ctx = Mock(gitrepo=Mock(working_dir=str(repo_dir)), extra_repos=())
-    ctx.adownload_deferred_lfs = AsyncMock(return_value=ctx)
+    ctx = _ctx(gitrepo=Mock(working_dir=str(repo_dir)))
 
     await acquire_sandbox(session, ctx, {})
 
@@ -673,7 +748,7 @@ async def test_a_fresh_container_is_seeded_after_the_deferred_lfs_download(tmp_p
         (repo_dir / "big.bin").write_bytes(b"content")
         return downloaded
 
-    ctx = Mock(extra_repos=(), adownload_deferred_lfs=AsyncMock(side_effect=download))
+    ctx = _ctx(adownload_deferred_lfs=AsyncMock(side_effect=download))
 
     assert await acquire_sandbox(session, ctx, {}) is downloaded
     assert client.sessions[session.session_id].repo_files == {"big.bin"}
@@ -701,6 +776,54 @@ async def test_reusing_a_warm_container_never_takes_the_worker_clone():
     await acquire_sandbox(session, ctx, {"session_id": prior_id, "sandbox_fingerprint": sandbox_spec().fingerprint})
 
     assert (session.session_id, session.acquisition) == (prior_id, SandboxAcquisition.WARM)
+
+
+class TestSetupSteps:
+    async def _acquire(self, client, tmp_path: Path, checkpointed: dict, **ctx) -> SetupProgress:
+        progress = SetupProgress()
+        session = SandboxSession(client, sandbox_spec(name="Python"), progress=progress)
+        await progress.plan({SetupStep.WAKE: {}, SetupStep.UPDATE: {}} if checkpointed else {})
+        await acquire_sandbox(session, _ctx(gitrepo=Mock(working_dir=str(tmp_path)), **ctx), checkpointed)
+        return progress
+
+    async def test_a_new_sandbox_is_cloned_for_started_and_seeded(self, tmp_path):
+        extra = (_extra_handle("g/sub/mod", tmp_path),)
+        progress = await self._acquire(FakeSandboxClient.opened(), tmp_path, {}, extra_repos=extra)
+
+        clone, start, copy = progress.as_dict()["steps"]
+        assert (clone["id"], clone["state"], clone["repos"], clone["ref"]) == ("clone", "done", ["app", "mod"], "main")
+        assert (start["id"], start["state"], start["env"]) == ("start", "done", "Python")
+        assert (copy["id"], copy["state"]) == ("copy", "done")
+
+    async def test_a_reused_sandbox_is_only_woken(self, tmp_path):
+        client = FakeSandboxClient.opened()
+        checkpointed = {"session_id": await _running(client, None), "sandbox_fingerprint": sandbox_spec().fingerprint}
+
+        assert _steps(await self._acquire(client, tmp_path, checkpointed)) == [("wake", "done"), ("update", "pending")]
+
+    @pytest.mark.parametrize(
+        ("gone", "reason"), [pytest.param(True, "gone", id="gone"), pytest.param(False, "env_changed", id="changed")]
+    )
+    async def test_a_sandbox_that_cannot_be_reused_says_why_and_a_new_one_is_prepared(self, tmp_path, gone, reason):
+        client = FakeSandboxClient.opened()
+        prior_id = "missing" if gone else await _running(client, None)
+        fingerprint = sandbox_spec().fingerprint if gone else "another"
+
+        progress = await self._acquire(client, tmp_path, {"session_id": prior_id, "sandbox_fingerprint": fingerprint})
+
+        assert _steps(progress) == [("wake", "skipped"), ("clone", "done"), ("start", "done"), ("copy", "done")]
+        assert progress.as_dict()["steps"][0]["reason"] == reason
+
+    async def test_a_container_that_does_not_start_fails_that_step_alone(self, tmp_path):
+        client = FakeSandboxClient.opened()
+        client.start_session = AsyncMock(side_effect=RuntimeError("no image"))
+        progress = SetupProgress()
+        session = SandboxSession(client, sandbox_spec(), progress=progress)
+
+        with pytest.raises(RuntimeError, match="no image"):
+            await acquire_sandbox(session, _ctx(gitrepo=Mock(working_dir=str(tmp_path))), {})
+
+        assert _steps(progress) == [("clone", "done"), ("start", "failed"), ("copy", "pending")]
 
 
 class TestGlobalSkillsArchive:
@@ -761,7 +884,7 @@ class TestGlobalSkillsArchive:
 
 
 def _extra_handle(slug: str, working_dir: Path) -> Mock:
-    return Mock(repository=Mock(slug=slug), gitrepo=Mock(working_dir=str(working_dir)))
+    return Mock(repo_id=slug, repository=Mock(slug=slug), gitrepo=Mock(working_dir=str(working_dir)))
 
 
 def test_repos_archive_keeps_same_named_repos_apart(tmp_path: Path):
@@ -785,8 +908,7 @@ async def test_acquire_seeds_extra_repos(tmp_path: Path):
         (directory / "README.md").write_text("x")
     client = FakeSandboxClient.opened()
     session = _session(client)
-    ctx = Mock(gitrepo=Mock(working_dir=str(main_dir)), extra_repos=(_extra_handle("g/mod", mod_dir),))
-    ctx.adownload_deferred_lfs = AsyncMock(return_value=ctx)
+    ctx = _ctx(gitrepo=Mock(working_dir=str(main_dir)), extra_repos=(_extra_handle("g/mod", mod_dir),))
 
     await acquire_sandbox(session, ctx, {})
 

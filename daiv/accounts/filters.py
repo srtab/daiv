@@ -8,9 +8,27 @@ from django.utils.translation import gettext_lazy as _
 import django_filters
 
 from accounts.models import APIKey, Role, User
+from accounts.owners import OwnerPicker
 from core.filters import ParamFilterSet
 
 SERVICE_ACCOUNT_FILTER = "service"
+
+
+class OwnerFilterSet(ParamFilterSet):
+    """A list of global and personal items, which an admin may narrow by ``owner``; the subclass's ``filter_owner``
+    says how."""
+
+    owner = django_filters.CharFilter(method="filter_owner")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.viewer = self.request.user  # ty: ignore[missing-union-attribute]
+        if not self.viewer.is_admin:
+            del self.filters["owner"]
+
+    @cached_property
+    def owner_user(self) -> User | None:
+        return OwnerPicker.named(self.cleaned("owner"), self.viewer)
 
 
 class APIKeyFilter(ParamFilterSet):

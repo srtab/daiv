@@ -508,8 +508,10 @@ async def _classify_source(name: str, skill_path: str) -> SkillInvocation.Source
     return SkillInvocation.Source.REPO
 
 
-async def record_invocation(name: str, skill_path: str, runtime: ToolRuntime[Any, SkillsState]) -> None:
-    """Persist a SkillInvocation row.
+async def record_invocation(
+    name: str, skill_path: str, runtime: ToolRuntime[Any, SkillsState], *, source: SkillInvocation.Source | None = None
+) -> None:
+    """Persist a SkillInvocation row, classified by ``skill_path`` unless the caller knows the ``source``.
 
     Telemetry failure must never abort a skill invocation, so DB and
     validation errors are logged and discarded. Invariant violations
@@ -518,12 +520,13 @@ async def record_invocation(name: str, skill_path: str, runtime: ToolRuntime[Any
     they still cannot be allowed to block the agent.
     """
     try:
-        source = await _classify_source(name, skill_path)
-        # A repo-classified path that doesn't look like a per-repo .agents/skills
-        # layout means a new skill location appeared and _classify_source needs
-        # updating — surface it instead of silently lumping it into REPO.
-        if source is SkillInvocation.Source.REPO and "/.agents/skills/" not in skill_path:
-            logger.warning("unclassified skill path %r for skill %r", skill_path, name)
+        if source is None:
+            source = await _classify_source(name, skill_path)
+            # A repo-classified path that doesn't look like a per-repo .agents/skills
+            # layout means a new skill location appeared and _classify_source needs
+            # updating — surface it instead of silently lumping it into REPO.
+            if source is SkillInvocation.Source.REPO and "/.agents/skills/" not in skill_path:
+                logger.warning("unclassified skill path %r for skill %r", skill_path, name)
         try:
             thread_id = runtime.config["configurable"]["thread_id"]
             repo_slug = runtime.context.repository.slug

@@ -48,6 +48,7 @@ def _ctx() -> SimpleNamespace:
         config=RepositoryConfig(),
         repo=SimpleNamespace(ref="main", head_detached=False, clone_seconds=0.0, submodules=()),
         gitrepo=SimpleNamespace(working_dir="/clone"),
+        plugins=(),
         extra_repos=(),
         repos=(),
         fetched_submodules=(),
@@ -64,7 +65,7 @@ def _sandbox_ctx(client: FakeSandboxClient) -> SimpleNamespace:
     sandbox = {
         "merge_request": None,
         "gitrepo": None,
-        "repo": SimpleNamespace(ref="main", current_ref="daiv/issue-42", submodules=()),
+        "repo": SimpleNamespace(ref="main", current_ref="daiv/issue-42", head_detached=False, submodules=()),
         "sandbox": sandbox_spec(),
         "sandbox_client": client,
         "bot_username": "daiv",
@@ -290,7 +291,7 @@ class TestIssueAfterRunMatrix:
         ):
             await _address()
 
-        assert client.calls_to("run_commands") == [(session_id, ("git push origin HEAD",))]
+        assert client.calls_to("run_commands")[-1] == (session_id, ("git push origin HEAD",))
         assert client.calls_to("close_session") == [(session_id, False)]
         [note] = captured_client.create_issue_comment.call_args_list
         assert "To avoid losing progress" in note.args[2]

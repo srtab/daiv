@@ -145,8 +145,8 @@ async def test_sandbox_mode_shares_one_workspace_across_the_run():
     [sandbox_middleware] = [m for m in _middleware(built) if isinstance(m, SandboxMiddleware)]
     assert (sandbox_middleware._bash, sandbox_middleware._session) == (workspace.bash, workspace.session)
     assert built.create_deep_agent.call_args.kwargs["backend"] is workspace.backend
-    assert built.create_deep_agent.call_args.kwargs["permissions"] is None
-    assert _filesystem_middleware(built)._permissions == []
+    assert built.create_deep_agent.call_args.kwargs["permissions"] is workspace.fs_permissions
+    assert _filesystem_middleware(built)._permissions == workspace.fs_permissions
     assert built.create_general_purpose.call_args.args[1] is workspace
     assert built.create_explore.call_args.args[0] is workspace
     assert built.load_custom.await_args.kwargs["workspace"] is workspace

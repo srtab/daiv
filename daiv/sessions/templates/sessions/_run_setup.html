@@ -1,0 +1,50 @@
+{% load icon_tags %}
+{% comment %}
+How ``block``'s run got ready, from ``block.setup`` (``setupView`` in transcript-blocks.js): one line over its steps.
+Before the first step reports there is nothing to open.
+{% endcomment %}
+<details class="run-setup"
+         :open="isOpen(setupKey(block), opensSetup(block))"
+         @toggle="setOpen(setupKey(block), $el.open, opensSetup(block))">
+  <summary class="run-setup__head" @click="block.setup?.steps.length || $event.preventDefault()">
+    <template x-if="block.preparing">
+      <span class="chat-thinking">
+        <span class="chat-thinking__dot"></span>
+        <span class="chat-thinking__timer"
+              x-data="elapsed"
+              x-effect="track(runStartedAt)"
+              x-text="label"
+              aria-hidden="true"></span>
+        <span x-text="TranscriptLabels.t('setup_preparing')"></span>
+      </span>
+    </template>
+    <template x-if="!block.preparing">
+      <span class="run-setup__label" x-text="block.setup?.label"></span>
+    </template>
+    <template x-if="block.setup?.gap">
+      <span class="run-setup__gap" x-text="`· ${block.setup.gap}`"></span>
+    </template>
+    <template x-if="block.setup?.steps.length">
+      {% icon "chevron-down" "chat-chev chat-chev--down h-3.5 w-3.5" %}
+    </template>
+  </summary>
+  <ul class="setup-steps">
+    <template x-for="step in block.setup?.steps ?? []" :key="step.id">
+      <li class="setup-step" :class="`setup-step--${step.state}`">
+        <span class="setup-step__mark" aria-hidden="true">
+          <template x-if="step.state === 'running'"><span class="chat-spinner"></span></template>
+          <template x-if="step.state === 'done'">{% icon "check" "h-3.5 w-3.5" %}</template>
+          <template x-if="step.state === 'gap'">{% icon "exclamation-triangle" "h-3.5 w-3.5" %}</template>
+          <template x-if="step.state === 'failed'">{% icon "x-mark" "h-3.5 w-3.5" %}</template>
+        </span>
+        <span class="sr-only" x-text="step.stateName"></span>
+        <span class="setup-step__label" :class="{ 'shimmer-text': step.state === 'running' }" x-text="step.label"></span>
+        <span class="setup-step__detail" x-text="step.detail"></span>
+        <span class="setup-step__time"
+              x-data="elapsed"
+              x-effect="track(step.startedAt)"
+              x-text="step.startedAt ? label : step.time"></span>
+      </li>
+    </template>
+  </ul>
+</details>

@@ -1,0 +1,16 @@
+{% load i18n %}
+{% if page.manifest.skipped %}
+<section class="panel schedule-card" aria-labelledby="plugin-skipped-title">
+    <h2 id="plugin-skipped-title" class="schedule-card__title">{% translate "Skipped" context "plugin parts" %} <span class="plugin-count">{{ page.manifest.skipped|length }}</span></h2>
+    <p class="field-help">{% translate "DAIV installs the rest. These parts don’t load." %}</p>
+    <ul class="plugin-skipped">
+        {% for part in page.manifest.skipped %}
+        <li class="plugin-skipped__row">
+            <span class="plugin-skipped__part">{{ part.kind.label }}{% if part.name %} <span class="font-mono">{{ part.name }}</span>{% endif %}</span>
+            <span class="plugin-skipped__path">{{ part.path }}</span>
+            <span class="plugin-skipped__reason">{{ part.reason|capfirst }}</span>
+        </li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}

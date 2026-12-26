@@ -10,9 +10,10 @@ The declarations live only in the request: every call rebuilds them from the def
 keeps (``automation.agent.deferred.definitions``), so each lands at the same position with the same bytes, whatever
 became of the live tool. Loading a tool again declares it again only if its definition changed. A tool whose result
 compaction hid is declared after the first human turn instead, a one-off shift that the compaction already paid for. A
-result that predates stored definitions falls back to the live tool. A tool that can't be declared (no JSON schema, or
-a top-level ``oneOf``/``anyOf``/``allOf``, which Anthropic rejects) stays reachable the frozen way, through the schema
-in its ``tool_search`` result, and so does one whose latest definition can't be: its earlier ones are left out too.
+result that predates stored definitions falls back to the live tool, and so does one that loaded a tool from the MCP
+server of a person other than the run's. A tool that can't be declared (no JSON schema, or a top-level
+``oneOf``/``anyOf``/``allOf``, which Anthropic rejects) stays reachable the frozen way, through the schema in its
+``tool_search`` result, and so does one whose latest definition can't be: its earlier ones are left out too.
 
 Anthropic accepts a mid-conversation system turn only before an assistant turn or at the end, and langchain-anthropic
 raises on one followed by a user turn. The declarations therefore have to be inserted after every reminder or nudge a
@@ -130,11 +131,11 @@ def _insertion_point(messages: Sequence[AnyMessage], anchor: int) -> int:
 
 
 def _load_results(
-    messages: Sequence[AnyMessage], history: Sequence[AnyMessage], loaded: Iterable[str]
+    messages: Sequence[AnyMessage], history: Sequence[AnyMessage], loaded: Iterable[str], person: int | None
 ) -> list[LoadResult]:
     """The results that loaded tools in ``messages``, after one at the first human turn for the tools they don't name
-    and those whose result compaction hid."""
-    shown, every = LoadResult.all_in(messages), LoadResult.all_in(history)
+    and those whose result compaction hid, all as a run that acts for ``person`` may see them."""
+    shown, every = ([result.shown_to(person) for result in LoadResult.all_in(part)] for part in (messages, history))
     first_human = next((i for i, message in enumerate(messages) if isinstance(message, HumanMessage)), None)
     if first_human is None:
         return shown
@@ -150,13 +151,16 @@ def with_inline_definitions(
     loaded: Iterable[str],
     inline: InlineFormat,
     history: Sequence[AnyMessage] = (),
+    *,
+    person: int | None = None,
 ) -> list[AnyMessage]:
     """``messages`` with each loaded tool ``inline`` can declare, in one ``SystemMessage`` per insertion point.
 
-    ``history`` is the whole conversation, with the ``tool_search`` results compaction hid from ``messages``.
+    ``history`` is the whole conversation, with the ``tool_search`` results compaction hid from ``messages``. ``person``
+    is whom the run acts for: a tool from another person's own MCP server is not declared.
     """
     versions: dict[str, list[tuple[int, ToolDefinition]]] = {}
-    for anchor, definitions in _load_results(messages, history, loaded):
+    for anchor, definitions, _ in _load_results(messages, history, loaded, person):
         for name, stored in definitions.items():
             definition = stored or (entry.definition if (entry := index.get(name)) is not None else None)
             if definition is None:

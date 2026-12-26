@@ -420,7 +420,9 @@ async def _live_run(session):
 async def test_live_run_is_the_slot_holder_while_in_flight():
     session, run = await _holder_session(active_run_id="42")
 
-    assert await _live_run(session) == LiveRun(id="42", stoppable=False, started_at=run.started_at)
+    assert await _live_run(session) == LiveRun(
+        id="42", record_id=str(run.pk), stoppable=False, started_at=run.started_at
+    )
 
 
 async def test_a_task_backed_run_holding_the_slot_under_its_pk_is_stoppable(create_db_task_result):
@@ -430,7 +432,9 @@ async def test_a_task_backed_run_holding_the_slot_under_its_pk_is_stoppable(crea
     await Session.objects.filter(pk=session.pk).aupdate(active_run_id=str(run.pk))
     await session.arefresh_from_db()
 
-    assert await _live_run(session) == LiveRun(id=str(run.pk), stoppable=True, started_at=run.started_at)
+    assert await _live_run(session) == LiveRun(
+        id=str(run.pk), record_id=str(run.pk), stoppable=True, started_at=run.started_at
+    )
 
 
 async def test_a_webhook_run_holding_the_slot_under_its_own_id_is_not_stoppable(create_db_task_result):
@@ -466,7 +470,9 @@ async def test_a_job_queued_behind_a_chat_turn_leaves_the_turn_stoppable():
         session=session, trigger_type=SessionOrigin.API_JOB, repo_id="owner/repo", status=RunStatus.QUEUED
     )
 
-    assert await _live_run(session) == LiveRun(id="agui-1", stoppable=True, started_at=chat_run.started_at)
+    assert await _live_run(session) == LiveRun(
+        id="agui-1", record_id=str(chat_run.pk), stoppable=True, started_at=chat_run.started_at
+    )
 
 
 @pytest.mark.parametrize("stale", [False, True])
@@ -487,7 +493,9 @@ async def test_a_webhook_run_waiting_for_the_slot_leaves_the_chat_turn_stoppable
         started_at=timezone.now(),
     )
 
-    assert await _live_run(session) == LiveRun(id="agui-1", stoppable=True, started_at=chat_run.started_at)
+    assert await _live_run(session) == LiveRun(
+        id="agui-1", record_id=str(chat_run.pk), stoppable=True, started_at=chat_run.started_at
+    )
 
 
 async def test_a_job_holder_is_the_run_its_holder_id_names():
@@ -505,6 +513,17 @@ async def test_a_job_holder_is_the_run_its_holder_id_names():
 
     assert activity.holder == holder
     assert activity.live.started_at == holder.started_at
+
+
+async def test_the_live_run_is_the_one_the_slot_names_before_it_starts():
+    session, claimed = await _holder_session(trigger_type=SessionOrigin.CHAT, status=RunStatus.READY)
+    waiting = await Run.objects.acreate(session=session, trigger_type=SessionOrigin.API_JOB, repo_id="owner/repo")
+    session.active_run_id = str(claimed.pk)
+
+    activity = session_activity(session, [claimed, waiting])
+
+    assert activity.holder is None
+    assert (activity.live.id, activity.live.record_id) == (str(claimed.pk), str(claimed.pk))
 
 
 async def test_live_run_does_not_depend_on_the_runs_order():

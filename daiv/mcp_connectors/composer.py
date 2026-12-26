@@ -8,6 +8,9 @@ from typing import TYPE_CHECKING, Any
 from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 
+from plugins.models import Plugin, PluginScope
+from plugins.pages import VersionPage
+
 from mcp_connectors.selection import effective_selection, pool_from_rows
 from mcp_connectors.services import deduped_pool_rows, exposed_tools, server_health
 
@@ -19,58 +22,111 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class MenuRow:
+class ServerRow:
     server: MCPServer
     available: bool
     can_manage: bool
     tools_label: str
+
+    @property
+    def name(self) -> str:
+        return self.server.name
+
+
+@dataclass(frozen=True)
+class PluginRow:
+    plugin: Plugin
+    parts_line: str
+
+    available = True
+
+    @property
+    def name(self) -> str:
+        return self.plugin.name
+
+    @property
+    def is_personal(self) -> bool:
+        return self.plugin.scope == PluginScope.USER
 
 
 @dataclass(frozen=True)
 class MenuGroup:
     label: str
     is_default: bool
-    rows: list[MenuRow]
+    rows: list[PluginRow | ServerRow]
 
 
-class ComposerServers:
-    """The MCP servers a composer offers ``viewer``, from an already resolved pool (``deduped_pool_rows``): the rows
-    its scripts read and the groups its menu shows.
+class ComposerTools:
+    """What a composer's **Tools** menu offers ``viewer``, from already resolved pools: the MCP servers of
+    ``deduped_pool_rows`` and the plugins of ``PluginQuerySet.pool_for``. It holds the rows the page's scripts read and
+    the groups the menu shows. A plugin none of whose parts loads is not in the menu.
 
     A viewer who can't manage a server learns the fact that it can't load, never the reason, which names a global
     server's environment variables, and sees the tools that load, with no sign that a filter switches others off.
     """
 
-    def __init__(self, rows: Sequence[MCPServer], viewer: User | None):
-        self.rows = rows
+    def __init__(self, servers: Sequence[MCPServer], plugins: Sequence[Plugin], viewer: User | None):
+        self.servers = servers
+        self.plugins = plugins
         self.viewer = viewer
 
     @classmethod
-    def chat_context(cls, user, overrides: dict | None = None) -> dict[str, Any]:
-        """Context for the chat composer's menu: its servers, plus the names ``overrides`` currently resolve to. Both
-        read the *viewer's* pool in a single query, which is the pool ``create_chat_completion`` diffs their next turn
-        against — resolving it twice would let an admin's status flip land between the two and hand the menu a catalog
-        and a selection computed against different pools."""
-        rows = deduped_pool_rows(getattr(user, "pk", None))
-        return cls(rows, viewer=user).context(sorted(effective_selection(overrides or {}, pool_from_rows(rows))))
+    def chat_context(
+        cls, user, mcp_overrides: dict | None = None, plugin_overrides: dict | None = None
+    ) -> dict[str, Any]:
+        """Context for the chat composer's menu: its servers and plugins, plus the names the overrides currently resolve
+        to. Each catalog and its selection read the *viewer's* pool in a single query, which is the pool
+        ``create_chat_completion`` diffs their next turn against — resolving it twice would let an admin's status flip
+        land between the two and hand the menu a catalog and a selection computed against different pools."""
+        user_id = getattr(user, "pk", None)
+        servers, plugins = deduped_pool_rows(user_id), list(Plugin.objects.pool_for(user_id))
+        return cls(servers, plugins, viewer=user).context(
+            sorted(effective_selection(mcp_overrides or {}, pool_from_rows(servers))),
+            sorted(effective_selection(plugin_overrides or {}, plugins)),
+        )
 
     @classmethod
     def form_context(cls, form) -> dict[str, Any]:
-        """Context for the menu on a schedule form: the owner's pool and its selection, which the form's hidden
-        ``mcp_servers`` input also carries as JSON."""
-        selected = list(form["mcp_servers"].value() or [])
-        return {**cls(form.mcp_rows, viewer=form.user).context(selected), "mcp_selected_json": json.dumps(selected)}
+        """Context for the menu on a schedule form: the owner's pools and their selections, which the form's hidden
+        ``mcp_servers`` and ``plugins`` inputs also carry as JSON."""
+        servers, switches = list(form["mcp_servers"].value() or []), form["plugins"].value()
+        plugins_on = [name for name, on in switches.items() if on]
+        return {
+            **cls(form.mcp_rows, form.plugin_pool, viewer=form.user).context(servers, plugins_on),
+            "mcp_selected_json": json.dumps(servers),
+            "plugin_switches_json": json.dumps(switches),
+        }
 
-    def context(self, selected: list[str]) -> dict[str, Any]:
-        """What ``_mcp_menu.html`` and its scripts read, with the servers named in ``selected`` on."""
-        return {"mcp_server_rows": self.payload(), "mcp_server_groups": self.groups(), "mcp_servers_selected": selected}
+    def context(self, servers_on: list[str], plugins_on: list[str]) -> dict[str, Any]:
+        """What ``_tools_menu.html`` and its scripts read, with the named servers and plugins on."""
+        groups = self.groups()
+        return {
+            "mcp_server_rows": self.server_payload(),
+            "mcp_servers_selected": servers_on,
+            "plugin_rows": self.plugin_payload(),
+            "plugins_selected": plugins_on,
+            "tools_groups": groups,
+            "tools_count": sum(len(group.rows) for group in groups),
+        }
 
     @cached_property
     def _loadable_names(self) -> frozenset[str]:
-        return frozenset(server.name for server in self.rows if server_health(server)["ok"])
+        return frozenset(server.name for server in self.servers if server_health(server)["ok"])
 
-    def payload(self) -> list[dict[str, Any]]:
-        """One JSON row per server, for ``mcp-selection.js`` and the transcript's tool rows."""
+    @cached_property
+    def _parts_lines(self) -> dict[str, str]:
+        """What each plugin loads, by its name; empty for one that loads nothing."""
+        return {plugin.name: VersionPage.of(plugin).counts_line for plugin in self.plugins}
+
+    def plugin_payload(self) -> list[dict[str, Any]]:
+        """One JSON row per plugin, for ``tools-menu.js``, with those the menu leaves out as not ``available``."""
+        return [
+            {"name": plugin.name, "available": bool(self._parts_lines[plugin.name]), "is_default": plugin.is_default}
+            for plugin in self.plugins
+        ]
+
+    def server_payload(self) -> list[dict[str, Any]]:
+        """One JSON row per server, for ``tools-menu.js`` and the transcript's tool rows."""
         return [
             {
                 "name": server.name,
@@ -82,29 +138,34 @@ class ComposerServers:
                     tool["name"] for tool in self._visible_tools(server) if tool.get("read_only") is True
                 ),
             }
-            for server in self.rows
+            for server in self.servers
         ]
 
     def groups(self) -> list[MenuGroup]:
-        """The servers that load by default, then those a person opts into; a group with no server is left out."""
+        """The rows that are on by default, then those a person opts into; an empty group is left out."""
         groups = [
             MenuGroup(_("On by default"), is_default=True, rows=self._menu_rows(is_default=True)),
             MenuGroup(_("On demand"), is_default=False, rows=self._menu_rows(is_default=False)),
         ]
         return [group for group in groups if group.rows]
 
-    def _menu_rows(self, *, is_default: bool) -> list[MenuRow]:
-        rows = [
-            MenuRow(
+    def _menu_rows(self, *, is_default: bool) -> list[PluginRow | ServerRow]:
+        plugins = [
+            PluginRow(plugin, parts_line)
+            for plugin in self.plugins
+            if plugin.is_default == is_default and (parts_line := self._parts_lines[plugin.name])
+        ]
+        servers = [
+            ServerRow(
                 server=server,
                 available=server.name in self._loadable_names,
                 can_manage=self._sees_details(server),
                 tools_label=self._tools_label(server),
             )
-            for server in self.rows
+            for server in self.servers
             if server.is_default == is_default
         ]
-        return sorted(rows, key=lambda row: (not row.available, row.server.name))
+        return sorted([*plugins, *servers], key=lambda row: (not row.available, row.name))
 
     def _sees_details(self, server: MCPServer) -> bool:
         return self.viewer is not None and server.details_visible_to(self.viewer)
@@ -117,5 +178,6 @@ class ComposerServers:
             return _("Tools not synced yet")
         on, total = len(exposed_tools(server)), len(self._visible_tools(server))
         if on < total:
-            return ngettext("%(on)d of %(total)d tool", "%(on)d of %(total)d tools", total) % {"on": on, "total": total}
-        return ngettext("%(count)d tool", "%(count)d tools", on) % {"count": on}
+            label = ngettext("MCP server · %(on)d of %(total)d tool", "MCP server · %(on)d of %(total)d tools", total)
+            return label % {"on": on, "total": total}
+        return ngettext("MCP server · %(count)d tool", "MCP server · %(count)d tools", on) % {"count": on}

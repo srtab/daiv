@@ -24,7 +24,7 @@ logger = logging.getLogger("daiv.tools")
 
 _FULL_SHA_RE = re.compile(r"[0-9a-f]{40}")
 
-FastForward = Literal["advanced", "replaced", "unchanged", "diverged"]
+FastForward = Literal["advanced", "replaced", "unchanged", "unreachable", "diverged"]
 # Only the opening and closing markers: a bare ``=======`` is also a setext heading underline.
 _CONFLICT_MARKER_PATTERN = r"^(<{7}|>{7})( |$)"
 
@@ -628,9 +628,10 @@ class GitManager:
 
         ``"advanced"`` when it fast-forwarded. ``"replaced"`` when the remote branch was rewritten (a rebase or a
         force-push) and the checkout held nothing unpublished (:meth:`_holds_nothing_unpublished`), so it was reset to
-        the new head. ``"unchanged"`` when the remote is where ``HEAD`` is (or could not be read: the run then works
-        from what it has, and the push integrates later). ``"diverged"`` when ``HEAD`` holds commits no ``origin`` ref
-        had, or the tree's changes or a pending merge stand in the way; the checkout is then left as it was.
+        the new head. ``"unchanged"`` when the remote is where ``HEAD`` is. ``"unreachable"`` when the remote could not
+        be read: the run then works from what it has, and the push integrates later. ``"diverged"`` when ``HEAD`` holds
+        commits no ``origin`` ref had, or the tree's changes or a pending merge stand in the way; the checkout is then
+        left as it was.
         """
         # Before the fetch moves origin/<branch>: a rewritten head no longer holds the commits HEAD was published as.
         # The fetch stays out of the batches: a local runner runs a batch's commands concurrently.
@@ -645,7 +646,7 @@ class GitManager:
         fetch = await self._git("fetch", "origin", branch, check=False)
         if fetch.exit_code != 0:
             logger.warning("Could not fetch origin/%s to fast-forward (exit %s)", branch, fetch.exit_code)
-            return "unchanged"
+            return "unreachable"
         read_remote = ("rev-parse", "FETCH_HEAD")
         fetched, ancestor = await self._git_batch([read_remote, ("merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD")])
         remote = self._sha_from(read_remote, self._require_ok(read_remote, fetched))

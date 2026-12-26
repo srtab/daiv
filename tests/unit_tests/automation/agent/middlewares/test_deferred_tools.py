@@ -717,6 +717,7 @@ class TestInlineToolDefinitions:
             system_prompt="You are DAIV.",
             tools=[],
             state={"loaded_tool_names": loaded or set(), "messages": history or self._history()},
+            runtime=MagicMock(),
         )
         captured: dict = {}
 

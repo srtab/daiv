@@ -268,7 +268,12 @@ def turns_payload(state: SessionState, session: Session) -> dict[str, Any]:
         "waiting_since": activity.waiting_since.isoformat() if activity.waiting_since else None,
         "expired": state.hydrated.expired,
         "expired_banner": state.expired_banner,
-        "live_run": {"id": live.id, "stoppable": live.stoppable, "started_at": live.started_at.isoformat()}
+        "live_run": {
+            "id": live.id,
+            "record_id": live.record_id,
+            "stoppable": live.stoppable,
+            "started_at": live.started_at.isoformat(),
+        }
         if live
         else None,
         **{key: state.header[key] for key in _HEADER_KEYS},

@@ -15,8 +15,9 @@ Contract:
   fails; if Redis is down even that can fail, in which case readers fall back to the
   liveness probe in ``_run_event_frames``), so readers can usually distinguish "run
   finished" from "writer died".
-* A background run clears its stream before its first publish (``clear``): its run
-  id can repeat, and a stale sentinel would end a new viewer's replay at once.
+* A background run clears its stream before its setup, whose steps are its first
+  publish (``publisher.open_stream``): its run id can repeat, and a stale sentinel
+  would end a new viewer's replay at once.
 * Cancel flag ``daiv:chat:run-cancel:{thread_id}:{run_id}`` — set by the cancel
   endpoint, checked by the executor's ``stream_run`` (``ChatRunStreamer`` passes it
   as ``should_stop``) every few seconds, whether or not the run emits events; the

@@ -29,6 +29,7 @@ from urllib.parse import urlparse, urlunparse
 from git import GitCommandError
 
 from codebase.base import Repository  # noqa: TC001
+from codebase.clients.addresses import PlatformAddress
 from codebase.clients.base import GIT_INHERITED_ENV, GIT_NO_PROMPT_ENV
 from codebase.utils import is_git_object_missing_text
 
@@ -261,7 +262,8 @@ def strip_userinfo(url: str) -> str:
     return url
 
 
-def _scrub(text: str) -> str:
+def scrub_userinfo(text: str) -> str:
+    """``text`` without the user info of any URL it holds."""
     return _URL_USERINFO.sub(r"\1", text)
 
 
@@ -390,7 +392,7 @@ class RepoCheckout:
     ) -> CommandResult:
         result = self.run_command(argv, cwd, env, stdin)
         if check and result.exit_code != 0:
-            raise GitCommandError(argv, result.exit_code, stderr=_scrub(result.stderr))
+            raise GitCommandError(argv, result.exit_code, stderr=scrub_userinfo(result.stderr))
         return result
 
     # -- LFS ---------------------------------------------------------------------
@@ -542,7 +544,7 @@ class RepoCheckout:
                     len(batches[index]),
                     repository.slug,
                     type(exc).__name__,
-                    _scrub(getattr(exc, "stderr", "") or str(exc)).strip(),
+                    scrub_userinfo(getattr(exc, "stderr", "") or str(exc)).strip(),
                 )
                 failed.update(file.report_path for file in batches[index])
         return failed
@@ -633,12 +635,7 @@ class _SubmoduleWalk:
         self.checkout = checkout
         self.top = top
         self.repository = repository
-        parsed = urlparse(repository.clone_url)
-        self.scheme = parsed.scheme
-        self.netloc = parsed.netloc.rsplit("@", 1)[-1]
-        self.host = (parsed.hostname or "").lower()
-        suffix = f"{repository.slug}.git"
-        self.path_prefix = parsed.path[: -len(suffix)] if parsed.path.endswith(suffix) else "/"
+        self.address = PlatformAddress.of_repository(repository.clone_url, repository.slug)
         self.identity = self._identity()
 
     def _identity(self) -> list[tuple[str, str]]:
@@ -653,7 +650,7 @@ class _SubmoduleWalk:
 
     def run(self, base_branch: str, out: list[SubmoduleCheckout]) -> None:
         self._walk(
-            self.top, prefix="", parent_url=self._platform_url(self.repository.slug), base_branch=base_branch, out=out
+            self.top, prefix="", parent_url=self.address.url(self.repository.slug), base_branch=base_branch, out=out
         )
 
     def _walk(
@@ -745,7 +742,7 @@ class _SubmoduleWalk:
                 full_path,
                 repo_id,
                 self.repository.slug,
-                _scrub(text).strip(),
+                scrub_userinfo(text).strip(),
             )
             self._discard_partial(parent_dir, decl.name, path)
             return replace(base, skipped=SkipReason.FETCH_FAILED), resolved_url
@@ -913,39 +910,9 @@ class _SubmoduleWalk:
         if url.startswith(("./", "../")):
             if not parent_url:
                 return None
-            return self._from_platform_url(_join_relative(parent_url, url))
-        if "::" in url:
-            return None
-        if "://" in url:
-            parsed = urlparse(url)
-            scheme = parsed.scheme.lower()
-            if (parsed.hostname or "").lower() != self.host:
-                return None
-            if scheme in ("http", "https"):
-                return self._from_platform_url(url)
-            if scheme in ("ssh", "git+ssh", "ssh+git"):
-                return self._repo(parsed.path)
-            return None
-        head, sep, tail = url.partition(":")
-        if sep and "/" not in head and head:
-            host = head.rsplit("@", 1)[-1].lower()
-            return self._repo(tail) if host == self.host else None
-        return None
-
-    def _from_platform_url(self, url: str) -> tuple[str, str] | None:
-        parsed = urlparse(url)
-        if (parsed.hostname or "").lower() != self.host or not parsed.path.startswith(self.path_prefix):
-            return None
-        return self._repo(parsed.path[len(self.path_prefix) :])
-
-    def _repo(self, path: str) -> tuple[str, str] | None:
-        repo_id = path.strip("/").removesuffix(".git").strip("/")
-        if not repo_id or ".." in repo_id.split("/"):
-            return None
-        return repo_id, self._platform_url(repo_id)
-
-    def _platform_url(self, repo_id: str) -> str:
-        return f"{self.scheme}://{self.netloc}{self.path_prefix}{repo_id}.git"
+            url = _join_relative(parent_url, url)
+        repo_id = self.address.repo_id(url)
+        return None if repo_id is None else (repo_id, self.address.url(repo_id))
 
 
 def _join_relative(base_url: str, relative: str) -> str:

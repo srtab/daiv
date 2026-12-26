@@ -638,13 +638,15 @@ width `sm` names is the content's, less the gutters.
 
 ### Segmented Nav
 
-Links to a page's views, each its own URL: a skill page's tabs, the Insights periods, and a list's
-always-set filter choice of four options or fewer (Mine/Everyone, Memory's status, the Users role,
-§Filter bar). The
-current link carries `aria-current`, which puts it on `surface-3` in `text-strong`; a count beside a
-label goes in `.segmented-nav__count`. The same row serves a form's choice (§Form Fields) and
-toggle buttons (`aria-pressed`). Tabs that switch in place without a URL use `.details-tabs`
-(§Session sidebar) instead.
+Links to a page's views, each its own URL: a skill page's tabs, the Insights views and periods, the
+Memory page's Repositories and Settings and the Sandbox environments page's Environments and
+Settings (both for admins only), the Users page's Users and Sign-in, and a list's always-set filter
+choice of four options or fewer (Mine/Everyone, Memory's status, the Users role, §Filter bar). A
+page's view tabs sit at the header's right end, or in a row of their own under the header (`mt-6`)
+when the header has actions. The current link carries `aria-current`, which puts it on `surface-3`
+in `text-strong`; a count beside a label goes in `.segmented-nav__count`. The same row serves a
+form's choice (§Form Fields) and toggle buttons (`aria-pressed`). Tabs that switch in place without
+a URL use `.details-tabs` (§Session sidebar) instead.
 
 ```html
 <nav aria-label="Skill" class="segmented-nav">
@@ -739,6 +741,21 @@ firings is padded on the left with empty slots.
   label. Keyboard users reach the runs through the row's ⋯ menu.
 - **Paused.** A paused row dims its bars, never the strip or the row: opacity there would fade the hover cards too.
 
+### Run setup
+
+How a run got ready, first in its transcript block (`sessions/_run_setup.html`, `.run-setup*` and `.setup-step*` in
+`input.css`; worded by `setupView` in `transcript-blocks.js`): one `<details>` line over its steps.
+
+- **Line.** "Getting ready…" with the working line's dot and timer, then "Ready in 9s", "Couldn't get ready" or
+  "Stopped while getting ready". What the run goes on without follows in `status-found`. The working line stays hidden
+  until the run is ready, so there is one timer.
+- **Open.** The list is open while the run gets ready and when a step failed, else folded, until the reader selects the
+  line: then it stays as they left it. Its height never animates. Without steps there is no chevron.
+- **Steps.** Mark, label, detail, time. Each state has its own mark, named for screen readers: hollow dot (to come),
+  spinner with a shimmering label (running), check in `status-clear` (done), triangle in `status-found` (done with a
+  gap), dash (not needed, stopped), cross and label in `status-fail` (failed). A mark fades in over `--motion-fast`.
+- **Announcements.** One polite live region says that the run is getting ready and how that ended, never each step.
+
 ### Badges / Pills
 
 A neutral chip is `.meta-pill`; a status is `.status-badge` with its tone, the status colour as
@@ -807,6 +824,9 @@ page, a provider or schedule failure) adds `notice--banner`: a larger box, icon 
 </div>
 ```
 
+A control at the box's right end sits in `.notice__action`. `notice--quiet` drops the box for the good
+state of a row that turns `notice--found` in the bad one, so the row keeps its place (§Switches).
+
 ### Form Fields
 
 Inputs, selects, textareas and checkboxes are styled globally in `@layer base` inside
@@ -835,10 +855,27 @@ a line saying what it does, the choice is a row of choice cards instead (§Choic
 </div>
 ```
 
+### Switches
+
+A setting that is on or off is a `.toggle-switch`. In a form it is a checkbox, which waits for the
+form's save like every other field. A switch saves at once only when it stands alone, on a view
+with no save bar, and it is then a button that posts to the URL of the state it asks for
+(`memory/_switch.html`):
+
+```html
+<button type="submit" class="toggle-switch" role="switch" aria-checked="false" aria-label="…">
+    <span class="toggle-switch__track"></span>
+</button>
+```
+
+Text beside it says the state and what it means. A direction that loses something asks first, in a
+§Confirm Dialog; the other doesn't. When an environment variable sets the value, the switch is
+`disabled` and the text names the variable.
+
 ### Choice cards
 
 A form's choice of two or three options that each need a line of explanation: when an MCP server
-loads, who it is for. `.choice-cards` stacks the cards on mobile and sets three columns from `sm:`
+or a plugin loads, who it is for. `.choice-cards` stacks the cards, and sets three columns once its card is 448px wide
 (`.choice-cards--2` for two). Each `.choice-card` is a `<label>` on `ground` around a visible
 radio (`.choice-card__input`, which keeps the global focus ring), a `.choice-card__title` and a
 `.choice-card__desc`. The checked card takes an `accent` border on `surface-2` through
@@ -877,8 +914,8 @@ one, an `aria-label` or `sr-only` label the other.
 ### Drawers
 
 A side drawer (an environment's form, the template gallery) slides a `.drawer-panel` in from the
-right over a `.drawer-backdrop`, `--motion-slow` in and `--motion-fast` out; it is an overlay, so it takes `shadow-overlay`. Set its width with
-a `max-w-*` utility. Inside it: `__head` (holding `__title`, `__lede` and the `__close` button),
+right over a `.drawer-backdrop`, which fades in step with it (see [Motion](#motion)); it is an overlay, so it
+takes `shadow-overlay`. Set its width with a `max-w-*` utility. Inside it: `__head` (holding `__title`, `__lede` and the `__close` button),
 then `__body`, the part that scrolls.
 
 While the environment drawer saves, its form is `inert` and dimmed (`.results--loading`) and the drawer
@@ -1005,7 +1042,7 @@ wordmark and a teal New session `+`) that is the only nav entry point on a phone
 - **Settings menu.** The `<nav>` holds two menus side by side in one clipped grid row
   (`.nav-panels`, each a `.nav-panel`): the fixed rows and lists, and `_sidebar_settings.html`
   — Back, **You** — Notification channels, API keys, Passkeys, Preferences — then **Agent setup** — Sandbox
-  environments, MCP servers, Memory, set up once, so the
+  environments, MCP servers, Plugins, Memory, set up once, so the
   heading carries a one-line "optional" hint and each item a `.nav-description` (the item takes
   `sidebar__nav-item--described`, and its `title` repeats both for the rail) — then **Admin**
   (`is_admin` only). The cog
@@ -1111,18 +1148,20 @@ the viewer may stop the run, a `btn-secondary btn-sm` Stop. Above the bar the dr
 bottom edge. When a reply runs as the viewer on a service account's session, `.chat-dock__note` says so
 above the composer: 12px in `text-faint`.
 
-The MCP trigger, the text, the model and Send share one row. Below `sm` the text takes a row of its own above
+The Tools trigger, the text, the model and Send share one row. Send, a 30px circle, presses to 0.94: the 0.98 of
+a full-size button would move it by half a pixel. Below `sm` the text takes a row of its own above
 them, and its placeholder stays on one line.
 
-- **MCP servers menu.** `mcp_connectors/_mcp_menu.html`, shared with the schedule page: a `.composer-trigger`
-  pill at the composer's left edge, the `plug` icon and how many servers are on in `font-mono`, with a dot once
-  that differs from the defaults. It opens `.mcp-menu` on the `.composer-sheet` container: a 380px popover from
+- **Tools menu.** `mcp_connectors/_tools_menu.html`, shared with the schedule page: a `.composer-trigger`
+  pill at the composer's left edge, the `plug` icon and how many plugins and servers are on in `font-mono`, with
+  a dot once that differs from the defaults. It opens `.tools-menu` on the `.composer-sheet` container: a 380px popover from
   1100px, its left edge on the composer box's and no taller than the room above it, and a bottom sheet below,
-  with 52px rows and 44px targets. Servers sit in two groups, **On by default** and **On demand**, each heading
-  counting its own; a switch never moves its row. Each row is a `<label>`: a 28px `surface-3` tile with the
-  server's icon, the name, what it loads in 12px `text-muted`, and a `.toggle-switch`. A server that can't load
-  says so in `status-found`, with no switch, and offers **Fix** to whoever may manage it. The subtitle says what
-  a change affects.
+  with 52px rows and 44px targets. Its head names it, links the **Plugins** and **MCP servers** pages, and says on a
+  line of its own what a change affects. Plugins and servers sit by name in two groups, **On by default** and
+  **On demand**, each heading counting its own; a switch never moves its row. Each row is a `<label>`: a 28px `surface-3` tile with the
+  server's icon, or `cube` in `accent` for a plugin, the name, what it loads in 12px `text-muted`, and a
+  `.toggle-switch`. A server that can't load says so in `status-found`, with no switch, and offers **Fix** to
+  whoever may manage it.
 - **Model label.** The model picker (see Existing Reusable Components) as plain text before Send: the name in
   `text-strong`, then the effort in `text-muted`. A started session shows it locked, with a lock in place of the
   caret. Its menu opens above the composer box, the right edges aligned.
@@ -1200,43 +1239,64 @@ Motion says what changed and where it went; it never decorates. The tokens sit i
 
 | Token | Value | Use |
 |---|---|---|
-| `--motion-fast` | `120ms` | Hover and press feedback, every exit, a signed-in page's fade |
-| `--motion-base` | `180ms` | A surface or dialog opening |
-| `--motion-slow` | `240ms` | Something arriving or moving: a live turn, a toast, the sidebar folding, rows gliding |
-| `--motion-tint` | `1600ms` | A sidebar row's tint after a refresh changed it |
+| `--motion-fast` | `120ms` | Hover and press feedback, a turning chevron, every exit, a signed-in page's fade |
+| `--motion-base` | `180ms` | A surface, a bottom sheet or a dialog opening, and the dim behind it |
+| `--motion-slow` | `240ms` | Something arriving, moving or changing state: a live turn, a toast, a drawer and its backdrop, the sidebar folding, rows gliding, a status dot |
+| `--motion-tint` | `1600ms` | A mark that fades off what to look at: a sidebar row a refresh changed, a step jumped to |
+| `--motion-loop` | `2000ms` | One beat of every loop but a spinner |
+| `--motion-spin` | `900ms` | One turn of a spinner |
+| `--motion-reveal` | `500ms` | The public pages' entrance |
+| `--motion-stagger` | `60ms` | The gap between two elements of that entrance |
 | `--ease-enter` | `cubic-bezier(0.2, 0, 0, 1)` | Entering and moving |
 | `--ease-exit` | `cubic-bezier(0.3, 0, 1, 1)` | Leaving |
 | `--loading-delay` | `150ms` | How long a loading state waits before it shows |
 
 CSS writes `var(--motion-base) var(--ease-enter)`; a template writes
-`duration-(--motion-slow) ease-(--ease-enter)`. Hover colour changes may keep Tailwind's
-`transition-colors` default.
+`duration-(--motion-slow) ease-(--ease-enter)`. `transition-colors`, `transition-transform` and
+`transition` run over `--motion-fast` with no `duration-*`, because `input.css` makes it Tailwind's
+default. `tests/unit_tests/test_css_animations.py` rejects a written-out duration, Tailwind's own
+loops (`animate-pulse`, `animate-spin`) and Alpine's `x-transition` modifiers, whose timing isn't ours.
 
 ### Rules
 
 - **Exits are shorter than entrances:** `--motion-fast` out, `--motion-base` or `--motion-slow` in.
+- **Move away from the origin.** What opens under its trigger drops, what opens above it rises, a
+  bottom sheet rises off its edge and a toast drops from the top of the window.
 - **Name what transitions.** `transition-colors`, Tailwind's `transition` (its list leaves layout
   out) or an explicit list. Never `transition-all`, which animates width, padding and margin too.
 - **Signed-in pages make no entrance.** `base_app.html` fades its content in once with
-  `.page-enter` (opacity, `--motion-fast`); sections carry no `animate-fade-up` and no stagger.
-  The staggered `animate-fade-up` belongs to the public pages: the homepage and sign-in.
+  `.page-enter` (opacity, `--motion-fast`); sections carry no `animate-fade-up` and no stagger, and
+  a chart draws at once.
+- **Public pages reveal the first screen.** `animate-fade-up` goes on the sign-in pages and the
+  homepage's hero, each element's place in the sequence in `style="--stagger: 2"`. Nothing below the
+  hero carries it: it would play on load, before anyone scrolls there.
 - **Animate what arrives, not what was there.** A transcript renders still; only a turn added
   after its first render takes `chat-turn--enter` (`transcriptSettled` in `chat-stream.js`). A
   live sidebar refresh tints the rows that are new or changed state (`nav-row--changed`, from
   `data-row-state`) and glides them in a View Transition (`core/js/sidebar-lists.js`) that leaves
   the page root out, so the rest of the page stays live, and that the next refresh waits for. Rows
   under the pinned Needs you group stay out of it too, or they would be drawn over the group.
-- **Floating surfaces** carry `data-surface`: they rise in over `--motion-base` (`surface-rise`,
-  travel `--surface-rise-from`) and fade out over `--motion-fast`. The exit is CSS:
-  `transition-behavior: allow-discrete` holds the box while `x-show`'s `display: none` waits, so
-  never add `x-transition` to one. Drawers and the mobile sheet slide with class-based
-  `x-transition` on the tokens; the `<dialog>` fades and scales from 0.97 with `@starting-style`.
+- **A tint fades evenly.** `--motion-tint` runs `linear`: `--ease-enter` would spend most of the
+  tint in its first third.
+- **Floating surfaces** carry `data-surface`: they move in over `--motion-base` (`surface-rise`) and
+  fade out over `--motion-fast`. `--surface-rise-from` is the travel: `-8px`, a drop, unless the
+  surface opens upward and sets a positive one. The exit is CSS: `transition-behavior: allow-discrete`
+  holds the box while `x-show`'s `display: none` waits, so never add `x-transition` to one. The
+  `<dialog>` fades and scales from 0.97 with `@starting-style`.
+- **Backdrops fade with what they sit behind.** `data-fades` is the same CSS exit without the
+  travel: bare behind a bottom sheet, `data-fades="slow"` behind a drawer or the mobile sheet.
+- **Drawers and the mobile sheet slide** with `x-transition` and four classes: `slide-in`,
+  `slide-out`, and `slide-off-right` or `slide-off-left` for where the panel waits. The session
+  details panel moves only below 1100px, where it is a bottom sheet.
+- **Tooltips and hover cards appear at once,** so moving along a row of bars or icons never lags.
+- **Folds turn their chevron** over `--motion-fast`. What they hold appears at once, or drops in from
+  its head when it is built on opening (a step's body, a settings group's fields).
 - **Centre with `translate`, not `transform`.** A keyframe with no `to` step animates towards the
   element's own `transform`, so `transform: translateX(-50%)` plus `fade-up` slides in diagonally.
   `tests/unit_tests/test_css_animations.py` enforces it, and that entrances fill `backwards`, never
   `both`: a filled transform makes the element a containing block for `position: fixed` children.
-- **Loading waits `--loading-delay`.** `.results--loading` dims late and lifts at once; picker
-  skeletons use `.skeleton-pulse`, hidden for the delay, then fading in to pulse. A faster
+- **Loading waits `--loading-delay`.** `.results--loading` dims late and lifts at once; every
+  skeleton uses `.skeleton-pulse`, hidden for the delay, then fading in to pulse. A faster
   response shows nothing.
 - **A submit shows it is running.** `core/js/form-busy.js` marks a POST form `aria-busy` and its
   button `aria-disabled` on the first submit, drops a repeat, and adds the button's spinner
@@ -1245,16 +1305,18 @@ CSS writes `var(--motion-base) var(--ease-enter)`; a template writes
   or button is marked until its request ends, and a repeat non-GET request is dropped meanwhile.
   A form opts out with `data-no-busy`, and a button that posts nothing (`formmethod="dialog"`) is
   never held.
-- **Loops mean "still running"** and nothing else: a running step's label shimmers
-  (`.shimmer-text`), live dots pulse (`pulse-dot`), spinners turn.
+- **Loops mean "still running" or "still loading"** and nothing else: a running step's label shimmers
+  (`.shimmer-text`), live dots and skeletons pulse, spinners turn. What waits in the queue is a still,
+  hollow ring, in the transcript as in the sidebar.
 
 ### Reduced motion
 
 `prefers-reduced-motion: reduce` reduces motion; it doesn't remove it. Opacity and colour changes
 stay: WCAG doesn't count them as motion, and a hard cut jars more. One unlayered block in
-`input.css` turns `fade-up`, `surface-rise` and the toast's timer bar into plain fades, limits
-transitions to colour, opacity and shadow (slides, scales and the sidebar's width snap), turns
-spinners into a pulse instead of a frozen ring, stops the shimmer and makes CSS scrolling instant.
+`input.css` turns `fade-up`, `surface-rise`, the `slide-off-*` panels and the toast's timer bar into
+plain fades, limits transitions to colour, opacity and shadow (scales, the Settings slide and the
+sidebar's width snap), turns spinners into a pulse instead of a frozen ring, stops the shimmer and
+makes CSS scrolling instant.
 An element that fades out through `display` (`allow-discrete`) is exempt and keeps its own
 transitions, so any motion in them is neutralised directly, as the dialog's scale is;
 `tests/unit_tests/test_css_animations.py` checks the exemption covers each one. Scripts check the
@@ -1324,7 +1386,7 @@ a 380px popover from 1100px, at most 500px tall, and a bottom sheet below, with 
   does. Outside the chat the default level is named beside the label and left unchecked.
 - **States.** `status-found` marks a model no run can use, on the trigger and in a line over the search, and a
   provider whose list failed, with **Try again** in its group. The short list never waits for the catalog.
-- **The subtitle says what a change affects**, as in the MCP servers menu.
+- **The subtitle says what a change affects**, as in the Tools menu.
 
 **Picker error row** — `window.pickerError` (`core/js/picker-error.js`, loaded in `base.html`) renders
 the failure row for every HTMX picker popover, reading its message from the nearest

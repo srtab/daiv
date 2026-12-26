@@ -12,12 +12,14 @@ from django.utils.html import escapejs
 import pytest
 from bs4 import BeautifulSoup
 from django_tasks_db.models import DBTaskResult, get_date_max
+from plugins.runs import RunPlugin
 from sessions.models import Run, RunStatus, SessionOrigin
 
 from accounts.models import User
 from schedules.models import DispatchError, Frequency, Intent, ScheduledJob, ScheduleTemplate
 from tests.unit_tests.chat.chat_pages import create_session
 from tests.unit_tests.conftest import choose_language
+from tests.unit_tests.plugins.helpers import install, plugin_json
 from tests.unit_tests.translation_stub import ON_MEANINGS, catalog
 
 
@@ -421,9 +423,10 @@ class TestScheduleRunNowView:
         run = Run.objects.get(session__scheduled_job=schedule)
         assert run.sandbox_environment_id == env.id
 
-    def test_run_now_stamps_schedule_mcp_overrides_onto_session(self, member_client, member_user, schedule):
+    def test_run_now_stamps_the_schedules_switches_onto_session(self, member_client, member_user, schedule):
         schedule.mcp_overrides = {"tool-x": "off"}
-        schedule.save(update_fields=["mcp_overrides"])
+        schedule.plugin_overrides = {"devkit": "on"}
+        schedule.save(update_fields=["mcp_overrides", "plugin_overrides"])
 
         with mock.patch("sessions.queue.run_job_task") as m_task:
             m_task.aenqueue = mock.AsyncMock(return_value=self._make_task_row())
@@ -433,7 +436,21 @@ class TestScheduleRunNowView:
         from sessions.models import Session
 
         session = Session.objects.get(scheduled_job=schedule)
-        assert session.mcp_overrides == {"tool-x": "off"}
+        assert (session.mcp_overrides, session.plugin_overrides) == ({"tool-x": "off"}, {"devkit": "on"})
+        assert m_task.aenqueue.call_args.kwargs["plugin_switches"] is True
+
+    def test_an_admins_run_now_acts_without_the_members_plugins(self, admin_client, admin_user, member_user, schedule):
+        install(member_user, plugin_json(name="hers"), status="on-demand")
+        schedule.plugin_overrides = {"hers": "on"}
+        schedule.save(update_fields=["plugin_overrides"])
+
+        with mock.patch("sessions.queue.run_job_task") as m_task:
+            m_task.aenqueue = mock.AsyncMock(return_value=self._make_task_row())
+            admin_client.post(reverse("schedule_run_now", args=[schedule.pk]))
+
+        acting = m_task.aenqueue.call_args.kwargs["user_id"]
+        assert acting != member_user.pk
+        assert RunPlugin.for_user(acting) == ()
 
     def test_run_now_auto_resolves_against_schedule_owner_not_request_user(
         self, member_client, member_user, schedule, admin_user
@@ -800,7 +817,7 @@ class TestScheduleDuplicateFlow:
         assert response.status_code == 200
         assert response.context["form"].initial["intent"] == Intent.DO_CHANGE
 
-    def test_create_view_from_param_carries_the_mcp_selection_and_env(self, member_client, member_user):
+    def test_create_view_from_param_carries_the_tools_selection_and_env(self, member_client, member_user):
         """Duplicating dropped both silently: the copy came up with the default server pool and
         Auto, which reads as "same schedule" right up until it runs against different tooling."""
         from mcp_connectors.models import MCPServer
@@ -819,13 +836,17 @@ class TestScheduleDuplicateFlow:
             time="09:00",
             sandbox_environment=env,
             mcp_overrides={"opt-in": "on"},
+            plugin_overrides={"always": "off", "picked": "on"},
         )
+        install(member_user, plugin_json(name="always"))
+        install(member_user, plugin_json(name="picked"), status="on-demand")
 
         response = member_client.get(reverse("schedule_create") + f"?from={source.pk}")
 
         assert response.status_code == 200
         form = response.context["form"]
         assert form.fields["mcp_servers"].initial == ["opt-in"]
+        assert form.fields["plugins"].initial == {"always": False, "picked": True}
         assert form.initial["sandbox_environment"] == env
 
     def test_create_view_with_unknown_from_pk_falls_back_to_blank(self, member_client):

@@ -27,16 +27,14 @@
   No `data-surface`, which would animate it twice, nor `aria-modal`, which promises a focus trap.
   {% endcomment %}
   <div x-show="mobileNavOpen" x-cloak class="fixed inset-0 z-40 md:hidden">
-    <div x-show="mobileNavOpen" x-transition.opacity
+    <div x-show="mobileNavOpen" data-fades="slow"
          @click="mobileNavOpen = false"
          class="absolute inset-0 bg-ground/70"></div>
     <div x-show="mobileNavOpen" role="dialog" aria-label="{% translate 'Navigation' %}"
-         x-transition:enter="transition-transform duration-(--motion-slow) ease-(--ease-enter)"
-         x-transition:enter-start="-translate-x-full"
-         x-transition:enter-end="translate-x-0"
-         x-transition:leave="transition-transform duration-(--motion-fast) ease-(--ease-exit)"
-         x-transition:leave-start="translate-x-0"
-         x-transition:leave-end="-translate-x-full"
+         x-transition:enter="slide-in"
+         x-transition:enter-start="slide-off-left"
+         x-transition:leave="slide-out"
+         x-transition:leave-end="slide-off-left"
          class="relative flex h-full w-[85%] max-w-[260px] flex-col bg-surface-1 shadow-overlay">
       {% include "dashboard/_sidebar.html" with sheet=True %}
     </div>

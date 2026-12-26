@@ -45,6 +45,7 @@ def test_compute_with_stamp(monkeypatch):
     assert info["sha_short"] == "5e4f0d0"
     assert info["build_date"] == datetime(2026, 8, 12, 10, 0, tzinfo=UTC)
     assert info["commit_url"] == f"https://github.com/acme/daiv-fork/commit/{FULL_SHA}"
+    assert info["feature_request_url"].startswith("https://github.com/acme/daiv-fork/issues/new?")
 
 
 def test_compute_with_malformed_build_date(monkeypatch):

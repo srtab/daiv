@@ -14,10 +14,12 @@ if TYPE_CHECKING:
 
     from deepagents.backends.protocol import BackendProtocol, FileDownloadResponse
     from deepagents.middleware.filesystem import FilesystemPermission
+    from plugins.runs import RunPlugin
 
     from automation.agent.context import RepoHandle
     from automation.agent.workspace.browser import SandboxBrowser
     from automation.agent.workspace.git_manager import GitManager
+    from automation.agent.workspace.plugin_roots import PluginRoots
     from automation.agent.workspace.sandbox_backend import SandboxFileBackend
     from automation.agent.workspace.session import SandboxSession
     from core.site_settings import SiteSnapshot
@@ -67,7 +69,7 @@ class Workspace(PublishWorkspace, Protocol):
     @property
     def fs_permissions(self) -> list[FilesystemPermission] | None:
         """The file tools' rules for the main agent and its subagents (the explore subagent adds read-only on top);
-        ``None`` leaves them unfenced."""
+        ``None`` leaves them unfenced. Both kinds refuse writes under ``/workspace/plugins``."""
         ...
 
     @property
@@ -83,6 +85,11 @@ class Workspace(PublishWorkspace, Protocol):
         ...
 
     @property
+    def plugins(self) -> PluginRoots:
+        """The roots of the run's plugins under ``/workspace/plugins``; empty until ``aplace_plugins``."""
+        ...
+
+    @property
     def is_ready(self) -> bool:
         """Whether the files and git can be reached yet: always on disk; on a sandbox, once its session is acquired,
         which a turn that skips the sandbox (``skips_sandbox``) or a failed acquisition never gets to."""
@@ -91,6 +98,11 @@ class Workspace(PublishWorkspace, Protocol):
     async def aresolve_browser(self, site: SiteSnapshot) -> None:
         """Decide, once per run, whether the run has a browser: on a sandbox, when the site switch and the
         environment's Browser field are on, the session is acquired, and the sandbox service can run one."""
+        ...
+
+    async def aplace_plugins(self, plugins: Sequence[RunPlugin]) -> None:
+        """Make the run's plugin roots those of ``plugins``, once the files can be reached; does nothing before
+        (``is_ready``). A plugin that can't be placed is in ``plugins.unplaced``, and never fails the run."""
         ...
 
     async def download_file(self, path: str, *, max_bytes: int) -> FileDownloadResponse:

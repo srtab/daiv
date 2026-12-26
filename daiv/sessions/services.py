@@ -115,6 +115,7 @@ def get_or_create_session(
     scheduled_job=None,
     merge_request_iid: int | None = None,
     mcp_overrides: dict | None = None,
+    plugin_overrides: dict | None = None,
     parent: Session | None = None,
 ) -> Session:
     """Idempotent session bootstrap keyed on thread_id. First caller sets origin
@@ -141,6 +142,7 @@ def get_or_create_session(
             "scheduled_job": scheduled_job,
             "merge_request_iid": merge_request_iid,
             "mcp_overrides": mcp_overrides or {},
+            "plugin_overrides": plugin_overrides or {},
             "parent": parent,
         },
     )
@@ -319,6 +321,7 @@ def create_run(
     sandbox_environment_id: str | None = None,
     status: str = RunStatus.READY,
     mcp_overrides: dict | None = None,
+    plugin_overrides: dict | None = None,
     parent: Session | None = None,
     waits_for_id: uuid.UUID | None = None,
 ) -> Run:
@@ -339,6 +342,7 @@ def create_run(
         scheduled_job=scheduled_job,
         merge_request_iid=merge_request_iid,
         mcp_overrides=mcp_overrides,
+        plugin_overrides=plugin_overrides,
         parent=parent,
     )
     return Run.objects.create(
@@ -467,6 +471,7 @@ async def asubmit_batch_runs(
     acts_as_user: bool = True,
     thread_id: str | None = None,
     mcp_overrides: dict | None = None,
+    plugin_overrides: dict | None = None,
     references: Sequence[RefIn] | None = None,
     parent: Session | None = None,
     batch_id: uuid.UUID | None = None,
@@ -482,6 +487,8 @@ async def asubmit_batch_runs(
     caller minted for them when other runs join it (a coordinator's leg follow-ups); a fresh one without. A
     ``thread_id`` naming an existing session posts a ``follow_up_job`` to its inbox instead
     (:func:`_asubmit_follow_up`).
+
+    ``plugin_overrides`` are the plugin switches each new session stores; an existing one keeps its own.
 
     ``external_*`` name the platform account a run is attributed to. A run that doesn't act as its ``user``
     (``acts_as_user=False``, a CI identity token's, whose access the platform proved) loads none of their personal
@@ -552,6 +559,7 @@ async def asubmit_batch_runs(
             "title": run_title,
             "sandbox_environment_id": target.sandbox_environment_id,
             "mcp_overrides": mcp_overrides,
+            "plugin_overrides": plugin_overrides,
             "parent": parent,
             "waits_for_id": target.waits_for_run_id,
         }

@@ -362,7 +362,12 @@ async def test_session_turns_names_the_live_run(client, authed):
         live = await client.get(f"/sessions/{session.thread_id}/turns", headers=_auth_headers(raw))
 
     assert idle.json()["live_run"] is None
-    assert live.json()["live_run"] == {"id": "42", "stoppable": False, "started_at": run.started_at.isoformat()}
+    assert live.json()["live_run"] == {
+        "id": "42",
+        "record_id": str(run.pk),
+        "stoppable": False,
+        "started_at": run.started_at.isoformat(),
+    }
 
 
 @pytest.mark.django_db(transaction=True)

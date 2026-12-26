@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from ag_ui.core import RunAgentInput
-from ag_ui.core.events import EventType, RunErrorEvent, StateSnapshotEvent
+from ag_ui.core.events import CustomEvent, EventType, RunErrorEvent, StateSnapshotEvent
 from langchain_core.callbacks import AsyncCallbackHandler
 from langchain_core.runnables.config import merge_configs
 
@@ -120,10 +120,10 @@ async def ainvoke_live(
     the graph does not return. The first relay failure is logged and ends the stream, so viewers fall back to the
     session's turns, and the run carries on unpublished. No graph run outlives the call. A RUN_ERROR is published with
     a fixed message (``sanitize_run_error``), since viewers other than the run's owner can read the stream. The caller
-    ends the stream (``end_stream``) once the run has settled.
+    opens the stream (``open_stream``) before the run's setup and ends it (``end_stream``) once the run has settled.
     """
     outcome = RootOutcome()
-    publishing = await _publish(run_relay, run_relay.clear())
+    publishing = True
     agui = RuntimeContextLangGraphAGUIAgent(
         name="DAIV",
         description="DAIV agent",
@@ -179,6 +179,16 @@ async def close_graph_stream(stream: AsyncGenerator[Any], *, thread_id: str, run
         await stream.aclose()
     except Exception:
         logger.exception("live: closing the graph run failed for thread_id=%s run_id=%s", thread_id, run_id)
+
+
+async def publish_setup(run_relay: RunRelay, listing: dict[str, Any]) -> None:
+    """Publish the run's setup steps so far (``SetupProgress.as_dict``)."""
+    await publish_event(run_relay, CustomEvent(type=EventType.CUSTOM, name="daiv_setup", value=listing))
+
+
+async def open_stream(run_relay: RunRelay) -> bool:
+    """Clear what an earlier run left under this run id; ``False`` when the relay fails, which ends the stream."""
+    return await _publish(run_relay, run_relay.clear())
 
 
 async def end_stream(run_relay: RunRelay) -> None:

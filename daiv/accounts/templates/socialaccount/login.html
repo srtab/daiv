@@ -19,14 +19,14 @@
             </p>
         </div>
 
-        <form method="post" class="animate-fade-up" style="animation-delay: 100ms">
+        <form method="post" class="animate-fade-up" style="--stagger: 1">
             {% csrf_token %}
             <button type="submit" class="btn-accent w-full px-4 py-3">
                 {% blocktranslate with provider=provider.name %}Continue with {{ provider }}{% endblocktranslate %}
             </button>
         </form>
 
-        <p class="animate-fade-up mt-6 text-center text-[13px]" style="animation-delay: 180ms">
+        <p class="animate-fade-up mt-6 text-center text-[13px]" style="--stagger: 2">
             <a href="{% url 'account_login' %}" class="auth-link">{% translate "Back to sign in" %}</a>
         </p>
     </div>

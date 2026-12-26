@@ -16,7 +16,7 @@
             <img src="{% static 'accounts/img/logo.svg' %}" alt="DAIV" class="h-10">
         </div>
 
-        <div class="animate-fade-up text-center" style="animation-delay: 80ms">
+        <div class="animate-fade-up text-center" style="--stagger: 1">
             <h2 class="empty-state__title">{% translate "Sign in cancelled" %}</h2>
             <p class="empty-state__body">
                 {% translate "You cancelled the sign in process." %}
@@ -25,7 +25,7 @@
 
         <a href="{% url 'account_login' %}"
            class="btn-accent animate-fade-up mt-8 w-full px-4 py-3"
-           style="animation-delay: 160ms">
+           style="--stagger: 2">
             {% translate "Back to sign in" %}
         </a>
     </div>

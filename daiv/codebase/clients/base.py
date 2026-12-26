@@ -200,6 +200,12 @@ class GitAuthEnv:
             **GIT_NO_PROMPT_ENV,
         }
 
+    def scrub(self, text: str) -> str:
+        """``text`` without the credential, in either form it travels in."""
+        encoded = self.header.get_secret_value().rpartition(" ")[2]
+        token = base64.b64decode(encoded).decode().partition(":")[2]
+        return text.replace(encoded, "***").replace(token, "***")
+
 
 class RepoClient(abc.ABC):
     """

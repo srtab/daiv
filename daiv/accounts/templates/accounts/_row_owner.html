@@ -1,0 +1,10 @@
+{% load i18n %}
+{% comment %}Whose a list's row is. Params: `owner`, or nothing for a global one.{% endcomment %}
+{% if owner %}
+{% translate "Owner" as owner_title %}
+{% include "accounts/_avatar.html" with user=owner label=owner_title %}
+<span class="truncate">{% if owner.pk == request.user.pk %}{% translate "You" %}{% else %}{{ owner.name|default:owner.email }}{% endif %}</span>
+{% else %}
+<span class="avatar avatar--md shrink-0 bg-surface-3 text-text-muted" aria-hidden="true">G</span>
+<span class="truncate">{% translate "Global" %}</span>
+{% endif %}

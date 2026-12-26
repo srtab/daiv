@@ -62,8 +62,7 @@ class MCPServerListView(LoginRequiredMixin, FilterView):
             scope_counts=filterset.qs_without_scope.scope_counts(),
             is_admin=user.is_admin,
             selected_scope=selected_scope,
-            owner_label=rows.owner_label(filterset.owner_user),
-            top_owners=rows.top_owners() if user.is_admin else [],
+            owner_picker=rows.owner_picker(filterset.owner_user),
             narrowed=bool(filterset.cleaned("q").strip() or selected_scope or filterset.owner_user),
         )
         return ctx

@@ -8,18 +8,8 @@
 {% block main_padding_bottom %}pb-4{% endblock %}
 
 {% block alpine_plugins %}
-<script defer src="{% static 'core/js/django-formset.js' %}"></script>
 <script defer src="{% static 'configuration/js/config-section-picker.js' %}"></script>
-<script defer src="{% static 'core/js/unsaved-edits.js' %}"></script>
-<script defer src="{% static 'configuration/js/config-page.js' %}"></script>
-{# All model_name settings render the shared agent picker, so load the bundle on every group. #}
-<script defer src="{% static 'automation/js/agent-picker.js' %}"></script>
-{% if active_group.key == "providers" %}
-<script defer src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"
-        integrity="sha384-HZZ/fukV+9G8gwTNjN7zQDG0Sp7MsZy5DDN6VfY3Be7V9dvQpEpR2jF2HlyFUUjU"
-        crossorigin="anonymous"></script>
-<script defer src="{% static 'configuration/js/provider-reorder.js' %}"></script>
-{% endif %}
+{% include "configuration/_settings_group_scripts.html" %}
 {% endblock alpine_plugins %}
 
 {% block app_content %}
@@ -37,17 +27,17 @@
     {% include "configuration/_config_section_picker.html" %}
 
     <aside class="hidden popover:flex flex-col" aria-label="{% translate "Configuration sections" %}">
-        {% regroup all_groups by category as grouped %}
+        {% regroup sections by group.category as grouped %}
         {% for category in grouped %}
         <div class="{% if not forloop.first %}mt-5 {% endif %}mb-1 px-3 label-caps text-text-faint">
             {{ category.grouper }}
         </div>
-        {% for group in category.list %}
-        <a href="{% url 'site_configuration' group_key=group.key %}"
-           {% if group.key == active_group.key %}aria-current="page"{% endif %}
+        {% for section in category.list %}
+        <a href="{{ section.url }}"
+           {% if section.group.key == active_group.key %}aria-current="page"{% endif %}
            class="rounded-md px-3 py-1.5 text-[13.5px] transition-colors
-                  {% if group.key == active_group.key %}bg-surface-3 text-text-strong{% else %}text-text-muted hover:bg-surface-2 hover:text-text{% endif %}">
-            {{ group.title }}
+                  {% if section.group.key == active_group.key %}bg-surface-3 text-text-strong{% else %}text-text-muted hover:bg-surface-2 hover:text-text{% endif %}">
+            {{ section.group.title }}
         </a>
         {% endfor %}
         {% endfor %}

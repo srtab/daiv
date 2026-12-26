@@ -6,7 +6,7 @@
 {% block container_width %}max-w-6xl{% endblock %}
 
 {% block alpine_plugins %}
-{% if is_admin %}<script defer src="{% static 'mcp_connectors/js/mcp-server-list.js' %}"></script>{% endif %}
+{% if is_admin %}<script defer src="{% static 'accounts/js/owner-picker.js' %}"></script>{% endif %}
 {% endblock alpine_plugins %}
 
 {% block app_content %}
@@ -44,7 +44,7 @@
             {% translate "Personal" %}<span class="segmented-nav__count">{{ scope_counts.personal }}</span>
         </a>
     </nav>
-    {% if is_admin %}{% include "mcp_connectors/_owner_picker.html" %}{% endif %}
+    {% if is_admin %}{% include "accounts/_owner_picker.html" %}{% endif %}
 </div>
 {% endif %}
 
@@ -70,7 +70,6 @@
         </p>
     </div>
     <div>
-        {% translate "Owner" as owner_title %}
         {% for row in server_rows %}
         {% include "mcp_connectors/_server_row.html" with server=row.server %}
         {% endfor %}

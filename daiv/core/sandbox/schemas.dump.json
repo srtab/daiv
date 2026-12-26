@@ -834,7 +834,7 @@
         "description": "Structured error; null on success."
       },
       "matches": {
-        "description": "Matches found (empty on error).",
+        "description": "Matches found. With an error, those from the files that could be read; empty if none.",
         "items": {
           "$ref": "#/$defs/FsGrepMatch"
         },

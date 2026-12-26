@@ -134,7 +134,7 @@ Parameters:
                         <p class="model-menu__warning"><span x-text="group.warning"></span> <button type="button" class="model-menu__link" @click="load({ again: true })">{% translate "Try again" %}</button></p>
                     </template>
                     <template x-if="group.loading">
-                        <div class="model-menu__skeleton" role="status" aria-label="{% translate 'Loading models…' %}"><i></i><i></i><i></i><i></i><i></i></div>
+                        <div class="model-menu__skeleton skeleton-pulse" role="status" aria-label="{% translate 'Loading models…' %}"><i></i><i></i><i></i><i></i><i></i></div>
                     </template>
                     <template x-for="row in group.rows" :key="row.key">
                         <button type="button"

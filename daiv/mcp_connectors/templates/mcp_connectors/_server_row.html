@@ -22,13 +22,7 @@
 
     <div class="schedule-row__status">
         <div class="mcp-row__owner">
-            {% if server.is_user_scoped %}
-            {% include "accounts/_avatar.html" with user=server.user label=owner_title %}
-            <span class="truncate">{% if server.user_id == request.user.id %}{% translate "You" %}{% else %}{{ server.user.name|default:server.user.email }}{% endif %}</span>
-            {% else %}
-            <span class="avatar avatar--md shrink-0 bg-surface-3 text-text-muted" aria-hidden="true">G</span>
-            <span class="truncate">{% translate "Global" %}</span>
-            {% endif %}
+            {% include "accounts/_row_owner.html" with owner=server.user %}
         </div>
         <div class="mcp-row__tools">{{ row.tools_label }}</div>
         {% include "core/_row_state.html" with tone=row.state.tone label=row.state.label %}

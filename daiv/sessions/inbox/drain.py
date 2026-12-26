@@ -357,9 +357,14 @@ class _Take:
     def _apply_tools_selection(self, taken: list[InboxEvent]) -> None:
         """Give the session the Tools selection the newest chat message the run took was sent with, which
         ``run_job_task`` reads when the run starts."""
-        selections = [event.payload["mcp_overrides"] for event in taken if "mcp_overrides" in event.payload]
-        if selections and selections[-1] != self.session.mcp_overrides:
-            Session.objects.filter(pk=self.session.pk).update(mcp_overrides=selections[-1])
+        newest = {
+            field: event.payload[field]
+            for event in taken
+            for field in ("mcp_overrides", "plugin_overrides")
+            if field in event.payload
+        }
+        if newest:
+            Session.objects.filter(pk=self.session.pk).update(**newest)
 
     def _charge_ci_attempts(self, taken: list[InboxEvent]) -> list[_Charge]:
         """Spend an attempt of each merge request whose CI failure woke the run taking ``taken``, and record the commit

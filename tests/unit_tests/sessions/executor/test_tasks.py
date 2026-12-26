@@ -241,6 +241,20 @@ async def test_run_job_task_reads_session_mcp_overrides():
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(("plugin_switches", "expected"), [(True, {"devkit": "off"}), (False, {})])
+async def test_a_run_follows_the_sessions_plugin_switches_only_when_told_to(plugin_switches, expected):
+    thread_id = str(uuid.uuid4())
+    await Session.objects.acreate(
+        thread_id=thread_id, origin=SessionOrigin.CHAT, repo_id="g/r", plugin_overrides={"devkit": "off"}
+    )
+
+    spec = (await _execute_run_call(thread_id, plugin_switches=plugin_switches))["spec"]
+
+    assert spec.plugin_overrides == expected
+    assert (await Session.objects.aget(pk=thread_id)).plugin_overrides == {"devkit": "off"}
+
+
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize(
     ("extra_repos", "earlier_run", "expected"),
     [(["g/mod"], True, True), (["g/mod"], False, False), ([], True, False)],

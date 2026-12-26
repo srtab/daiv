@@ -42,6 +42,7 @@ async def _run(*, published_mr: MergeRequest | None, cloned_ref: str, persist_ra
         config=MagicMock(),
         repo=SimpleNamespace(ref=cloned_ref, head_detached=False, submodules=()),
         gitrepo=SimpleNamespace(working_dir="/clone"),
+        plugins=(),
         extra_repos=(),
         repos=(),
         sandbox=None,

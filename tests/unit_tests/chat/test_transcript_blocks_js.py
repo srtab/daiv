@@ -20,6 +20,8 @@ from tests.unit_tests.chat.transcript_fixtures import (
     read,
     refused_question,
     screenshot,
+    setup_listing,
+    setup_step,
     started_leg,
     status_turn,
     subagent,
@@ -703,3 +705,143 @@ def test_cancelling_delegated_jobs_has_its_own_group_line():
     cancel = tool_call("j2", "cancel_delegated_jobs", {"batch_id": "b1"}, result='{"cancelled": []}')
     assert _group_line([check_jobs("j1"), cancel])["text"] == "Checked delegated jobs, cancelled delegated jobs"
     assert _group_line([cancel, cancel])["text"] == "Cancelled delegated jobs 2 times"
+
+
+def _setup(listing, *, turns=None, in_flight=False):
+    prompt = {**user("u1"), "setup": listing}
+    return _blocks([prompt, *(turns if turns is not None else [asst("a1", text("Hi."))])], in_flight=in_flight)[0]
+
+
+@pytest.mark.parametrize(
+    ("step", "label", "detail"),
+    [
+        (setup_step("wake"), "Wake the sandbox", ""),
+        (setup_step("wake", "skipped", reason="gone"), "Wake the sandbox", "no longer there"),
+        (setup_step("wake", "skipped", reason="env_changed"), "Wake the sandbox", "environment changed"),
+        (setup_step("wake", "skipped", reason="egress_failed"), "Wake the sandbox", "couldn't be reused"),
+        (setup_step("wake", "skipped", reason="something_new"), "Wake the sandbox", "couldn't be reused"),
+        (setup_step("clone", repos=["shop"], ref="main"), "Clone shop", "main"),
+        (setup_step("clone", repos=["shop", "api"], ref="main"), "Clone 2 repositories", "shop, api"),
+        (setup_step("connect", count=1), "Connect 1 MCP server", ""),
+        (
+            setup_step("connect", "gap", count=3, missing=["sentry", "jira"]),
+            "Connect 3 MCP servers",
+            "couldn't connect to sentry, jira",
+        ),
+        (setup_step("start", env="Python 3.14"), "Start the sandbox", "Python 3.14"),
+        (setup_step("copy"), "Copy the code in", ""),
+        (setup_step("update", ref="main", result="advanced"), "Update main", ""),
+        (setup_step("update", ref="main", result="diverged"), "Update main", "kept unpublished changes"),
+        (setup_step("update", "gap", ref="main", result="unreachable"), "Update main", "kept the sandbox's copy"),
+    ],
+)
+def test_a_setup_step_says_what_it_did(step, label, detail):
+    (shown,) = _setup(setup_listing(step))["setup"]["steps"]
+    assert (shown["label"], shown["detail"]) == (label, detail)
+
+
+@pytest.mark.parametrize(
+    ("step", "name", "time"),
+    [
+        (setup_step("copy", "pending"), "to come", ""),
+        (setup_step("copy", took=300), "done", "1s"),
+        (setup_step("copy", took=65_000), "done", "1m 5s"),
+        (setup_step("update", "gap", ref="main", result="unreachable"), "done with a gap", "2s"),
+        (setup_step("wake", "skipped", reason="gone"), "not needed", ""),
+        (setup_step("copy", "failed"), "failed", "2s"),
+        (setup_step("copy", "stopped"), "stopped", "2s"),
+    ],
+)
+def test_a_setup_step_names_its_state_and_how_long_it_took(step, name, time):
+    (shown,) = _setup(setup_listing(step))["setup"]["steps"]
+    assert (shown["stateName"], shown["time"]) == (name, time)
+
+
+@pytest.mark.parametrize(
+    ("listing", "label", "gap", "spoken"),
+    [
+        (setup_listing(setup_step("copy")), "Ready in 9s", "", "Ready in 9 seconds"),
+        (setup_listing(setup_step("copy"), took=70_000), "Ready in 1m 10s", "", "Ready in 1m 10s"),
+        (
+            setup_listing(setup_step("connect", "gap", count=3, missing=["sentry"])),
+            "Ready in 9s",
+            "without sentry",
+            "Ready in 9 seconds, without sentry",
+        ),
+        (
+            setup_listing(
+                setup_step("connect", "gap", count=3, missing=["sentry", "jira"]),
+                setup_step("update", "gap", ref="main", result="unreachable"),
+            ),
+            "Ready in 9s",
+            "without 2 MCP servers · main not updated",
+            "Ready in 9 seconds, without 2 MCP servers · main not updated",
+        ),
+        (
+            setup_listing(setup_step("start", "failed", env=""), outcome="failed"),
+            "Couldn't get ready",
+            "",
+            "Couldn't get ready: Start the sandbox",
+        ),
+        (setup_listing(outcome="failed"), "Couldn't get ready", "", "Couldn't get ready"),
+        (
+            setup_listing(setup_step("start", "stopped", env=""), outcome="stopped"),
+            "Stopped while getting ready",
+            "",
+            "Stopped while getting ready",
+        ),
+    ],
+)
+def test_the_setup_line_says_how_getting_ready_went(listing, label, gap, spoken):
+    shown = _setup(listing)["setup"]
+    assert (shown["label"], shown["gap"], shown["spoken"]) == (label, gap, spoken)
+
+
+def test_setup_steps_are_not_counted_as_the_runs_steps():
+    listing = setup_listing(setup_step("clone", repos=["shop"], ref="main"), setup_step("copy"))
+    b = _setup(listing, turns=[asst("a1", read("c1"), text("Hi."))])
+    assert b["folded"] and b["stats"]["steps"] == 1 and len(b["setup"]["steps"]) == 2
+
+
+def test_a_failed_runs_marker_can_hold_its_setup():
+    marker = {**status_turn("failed"), "setup": setup_listing(setup_step("copy", "failed"), outcome="failed")}
+    (b,) = _blocks([marker])
+    assert b["setup"]["label"] == "Couldn't get ready"
+
+
+@pytest.mark.parametrize("outcome", ["ready", "failed"])
+def test_a_run_without_a_prompt_gets_ready_under_a_line_of_its_own(outcome):
+    before = {**user("u1"), "setup": setup_listing(setup_step("copy"), outcome=outcome)}
+    opening = {**asst("run-r2", received_at=None), "run_id": "r2"}
+    live = {**asst("a2", streaming=True), "setup": setup_listing(setup_step("wake", "running"), outcome=None)}
+
+    first, second = _blocks([before, asst("a1", text("Hi.")), opening, live], in_flight=True)
+
+    assert (first["setup"]["outcome"], first["preparing"]) == (outcome, False)
+    assert (second["preparing"], [step["id"] for step in second["setup"]["steps"]]) == (True, ["wake"])
+
+
+def test_a_replayed_list_does_not_reopen_the_one_the_server_ended():
+    replayed = {**asst("a1", streaming=True), "setup": setup_listing(setup_step("copy", "running"), outcome=None)}
+    b = _setup(setup_listing(setup_step("copy")), turns=[replayed], in_flight=True)
+    assert (b["preparing"], b["setup"]["label"]) == (False, "Ready in 9s")
+
+
+@pytest.mark.parametrize(
+    ("turn", "preparing", "shown"),
+    [
+        (asst("a1", streaming=True), True, True),
+        ({**asst("a1", streaming=True), "ready": True}, False, False),
+        (asst("a1", text("Hi."), streaming=True), False, False),
+        (asst("a1"), False, False),
+    ],
+)
+def test_a_list_that_never_ended_shows_only_until_its_run_gets_past_it(turn, preparing, shown):
+    listing = setup_listing(setup_step("copy", "running", took=None), outcome=None)
+    b = _setup(listing, turns=[turn], in_flight=True)
+    assert (b["preparing"], b["setup"] is not None) == (preparing, shown)
+
+
+def test_a_run_without_setup_steps_shows_no_line():
+    b = _blocks([user("u1"), asst("a1", text("Hi."))])[0]
+    assert (b["preparing"], b["setup"]) == (False, None)

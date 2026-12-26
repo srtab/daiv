@@ -9,10 +9,14 @@ from automation.agent.constants import REPO_PATH
 from automation.agent.workspace.backends import WORKSPACE_FENCE_PERMISSIONS, build_disk_workspace_backend
 from automation.agent.workspace.git_manager import GitManager
 from automation.agent.workspace.git_runners import LocalGitRunner
+from automation.agent.workspace.plugin_roots import DiskPluginRoots
 from automation.agent.workspace.repo_view import RepoWorkspace
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from deepagents.backends.protocol import FileDownloadResponse
+    from plugins.runs import RunPlugin
 
     from automation.agent.context import RepoHandle, RuntimeCtx
     from automation.agent.workspace.base import PublishWorkspace
@@ -21,10 +25,10 @@ if TYPE_CHECKING:
 
 class DiskWorkspace:
     """A disk-backed run's workspace: the worker's clone as ``/workspace/repo``, the shared skills cache as
-    ``/workspace/skills`` and a per-run scratch dir for the rest, all reached through the file tools, since the run has
-    no shell.
+    ``/workspace/skills``, the run's plugins as ``/workspace/plugins`` and a per-run scratch dir for the rest, all
+    reached through the file tools, since the run has no shell.
 
-    The fence keeps those tools inside the three subtrees, and ``SkillsMiddleware`` copies the global skills into the
+    The fence keeps those tools inside the four subtrees, and ``SkillsMiddleware`` copies the global skills into the
     cache. Git runs as a subprocess over the clone.
     """
 
@@ -39,14 +43,21 @@ class DiskWorkspace:
 
     def __init__(self, ctx: RuntimeCtx) -> None:
         self._ctx = ctx
+        clone_dir = Path(ctx.gitrepo.working_dir)
+        plugins_dir = clone_dir.parent / "plugins"
+        self.plugins = DiskPluginRoots(plugins_dir)
         self.backend = build_disk_workspace_backend(
-            Path(ctx.gitrepo.working_dir),
+            clone_dir,
+            plugins_dir=plugins_dir,
             extra_clones={h.workspace_path: Path(h.gitrepo.working_dir) for h in ctx.extra_repos},
         )
         self.git = GitManager(LocalGitRunner(ctx.gitrepo))
 
     async def aresolve_browser(self, site: SiteSnapshot) -> None:
         return None
+
+    async def aplace_plugins(self, plugins: Sequence[RunPlugin]) -> None:
+        await self.plugins.aplace(plugins)
 
     async def authenticated_git(self) -> GitManager:
         """A manager over the clone that overlays a credential env minted now: the clone's ``.git/config`` holds

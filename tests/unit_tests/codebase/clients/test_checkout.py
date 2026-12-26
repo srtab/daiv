@@ -177,6 +177,17 @@ class TestUrlResolution:
         assert walk.resolve("../inner.git", "https://git.example.com/group/lib.git")[0] == "group/inner"
         assert walk.resolve("../../other/x.git", "https://git.example.com/group/lib.git")[0] == "other/x"
 
+    def test_a_relative_url_resolves_on_a_platform_at_an_ipv6_address(self, world):
+        repository = world.repository("group/app").model_copy(
+            update={"clone_url": "http://[2001:db8::10]/group/app.git"}
+        )
+        walk = _SubmoduleWalk(_checkout(world), world.root, repository)
+
+        assert walk.resolve("../lib.git", "http://[2001:db8::10]/group/app.git") == (
+            "group/lib",
+            "http://[2001:db8::10]/group/lib.git",
+        )
+
     @pytest.mark.parametrize(
         "url",
         [

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from mcp_connectors.models import MCPServerStatus
+from core.models import LoadStatus
 
 
 @dataclass(frozen=True)
@@ -19,7 +19,7 @@ class BuiltinSeed:
     url: str
     tool_filter_mode: str
     tool_filter_items: tuple[str, ...]
-    status: MCPServerStatus
+    status: LoadStatus
 
 
 BUILTIN_SEEDS: tuple[BuiltinSeed, ...] = (
@@ -44,7 +44,7 @@ BUILTIN_SEEDS: tuple[BuiltinSeed, ...] = (
             "search_events",
             "search_issues",
         ),
-        status=MCPServerStatus.DISABLED,
+        status=LoadStatus.DISABLED,
     ),
     BuiltinSeed(
         name="context7",
@@ -55,6 +55,6 @@ BUILTIN_SEEDS: tuple[BuiltinSeed, ...] = (
         url="https://mcp.context7.com/mcp",
         tool_filter_mode="allow",
         tool_filter_items=("resolve-library-id", "query-docs"),
-        status=MCPServerStatus.ACTIVE,
+        status=LoadStatus.ACTIVE,
     ),
 )

@@ -288,7 +288,6 @@ class SiteConfigurationForm(forms.ModelForm):
             "diff_to_metadata_fallback_model_name",
             "titling_model_name",
             "titling_fallback_model_name",
-            "memory_enabled",
             "memory_extraction_model_name",
             "memory_extraction_fallback_model_name",
             "memory_consolidation_model_name",

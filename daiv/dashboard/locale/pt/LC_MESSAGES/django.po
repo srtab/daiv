@@ -685,6 +685,12 @@ msgstr "Servidores MCP"
 msgid "Extra tools the agent can call"
 msgstr "Ferramentas adicionais que o agente pode chamar"
 
+msgid "Plugins"
+msgstr "Plugins"
+
+msgid "Skills and agents from Claude Code plugins"
+msgstr "Competências e agentes de plugins do Claude Code"
+
 msgid "Memory"
 msgstr "Memória"
 

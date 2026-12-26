@@ -65,6 +65,7 @@ def addressor_ctx() -> SimpleNamespace:
         config=MagicMock(),
         repo=SimpleNamespace(ref="feature", clone_seconds=0.0, submodules=()),
         gitrepo=SimpleNamespace(working_dir="/clone"),
+        plugins=(),
         extra_repos=(),
         repos=(),
         sandbox=None,

@@ -33,16 +33,19 @@ def _emits(spy: MagicMock) -> list[tuple[str, bool, bool]]:
 @pytest.mark.django_db(transaction=True)
 class TestAenqueueRun:
     @pytest.mark.parametrize(
-        ("trigger_type", "ask_user_enabled", "fork_branch"),
+        ("trigger_type", "ask_user_enabled", "fork_branch", "plugin_switches"),
         [
-            (SessionOrigin.API_JOB, True, False),
-            (SessionOrigin.SCHEDULE, False, False),
-            (SessionOrigin.PIPELINE_WEBHOOK, False, False),
-            (SessionOrigin.DELEGATED_JOB, False, True),
+            (SessionOrigin.CHAT, True, False, True),
+            (SessionOrigin.API_JOB, True, False, False),
+            (SessionOrigin.MCP_JOB, True, False, False),
+            (SessionOrigin.SCHEDULE, False, False, True),
+            (SessionOrigin.UI_JOB, True, False, True),
+            (SessionOrigin.PIPELINE_WEBHOOK, False, False, False),
+            (SessionOrigin.DELEGATED_JOB, False, True, False),
         ],
     )
     async def test_the_task_kwargs_come_from_the_row(
-        self, create_db_task_result, member_user, trigger_type, ask_user_enabled, fork_branch
+        self, create_db_task_result, member_user, trigger_type, ask_user_enabled, fork_branch, plugin_switches
     ):
         env = await SandboxEnvironment.objects.acreate(scope=Visibility.GLOBAL, name="ci", base_image="python:3.14")
         run = await sync_to_async(make_run)(
@@ -73,10 +76,36 @@ class TestAenqueueRun:
             "user_id": member_user.pk,
             "ask_user_enabled": ask_user_enabled,
             "fork_branch": fork_branch,
+            "plugin_switches": plugin_switches,
             "inbox": False,
         }
         await run.arefresh_from_db()
         assert run.task_result_id == task.id
+
+    @pytest.mark.parametrize(
+        ("triggers", "plugin_switches"),
+        [
+            ([SessionOrigin.CHAT], True),
+            ([SessionOrigin.CHAT, SessionOrigin.API_JOB], False),
+            ([SessionOrigin.MR_WEBHOOK, SessionOrigin.CHAT, SessionOrigin.DELEGATION_RESUME], True),
+        ],
+    )
+    async def test_a_resume_follows_the_plugin_switches_as_the_run_it_continues_did(
+        self, create_db_task_result, triggers, plugin_switches
+    ):
+        session_id = str(uuid.uuid4())
+        for trigger in triggers:
+            await sync_to_async(make_run)(session_id=session_id, status=RunStatus.SUCCESSFUL, trigger_type=trigger)
+        run = await sync_to_async(make_run)(
+            session_id=session_id, status=RunStatus.READY, trigger_type=SessionOrigin.DELEGATION_RESUME
+        )
+        task = await sync_to_async(create_db_task_result)(status="READY")
+
+        with patch("sessions.queue.run_job_task") as mock_task:
+            mock_task.aenqueue = AsyncMock(return_value=MagicMock(id=task.id))
+            await aenqueue_run(run, log_context="test")
+
+        assert mock_task.aenqueue.call_args.kwargs["plugin_switches"] is plugin_switches
 
     async def test_a_run_attributed_without_acting_reaches_the_task_with_no_user(
         self, create_db_task_result, member_user

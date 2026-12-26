@@ -1,13 +1,13 @@
 /**
- * The schedule page: whether its form has unsaved edits (`unsaved-edits.js`), and the composer's MCP servers menu
- * (`mcp-selection.js`) merged in. `window.__scheduleFormDirty` mirrors `dirty` for the template gallery.
+ * The schedule page: whether its form has unsaved edits (`unsaved-edits.js`), and the composer's Tools menu
+ * (`tools-menu.js`) merged in. `window.__scheduleFormDirty` mirrors `dirty` for the template gallery.
  */
 (() => {
   // Picker searches and the required-repository guard: inputs of the page, not fields of the schedule.
   const IGNORED = ["q", "exclude", "__repo_required_guard"];
 
   document.addEventListener("alpine:init", () => {
-    Alpine.data("schedulePage", ({ dirty = false, repos = [], catalog = [], selected = null } = {}) =>
+    Alpine.data("schedulePage", ({ dirty = false, repos = [], servers = {}, plugins = {} } = {}) =>
       window.mergeAlpine(
         {
           ...window.unsavedEdits({ dirty, ignored: IGNORED }),
@@ -37,7 +37,7 @@
             this.sheet = "";
           },
         },
-        window.mcpSelection({ catalog, selected }),
+        window.toolsMenu({ servers, plugins }),
       ),
     );
   });

@@ -123,6 +123,7 @@ def dispatch_scheduled_jobs_cron_task():
                         trigger_type=SessionOrigin.SCHEDULE,
                         scheduled_job=schedule,
                         mcp_overrides=schedule.mcp_overrides,
+                        plugin_overrides=schedule.plugin_overrides,
                     )
                     if result.runs:
                         schedule.last_run_at = now

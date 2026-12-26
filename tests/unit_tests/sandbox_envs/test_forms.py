@@ -949,3 +949,53 @@ def test_form_prefills_browser_from_instance(user, enabled):
 
     assert form.initial["browser_choice"] == ("on" if enabled else "off")
     assert form.fields["browser_choice"].disabled is False
+
+
+@pytest.mark.django_db
+def test_the_package_registries_alone_are_a_network_policy(user, make_form_data):
+    """The switch is stored beside an empty allow-list, never as hosts, so a release can change the list."""
+    form = SandboxEnvironmentForm(
+        data=make_form_data(network_choice="on", package_registries_enabled="on"), user=user, is_admin=False
+    )
+    assert form.is_valid(), form.errors
+
+    env = form.save()
+
+    assert env.package_registries_enabled is True
+    assert env.egress_policy == {"default": "deny", "intercept": "all", "rules": []}
+
+
+@pytest.mark.django_db
+def test_network_off_stores_the_package_registries_off(user, make_form_data):
+    """The hidden switch still submits, and an isolated environment must not report registries it cannot reach."""
+    form = SandboxEnvironmentForm(
+        data=make_form_data(network_choice="off", package_registries_enabled="on"), user=user, is_admin=False
+    )
+    assert form.is_valid(), form.errors
+
+    assert form.save().package_registries_enabled is False
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("policy", "stored", "shown"),
+    [
+        pytest.param(None, False, True, id="network-off"),
+        pytest.param({"default": "deny", "rules": [{"host": "x.example"}]}, False, False, id="network-on-switch-off"),
+        pytest.param({"default": "deny", "rules": []}, True, True, id="network-on-switch-on"),
+    ],
+)
+def test_the_registries_start_on_only_where_the_network_was_off(user, policy, stored, shown):
+    """So turning Network on allows installs, and an environment that lists its own hosts keeps exactly those."""
+    env = SandboxEnvironment.objects.create(
+        scope=Visibility.USER,
+        user=user,
+        name="dev",
+        base_image="alpine",
+        egress_policy=policy,
+        package_registries_enabled=stored,
+    )
+
+    form = SandboxEnvironmentForm(instance=env, user=user, is_admin=False)
+
+    assert form["package_registries_enabled"].value() is shown

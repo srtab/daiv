@@ -28,18 +28,18 @@ Only the main agent drives the browser. Subagents do not get the browser tools.
 
 The browser needs daiv-sandbox 1.0 or later, and a sandbox environment with a base image. An administrator turns on the site's setting, and the environment's owner turns on its field. Instead of the first three steps, an administrator can set `DAIV_SANDBOX_BROWSER_ENABLED=true`, which locks the setting.
 
-1. As an administrator, in the sidebar select **Settings** → **Configuration** → **Sandbox**.
+1. As an administrator, in the sidebar select **Settings** → **Sandbox environments**, then select **Settings** at the top of the page.
 2. Turn on **Browser**.
 3. Select **Save changes**.
-4. Select **Settings** → **Sandbox environments**, and select the environment your web repositories use.
+4. At the top of the page, select **Environments**, and select the environment your web repositories use.
 5. Set **Browser** to **On**.
 6. Save the environment.
 
 The change applies from the next run that starts, and never replaces a session's sandbox. Each environment sets its own **Browser** field: an environment does not take it from the global default.
 
-When the site's **Browser** setting is off, the environment form shows `The site's Browser setting is off, so this has no effect yet.` under **On**.
+When the site's **Browser** setting is off, the environment form shows `The site's Browser setting is off, so this has no effect yet.` under **On**. For administrators, the note links to the setting.
 
-When **Browser** is on but the sandbox service does not support the browser, runs get no browser tools, as if it were off. DAIV logs the cause at ERROR, and **Settings** → **Configuration** → **Sandbox** shows `The sandbox service does not support the browser, so runs get no browser tools.` The same page warns about a sandbox service older than 1.0, and shows a clock warning the service reports under **Browser**, as [Sandbox service status](sandbox.md#sandbox-service-status) describes.
+When **Browser** is on but the sandbox service does not support the browser, runs get no browser tools, as if it were off. DAIV logs the cause at ERROR, and the **Settings** view of the **Sandbox environments** page shows `The sandbox service does not support the browser, so runs get no browser tools.` The same view warns about a sandbox service older than 1.0, and shows a clock warning the service reports under **Browser**, as [Sandbox service status](sandbox.md#sandbox-service-status) describes.
 
 ## What the browser can reach
 
@@ -68,7 +68,7 @@ Browser results are tool results like any other. Page text that `browser_snapsho
 
 ## Limits and cost
 
-- **Resources.** Each browser runs in a container of its own, with its own memory and CPU limits, separate from the environment's **Memory** and **CPUs**. Administrators set them in **Settings** → **Configuration** → **Sandbox** with **Browser memory** and **Browser CPUs**. [Sandbox (client-side)](../reference/env-variables.md#sandbox-client-side) lists their defaults, limits and environment variables. A browser that passes its memory limit stops alone: the sandbox, the dev server and the agent's commands keep running.
+- **Resources.** Each browser runs in a container of its own, with its own memory and CPU limits, separate from the environment's **Memory** and **CPUs**. Administrators set them with **Browser memory** and **Browser CPUs** in the [sandbox settings](sandbox.md#change-the-sandbox-settings). [Sandbox (client-side)](../reference/env-variables.md#sandbox-client-side) lists their defaults, limits and environment variables. A browser that passes its memory limit stops alone: the sandbox, the dev server and the agent's commands keep running.
 - **Memory cost.** A browser uses roughly 300 MB on a simple page. Size the sandbox host for one browser per concurrent run that uses it. A browser runs only while its run does.
 - **Time limits.** Starting the browser has 30 seconds. Run code has 60 seconds, and a snapshot or screenshot has 120 seconds. A call that passes its limit fails with a result that says so, and the run continues.
 - **Screenshots.** A screenshot more than 3000 pixels on a side is refused. One over 1 MiB is retaken once as a JPEG at quality 60, unless it already is a JPEG at quality 60 or lower. If it is still over 1 MiB, the result tells the agent to capture the visible page instead. The usual limits on media in tool results apply.
@@ -100,13 +100,13 @@ After a crash, the next browser call restarts the browser from the session's las
 
     [:octicons-arrow-right-24: Sandbox environments](sandbox-environments.md)
 
--   :octicons-gear-24: **Site configuration**
+-   :octicons-gear-24: **Sandbox settings**
 
     ---
 
-    The site's **Browser** switch and the browser's memory and CPU limits, in the **Sandbox** group.
+    The site's **Browser** switch and the browser's memory and CPU limits, on the **Sandbox environments** page.
 
-    [:octicons-arrow-right-24: Site configuration](../reference/site-configuration.md)
+    [:octicons-arrow-right-24: Change the sandbox settings](sandbox.md#change-the-sandbox-settings)
 
 -   :octicons-comment-discussion-24: **Sessions**
 

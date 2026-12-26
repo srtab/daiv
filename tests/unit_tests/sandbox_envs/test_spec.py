@@ -46,6 +46,10 @@ class TestFingerprint:
         """Turning the browser on or off must never replace a sandbox."""
         assert _spec(browser=True).fingerprint == _spec(browser=False).fingerprint
 
+    def test_the_environments_name_does_not_change_it(self):
+        """Renaming an environment must never replace a sandbox."""
+        assert _spec(name="Python").fingerprint == _spec(name="Node").fingerprint
+
     def test_an_egress_secret_value_does_not_change_it(self):
         """A warm session gets current secret values through ``update_egress``, so a rotation is no rebuild."""
         assert _spec(egress=_egress(secret="sk-2")).fingerprint == _spec().fingerprint  # noqa: S106
@@ -63,6 +67,17 @@ def _ov(**fields) -> SandboxEnvOverride:
 
 
 class TestMergeSandboxSpec:
+    @pytest.mark.parametrize(
+        ("per_run", "global_default", "name"),
+        [
+            pytest.param(_ov(name="Python"), _ov(name="Default"), "Python", id="per-run"),
+            pytest.param(None, _ov(name="Default"), "Default", id="global-default"),
+            pytest.param(None, None, "", id="none"),
+        ],
+    )
+    def test_the_spec_is_named_after_the_environment_the_run_uses(self, per_run, global_default, name):
+        assert merge_sandbox_spec(per_run=per_run, global_default=global_default).name == name
+
     def test_per_run_env_supplies_fields_when_set(self):
         per_run = _ov(
             base_image="python:3.14",
@@ -118,20 +133,21 @@ class TestMergeSandboxSpec:
         assert spec.egress is egress
 
 
-class TestMergeBrowser:
-    def test_the_per_run_env_decides_the_browser(self):
-        merged = merge_sandbox_spec(per_run=_ov(browser=True), global_default=_ov(browser=False))
-        assert merged.browser is True
+@pytest.mark.parametrize("switch", ["browser", "package_registries"])
+class TestMergeSwitches:
+    def test_the_per_run_env_decides(self, switch):
+        merged = merge_sandbox_spec(per_run=_ov(**{switch: True}), global_default=_ov(**{switch: False}))
+        assert getattr(merged, switch) is True
 
-    def test_a_per_run_env_with_the_browser_off_does_not_inherit_the_default_on(self):
-        merged = merge_sandbox_spec(per_run=_ov(browser=False), global_default=_ov(browser=True))
-        assert merged.browser is False
+    def test_a_per_run_env_with_it_off_does_not_inherit_the_default_on(self, switch):
+        merged = merge_sandbox_spec(per_run=_ov(**{switch: False}), global_default=_ov(**{switch: True}))
+        assert getattr(merged, switch) is False
 
-    def test_without_a_per_run_env_the_global_default_decides(self):
-        assert merge_sandbox_spec(per_run=None, global_default=_ov(browser=True)).browser is True
+    def test_without_a_per_run_env_the_global_default_decides(self, switch):
+        assert getattr(merge_sandbox_spec(per_run=None, global_default=_ov(**{switch: True})), switch) is True
 
     @pytest.mark.parametrize(
         ("per_run", "global_default"), [(None, None), (_ov(), None), (None, _ov())], ids=["none", "per-run", "global"]
     )
-    def test_an_unset_browser_reads_as_off(self, per_run, global_default):
-        assert merge_sandbox_spec(per_run=per_run, global_default=global_default).browser is False
+    def test_unset_reads_as_off(self, switch, per_run, global_default):
+        assert getattr(merge_sandbox_spec(per_run=per_run, global_default=global_default), switch) is False

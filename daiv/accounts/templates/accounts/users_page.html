@@ -1,0 +1,30 @@
+{% extends "base_app.html" %}
+{% load i18n icon_tags %}
+{# The Sign-in view's template is `configuration`'s, which this app may not import. #}
+
+{% block title %}{% translate "Users" %} — DAIV{% endblock %}
+
+{% block container_width %}max-w-6xl{% endblock %}
+
+{% block app_content %}
+<div class="page-header">
+    <div class="page-header__title">
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Users" %}</h1>
+        <p class="page-lede">{% translate "Manage who has access to DAIV, and the service accounts integrations run as." %}</p>
+    </div>
+    {% block users_action %}{% endblock %}
+</div>
+
+{% with current=request.resolver_match.view_name %}
+<nav aria-label="{% translate 'Users' %}" class="segmented-nav mt-6">
+    <a href="{% url 'user_list' %}" class="segmented-nav__item segmented-nav__item--icon"{% if current == "user_list" %} aria-current="page"{% endif %}>
+        {% icon "users" "h-4 w-4 shrink-0" %}{% translate "Users" %}
+    </a>
+    <a href="{% url 'user_sign_in_settings' %}" class="segmented-nav__item segmented-nav__item--icon"{% if current == "user_sign_in_settings" %} aria-current="page"{% endif %}>
+        {% icon "lock-closed" "h-4 w-4 shrink-0" %}{% translate "Sign-in" %}
+    </a>
+</nav>
+{% endwith %}
+
+{% block users_view %}{% endblock %}
+{% endblock app_content %}

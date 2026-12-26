@@ -35,6 +35,7 @@ async def run_job_task(
     user_id: int | None = None,
     ask_user_enabled: bool = True,
     fork_branch: bool = False,
+    plugin_switches: bool = False,
     inbox: bool = False,
 ) -> AgentResult:
     """Run the DAIV agent for a submitted job and return a standardized result.
@@ -49,6 +50,8 @@ async def run_job_task(
     user, such as a CI identity token's; forwarded as ``acting_user_id`` to select the user's personal MCP servers.
     ``ask_user_enabled``: whether someone can answer a question the agent asks mid-run.
     ``fork_branch``: publish to a new branch and merge request even when ``ref`` has an open one (a delegated leg).
+    ``plugin_switches``: whether the session's plugin switches apply (``SessionOrigin.plugin_switched``); without them
+    each plugin loads by its status.
 
     ``inbox``: the run was started by ``sessions.inbox.drain``. It runs on the slot the drain claimed for it
     (``Claimed``), and takes its input from the events it took (``sessions.inbox.render``) rather than ``prompt``; one
@@ -84,9 +87,9 @@ async def run_job_task(
     )
 
     # Every enqueue goes through ``sessions.queue.aenqueue_run``, whose ``Run`` holds this row.
-    session_row = await Session.objects.only("thread_id", "ref", "mcp_overrides", "external_refs", "user_id").aget(
-        pk=thread_id
-    )
+    session_row = await Session.objects.only(
+        "thread_id", "ref", "mcp_overrides", "plugin_overrides", "external_refs", "user_id"
+    ).aget(pk=thread_id)
     input_factory = None
     replies_on_platform = False
     if inbox:
@@ -137,6 +140,7 @@ async def run_job_task(
             sandbox_env_id=sandbox_environment_id,
             acting_user_id=acting_user_id,
             mcp_overrides=options.mcp_overrides,
+            plugin_overrides=session_row.plugin_overrides if plugin_switches else {},
             references=options.references,
             run_id=run_id,
             persist_ref=True,

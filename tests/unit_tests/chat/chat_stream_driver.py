@@ -20,7 +20,7 @@ CHAT_STREAM_JS = JS_DIR / "chat-stream.js"
 TRANSCRIPT_LABELS_JS = JS_DIR / "transcript-labels.js"
 TOOL_RENDERERS_JS = JS_DIR / "tool-renderers.js"
 TRANSCRIPT_BLOCKS_JS = JS_DIR / "transcript-blocks.js"
-MCP_SELECTION_JS = DAIV_DIR / "mcp_connectors" / "static" / "mcp_connectors" / "js" / "mcp-selection.js"
+MCP_SELECTION_JS = DAIV_DIR / "mcp_connectors" / "static" / "mcp_connectors" / "js" / "tools-menu.js"
 
 DIFF_STUB = """{
   diffLines: (a, b) => {
