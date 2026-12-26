@@ -373,6 +373,30 @@ class TestReview:
         ]
         assert page.select("[data-testid=plugin-nothing-loads], [aria-labelledby=plugin-adds-title]") == []
 
+    @pytest.mark.parametrize(
+        ("url", "default"),
+        [
+            ("https://${user_config.region}/mcp", "good.example@mcp.example.com:8443"),
+            ("${user_config.region}/mcp", "https://mcp.example.com/v1"),
+        ],
+    )
+    def test_shows_the_host_an_option_defaults_to(self, member_client, member_user, url, default):
+        files = plugin_json(
+            mcpServers={"docs": {"type": "http", "url": url}},
+            userConfig={"region": REGION | {"sensitive": True, "default": default}},
+        )
+        row = review_page(member_client, member_user, files).select_one("[aria-labelledby=plugin-servers-title] li")
+        expected = "Connects to the host you enter in Region, or to mcp.example.com if you leave it empty"
+        assert expected in text(row)
+
+    def test_shows_the_host_its_options_defaults_make(self, member_client, member_user):
+        files = plugin_json(
+            mcpServers={"docs": {"type": "http", "url": "https://api.${user_config.region}/mcp"}},
+            userConfig={"region": REGION | {"sensitive": True, "default": "Example.com"}},
+        )
+        row = review_page(member_client, member_user, files).select_one("[aria-labelledby=plugin-servers-title] li")
+        assert "or to api.example.com if you leave its options empty" in text(row)
+
     def test_warns_of_a_host_daiv_cannot_connect_to_now(self, member_client, member_user):
         files = plugin_json(mcpServers={"docs": {"type": "http", "url": "https://mcp.example.com/mcp"}})
         fetch = Fetch.start(member_user.pk, SOURCE)

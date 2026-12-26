@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self
+from urllib.parse import urlsplit
 
 from django.utils.formats import number_format
 from django.utils.translation import gettext, ngettext
 from django.utils.translation import gettext_lazy as _
 
 from plugins.manifest import Manifest, Part, PartKind
-from plugins.user_config import UserConfig
+from plugins.user_config import VARIABLE, UserConfig
 
 if TYPE_CHECKING:
     from collections.abc import Collection
@@ -45,18 +46,34 @@ class PartGroup:
 
 @dataclass(frozen=True)
 class ServerHost:
-    """What an MCP server connects to: the host the plugin names, or else the option it comes from."""
+    """What an MCP server connects to: the host the plugin names, or else the option it comes from, with the host of
+    that option's default. A host with options in it comes with the one their defaults make."""
 
     name: str
     transport: str
     host: str
     option: str
     is_blocked: bool = False
+    default_host: str = ""
 
     @classmethod
     def of(cls, name: str, server: PluginMcpServer, manifest: Manifest, blocked: Collection[str] = ()) -> Self:
-        option = UserConfig(manifest.options).title(server.host_option) if server.host_option else ""
-        return cls(name, server.transport.upper(), server.host, option, server.host in blocked)
+        config = UserConfig(manifest.options)
+        option = default_host = ""
+        if server.host_option:
+            option = config.title(server.host_option)
+            default_host = cls._host_in(config.default_text(server.host_option))
+        elif not server.fixed_host and all(config.has_value(match[2]) for match in VARIABLE.finditer(server.host)):
+            default_host = VARIABLE.sub(lambda match: config.default_text(match[2]), server.host).lower()
+        return cls(name, server.transport.upper(), server.host, option, server.host in blocked, default_host)
+
+    @staticmethod
+    def _host_in(value: str) -> str:
+        """The host of ``value``, a whole URL or a host alone."""
+        try:
+            return urlsplit(value if "://" in value else f"//{value}").hostname or ""
+        except ValueError:
+            return ""
 
 
 class VersionPage:

@@ -9,8 +9,12 @@
         <li class="plugin-part">
             <p class="plugin-part__name">{{ server.name }}</p>
             <p class="plugin-server__host">
-                {% if server.host %}
+                {% if server.host and server.default_host %}
+                {% blocktranslate trimmed with host=server.host default=server.default_host %}Connects to <span class="font-mono">{{ host }}</span> from DAIV’s servers, or to <span class="font-mono">{{ default }}</span> if you leave its options empty{% endblocktranslate %}
+                {% elif server.host %}
                 {% blocktranslate trimmed with host=server.host %}Connects to <span class="font-mono">{{ host }}</span> from DAIV’s servers{% endblocktranslate %}
+                {% elif server.default_host %}
+                {% blocktranslate trimmed with option=server.option host=server.default_host %}Connects to the host you enter in {{ option }}, or to <span class="font-mono">{{ host }}</span> if you leave it empty{% endblocktranslate %}
                 {% else %}
                 {% blocktranslate with option=server.option %}Connects to the host you enter in {{ option }}{% endblocktranslate %}
                 {% endif %}

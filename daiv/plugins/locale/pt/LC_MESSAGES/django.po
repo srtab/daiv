@@ -576,8 +576,16 @@ msgid "Once installed, these connect from DAIV’s servers while the plugin is o
 msgstr "Depois da instalação, estes ligam-se a partir dos servidores do DAIV enquanto o plugin estiver ligado."
 
 #, python-format
+msgid "Connects to <span class=\"font-mono\">%(host)s</span> from DAIV’s servers, or to <span class=\"font-mono\">%(default)s</span> if you leave its options empty"
+msgstr "Liga-se a <span class=\"font-mono\">%(host)s</span> a partir dos servidores do DAIV, ou a <span class=\"font-mono\">%(default)s</span> se deixar as opções dele vazias"
+
+#, python-format
 msgid "Connects to <span class=\"font-mono\">%(host)s</span> from DAIV’s servers"
 msgstr "Liga-se a <span class=\"font-mono\">%(host)s</span> a partir dos servidores do DAIV"
+
+#, python-format
+msgid "Connects to the host you enter in %(option)s, or to <span class=\"font-mono\">%(host)s</span> if you leave it empty"
+msgstr "Liga-se ao anfitrião que indicar em %(option)s, ou a <span class=\"font-mono\">%(host)s</span> se o deixar vazio"
 
 #, python-format
 msgid "Connects to the host you enter in %(option)s"
