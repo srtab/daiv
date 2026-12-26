@@ -307,7 +307,7 @@ class PluginDetailView(BreadcrumbMixin, PersonMixin, TemplateView):
         messages.success(
             request, gettext("Saved %(name)s. Runs that start from now on use your changes.") % {"name": plugin.name}
         )
-        return redirect(request.get_full_path())
+        return redirect(reverse("plugins:detail", args=[plugin.pk], query=request.GET))
 
     def _options_form(self, plugin: Plugin, data: Mapping[str, Any] | None = None) -> PluginOptionsForm:
         return PluginOptionsForm(data, config=plugin.user_config, form_id=self.FORM_ID)
