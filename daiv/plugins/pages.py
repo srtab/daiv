@@ -12,7 +12,7 @@ from plugins.manifest import Manifest, Part, PartKind
 from plugins.user_config import VARIABLE, UserConfig
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import Collection, Iterable
 
     from plugins.mcp_servers import PluginMcpServer
     from plugins.models import Plugin
@@ -118,22 +118,26 @@ class VersionPage:
 
     @property
     def prompts_line(self) -> str:
-        return " · ".join(group.count_label for group in self.prompt_groups)
+        return self._line(self.prompt_groups)
 
     @property
     def counts_line(self) -> str:
-        return " · ".join(group.count_label for group in self.groups)
+        return self._line(self.groups)
 
     def loads_line(self, servers: Collection[str]) -> str:
         """:attr:`counts_line` with only the MCP servers named in ``servers``: those the plugin's owner left enabled."""
         groups = [
             PartGroup(group.kind, [part for part in group.parts if self._loads(part, servers)]) for group in self.groups
         ]
-        return " · ".join(group.count_label for group in groups if group.parts)
+        return self._line(group for group in groups if group.parts)
 
     @staticmethod
     def _loads(part: Part, servers: Collection[str]) -> bool:
         return part.kind != PartKind.MCP_SERVER or part.name in servers
+
+    @staticmethod
+    def _line(groups: Iterable[PartGroup]) -> str:
+        return " · ".join(group.count_label for group in groups)
 
     @property
     def parts_label(self) -> str:

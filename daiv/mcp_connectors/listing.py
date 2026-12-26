@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from functools import cached_property
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
 
 from django.utils.text import capfirst
@@ -11,6 +11,7 @@ from django.utils.translation import gettext as _
 from django.utils.translation import ngettext, ngettext_lazy, pgettext
 
 from accounts.owners import OwnerPicker
+from core.models import LoadStatus
 from mcp_connectors.models import MCPServer
 from mcp_connectors.services import exposed_tools, server_health
 
@@ -47,7 +48,7 @@ class PluginServerRow:
 
     server: MCPServer
     host: ServerHost
-    status: str
+    status: LoadStatus
     tools_label: str
     can_load: bool
     problem: str
@@ -70,10 +71,17 @@ class ServerList:
 
     def __init__(self, viewer: User):
         self.viewer = viewer
+        self._healths: dict[int, dict[str, Any]] = {}
 
     @cached_property
     def shadowing_names(self) -> frozenset[str]:
         return MCPServer.shadowing_names()
+
+    def _health(self, server: MCPServer) -> dict[str, Any]:
+        """Its ``server_health``, read once for the summary and its row: it may look the server's host up."""
+        if server.pk not in self._healths:
+            self._healths[server.pk] = server_health(server)
+        return self._healths[server.pk]
 
     def row_state(self, server: MCPServer, *, show_reason: bool) -> RowState:
         if not server.is_loadable:
@@ -84,7 +92,7 @@ class ServerList:
             else:
                 label = _("Shadowed by global %(name)s") % {"name": server.name}
             return RowState("attention", "waiting", label)
-        health = server_health(server)
+        health = self._health(server)
         if not health["ok"]:
             if show_reason:
                 label = capfirst(health["reason"])
@@ -129,12 +137,12 @@ class ServerList:
             if (server := servers.get(host.name)) is None:
                 continue
             server.plugin = plugin
-            health = server_health(server)
+            health = self._health(server)
             rows.append(
                 PluginServerRow(
                     server=server,
                     host=host,
-                    status=statuses.get(host.name, server.status),
+                    status=LoadStatus(statuses.get(host.name, server.status)),
                     tools_label=self._tools_label(server, details_visible=server.details_visible_to(self.viewer)),
                     can_load=health["ok"],
                     problem=capfirst(health["reason"] or "") if owned else "",

@@ -152,17 +152,18 @@ class PluginOptionsForm(forms.Form):
                 field.widget.attrs["aria-required"] = "true"
 
     def _field(self, key: str, option: Mapping[str, Any]) -> forms.Field:
+        is_sensitive = self.config.is_sensitive(key)
         shared: dict[str, Any] = {
             "label": self.config.title(key),
             "help_text": option["description"],
-            "required": self.needs_values and bool(option.get("required")) and not self.config.has_value(key),
+            "required": self.needs_values and key in self.config.missing,
             "error_messages": {"required": self.NO_VALUE},
-            "initial": "" if option.get("sensitive") else self.config.entered(key),
+            "initial": "" if is_sensitive else self.config.entered(key),
         }
-        default = "" if option.get("sensitive") else self.config.default_text(key)
-        if option.get("sensitive"):
+        if is_sensitive:
             placeholder = {"placeholder": _("keep existing")} if key in self.config.values else {}
             return forms.CharField(widget=forms.PasswordInput(attrs=placeholder), max_length=self.MAX_LENGTH, **shared)
+        default = self.config.default_text(key)
         if option["type"] == "boolean" or option.get("options"):
             choices = [("true", _("Yes")), ("false", _("No"))]
             if names := option.get("options"):
@@ -223,7 +224,7 @@ class OptionRow:
         option = config.options[key]
         self.field = field
         self.is_required = bool(option.get("required"))
-        self.is_sensitive = bool(option.get("sensitive"))
+        self.is_sensitive = config.is_sensitive(key)
         self.is_kept = self.is_sensitive and key in config.values
         self.needs_value = key in config.missing
 

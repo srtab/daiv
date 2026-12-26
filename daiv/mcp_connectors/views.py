@@ -420,15 +420,8 @@ class MCPServerTestView(LoginRequiredMixin, View):
         global probe, else ``owner``'s user-scoped row of that name, only when ``user`` may edit it (their own, or
         a service account's for an admin). A probe never borrows across scopes, so a personal server's URL never
         receives a global secret, and no one borrows another member's."""
-        if global_probe:
-            servers = MCPServer.objects.exclude(source=MCPServer.Source.PLUGIN)
-            return servers.filter(name=name, scope=MCPServer.Visibility.GLOBAL).first()
-        server = (
-            MCPServer.objects
-            .select_related("user")
-            .filter(name=name, scope=MCPServer.Visibility.USER, user=owner)
-            .first()
-        )
+        servers = MCPServer.objects.global_servers() if global_probe else MCPServer.objects.user_servers(owner)
+        server = servers.select_related("user").filter(name=name).first()
         return server if server is not None and server.editable_by(user) else None
 
 

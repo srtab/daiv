@@ -24,18 +24,14 @@
             {% endif %}
         </div>
         {% if owned %}
-        <select name="server-{{ row.host.name }}" form="{{ form_id }}" class="plugin-server__status"
+        <select name="{{ server_prefix }}{{ row.host.name }}" form="{{ form_id }}" class="plugin-server__status"
                 aria-label="{% blocktranslate with name=row.host.name %}Status of {{ name }}{% endblocktranslate %}">
             {% for choice in statuses %}
             <option value="{{ choice.value }}"{% if choice == row.status %} selected{% endif %}>{{ choice.label }}</option>
             {% endfor %}
         </select>
         {% else %}
-        {% for choice in statuses %}
-        {% if choice == row.status %}
-        <span class="plugin-server__state"><span class="status-dot status-dot-{{ choice.tone }}"></span>{{ choice.label }}</span>
-        {% endif %}
-        {% endfor %}
+        <span class="plugin-server__state"><span class="status-dot status-dot-{{ row.status.tone }}"></span>{{ row.status.label }}</span>
         {% endif %}
     </li>
     {% endfor %}

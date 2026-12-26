@@ -280,6 +280,7 @@ class PluginDetailView(BreadcrumbMixin, PersonMixin, TemplateView):
             page=page,
             owned=owned,
             form_id=self.FORM_ID,
+            server_prefix=self.SERVER_PREFIX,
             statuses=LoadStatus,
             current_group=page.group(self.request.GET.get("parts", "")),
             **defaults | kwargs,

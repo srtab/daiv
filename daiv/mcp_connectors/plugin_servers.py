@@ -7,7 +7,7 @@ connect, and stay out of the row, the pages and the logs.
 from __future__ import annotations
 
 import logging
-from functools import cached_property, partial
+from functools import partial
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
@@ -78,7 +78,7 @@ class PluginServer:
             url=url,
             headers=headers or None,
             tool_prefix=self.row.tool_prefix,
-            hidden_values=self._hidden_values,
+            hidden_values=self._hidden_values(),
         )
 
     def runtime_connection(self) -> UserMcpServer:
@@ -107,21 +107,15 @@ class PluginServer:
     def _blocked_reason(self) -> str:
         return _("its host resolves to an address DAIV can’t connect to")
 
-    @cached_property
     def _hidden_values(self) -> HiddenValues:
         """The option values the row uses, each with the reference the plugin writes for it."""
         config = self.plugin.config
-        used = {match[2] for text in self._templates for match in VARIABLE.finditer(text) if match[2]}
-        values = {key: config.connection_text(key) for key in used if config.has_value(key)}
+        texts = [self.row.url, *(entry["value"] for entry in self.row.headers or [])]
         secret, plain = {}, {}
-        for key, value in values.items():
-            if value:
+        for key in {match[2] for text in texts for match in VARIABLE.finditer(text) if match[2]}:
+            if value := config.connection_text(key):
                 (secret if config.is_sensitive(key) else plain)[value] = f"${{user_config.{key}}}"
         return HiddenValues(self.row.url, secret, plain)
-
-    @property
-    def _templates(self) -> list[str]:
-        return [self.row.url, *(entry["value"] for entry in self.row.headers or [])]
 
     @staticmethod
     def _reaches(url: str, *, timeout: float = 3.0) -> bool:
@@ -171,9 +165,7 @@ class PluginServerRows:
 
     def _loadable_rows(self):
         """The rows a run may load: none while the plugin is disabled, so DAIV sends its servers nothing."""
-        if self.plugin.status == MCPServer.Status.DISABLED:
-            return self._rows().none()
-        return self._rows().exclude(status=MCPServer.Status.DISABLED)
+        return self._rows().loadable()
 
     def _new_row(self, name: str, status: LoadStatus) -> MCPServer:
         return MCPServer(
@@ -199,7 +191,7 @@ class PluginServerRows:
         by_id = {plugin.pk: plugin for plugin in plugins}
         if not by_id:
             return []
-        rows = MCPServer.objects.filter(plugin__in=by_id).exclude(status=MCPServer.Status.DISABLED)
+        rows = MCPServer.objects.filter(plugin__in=by_id).loadable()
         order = {pk: index for index, pk in enumerate(by_id)}
         pool = sorted(rows, key=lambda row: (order[row.plugin_id], row.plugin_server))
         for row in pool:

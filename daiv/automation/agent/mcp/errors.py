@@ -34,15 +34,20 @@ SOFT_FAILURES = frozenset({FailureKind.TIMEOUT, FailureKind.SERVER_ERROR, Failur
 class MCPFailure:
     kinds: frozenset[FailureKind]
     message: str
+    shows_traceback: bool
+    """Whether a log may hold its traceback, which prints what its exceptions say, any hidden value included."""
 
 
 def classify(exc: BaseException, hidden_values: HiddenValues | None = None) -> MCPFailure:
     """Classify an MCP load/probe failure into the kinds of its leaf exceptions and a one-line message, without
     ``hidden_values``."""
     leaves = _leaves(exc)
+    kinds = frozenset(_kind(leaf) for leaf in leaves)
     message = "; ".join(dict.fromkeys(_message(leaf) for leaf in leaves))
     return MCPFailure(
-        frozenset(_kind(leaf) for leaf in leaves), hidden_values.in_error(message) if hidden_values else message
+        kinds,
+        hidden_values.in_error(message) if hidden_values else message,
+        shows_traceback=hidden_values is None and not kinds <= SOFT_FAILURES,
     )
 
 

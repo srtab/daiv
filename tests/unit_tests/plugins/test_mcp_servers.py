@@ -6,22 +6,10 @@ import pytest
 from plugins.manifest import MANIFEST_PATH, Manifest
 from plugins.mcp_servers import PluginMcpServer
 
-from core.ssrf import parse_network
 from tests.unit_tests.plugins.helpers import plugin_json, read, skill
 
 OPTION = {"type": "string", "title": "T", "description": "D"}
 URL = "https://mcp.example.com/mcp"
-
-
-@pytest.fixture
-def allow_networks(monkeypatch):
-    def allow(*networks: str) -> None:
-        monkeypatch.setattr(
-            "core.ssrf.site_settings.allowed_internal_networks", tuple(map(parse_network, networks)), raising=False
-        )
-
-    allow()
-    return allow
 
 
 def server(**fields) -> dict:
@@ -129,22 +117,24 @@ class TestSkipped:
             "[fd00::1]",
         ],
     )
-    def test_skips_a_host_daiv_may_not_reach(self, allow_networks, host):
+    def test_skips_a_host_daiv_may_not_reach(self, allow_internal_networks, host):
+        allow_internal_networks()
         assert skip_reason(server(url=f"http://user@{host}:8000/mcp")) == "Connects only to public addresses"
 
-    def test_an_address_in_an_allowed_internal_network_is_a_part(self, allow_networks):
-        allow_networks("10.1.0.0/16")
+    def test_an_address_in_an_allowed_internal_network_is_a_part(self, allow_internal_networks):
+        allow_internal_networks("10.1.0.0/16")
         manifest = manifest_of(near=server(url="http://10.1.2.3/mcp"), far=server(url="http://10.2.0.1/mcp"))
         assert list(manifest.servers) == ["near"]
         assert [part.name for part in manifest.skipped] == ["far"]
 
-    def test_loopback_stays_out_whatever_the_allowed_networks(self, allow_networks):
-        allow_networks("127.0.0.0/8")
+    def test_loopback_stays_out_whatever_the_allowed_networks(self, allow_internal_networks):
+        allow_internal_networks("127.0.0.0/8")
         assert skip_reason(server(url="http://localhost/mcp")) == "Connects only to public addresses"
         assert skip_reason(server(url="http://127.0.0.1/mcp")) == "Connects only to public addresses"
 
     @pytest.mark.parametrize("host", ["8.8.8.8", "mcp_server", "db.internal"])
-    def test_a_public_address_and_a_name_are_parts(self, allow_networks, host):
+    def test_a_public_address_and_a_name_are_parts(self, allow_internal_networks, host):
+        allow_internal_networks()
         assert manifest_of(docs=server(url=f"https://{host}/mcp")).servers["docs"].host == host
 
 

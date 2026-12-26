@@ -132,7 +132,7 @@ class ServerPage:
         }
 
     def _about(self, server: MCPServer) -> dict:
-        about = {"shadowed": server.is_shadowed(), "tool_prefix": server.tool_prefix}
+        about = {"shadowed": server.is_shadowed()}
         if server.plugin:
             about["owns_plugin"] = server.plugin.is_owned_by(self.viewer)
         if server.is_user_scoped or not server.is_loadable:

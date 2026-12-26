@@ -53,6 +53,10 @@ class MCPServerQuerySet(models.QuerySet):
         """What ``user`` may open: an admin, every server; a member, their own set."""
         return self if user.is_admin else self.global_or_owned_by(user)
 
+    def loadable(self):
+        """The rows :attr:`MCPServer.is_loadable` holds for."""
+        return self.exclude(status=LoadStatus.DISABLED).exclude(plugin__status=LoadStatus.DISABLED)
+
     def with_plugins(self):
         """Loads each plugin server's plugin once, with what its rows on the pages read."""
         plugins = Plugin.objects.with_namesakes().select_related("active_version")
@@ -269,8 +273,8 @@ class MCPServer(TimeStampedModel):
     @property
     def is_loadable(self) -> bool:
         """Whether the row participates at runtime at all — anything but ``disabled``, its plugin included.
-        The single predicate behind ``deduped_pool_rows``' exclude, the list-page dimming,
-        and health/shadow decoration."""
+        The single predicate behind the list-page dimming and health/shadow decoration; queries use
+        ``MCPServerQuerySet.loadable``."""
         if self.is_from_plugin and self.plugin.status == self.Status.DISABLED:
             return False
         return self.status != self.Status.DISABLED
@@ -293,8 +297,7 @@ class MCPServer(TimeStampedModel):
     @classmethod
     def shadowing_servers(cls) -> models.QuerySet[MCPServer]:
         """Loadable global servers: only these shadow a personal server of the same name at runtime."""
-        servers = cls.objects.filter(scope=cls.Visibility.GLOBAL).exclude(status=cls.Status.DISABLED)
-        return servers.exclude(source=cls.Source.PLUGIN)
+        return cls.objects.filter(scope=cls.Visibility.GLOBAL).exclude(source=cls.Source.PLUGIN).loadable()
 
     @classmethod
     def shadowing_names(cls) -> frozenset[str]:

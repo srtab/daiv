@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 from typing import TYPE_CHECKING, NamedTuple
+
+from plugins.mcp_servers import PluginMcpServer
 
 from .client import build_client, list_tools
 from .conf import settings
@@ -21,7 +22,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger("daiv.tools")
 
 MAX_TOOL_NAME_LENGTH = 64
-_NOT_IN_TOOL_NAMES = re.compile(r"[^a-zA-Z0-9_-]")
 
 
 class McpListing(NamedTuple):
@@ -65,8 +65,7 @@ async def _list_server_tools(name: str, server: UserMcpServer) -> list[BaseTool]
                 name,
                 server.shown_url,
                 failure.message,
-                # A traceback prints what its exceptions say, the hidden values included.
-                exc_info=server.hidden_values is None,
+                exc_info=failure.shows_traceback,
             )
         return None
 
@@ -87,7 +86,7 @@ def _name_as_claude_code(tools: Sequence[BaseTool], prefix: str) -> list[BaseToo
     """``tools`` renamed as Claude Code names a plugin server's; one whose name no model provider takes is left out."""
     named: dict[str, BaseTool] = {}
     for tool in tools:
-        name = prefix + _NOT_IN_TOOL_NAMES.sub("_", tool.name)
+        name = prefix + PluginMcpServer.tool_name_part(tool.name)
         if len(name) > MAX_TOOL_NAME_LENGTH:
             logger.warning("Left out the MCP tool %r: its name passes %d characters", name, MAX_TOOL_NAME_LENGTH)
         elif name in named:

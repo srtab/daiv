@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 from django.db.models import Q
@@ -22,7 +23,7 @@ from mcp_connectors.plugin_servers import PluginServer, PluginServerRows, Server
 from mcp_connectors.selection import effective_selection, pool_from_rows
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from plugins.runs import RunPlugin
 
@@ -71,13 +72,7 @@ def deduped_pool_rows(
     # ``Visibility.GLOBAL`` ("global") sorts before ``Visibility.USER`` ("user"), so one ordered query
     # yields the documented globals-then-user-rows order and lets the shadow check run in a
     # single forward pass — every global is seen before the first user row.
-    rows = (
-        MCPServer.objects
-        .exclude(status=MCPServer.Status.DISABLED)
-        .exclude(source=MCPServer.Source.PLUGIN)
-        .filter(scoped)
-        .order_by("scope", "name")
-    )
+    rows = MCPServer.objects.loadable().exclude(source=MCPServer.Source.PLUGIN).filter(scoped).order_by("scope", "name")
 
     global_names: set[str] = set()
     pool: list[MCPServer] = []
@@ -135,40 +130,38 @@ def build_runtime_servers(
         if name not in selected or (row.is_from_plugin and row.plugin.name not in run_plugins):
             continue
         try:
-            if row.is_from_plugin:
-                out.append((name, PluginServer(row, run_plugins[row.plugin.name]).runtime_connection()))
-                continue
-            raw_headers = row.headers or []
-            if row.scope == MCPServer.Visibility.USER:
-                raw_headers = _drop_env_refs(raw_headers, server_name=row.name)
-            headers = _resolve_header_entries(raw_headers, server_name=row.name)
-            tool_filter = None
-            if row.tool_filter_mode != MCPServer.FilterMode.NONE and row.tool_filter_items:
-                tool_filter = ToolFilter(mode=row.tool_filter_mode, items=list(row.tool_filter_items))
-            dto = UserMcpServer(
-                type=row.transport,
-                url=row.url,
-                headers=headers or None,
-                tool_filter=tool_filter,
-                public_only=row.is_user_scoped,
-            )
+            out.append((name, _runtime_server(row, run_plugins)))
+            continue
         except ServerCantLoadError as exc:
             logger.warning("MCP server '%s' (pk=%s) can't load: %s; skipping", row.name, row.pk, exc)
-            skipped.append(name)
-            continue
         except DecryptionError:
             logger.exception("MCP server '%s' (pk=%s) header decryption failed; skipping", row.name, row.pk)
-            skipped.append(name)
-            continue
         except Exception:  # noqa: BLE001
             # One bad row must not blank peers; skip and log.
             logger.exception(
                 "MCP server '%s' (pk=%s) could not be converted to a runtime DTO; skipping", row.name, row.pk
             )
-            skipped.append(name)
-            continue
-        out.append((name, dto))
+        skipped.append(name)
     return RuntimeServers(out, skipped)
+
+
+def _runtime_server(row: MCPServer, run_plugins: Mapping[str, RunPlugin]) -> UserMcpServer:
+    if row.is_from_plugin:
+        return PluginServer(row, run_plugins[row.plugin.name]).runtime_connection()
+    raw_headers = row.headers or []
+    if row.scope == MCPServer.Visibility.USER:
+        raw_headers = _drop_env_refs(raw_headers, server_name=row.name)
+    headers = _resolve_header_entries(raw_headers, server_name=row.name)
+    tool_filter = None
+    if row.tool_filter_mode != MCPServer.FilterMode.NONE and row.tool_filter_items:
+        tool_filter = ToolFilter(mode=row.tool_filter_mode, items=list(row.tool_filter_items))
+    return UserMcpServer(
+        type=row.transport,
+        url=row.url,
+        headers=headers or None,
+        tool_filter=tool_filter,
+        public_only=row.is_user_scoped,
+    )
 
 
 def _drop_env_refs(entries: list[dict], *, server_name: str) -> list[dict]:
@@ -235,38 +228,46 @@ def _build_client(payload: dict[str, Any]) -> StatusTrackingClient:
     """Build a transient client from a form-shaped payload.
 
     ``payload`` is ``{"transport": "http"|"sse", "url": str, "headers": [{"name", "mode", "value"}, ...]}``,
-    plus an optional ``"public_only": bool``, on when absent, and ``"hidden_values"`` (see ``build_client``).
-    ``mode=env_ref`` values are resolved against ``os.environ``; missing ones are dropped (see
-    ``_resolve_header_entries``).
+    plus an optional ``"public_only": bool``, on when absent. ``mode=env_ref`` values are resolved against
+    ``os.environ``; missing ones are dropped (see ``_resolve_header_entries``).
     """
     url = payload.get("url")
     headers = _resolve_header_entries(payload.get("headers"), server_name=url or "test-connection")
     public_only = bool(payload.get("public_only", True))
-    return build_client(
-        payload.get("transport"),
-        url,
-        headers or None,
-        public_only=public_only,
-        hidden_values=payload.get("hidden_values"),
-    )
+    return build_client(payload.get("transport"), url, headers or None, public_only=public_only)
 
 
 async def test_connection(payload: dict[str, Any]) -> dict[str, Any]:
     """Open a transient MCP session against ``payload`` and return either
     ``{ok: True, tools: [...], icon: str | None}`` or ``{ok: False, error: ...}``."""
-    hidden: HiddenValues | None = payload.get("hidden_values")
-    shown_url = hidden.shown_url if hidden else payload.get("url")
+    return await _probe(partial(_build_client, payload), payload.get("url"))
+
+
+async def _probe_plugin_server(connection: UserMcpServer) -> dict[str, Any]:
+    """:func:`test_connection` for a plugin's server, whose option values stay out of the logs and the error."""
+    client = partial(
+        build_client,
+        connection.type,
+        connection.url,
+        connection.headers,
+        public_only=connection.public_only,
+        hidden_values=connection.hidden_values,
+    )
+    return await _probe(client, connection.shown_url, connection.hidden_values)
+
+
+async def _probe(
+    client: Callable[[], StatusTrackingClient], shown_url: str | None, hidden: HiddenValues | None = None
+) -> dict[str, Any]:
     try:
-        tools, icon = await asyncio.wait_for(
-            list_tools_and_icon(_build_client(payload)), timeout=_TEST_CONNECTION_TIMEOUT
-        )
+        tools, icon = await asyncio.wait_for(list_tools_and_icon(client()), timeout=_TEST_CONNECTION_TIMEOUT)
     except TimeoutError:
         logger.warning("MCP test_connection timed out for url=%s", shown_url)
         timeout = f"{_TEST_CONNECTION_TIMEOUT:g}"
         return {"ok": False, "error": gettext("Connection timed out after %(seconds)ss") % {"seconds": timeout}}
     except Exception as exc:  # noqa: BLE001 — surface any failure to the UI
         failure = classify(exc, hidden)
-        if FailureKind.UNEXPECTED in failure.kinds and hidden is None:
+        if FailureKind.UNEXPECTED in failure.kinds and failure.shows_traceback:
             logger.exception("MCP test_connection failed unexpectedly for url=%s", shown_url)
         else:
             logger.warning("MCP test_connection failed for url=%s: %s", shown_url, failure.message)
@@ -346,13 +347,15 @@ def sync_discovered_tools(server: MCPServer) -> dict[str, Any]:
     Returns ``{"ok": True, "count": n}`` on success or ``{"ok": False, "error":
     str}`` otherwise."""
     try:
-        payload = _plugin_payload(server) if server.is_from_plugin else _stored_payload(server)
+        if server.is_from_plugin:
+            result = async_to_sync(_probe_plugin_server)(PluginServer.of(server).runtime_connection())
+        else:
+            result = async_to_sync(test_connection)(_stored_payload(server))
     except ServerCantLoadError as exc:
         return {"ok": False, "error": str(exc)}
     except DecryptionError:
         logger.warning("Cannot sync tools for %r: header decryption failed.", server.name)
         return {"ok": False, "error": gettext("headers cannot be decrypted")}
-    result = async_to_sync(test_connection)(payload)
     if not result.get("ok"):
         return {"ok": False, "error": result.get("error")}
     server.discovered_tools = result["tools"]
@@ -368,18 +371,4 @@ def _stored_payload(server: MCPServer) -> dict[str, Any]:
         "url": server.url,
         "headers": server.headers or [],
         "public_only": server.is_user_scoped,
-    }
-
-
-def _plugin_payload(server: MCPServer) -> dict[str, Any]:
-    connection = PluginServer.of(server).runtime_connection()
-    literal = MCPServer.HeaderMode.LITERAL.value
-    return {
-        "transport": connection.type,
-        "url": connection.url,
-        "headers": [
-            {"name": name, "mode": literal, "value": value} for name, value in (connection.headers or {}).items()
-        ],
-        "public_only": True,
-        "hidden_values": connection.hidden_values,
     }

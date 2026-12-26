@@ -16,7 +16,7 @@ from mcp.shared.exceptions import MCPError
 
 from core.ssrf import PublicOnlyRouting
 
-from .errors import SOFT_FAILURES, classify, status_message
+from .errors import classify, status_message
 
 with suppress_langchain_beta_warning():
     from langchain.mcp import as_langchain_tool
@@ -220,8 +220,7 @@ def _report_call_failures(tool: BaseTool, client: StatusTrackingClient) -> None:
             if isinstance(exc, ToolException):
                 raise
             failure = classify(_restore_status(recorder, exc) or exc, hidden)
-            show_traceback = hidden is None and not failure.kinds <= SOFT_FAILURES
-            logger.error("MCP tool %r failed: %s", tool.name, failure.message, exc_info=show_traceback)
+            logger.error("MCP tool %r failed: %s", tool.name, failure.message, exc_info=failure.shows_traceback)
             # Traces keep the chain of a failed call, whose exceptions may hold a hidden value.
             cause = None if hidden else exc
             raise MCPCallError(f"The MCP tool call failed: {failure.message}{retry_note}") from cause

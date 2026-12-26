@@ -37,6 +37,19 @@ def gates(monkeypatch):
     return routes
 
 
+@pytest.fixture
+def offer(monkeypatch):
+    """Call with the names of the tools every server lists."""
+
+    def _offer(*names: str) -> None:
+        async def _list(client):
+            return [StructuredTool.from_function(name=name, description="", func=lambda: "") for name in names]
+
+        monkeypatch.setattr("automation.agent.mcp.toolkits.list_tools", _list)
+
+    return _offer
+
+
 class TestListMcpTools:
     async def test_returns_empty_when_there_are_no_servers(self):
         assert await list_mcp_tools([]) == ([], [])
@@ -200,14 +213,10 @@ class TestPluginServers:
         assert names["docs_echo"] == "docs"
         assert len(names) == 2 * len(APP_TOOLS)
 
-    async def test_leaves_out_a_tool_whose_name_passes_64_characters(self, monkeypatch, caplog):
+    async def test_leaves_out_a_tool_whose_name_passes_64_characters(self, offer, caplog):
         prefix = "mcp__plugin_devkit_docs__"
         fits, long = "x" * (64 - len(prefix)), "x" * (65 - len(prefix))
-
-        async def _list(client):
-            return [StructuredTool.from_function(name=name, description="", func=lambda: "") for name in (fits, long)]
-
-        monkeypatch.setattr("automation.agent.mcp.toolkits.list_tools", _list)
+        offer(fits, long)
 
         with caplog.at_level("WARNING", logger="daiv.tools"):
             tools, _ = await list_mcp_tools([self._server(prefix)])
@@ -217,22 +226,16 @@ class TestPluginServers:
         assert record.levelname == "WARNING"
         assert prefix + long in record.getMessage()
 
-    async def test_keeps_the_first_of_two_tools_that_would_share_a_name(self, monkeypatch, caplog):
-        async def _list(client):
-            return [StructuredTool.from_function(name=name, description="", func=lambda: "") for name in ("a.b", "a/b")]
-
-        monkeypatch.setattr("automation.agent.mcp.toolkits.list_tools", _list)
+    async def test_keeps_the_first_of_two_tools_that_would_share_a_name(self, offer, caplog):
+        offer("a.b", "a/b")
 
         tools, _ = await list_mcp_tools([self._server()])
 
         assert [tool.name for tool in tools] == ["mcp__plugin_devkit_Docs__a_b"]
         assert "another one of its server has that name" in caplog.text
 
-    async def test_keeps_the_first_of_two_servers_tools_that_would_share_a_name(self, monkeypatch, caplog):
-        async def _list(client):
-            return [StructuredTool.from_function(name="find", description="", func=lambda: "")]
-
-        monkeypatch.setattr("automation.agent.mcp.toolkits.list_tools", _list)
+    async def test_keeps_the_first_of_two_servers_tools_that_would_share_a_name(self, offer, caplog):
+        offer("find")
         _, server = self._server("mcp__plugin_acme_docs_search__")
 
         listing = await list_mcp_tools([("plugin:acme:docs_search", server), ("plugin:acme_docs:search", server)])

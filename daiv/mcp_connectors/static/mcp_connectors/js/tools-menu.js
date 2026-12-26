@@ -75,7 +75,6 @@
         this._pluginsTouched = true;
       },
 
-      // A plugin that is off keeps its servers' switches, and shows them as they were once it is on again.
       showsPluginServers(name) {
         return this._unfoldedPlugins.includes(name) || this.isFoundByServer(name);
       },

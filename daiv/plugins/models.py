@@ -72,8 +72,10 @@ class PluginQuerySet(models.QuerySet["Plugin"]):
         """:meth:`status_counts` as ``user`` reads the list: a plugin of theirs that needs a value counts under
         ``attention``, not its status."""
         counts = self.status_counts() | {"attention": 0}
-        owned = self.filter(scope=PluginScope.GLOBAL) if user.is_admin else self.none()
-        for plugin in (owned | self.filter(user=user)).with_namesakes().select_related("active_version"):
+        owned = self.of_owner(user, PluginScope.USER)
+        if user.is_admin:
+            owned |= self.of_owner(user, PluginScope.GLOBAL)
+        for plugin in owned.with_namesakes().select_related("active_version"):
             if plugin.needs_value and not plugin.is_shadowed:
                 counts[LoadStatus(plugin.status).name.lower()] -= 1
                 counts["attention"] += 1

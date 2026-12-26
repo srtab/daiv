@@ -272,7 +272,7 @@ class TestToolSync:
             member_user, devkit(docs=AUTHORIZED | {"url": f"{URL}?key=${{user_config.token}}"}), status="disabled"
         )
         async with serve() as gate:
-            monkeypatch.setattr(services, "_build_client", lambda payload: self._client(gate, payload))
+            monkeypatch.setattr(services, "build_client", self._client(gate))
             await sync_to_async(PluginService.save_settings)(
                 plugin, LoadStatus.ACTIVE, {"token": "s3cret-token"}, {"docs": LoadStatus.ACTIVE}
             )
@@ -284,7 +284,7 @@ class TestToolSync:
     async def test_an_unreachable_server_is_logged_as_the_plugin_writes_it(self, member_user, monkeypatch, caplog):
         url = f"{URL}?key=${{user_config.token}}"
         async with serve(status=503) as gate:
-            monkeypatch.setattr(services, "_build_client", lambda payload: self._client(gate, payload))
+            monkeypatch.setattr(services, "build_client", self._client(gate))
             with caplog.at_level("INFO"):
                 await sync_to_async(install)(
                     member_user, devkit(docs={"type": "http", "url": url}), option_values={"token": "s3cret-token"}
@@ -294,9 +294,10 @@ class TestToolSync:
         assert "s3cret-token" not in caplog.text
 
     @staticmethod
-    def _client(gate, payload):
-        headers = {header["name"]: header["value"] for header in payload["headers"]}
-        return client_for(gate, url=payload["url"], headers=headers, hidden_values=payload["hidden_values"])
+    def _client(gate):
+        return lambda transport, url, headers, *, public_only, hidden_values: client_for(
+            gate, url=url, headers=headers, hidden_values=hidden_values
+        )
 
 
 def test_the_pool_a_caller_switches_holds_the_nested_servers(member_user):
