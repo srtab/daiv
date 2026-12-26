@@ -714,6 +714,7 @@ class TestInlineToolDefinitions:
             system_prompt="You are DAIV.",
             tools=[],
             state={"loaded_tool_names": loaded} if loaded else {},
+            runtime=MagicMock(),
         )
         captured: dict = {}
 
@@ -764,6 +765,7 @@ class TestInlineToolDefinitions:
             model=ChatAnthropic(model="claude-opus-5-5", api_key="sk-ant-x"),
             messages=[HumanMessage("summary")],
             state={"loaded_tool_names": {"gh_issue"}, "messages": [*opening, result]},
+            runtime=MagicMock(),
         )
         model_call = AsyncMock()
 

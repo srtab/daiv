@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import AIMessage, ToolMessage
@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from langchain_core.tools import BaseTool
     from langgraph.types import Command
 
+    from automation.agent.context import RuntimeCtx
     from automation.agent.sent_prompt import Fact
 
 logger = logging.getLogger("daiv.tools")
@@ -302,7 +303,10 @@ class InlineToolDefinitionsMiddleware(AgentMiddleware):
         loaded: set[str] = request.state.get("loaded_tool_names") or set()
         if inline is not None and loaded:
             history = request.state.get("messages") or ()
-            messages = with_inline_definitions(request.messages, self._get_index(), loaded, inline, history)
+            person = cast("RuntimeCtx", request.runtime.context).acting_user_id
+            messages = with_inline_definitions(
+                request.messages, self._get_index(), loaded, inline, history, person=person
+            )
             request = request.override(messages=messages)
         return await handler(request)
 

@@ -9,6 +9,7 @@ from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 from pydantic import BeforeValidator
 
+from automation.agent.context import RuntimeCtx  # noqa: TC001
 from automation.agent.deferred.conf import settings as deferred_settings
 from automation.agent.deferred.definitions import LoadResult
 from automation.agent.deferred.state import DeferredToolsState  # noqa: TC001
@@ -98,7 +99,7 @@ def _render_loaded(entries: list[ToolEntry]) -> str:
 
 def make_tool_search(get_index: Callable[[], DeferredToolsIndex], *, top_k_default: int, top_k_max: int) -> BaseTool:
     async def tool_search(
-        runtime: ToolRuntime[object, DeferredToolsState],
+        runtime: ToolRuntime[RuntimeCtx, DeferredToolsState],
         select: Annotated[
             list[str] | None,
             BeforeValidator(_coerce_select),
@@ -137,7 +138,8 @@ def make_tool_search(get_index: Callable[[], DeferredToolsIndex], *, top_k_defau
         content = _render_loaded(entries)
         if missing:
             content += f"\n\nIgnored unknown names: {', '.join(missing)}"
-        result = ToolMessage(content=content, tool_call_id=runtime.tool_call_id, artifact=LoadResult.artifact(entries))
+        artifact = LoadResult.artifact(entries, person=runtime.context.acting_user_id)
+        result = ToolMessage(content=content, tool_call_id=runtime.tool_call_id, artifact=artifact)
         return Command(update={"loaded_tool_names": new_loaded, "messages": [result]})
 
     return tool(TOOL_SEARCH_NAME, description=TOOL_SEARCH_DESCRIPTION)(tool_search)

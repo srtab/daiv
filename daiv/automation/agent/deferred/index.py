@@ -12,6 +12,7 @@ from pydantic.errors import PydanticInvalidForJsonSchema
 from rank_bm25 import BM25Plus
 
 from automation.agent.deferred.definitions import ToolDefinition
+from automation.agent.mcp.schemas import PERSONAL_SERVER_KEY
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -36,6 +37,11 @@ class ToolEntry:
     tool: BaseTool
     indexed_text: str
     summary: str
+
+    @property
+    def personal(self) -> bool:
+        """Whether the tool comes from an MCP server of the person the run acts for."""
+        return bool((self.tool.metadata or {}).get(PERSONAL_SERVER_KEY))
 
     @cached_property
     def openai_schema(self) -> dict | None:

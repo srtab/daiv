@@ -34,7 +34,8 @@ code belongs to, and the `Workspace`, are [layering](layering.md)'s.
    agent as a message. A middleware whose prompt text can change during a session states each
    such fact in `prompt_facts`. A deferred tool is declared from the definition its
    `tool_search` result kept, not from the live tool; when the live parameters differ, a call is
-   refused until the agent loads the tool again. A kept prompt never names what the run may not
+   refused until the agent loads the tool again. The stored definition of a tool from another
+   person's own MCP server is never declared. A kept prompt never names what the run may not
    see. When it, or a message about a change, holds a skill or a skill warning the run lacks, or
    a tool of another person's own MCP server that the run lacks, bound or deferred, the prompt is
    written again and those messages are deleted. A run that acts for nobody counts as another
