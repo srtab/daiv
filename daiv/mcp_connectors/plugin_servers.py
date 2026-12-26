@@ -94,12 +94,13 @@ class PluginServer:
 
     @property
     def problem(self) -> str | None:
-        """Why it can't load; ``None`` when it can. A host is looked up only when it was refused last time."""
+        """Why it can't load; ``None`` when it can. A host is looked up only when it was refused last time, and never
+        for a disabled server."""
         try:
             server = self.connection()
         except ServerCantLoadError as exc:
             return str(exc)
-        if self.row.is_blocked and not self._reaches(server.url, timeout=1.0):
+        if self.row.is_blocked and self.row.is_loadable and not self._reaches(server.url, timeout=1.0):
             return self._blocked_reason
         return None
 

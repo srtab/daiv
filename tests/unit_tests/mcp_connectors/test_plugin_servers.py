@@ -15,6 +15,7 @@ from plugins.services import PluginService
 
 from automation.agent.mcp.toolkits import list_mcp_tools
 from core.models import LoadStatus
+from core.ssrf import PublicResolver
 from tests.unit_tests.automation.agent.mcp.helpers import client_for, serve
 from tests.unit_tests.mcp_connectors.helpers import only_servers
 from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json
@@ -254,6 +255,15 @@ class TestCantLoad:
         assert server_health(row_of(plugin))["ok"] is True
         assert set(runtime(admin_user)) == {NAME}
         assert not row_of(plugin).is_blocked
+
+    @pytest.mark.parametrize("disabled", [Plugin, MCPServer])
+    def test_a_disabled_servers_host_is_not_looked_up(self, admin_user, monkeypatch, disabled):
+        plugin = install_for_everyone(admin_user, devkit())
+        MCPServer.objects.filter(plugin=plugin).update(is_blocked=True)
+        disabled.objects.update(status=LoadStatus.DISABLED)
+        monkeypatch.setattr(PublicResolver, "reaches", lambda *args, **kwargs: pytest.fail("looked up"))
+
+        assert server_health(row_of(plugin)) == {"ok": True, "reason": None}
 
     def test_an_allowed_internal_network_is_reachable(self, admin_user, allow_internal_networks):
         allow_internal_networks("10.1.0.0/16")
