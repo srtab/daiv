@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 from django.db.models import Q
@@ -97,9 +98,22 @@ def deduped_pool_rows(
     return pool + PluginServerRows.pool(Plugin.objects.pool_for(user_id) if plugins is None else plugins)
 
 
+@dataclass(frozen=True)
+class RuntimeServers:
+    """The MCP servers of a run, by name: those to connect to, and those ``skipped`` because they can't load, which the
+    run goes on without."""
+
+    servers: list[tuple[str, UserMcpServer]]
+    skipped: list[str]
+
+    @property
+    def total(self) -> int:
+        return len(self.servers) + len(self.skipped)
+
+
 def build_runtime_servers(
     user_id: int | None = None, overrides: dict | None = None, plugins: Sequence[RunPlugin] = ()
-) -> list[tuple[str, UserMcpServer]]:
+) -> RuntimeServers:
     """Resolve the effective MCP server set for a run and convert each to a ``UserMcpServer`` DTO.
 
     Default set = the ``active`` rows of the deduped pool (``deduped_pool_rows``). ``overrides``
@@ -115,6 +129,7 @@ def build_runtime_servers(
     selected = effective_selection(overrides or {}, pool_from_rows(rows), warn=True)
 
     out: list[tuple[str, UserMcpServer]] = []
+    skipped: list[str] = []
     for row in rows:
         name = row.name
         if name not in selected or (row.is_from_plugin and row.plugin.name not in run_plugins):
@@ -139,18 +154,21 @@ def build_runtime_servers(
             )
         except ServerCantLoadError as exc:
             logger.warning("MCP server '%s' (pk=%s) can't load: %s; skipping", row.name, row.pk, exc)
+            skipped.append(name)
             continue
         except DecryptionError:
             logger.exception("MCP server '%s' (pk=%s) header decryption failed; skipping", row.name, row.pk)
+            skipped.append(name)
             continue
         except Exception:  # noqa: BLE001
             # One bad row must not blank peers; skip and log.
             logger.exception(
                 "MCP server '%s' (pk=%s) could not be converted to a runtime DTO; skipping", row.name, row.pk
             )
+            skipped.append(name)
             continue
         out.append((name, dto))
-    return out
+    return RuntimeServers(out, skipped)
 
 
 def _drop_env_refs(entries: list[dict], *, server_name: str) -> list[dict]:

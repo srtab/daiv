@@ -355,7 +355,7 @@ async def test_end_to_end_db_row_yields_prefixed_tools(gates):
 
     async with serve() as gate:
         gates["http://acme.test/mcp"] = gate
-        tools, _ = await list_mcp_tools(await sync_to_async(build_runtime_servers)())
+        tools, _ = await list_mcp_tools((await sync_to_async(build_runtime_servers)()).servers)
 
     assert {f"acme_{name}" for name in APP_TOOLS} <= {tool.name for tool in tools}
 
@@ -377,7 +377,7 @@ async def test_end_to_end_db_tool_filter_is_applied(gates):
 
     async with serve() as gate:
         gates["http://acme.test/mcp"] = gate
-        tools, _ = await list_mcp_tools(await sync_to_async(build_runtime_servers)())
+        tools, _ = await list_mcp_tools((await sync_to_async(build_runtime_servers)()).servers)
 
     names = {tool.name for tool in tools if tool.name.startswith("acme_")}
     assert "acme_echo" in names

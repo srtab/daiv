@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
 from asgiref.sync import sync_to_async
 from langchain_core.messages import AIMessage, HumanMessage
+from mcp_connectors.services import RuntimeServers
 from plugins.runs import RunPlugin
 from sandbox_envs.spec import SandboxSpec
 from sessions.executor.lock import NoLock
@@ -220,7 +221,9 @@ def agent_stack(
         patch("automation.agent.agent_settings.resolve_agent_settings", stack.resolve),
         patch("automation.agent.graph.create_daiv_agent", new=AsyncMock(return_value=agent)) as create_agent,
         patch.object(RunPlugin, "for_user", return_value=()) as plugins_for,
-        patch("mcp_connectors.services.build_runtime_servers", return_value=[("sentry", MagicMock())]) as build_servers,
+        patch(
+            "mcp_connectors.services.build_runtime_servers", return_value=RuntimeServers([("sentry", MagicMock())], [])
+        ) as build_servers,
         patch(
             "automation.agent.mcp.toolkits.list_mcp_tools", new=AsyncMock(return_value=McpListing([], []))
         ) as list_tools,

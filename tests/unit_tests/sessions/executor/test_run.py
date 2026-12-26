@@ -142,7 +142,7 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
     )
     stack.plugins_for.assert_called_once_with(7)
     stack.build_servers.assert_called_once_with(7, {"sentry": "off"}, stack.context_kwargs["plugins"])
-    stack.list_tools.assert_awaited_once_with(stack.build_servers.return_value)
+    stack.list_tools.assert_awaited_once_with(stack.build_servers.return_value.servers)
     stack.create_agent.assert_awaited_once_with(
         settings=stack.resolve.return_value,
         ctx=stack.ctx,

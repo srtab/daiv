@@ -202,7 +202,7 @@ DAIV fills `${CLAUDE_PLUGIN_ROOT}` and `${user_config.<option>}` in a server's U
 
 The server's host must resolve, and only to public addresses or to the [internal networks](../reference/env-variables.md#internal-networks) an admin allows, for a global plugin too. DAIV checks it again each time it connects.
 
-A server reads **Can’t load** in the **Tools** menu and on the plugin's page when it uses an option without a value, when the options don't make a valid URL or header, or lead to another host than the one the plugin names, or when DAIV can't connect to its host's address. The page tells the plugin's owner which. A run goes on without that server, with the rest of the plugin, and DAIV logs the reason at WARNING.
+A server reads **Can’t load** in the **Tools** menu and on the plugin's page when it uses an option without a value, when the options don't make a valid URL or header, or lead to another host than the one the plugin names, or when DAIV can't connect to its host's address. The page tells the plugin's owner which. A run goes on without that server, with the rest of the plugin. The run's [**Setup** list](../features/sessions.md#chat-workspace) names the server, and DAIV logs the reason at WARNING.
 
 The servers also appear on the [**MCP servers** page](mcp-tools.md#plugin-servers), read-only.
 

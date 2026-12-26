@@ -44,7 +44,11 @@ def devkit(**servers: dict) -> dict[str, str]:
 
 def runtime(user, overrides: dict | None = None, *, plugins_on: bool = True) -> dict:
     plugins = RunPlugin.for_user(user.pk) if plugins_on else ()
-    return dict(build_runtime_servers(user.pk, overrides, plugins))
+    return dict(build_runtime_servers(user.pk, overrides, plugins).servers)
+
+
+def skipped(user, overrides: dict | None = None) -> list[str]:
+    return build_runtime_servers(user.pk, overrides, RunPlugin.for_user(user.pk)).skipped
 
 
 def row_of(plugin: Plugin, server: str = "docs") -> MCPServer:
@@ -186,6 +190,8 @@ class TestCantLoad:
         assert server_health(row_of(plugin)) == {"ok": False, "reason": "no value for the option “API token”"}
         assert runtime(member_user) == {}
         assert "can't load: no value for the option “API token”" in caplog.text
+        assert skipped(member_user) == [NAME]
+        assert skipped(member_user, {NAME: "off"}) == []
 
     def test_a_value_makes_it_loadable(self, member_user):
         plugin = install(member_user, devkit(docs=AUTHORIZED), option_values={"token": "s3cret-token"})
@@ -241,6 +247,7 @@ class TestCantLoad:
         fake_dns.add(HOST, "10.0.0.5")
 
         assert runtime(admin_user) == {}
+        assert skipped(admin_user) == [NAME]
         assert server_health(row_of(plugin))["ok"] is False
 
         fake_dns.add(HOST, "93.184.216.34")
