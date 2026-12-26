@@ -24,4 +24,5 @@ def install_plugin_task(user_id: int, fetch_id: str) -> None:
         return
     fetch, state = taken
     status = LoadStatus(state.get("load_status", LoadStatus.ACTIVE))
-    PluginService(User.objects.get(pk=user_id)).run_install(fetch, ReviewedVersion.from_dict(state["reviewed"]), status)
+    service = PluginService(User.objects.get(pk=user_id))
+    service.run_install(fetch, ReviewedVersion.from_dict(state["reviewed"]), status, Fetch.option_values(state))

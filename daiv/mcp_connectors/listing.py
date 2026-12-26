@@ -8,14 +8,17 @@ from urllib.parse import urlsplit
 
 from django.utils.text import capfirst
 from django.utils.translation import gettext as _
-from django.utils.translation import ngettext, ngettext_lazy
+from django.utils.translation import ngettext, ngettext_lazy, pgettext
 
 from accounts.owners import OwnerPicker
 from mcp_connectors.models import MCPServer
 from mcp_connectors.services import exposed_tools, server_health
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
+
+    from plugins.models import Plugin
+    from plugins.pages import ServerHost, VersionPage
 
     from accounts.models import User
 
@@ -36,6 +39,18 @@ class ServerRow:
     state: RowState
     tools_label: str
     meta: str
+
+
+@dataclass(frozen=True)
+class PluginServerRow:
+    """One MCP server on its plugin's page. ``problem`` says why it can't load, to its plugin's owner."""
+
+    server: MCPServer
+    host: ServerHost
+    status: str
+    tools_label: str
+    can_load: bool
+    problem: str
 
 
 @dataclass(frozen=True)
@@ -64,10 +79,17 @@ class ServerList:
         if not server.is_loadable:
             return RowState("disabled", MCPServer.Status.DISABLED.tone, _("Disabled"))
         if server.is_shadowed_by(self.shadowing_names):
-            return RowState("attention", "waiting", _("Shadowed by global %(name)s") % {"name": server.name})
+            if server.plugin:
+                label = pgettext("plugin", "Shadowed by global %(name)s") % {"name": server.plugin.name}
+            else:
+                label = _("Shadowed by global %(name)s") % {"name": server.name}
+            return RowState("attention", "waiting", label)
         health = server_health(server)
         if not health["ok"]:
-            label = capfirst(health["reason"]) if show_reason else _("Degraded")
+            if show_reason:
+                label = capfirst(health["reason"])
+            else:
+                label = _("Can’t load") if server.is_from_plugin else _("Degraded")
             return RowState("attention", "failed", label)
         if server.is_default:
             return RowState("active", MCPServer.Status.ACTIVE.tone, _("Active"))
@@ -88,14 +110,37 @@ class ServerList:
         )
 
     def row(self, server: MCPServer) -> ServerRow:
-        can_manage = server.details_visible_to(self.viewer)
+        details_visible = server.details_visible_to(self.viewer)
+        owned = server.plugin.is_owned_by(self.viewer) if server.plugin else server.editable_by(self.viewer)
         return ServerRow(
             server=server,
-            can_manage=can_manage,
-            state=self.row_state(server, show_reason=server.editable_by(self.viewer)),
-            tools_label=self._tools_label(server, details_visible=can_manage),
-            meta=self._meta(server, details_visible=can_manage),
+            can_manage=server.manageable_by(self.viewer),
+            state=self.row_state(server, show_reason=owned),
+            tools_label=self._tools_label(server, details_visible=details_visible),
+            meta=self._meta(server, details_visible=details_visible),
         )
+
+    def plugin_rows(self, plugin: Plugin, page: VersionPage, statuses: Mapping[str, str]) -> list[PluginServerRow]:
+        """The servers of ``plugin``, in its order, with the ``statuses`` its owner chose but didn't get to save."""
+        servers = {server.plugin_server: server for server in MCPServer.objects.filter(plugin=plugin)}
+        owned = plugin.is_owned_by(self.viewer)
+        rows = []
+        for host in page.servers:
+            if (server := servers.get(host.name)) is None:
+                continue
+            server.plugin = plugin
+            health = server_health(server)
+            rows.append(
+                PluginServerRow(
+                    server=server,
+                    host=host,
+                    status=statuses.get(host.name, server.status),
+                    tools_label=self._tools_label(server, details_visible=server.details_visible_to(self.viewer)),
+                    can_load=health["ok"],
+                    problem=capfirst(health["reason"] or "") if owned else "",
+                )
+            )
+        return rows
 
     @staticmethod
     def _tools_label(server: MCPServer, *, details_visible: bool) -> str:
@@ -110,6 +155,9 @@ class ServerList:
     @staticmethod
     def _meta(server: MCPServer, *, details_visible: bool) -> str:
         transport = server.transport.upper()
+        if server.is_from_plugin:
+            host = server.plugin_connection.host
+            return f"{host} · {transport}" if host else transport
         if details_visible:
             parts = urlsplit(server.url)
             return f"{parts.netloc.rpartition('@')[2]}{parts.path.rstrip('/')} · {transport}"

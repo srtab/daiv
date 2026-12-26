@@ -54,7 +54,21 @@
     </div>
     {% endif %}
 
-    {% if service_account %}
+    {% if object.is_from_plugin %}
+    {% url "plugins:detail" object.plugin_id as plugin_url %}
+    <div class="notice mt-6" data-testid="plugin-server-notice">
+        {% icon "cube" "notice__icon" %}
+        <p>
+            {% with plugin=object.plugin.name %}
+            {% if about.owns_plugin %}
+            {% blocktranslate %}Part of the plugin <a href="{{ plugin_url }}" class="link font-mono">{{ plugin }}</a>. Change its status on the plugin’s page.{% endblocktranslate %}
+            {% else %}
+            {% blocktranslate %}Part of the plugin <a href="{{ plugin_url }}" class="link font-mono">{{ plugin }}</a>. Only its owner changes its status.{% endblocktranslate %}
+            {% endif %}
+            {% endwith %}
+        </p>
+    </div>
+    {% elif service_account %}
     <div class="notice mt-6" data-testid="service-account-server-notice">
         {% icon "lock-closed" "notice__icon" %}
         <p>

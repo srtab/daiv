@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from typing import Any, Self
+import unicodedata
+from typing import TYPE_CHECKING, Any, Self
 
 from django import forms
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
@@ -10,6 +12,13 @@ from django.utils.translation import pgettext_lazy
 from codebase.clients.addresses import PlatformAddresses
 from plugins.models import PluginScope
 from plugins.sources import ArchiveSource, GitSource
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from django.forms.boundfield import BoundField
+
+    from plugins.user_config import OptionValues, UserConfig
 
 
 class SourceKind(models.TextChoices):
@@ -101,3 +110,129 @@ class PluginSourceForm(forms.Form):
         if data["kind"] == SourceKind.ARCHIVE:
             return ArchiveSource.parse(data["archive_url"], data["sha256"])
         return GitSource.parse(data["url"], data["ref"], data["subdirectory"], platform=PlatformAddresses.connected())
+
+
+class PluginOptionsForm(forms.Form):
+    """One field per option a plugin declares, empty where its owner entered no value.
+
+    A sensitive option's field never holds its value: left empty, it keeps the one stored.
+
+    Args:
+        config: The options with the owner's values.
+        form_id: The id of the page's form, which the fields sit outside of.
+        needs_values: Whether an empty required option is an error, as at **Install**.
+    """
+
+    use_required_attribute = False
+
+    NO_VALUE = _("Enter a value.")
+    NOT_A_NUMBER = _("Enter a number.")
+    NOT_ONE_LINE = _("Enter it on one line.")
+    ENTER_AGAIN = _("Enter it again.")
+    MAX_LENGTH = 16 * 1024
+
+    def __init__(
+        self, *args: Any, config: UserConfig, form_id: str = "", needs_values: bool = False, **kwargs: Any
+    ) -> None:
+        super().__init__(*args, prefix="option", **kwargs)
+        self.config = config
+        self.needs_values = needs_values
+        for key, option in config.options.items():
+            self.fields[key] = field = self._field(key, option)
+            name = self.add_prefix(key)
+            field.widget.attrs |= {
+                "form": form_id,
+                "autocomplete": "off",
+                "spellcheck": "false",
+                "aria-describedby": f"id_{name}_help id_{name}_error",
+            }
+            if option.get("sensitive"):
+                field.widget.attrs["autocomplete"] = "new-password"
+            if option.get("required"):
+                field.widget.attrs["aria-required"] = "true"
+
+    def _field(self, key: str, option: Mapping[str, Any]) -> forms.Field:
+        shared: dict[str, Any] = {
+            "label": self.config.title(key),
+            "help_text": option["description"],
+            "required": self.needs_values and bool(option.get("required")) and not self.config.has_value(key),
+            "error_messages": {"required": self.NO_VALUE},
+            "initial": "" if option.get("sensitive") else self.config.entered(key),
+        }
+        default = "" if option.get("sensitive") else self.config.default_text(key)
+        if option.get("sensitive"):
+            placeholder = {"placeholder": _("keep existing")} if key in self.config.values else {}
+            return forms.CharField(widget=forms.PasswordInput(attrs=placeholder), max_length=self.MAX_LENGTH, **shared)
+        if option["type"] == "boolean" or option.get("options"):
+            choices = [("true", _("Yes")), ("false", _("No"))]
+            if names := option.get("options"):
+                choices = [(name, name) for name in names]
+            labels = dict(choices)
+            empty = _("Default: %(value)s") % {"value": labels.get(default, default)} if default else _("Not set")
+            return forms.ChoiceField(choices=[("", empty), *choices], **shared)
+        widget = forms.Textarea if option.get("multiple") else forms.TextInput
+        return forms.CharField(widget=widget(attrs={"placeholder": default}), max_length=self.MAX_LENGTH, **shared)
+
+    def clean(self) -> dict[str, Any]:
+        for key, option in self.config.options.items():
+            if value := self.cleaned_data.get(key):
+                try:
+                    self.cleaned_data[key] = self._checked(value, option)
+                except ValidationError as error:
+                    self.add_error(key, error)
+        return self.cleaned_data
+
+    def _checked(self, value: str, option: Mapping[str, Any]) -> str | list[str]:
+        if option.get("multiple") and not option.get("sensitive"):
+            return [line for line in map(str.strip, value.splitlines()) if line]
+        if any(unicodedata.category(char) in ("Cc", "Cs") for char in value):
+            raise ValidationError(self.NOT_ONE_LINE)
+        if option["type"] == "number":
+            self._check_number(value, option)
+        return value
+
+    def _check_number(self, value: str, option: Mapping[str, Any]) -> None:
+        number = forms.FloatField(
+            min_value=option.get("min"), max_value=option.get("max"), error_messages={"invalid": self.NOT_A_NUMBER}
+        )
+        number.clean(value)
+
+    def values(self) -> OptionValues:
+        """What a valid form leaves with the plugin: each value entered, and what was stored for a sensitive option left
+        empty and for an option the page didn't send."""
+        values: dict[str, str | list[str]] = {}
+        for key, option in self.config.options.items():
+            keeps_stored = option.get("sensitive") or self.add_prefix(key) not in self.data
+            value = self.cleaned_data.get(key) or (self.config.values.get(key) if keeps_stored else None)
+            if value:
+                values[key] = value
+        return values
+
+    def field_errors(self) -> dict[str, str]:
+        """The first error of each field that has one, by the field's name on the page, in the page's order."""
+        return {self.add_prefix(name): str(self.errors[name][0]) for name in self.fields if name in self.errors}
+
+    def rows(self) -> list[OptionRow]:
+        return [OptionRow(self[key], self.config, key) for key in self.config.options]
+
+
+class OptionRow:
+    """One option as the review and the plugin page show it."""
+
+    def __init__(self, field: BoundField, config: UserConfig, key: str) -> None:
+        option = config.options[key]
+        self.field = field
+        self.is_required = bool(option.get("required"))
+        self.is_sensitive = bool(option.get("sensitive"))
+        self.is_kept = self.is_sensitive and key in config.values
+        self.needs_value = key in config.missing
+
+    @property
+    def error(self) -> str:
+        """What is wrong with it as the page opens: its own error, a secret the page couldn't send back after another
+        field's error, or the value it still needs."""
+        if self.field.errors:
+            return str(self.field.errors[0])
+        if self.is_sensitive and self.field.data:
+            return str(PluginOptionsForm.ENTER_AGAIN)
+        return str(PluginOptionsForm.NO_VALUE) if self.needs_value else ""

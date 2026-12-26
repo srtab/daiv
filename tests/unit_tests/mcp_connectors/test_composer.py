@@ -13,6 +13,7 @@ from bs4 import BeautifulSoup
 from mcp_connectors import composer
 from mcp_connectors.composer import ComposerTools
 from mcp_connectors.models import MCPServer
+from mcp_connectors.services import deduped_pool_rows
 from plugins.models import Plugin
 
 from core.models import LoadStatus
@@ -120,6 +121,9 @@ def test_the_payload_holds_only_what_the_scripts_read(member_user):
     assert ComposerTools([server], [], viewer=member_user).server_payload() == [
         {
             "name": "annotated",
+            "label": "annotated",
+            "plugin": "",
+            "tool_prefix": "annotated_",
             "icon": "https://x.test/i.png",
             "available": True,
             "is_default": True,
@@ -349,3 +353,110 @@ def test_the_head_links_both_settings_pages(member_user):
         ("Plugins", reverse("plugins:list"), "_blank"),
         ("MCP servers", reverse("mcp_connectors:list"), "_blank"),
     ]
+
+
+HTTP = {"type": "http", "url": "https://mcp.example.com/mcp"}
+NEEDS_TOKEN = HTTP | {"headers": {"Authorization": "${user_config.token}"}}
+TOKEN = {"token": {"type": "string", "title": "API token", "description": "Signs in", "sensitive": True}}
+
+
+def _devkit(**servers: dict) -> dict[str, str]:
+    return ONE_SKILL | plugin_json(name="devkit", mcpServers=servers, userConfig=TOKEN)
+
+
+def _plugin_menu(viewer, owner=None) -> BeautifulSoup:
+    """The menu of ``owner``'s pool, as ``viewer`` sees it."""
+    plugins = _pool(owner or viewer)
+    servers = deduped_pool_rows((owner or viewer).pk, plugins=plugins)
+    return _menu(*servers, viewer=viewer, plugins=plugins)
+
+
+class TestNestedServers:
+    def test_a_plugins_servers_sit_under_it_and_not_in_the_list(self, member_user):
+        install(member_user, _devkit(docs=HTTP, tenant=HTTP | {"url": "https://${user_config.token}/mcp"}, off=HTTP))
+        MCPServer.objects.filter(plugin_server="docs").update(
+            discovered_tools=[{"name": "a"}, {"name": "b"}], tools_synced_at=timezone.now()
+        )
+        MCPServer.objects.filter(plugin_server="off").update(status=LoadStatus.DISABLED)
+        Plugin.objects.update(_option_values_encrypted=None)
+        menu = _plugin_menu(member_user)
+
+        assert menu.select_one(".tools-menu__count")["x-text"] == "toolsGroupCountLabel(true, 1)"
+        [nested] = menu.select("[role=group]")
+        assert nested["aria-label"] == "devkit’s MCP servers"
+        rows = [" ".join(row.get_text(" ").split()) for row in nested.select(".tools-menu__row")]
+        assert rows == ["docs mcp.example.com · 2 tools", "tenant Can’t load. Check the plugin’s options. Fix"]
+        assert nested.select_one(".tools-menu__tile") is None
+        [switch] = nested.select("input[role=switch]")
+        assert (switch[":checked"], switch["@change"]) == (
+            "isMcpOn('plugin:devkit:docs')",
+            "toggleMcp('plugin:devkit:docs')",
+        )
+        assert _row(menu, "devkit").select_one(".tools-menu__meta").string == "1 skill · 2 MCP servers"
+
+    def test_the_plugins_row_holds_the_disclosure_and_is_no_label(self, member_user):
+        install(member_user, _devkit(docs=HTTP))
+        menu = _plugin_menu(member_user)
+
+        row = _row(menu, "devkit")
+        assert (row.name, row["@click"]) == ("div", "togglePlugin('devkit')")
+        assert row.select_one("input[role=switch]")["aria-label"] == "devkit"
+        disclosure = row.button
+        assert disclosure["aria-controls"] == menu.select_one("[role=group]")["id"]
+        assert "@click.stop" in disclosure.attrs
+        folded = menu.find("p", string="Its MCP servers are off with it")
+        assert folded["x-show"] == "!isPluginOn('devkit')"
+
+    def test_a_plugin_whose_servers_are_all_disabled_has_no_disclosure(self, member_user):
+        install(member_user, _devkit(docs=HTTP))
+        MCPServer.objects.update(status=LoadStatus.DISABLED)
+
+        row = _row(_plugin_menu(member_user), "devkit")
+
+        assert (row.name, row.button) == ("label", None)
+        assert row.select_one(".tools-menu__meta").string == "1 skill"
+
+    def test_only_the_plugins_owner_can_fix_a_server_that_cannot_load(self, member_user, admin_user):
+        plugin = install_for_everyone(admin_user, _devkit(docs=NEEDS_TOKEN))
+
+        for viewer, line in (
+            (admin_user, "docs Can’t load. Check the plugin’s options. Fix"),
+            (member_user, "docs Can’t load. Ask an admin to check the plugin’s options."),
+        ):
+            menu = _plugin_menu(viewer)
+            [nested] = menu.select("[role=group] .tools-menu__row")
+            assert " ".join(nested.get_text(" ").split()) == line
+            assert nested.select_one("input") is None
+            assert _row(menu, "devkit").select_one(".tools-menu__problem").string == "One of its MCP servers can’t load"
+        fix = _plugin_menu(admin_user).select_one("[role=group] a")
+        assert fix["href"] == f"{reverse('plugins:detail', args=[plugin.pk])}?parts=mcp_server#options"
+        assert fix["aria-label"] == "Fix docs"
+
+    def test_an_admin_on_a_members_schedule_cannot_fix_the_members_plugin(self, member_user, admin_user):
+        install(member_user, _devkit(docs=NEEDS_TOKEN))
+        assert _plugin_menu(admin_user, owner=member_user).select("[role=group] a") == []
+
+    def test_an_option_with_a_value_makes_it_loadable(self, member_user):
+        install(member_user, _devkit(docs=NEEDS_TOKEN), option_values={"token": "s3cret-token"})
+        menu = _plugin_menu(member_user)
+        assert menu.select_one("[role=group] input[role=switch]")
+        assert menu.select_one(".tools-menu__problem") is None
+        assert "s3cret-token" not in str(menu)
+
+    def test_the_payload_names_read_only_tools_as_runs_do(self, member_user):
+        plugin = install(member_user, _devkit(docs=HTTP))
+        MCPServer.objects.filter(plugin=plugin).update(
+            discovered_tools=[{"name": "docs.search", "read_only": True}, {"name": "write", "read_only": False}],
+            tools_synced_at=timezone.now(),
+        )
+        [row] = ComposerTools(
+            deduped_pool_rows(member_user.pk), _pool(member_user), viewer=member_user
+        ).server_payload()
+        assert row["read_only_tools"] == ["docs_search"]
+
+    def test_the_payload_ties_a_server_to_its_plugin(self, member_user):
+        install(member_user, _devkit(Docs=HTTP))
+        plugins = _pool(member_user)
+        [row] = ComposerTools(deduped_pool_rows(member_user.pk), plugins, viewer=member_user).server_payload()
+        assert (row["name"], row["label"], row["plugin"]) == ("plugin:devkit:Docs", "Docs", "devkit")
+        assert row["tool_prefix"] == "mcp__plugin_devkit_Docs__"

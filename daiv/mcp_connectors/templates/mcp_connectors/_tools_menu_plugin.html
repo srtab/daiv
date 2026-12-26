@@ -5,6 +5,7 @@
   <span class="tools-menu__name">
     <span class="truncate">{{ row.name }}</span>
     {% if row.is_personal %}<span class="tools-menu__tag">{% translate "Personal" %}</span>{% endif %}
+    {% if row.has_problem %}<span class="tools-menu__problem"><span class="sr-only">{% translate "One of its MCP servers can’t load" %}</span></span>{% endif %}
   </span>
   <span class="tools-menu__meta">{{ row.parts_line }}</span>
 </span>

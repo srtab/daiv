@@ -325,8 +325,8 @@ def test_page_has_the_composer_and_workspace(member_client, member_user):
     assert form.select_one(".chat-composer textarea[name=prompt]") is not None
     assert form.select_one(".chat-composer__model [x-data^=agentPicker]") is not None
     mcp_servers = form.select_one(".chat-composer input[name=mcp_servers]")
-    assert isinstance(json.loads(mcp_servers["value"]), list)
-    assert mcp_servers[":value"] == "JSON.stringify(mcpSelected)"
+    assert isinstance(json.loads(mcp_servers["value"]), dict)
+    assert mcp_servers[":value"] == "JSON.stringify(mcpSwitches)"
     assert page.select_one(".workspace-tag") is None
 
 

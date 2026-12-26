@@ -1179,10 +1179,12 @@ def test_a_slash_command_typed_mid_run_is_queued_like_any_message(draft):
 
 
 @pytest.mark.parametrize(
-    ("touched", "expected"), [(True, {"queue": True, "mcp_servers": ["grafana"]}), (False, {"queue": True})]
+    ("touched", "expected"),
+    [(True, {"queue": True, "mcp_servers": {"grafana": True, "sentry": False}}), (False, {"queue": True})],
 )
 def test_a_message_queued_mid_run_carries_the_tools_selection_once_touched(touched, expected):
-    out = _send_mid_run({"streaming": True, "_mcpTouched": touched, "mcpSelected": ["grafana"]})
+    catalog = [{"name": "grafana"}, {"name": "sentry"}]
+    out = _send_mid_run({"streaming": True, "_mcpTouched": touched, "mcpCatalog": catalog, "mcpSelected": ["grafana"]})
 
     assert [body["forwardedProps"] for body in out["sent"]] == [expected]
 

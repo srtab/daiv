@@ -33,7 +33,7 @@ class SetupStep(StrEnum):
     CLONE = "clone"
     """Clone ``repos`` at ``ref``, up to the archive a new sandbox is seeded with."""
     CONNECT = "connect"
-    """List the tools of ``count`` MCP servers; ``missing`` names those that failed."""
+    """List the tools of ``count`` MCP servers; ``missing`` names those that can't load or failed."""
     START = "start"
     """Start a new sandbox from the environment ``env``."""
     COPY = "copy"

@@ -1,5 +1,5 @@
 ---
-description: "Extend DAIV's agent with external services over the Model Context Protocol (MCP): built-in servers such as Sentry, custom servers and personal servers."
+description: "Extend DAIV's agent with external services over the Model Context Protocol (MCP): built-in servers such as Sentry, custom servers, personal servers and the servers plugins bring."
 ---
 
 # MCP tools
@@ -18,7 +18,7 @@ Each server is a row with these settings:
 | **Description** | Optional text. |
 | **When it loads** (status) | **Active** loads the server in every run (for a personal server, every run that acts as its owner). **On-demand** loads it only in runs that opt in: a chat, a hand-off or a schedule that switches it on in its [**Tools** menu](plugins.md#switch-plugins-for-a-chat-a-hand-off-or-a-schedule), or a job with `mcp_overrides` in the [jobs API](../features/jobs-api.md#request-fields). **Disabled** never loads it. On a member's personal server that you manage as an admin, it is the only setting you can change, and it applies when you select **Save changes**. |
 | **Transport** | **HTTP** (streamable HTTP) or **SSE**. |
-| **Server URL** | The MCP endpoint, an `http` or `https` URL of up to 200 characters. |
+| **Server URL** | The MCP endpoint, an `http` or `https` URL of up to 2,048 characters. |
 | **Headers** | HTTP headers sent to the server. Each header is a literal value, encrypted at rest, or an `env_ref`, the name of an environment variable that DAIV resolves at runtime. |
 | **Tools** | Which of the server's tools the agent sees (see [Tool filtering](#tool-filtering)). |
 
@@ -95,6 +95,12 @@ You can add any server that DAIV reaches over HTTP or SSE. A server that only sp
 10. Select **Create server**.
 
 **Test connection** fails after 5 seconds. A personal server's headers are always literal (see [Personal servers](#personal-servers)).
+
+## Plugin servers
+
+A [plugin](plugins.md#use-a-plugins-mcp-servers) can bring MCP servers of its own. The **MCP servers** page lists each one as `plugin:<plugin>:<server>`, tagged **Plugin**, to whoever can see the plugin. Its page is read-only and links to the plugin: nobody can edit, delete or set the status of a plugin's server there, admins included. The plugin's owner sets the status on [the plugin's page](plugins.md#use-a-plugins-mcp-servers).
+
+A plugin's server can have the same name as another server, such as `context7`. Both load, and the agent tells their tools apart by name.
 
 ## Stdio-only servers
 

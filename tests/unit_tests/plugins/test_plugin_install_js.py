@@ -62,8 +62,10 @@ vm.runInContext(readFileSync(source, "utf8"), sandbox);
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const raw = Object.defineProperties({}, Object.getOwnPropertyDescriptors(components[component](...args)));
 const page = reactive(raw);
-raw.$refs = { refusal: element("refusal"), submit: element("submit") };
-raw.$root = Object.assign(new (class Form {})(), { action: "/install/", querySelector: element });
+const elements = new Proxy({}, { get: (_, name) => element(name) });
+const form = Object.assign(new (class Form {})(), { action: "/install/", querySelector: element, elements });
+raw.$refs = { refusal: element("refusal"), submit: element("submit"), form };
+raw.$root = form;
 raw.$nextTick = (fn) => fn();
 page.init();
 const states = [];
@@ -165,6 +167,14 @@ class TestReview:
             result = drive(["install", "tick", "tick"], [STARTED, RUNNING, outcome], component="pluginReview")
             assert result["visited"] == "/done/"
             assert result["states"][1]["fetching"]
+
+    def test_an_option_without_its_value_unlocks_install_and_takes_focus(self):
+        errors = {"option-token": "Enter a value.", "option-region": "Enter a value."}
+        result = drive(["install", "install"], [{"errors": errors}, "never"], component="pluginReview")
+        assert result["states"][0] == {"fetching": False, "refusal": "", "errors": errors, "progress": ""}
+        assert result["focused"] == ["option-token"]
+        assert result["states"][1]["errors"] == {}
+        assert result["requests"] == ["POST /install/"] * 2
 
     def test_a_lost_connection_unlocks_install(self):
         result = drive(["install"], ["offline"], component="pluginReview")

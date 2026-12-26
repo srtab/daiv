@@ -12,13 +12,13 @@ from automation.agent.setup_progress import SetupProgress, SetupStep, StepState,
 from sessions.models import Run
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Sequence
+    from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable
 
     from langchain_core.tools import BaseTool
+    from mcp_connectors.services import RuntimeServers
     from sandbox_envs.spec import SandboxSpec
 
     from automation.agent.context import RuntimeCtx
-    from automation.agent.mcp.schemas import UserMcpServer
     from automation.agent.workspace.git_manager import FastForward
     from sessions.executor.spec import RunHooks
 
@@ -44,16 +44,12 @@ class RunSetup:
         return self.progress.lists(SetupStep.WAKE)
 
     async def plan(
-        self,
-        repo_ids: Iterable[str],
-        ref: str | None,
-        sandbox: SandboxSpec,
-        *,
-        servers: Sequence[tuple[str, UserMcpServer]],
-        reuses: bool,
+        self, repo_ids: Iterable[str], ref: str | None, sandbox: SandboxSpec, *, servers: RuntimeServers, reuses: bool
     ) -> None:
         """List the steps the run starts with; ``reuses`` says its checkpoint names a sandbox to wake."""
-        connect: dict[SetupStep, dict[str, Any]] = {SetupStep.CONNECT: {"count": len(servers)}} if servers else {}
+        connect: dict[SetupStep, dict[str, Any]] = (
+            {SetupStep.CONNECT: {"count": servers.total}} if servers.total else {}
+        )
         if reuses:
             steps = {SetupStep.WAKE: {}, **connect, SetupStep.UPDATE: {"ref": ref or ""}}
         else:
@@ -62,15 +58,15 @@ class RunSetup:
                 steps |= {SetupStep.START: {"env": sandbox.name}, SetupStep.COPY: {}}
         await self.progress.plan(steps)
 
-    async def list_mcp_tools(self, servers: Sequence[tuple[str, UserMcpServer]]) -> list[BaseTool]:
+    async def list_mcp_tools(self, servers: RuntimeServers) -> list[BaseTool]:
         from automation.agent.mcp.toolkits import list_mcp_tools
 
-        if not servers:
+        if not servers.total:
             return []
-        async with self.progress.step(SetupStep.CONNECT, count=len(servers)):
-            listing = await list_mcp_tools(servers)
-            if listing.failed:
-                await self.progress.finish(SetupStep.CONNECT, StepState.GAP, missing=listing.failed)
+        async with self.progress.step(SetupStep.CONNECT, count=servers.total):
+            listing = await list_mcp_tools(servers.servers)
+            if missing := [*servers.skipped, *listing.failed]:
+                await self.progress.finish(SetupStep.CONNECT, StepState.GAP, missing=missing)
         return listing.tools
 
     @asynccontextmanager

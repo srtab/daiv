@@ -107,9 +107,11 @@ async def test_an_untouched_mcp_selection_sends_no_overrides(client, authed, sub
 @pytest.mark.parametrize(
     ("selected", "stored"),
     [
-        pytest.param(["extra"], {"sentry": "off", "extra": "on"}, id="default-off-on-demand-on"),
-        pytest.param([], {"sentry": "off"}, id="all-off"),
-        pytest.param(["sentry"], None, id="the-defaults"),
+        pytest.param({"sentry": False, "extra": True}, {"sentry": "off", "extra": "on"}, id="default-off-on-demand-on"),
+        pytest.param({"sentry": False, "extra": False}, {"sentry": "off"}, id="all-off"),
+        pytest.param({"sentry": True, "extra": False}, None, id="the-defaults"),
+        pytest.param({"extra": True}, {"extra": "on"}, id="added-since-the-page"),
+        pytest.param(["extra"], {"sentry": "off", "extra": "on"}, id="every-server-that-is-on"),
     ],
 )
 @pytest.mark.django_db(transaction=True)
@@ -134,6 +136,19 @@ async def test_a_hand_offs_plugin_switches_are_deviations_from_each_status(clien
 
     assert untouched is None
     assert submit.await_args.kwargs["plugin_overrides"] == {"always": "off", "picked": "on"}
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_hand_off_carries_the_switch_of_a_plugins_server(client, authed, submit):
+    _, raw, user = authed
+    await sync_to_async(only_servers)(("sentry", MCPServer.Status.ACTIVE))
+    files = plugin_json(name="devkit", mcpServers={"docs": {"type": "http", "url": "https://mcp.example.com/mcp"}})
+    await sync_to_async(install)(user, files)
+
+    await _post(client, raw, mcp_servers={"sentry": True, "plugin:devkit:docs": False})
+
+    stored = await aresolve_mcp_overrides(user, submit.await_args.kwargs["mcp_overrides"])
+    assert stored == {"plugin:devkit:docs": "off"}
 
 
 @pytest.mark.django_db(transaction=True)

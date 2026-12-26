@@ -1162,6 +1162,12 @@ them, and its placeholder stays on one line.
   server's icon, or `cube` in `accent` for a plugin, the name, what it loads in 12px `text-muted`, and a
   `.toggle-switch`. A server that can't load says so in `status-found`, with no switch, and offers **Fix** to
   whoever may manage it.
+- **A plugin's servers in the Tools menu.** `mcp_connectors/_tools_menu_plugin_servers.html`: folded under the plugin,
+  behind a `chevron-right` before its switch that turns 90° when open. The row is then no `<label>`, since it holds two
+  controls: a click anywhere else on it turns the switch. The servers sit in a `role="group"` on a 1px `border` line at
+  the left, with no tile, and the menu's counts leave them out. A plugin that is off stays folded, its disclosure
+  disabled; if it was open, one line says its servers are off with it. A 6px `status-found` dot marks a plugin whose
+  server can't load.
 - **Model label.** The model picker (see Existing Reusable Components) as plain text before Send: the name in
   `text-strong`, then the effort in `text-muted`. A started session shows it locked, with a lock in place of the
   caret. Its menu opens above the composer box, the right edges aligned.

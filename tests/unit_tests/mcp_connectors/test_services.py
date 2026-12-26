@@ -28,7 +28,7 @@ def test_returns_only_active_rows():
     MCPServer.objects.create(
         name="off", transport=MCPServer.Transport.HTTP, url="http://off", status=MCPServer.Status.DISABLED
     )
-    out = build_runtime_servers()
+    out = build_runtime_servers().servers
     names = [dto_name for dto_name, _ in out]
     assert names == ["on"]
 
@@ -42,7 +42,7 @@ def test_literal_headers_decrypt_into_dto():
         url="http://srv",
         headers=[{"name": "Authorization", "mode": "literal", "value": "Bearer abc"}],
     )
-    [(name, dto)] = build_runtime_servers()
+    [(name, dto)] = build_runtime_servers().servers
     assert name == "srv"
     assert isinstance(dto, UserMcpServer)
     assert dto.headers == {"Authorization": "Bearer abc"}
@@ -60,7 +60,7 @@ def test_env_ref_resolves_from_environment(monkeypatch):
         url="http://srv",
         headers=[{"name": "X-Token", "mode": "env_ref", "value": "MY_TOKEN"}],
     )
-    [(_, dto)] = build_runtime_servers()
+    [(_, dto)] = build_runtime_servers().servers
     assert dto.headers == {"X-Token": "abc-from-env"}
 
 
@@ -78,7 +78,7 @@ def test_missing_env_ref_drops_one_header_keeps_others(caplog, monkeypatch):
         ],
     )
     with caplog.at_level("WARNING", logger="daiv.mcp_connectors"):
-        [(_, dto)] = build_runtime_servers()
+        [(_, dto)] = build_runtime_servers().servers
     assert dto.headers == {"X-Keep": "kept"}
     assert "MISSING_VAR" in caplog.text
 
@@ -102,8 +102,10 @@ def test_decryption_error_skips_row_keeps_others(caplog):
     MCPServer.objects.filter(pk=bad.pk).update(_headers_encrypted="not-a-valid-fernet-token")
 
     with caplog.at_level("ERROR"):
-        out = dict(build_runtime_servers())
+        runtime = build_runtime_servers()
 
+    out = dict(runtime.servers)
+    assert runtime.skipped == ["bad"]
     assert "bad" not in out
     assert "good" in out
     assert out["good"].headers == {"Y": "ok"}
@@ -121,8 +123,10 @@ def test_malformed_row_skipped_keeps_others(caplog):
     MCPServer.objects.filter(pk=bad.pk).update(transport="websocket")
 
     with caplog.at_level("ERROR", logger="daiv.mcp_connectors"):
-        out = dict(build_runtime_servers())
+        runtime = build_runtime_servers()
 
+    out = dict(runtime.servers)
+    assert runtime.skipped == ["bad"]
     assert "bad" not in out
     assert "good" in out
     assert "could not be converted to a runtime DTO" in caplog.text
@@ -137,7 +141,7 @@ def test_builtin_row_included_in_runtime_servers():
         url="https://mcp.sentry.dev/mcp",
         status=MCPServer.Status.ACTIVE,
     )
-    out = build_runtime_servers()
+    out = build_runtime_servers().servers
     assert "sentry-x" in [name for name, _ in out]
 
 
@@ -153,7 +157,7 @@ def test_disabled_builtin_row_excluded():
         url="http://db",
         status=MCPServer.Status.DISABLED,
     )
-    out = build_runtime_servers()
+    out = build_runtime_servers().servers
     assert out == []
 
 
@@ -169,7 +173,7 @@ def test_tool_filter_round_trips_through_dto():
         tool_filter_mode=MCPServer.FilterMode.ALLOW,
         tool_filter_items=["alpha", "beta"],
     )
-    [(_, dto)] = build_runtime_servers()
+    [(_, dto)] = build_runtime_servers().servers
     assert isinstance(dto.tool_filter, ToolFilter)
     assert dto.tool_filter.mode == "allow"
     assert dto.tool_filter.items == ["alpha", "beta"]
@@ -185,7 +189,7 @@ def test_tool_filter_none_when_mode_is_none():
         tool_filter_mode=MCPServer.FilterMode.NONE,
         tool_filter_items=["foo"],  # ignored when mode is NONE
     )
-    [(_, dto)] = build_runtime_servers()
+    [(_, dto)] = build_runtime_servers().servers
     assert dto.tool_filter is None
 
 
@@ -497,7 +501,7 @@ def test_build_runtime_servers_drops_bad_header_with_warning(bad_header, expecte
         headers=[{"name": "X-Keep", "mode": "literal", "value": "kept"}, bad_header],
     )
     with caplog.at_level("WARNING", logger="daiv.mcp_connectors"):
-        [(_, dto)] = build_runtime_servers()
+        [(_, dto)] = build_runtime_servers().servers
     assert dto.headers == {"X-Keep": "kept"}
     assert expected_log in caplog.text
 
@@ -624,10 +628,10 @@ def test_build_runtime_servers_merges_user_and_global(member_user):
         status=MCPServer.Status.ACTIVE,
     )
 
-    names_anon = [n for n, _ in services.build_runtime_servers()]
+    names_anon = [n for n, _ in services.build_runtime_servers().servers]
     assert names_anon == ["glob"]  # no user → globals only
 
-    names_user = [n for n, _ in services.build_runtime_servers(user_id=member_user.id)]
+    names_user = [n for n, _ in services.build_runtime_servers(user_id=member_user.id).servers]
     assert names_user == ["glob", "mine"]  # globals first, then user rows, each name-sorted
 
 
@@ -653,7 +657,7 @@ def test_build_runtime_servers_global_wins_on_name_collision(member_user):
         status=MCPServer.Status.ACTIVE,
     )
 
-    result = dict(services.build_runtime_servers(user_id=member_user.id))
+    result = dict(services.build_runtime_servers(user_id=member_user.id).servers)
     assert list(result) == ["dup"]
     assert result["dup"].url == "https://global.test/mcp"  # global row wins
 
@@ -675,7 +679,7 @@ def test_build_runtime_servers_strips_env_ref_on_user_rows(member_user):
             {"name": "X-Env", "mode": "env_ref", "value": "SOME_HOST_VAR"},
         ],
     )
-    result = dict(services.build_runtime_servers(user_id=member_user.id))
+    result = dict(services.build_runtime_servers(user_id=member_user.id).servers)
     assert result["mine"].headers == {"X-Lit": "ok"}  # env_ref dropped
 
 
@@ -721,7 +725,7 @@ def test_default_set_is_active_only():
     MCPServer.objects.create(
         name="c", transport=MCPServer.Transport.HTTP, url="http://c", status=MCPServer.Status.DISABLED
     )
-    assert [n for n, _ in build_runtime_servers()] == ["a"]
+    assert [n for n, _ in build_runtime_servers().servers] == ["a"]
 
 
 @pytest.mark.django_db
@@ -730,7 +734,7 @@ def test_override_off_drops_a_default():
     MCPServer.objects.create(
         name="a", transport=MCPServer.Transport.HTTP, url="http://a", status=MCPServer.Status.ACTIVE
     )
-    assert [n for n, _ in build_runtime_servers(overrides={"a": "off"})] == []
+    assert [n for n, _ in build_runtime_servers(overrides={"a": "off"}).servers] == []
 
 
 @pytest.mark.django_db
@@ -739,8 +743,8 @@ def test_override_on_adds_an_on_demand():
     MCPServer.objects.create(
         name="b", transport=MCPServer.Transport.HTTP, url="http://b", status=MCPServer.Status.ON_DEMAND
     )
-    assert [n for n, _ in build_runtime_servers()] == []
-    assert [n for n, _ in build_runtime_servers(overrides={"b": "on"})] == ["b"]
+    assert [n for n, _ in build_runtime_servers().servers] == []
+    assert [n for n, _ in build_runtime_servers(overrides={"b": "on"}).servers] == ["b"]
 
 
 @pytest.mark.django_db
@@ -749,7 +753,7 @@ def test_override_on_for_disabled_is_ignored():
     MCPServer.objects.create(
         name="d", transport=MCPServer.Transport.HTTP, url="http://d", status=MCPServer.Status.DISABLED
     )
-    assert [n for n, _ in build_runtime_servers(overrides={"d": "on"})] == []
+    assert [n for n, _ in build_runtime_servers(overrides={"d": "on"}).servers] == []
 
 
 @pytest.mark.django_db
@@ -758,7 +762,7 @@ def test_override_on_for_unknown_and_off_for_absent_are_noops():
     MCPServer.objects.create(
         name="a", transport=MCPServer.Transport.HTTP, url="http://a", status=MCPServer.Status.ACTIVE
     )
-    assert [n for n, _ in build_runtime_servers(overrides={"ghost": "on", "also-absent": "off"})] == ["a"]
+    assert [n for n, _ in build_runtime_servers(overrides={"ghost": "on", "also-absent": "off"}).servers] == ["a"]
 
 
 @pytest.mark.django_db
@@ -768,7 +772,7 @@ def test_malformed_override_value_ignored_and_logged(caplog):
         name="a", transport=MCPServer.Transport.HTTP, url="http://a", status=MCPServer.Status.ACTIVE
     )
     with caplog.at_level("WARNING", logger="daiv.mcp_connectors"):
-        names = [n for n, _ in build_runtime_servers(overrides={"a": True, "x": "banana"})]
+        names = [n for n, _ in build_runtime_servers(overrides={"a": True, "x": "banana"}).servers]
     assert names == ["a"]  # "a": True is not "off" → left at its default (on); "x" ignored
     assert caplog.text.count("unrecognized value") == 2  # both malformed values logged
 
@@ -792,9 +796,9 @@ def test_on_demand_global_shadows_active_user_row(member_user):
         status=MCPServer.Status.ACTIVE,
     )
     # Default load: neither (global is on-demand, user is shadowed out).
-    assert [n for n, _ in build_runtime_servers(user_id=member_user.id)] == []
+    assert [n for n, _ in build_runtime_servers(user_id=member_user.id).servers] == []
     # "on" resolves to the GLOBAL row, not the user row.
-    result = dict(build_runtime_servers(user_id=member_user.id, overrides={"dup": "on"}))
+    result = dict(build_runtime_servers(user_id=member_user.id, overrides={"dup": "on"}).servers)
     assert result["dup"].url == "http://global"
 
 
@@ -809,8 +813,8 @@ def test_on_demand_user_server_resolves_only_for_owner(member_user, admin_user):
         url="http://mine",
         status=MCPServer.Status.ON_DEMAND,
     )
-    assert [n for n, _ in build_runtime_servers(user_id=member_user.id, overrides={"mine": "on"})] == ["mine"]
-    assert [n for n, _ in build_runtime_servers(user_id=admin_user.id, overrides={"mine": "on"})] == []
+    assert [n for n, _ in build_runtime_servers(user_id=member_user.id, overrides={"mine": "on"}).servers] == ["mine"]
+    assert [n for n, _ in build_runtime_servers(user_id=admin_user.id, overrides={"mine": "on"}).servers] == []
 
 
 @pytest.mark.django_db
@@ -859,7 +863,7 @@ def test_build_runtime_servers_pins_only_personal_servers_to_public_addresses(me
     make_server("glob", url="http://mcp_rt:8000/mcp")
     make_server("mine", scope=MCPServer.Visibility.USER, user=member_user, url="https://u.test/mcp")
 
-    servers = dict(build_runtime_servers(user_id=member_user.id))
+    servers = dict(build_runtime_servers(user_id=member_user.id).servers)
 
     assert (servers["glob"].public_only, servers["mine"].public_only) == (False, True)
 
@@ -946,4 +950,4 @@ def test_a_service_accounts_run_loads_its_own_servers_after_its_creator_is_deact
     admin_user.is_active = False
     admin_user.save(update_fields=["is_active"])
 
-    assert [name for name, _ in build_runtime_servers(user_id=service_account.pk)] == ["glob", "rt-tickets"]
+    assert [name for name, _ in build_runtime_servers(user_id=service_account.pk).servers] == ["glob", "rt-tickets"]

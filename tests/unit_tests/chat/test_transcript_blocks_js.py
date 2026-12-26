@@ -15,6 +15,7 @@ from tests.unit_tests.chat.transcript_fixtures import (
     enriched_leg,
     gitlab,
     grep,
+    mcp_server,
     publish,
     question,
     read,
@@ -48,7 +49,7 @@ KEYS = """((blocks) => {
 
 
 def _blocks(turns, *, in_flight=False, servers=(), labels=None):
-    rows = [{"name": name} for name in servers]
+    rows = [mcp_server(name) for name in servers]
     return run_transcript(BUILD, {"turns": turns, "inFlight": in_flight, "servers": rows}, labels=labels)
 
 
@@ -282,7 +283,7 @@ def test_a_second_build_reuses_rows_of_unchanged_segments():
       const counts = [];
       const build = (names) => {
         const before = calls;
-        const mcpRows = names.map((name) => ({ name }));
+        const mcpRows = names.map((name) => ({ name, label: name, tool_prefix: `${name}_` }));
         buildRunBlocks(vars.turns, {inFlight: false, latestArtifactsById: new Map(), mcpRows});
         counts.push(calls - before);
       };
@@ -482,7 +483,7 @@ def test_a_changed_mcp_server_icon_or_read_only_list_re_derives_its_rows():
       const seen = [];
       const build = (icon, readOnly) => {
         const before = calls;
-        const mcpRows = [{ name: "sentry", icon, read_only_tools: readOnly }];
+        const mcpRows = [{ name: "sentry", label: "sentry", tool_prefix: "sentry_", icon, read_only_tools: readOnly }];
         const opts = { inFlight: false, latestArtifactsById: new Map(), mcpRows };
         const blocks = buildRunBlocks(vars.turns, opts);
         seen.push([calls - before, blocks[0].items[0].row.iconSrc]);

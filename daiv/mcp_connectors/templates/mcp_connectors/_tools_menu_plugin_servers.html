@@ -1,0 +1,52 @@
+{% load i18n icon_tags %}
+{% comment %}One plugin and its MCP servers in `_tools_menu.html`. Its row holds two controls, so it is no label.
+Parameters: `name`, the plugin's, escaped for JavaScript, and `dom_id`.{% endcomment %}
+<div x-show="pluginMatches('{{ name }}')">
+  <div class="tools-menu__row tools-menu__row--plugin" @click="togglePlugin('{{ name }}')">
+    {% include "mcp_connectors/_tools_menu_plugin.html" %}
+    <button type="button" class="tools-menu__disclosure"
+            @click.stop="togglePluginServers('{{ name }}')"
+            :disabled="!canTogglePluginServers('{{ name }}')"
+            :aria-expanded="isPluginOn('{{ name }}') && showsPluginServers('{{ name }}')"
+            aria-controls="tools-plugin-{{ dom_id }}"
+            :aria-label="pluginServersLabel('{{ name }}')">
+      {% icon "chevron-right" "h-4 w-4" %}
+    </button>
+    <label class="toggle-switch" @click.stop>
+      <input type="checkbox" role="switch" class="toggle-switch__input"
+             aria-label="{{ row.name }}"
+             :checked="isPluginOn('{{ name }}')"
+             @change="togglePlugin('{{ name }}')"
+             @keydown.enter.prevent>
+      <span class="toggle-switch__track"></span>
+    </label>
+  </div>
+  <div id="tools-plugin-{{ dom_id }}" class="tools-menu__nested" x-show="showsPluginServers('{{ name }}')" x-cloak
+       role="group" aria-label="{% blocktranslate with name=row.name %}{{ name }}’s MCP servers{% endblocktranslate %}">
+    <p class="tools-menu__folded" x-show="!isPluginOn('{{ name }}')">{% translate "Its MCP servers are off with it" %}</p>
+    <div x-show="isPluginOn('{{ name }}')">
+      {% for nested in row.servers %}
+      {% if nested.available %}
+      <label class="tools-menu__row" x-show="pluginServerMatches('{{ name }}', '{{ nested.server.label|escapejs }}')">
+        {% include "mcp_connectors/_tools_menu_nested_server.html" %}
+        <span class="toggle-switch">
+          <input type="checkbox" role="switch" class="toggle-switch__input"
+                 :checked="isMcpOn('{{ nested.name|escapejs }}')"
+                 @change="toggleMcp('{{ nested.name|escapejs }}')"
+                 @keydown.enter.prevent>
+          <span class="toggle-switch__track"></span>
+        </span>
+      </label>
+      {% else %}
+      <div class="tools-menu__row" x-show="pluginServerMatches('{{ name }}', '{{ nested.server.label|escapejs }}')">
+        {% include "mcp_connectors/_tools_menu_nested_server.html" %}
+        {% if nested.can_manage %}
+        <a href="{% url 'plugins:detail' row.plugin.pk %}?parts=mcp_server#options" target="_blank" rel="noopener" class="tools-menu__link"
+           aria-label="{% blocktranslate with name=nested.server.label %}Fix {{ name }}{% endblocktranslate %}">{% translate "Fix" %}</a>
+        {% endif %}
+      </div>
+      {% endif %}
+      {% endfor %}
+    </div>
+  </div>
+</div>

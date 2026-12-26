@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 from plugins.manifest import Manifest, Part, PartKind
+from plugins.mcp_servers import PluginMcpServer
 from plugins.pages import VersionPage
 from plugins.sources import GitSource
 
@@ -13,6 +14,7 @@ def page(*parts: Part) -> VersionPage:
 SKILL = Part(PartKind.SKILL, "x:a", description="d" * 3957)
 COMMAND = Part(PartKind.COMMAND, "x:b")
 HIDDEN = Part(PartKind.SKILL, "x:c", hidden_from_model=True)
+SERVER = Part(PartKind.MCP_SERVER, "docs", server=PluginMcpServer("http", "https://mcp.example.com/mcp"))
 
 
 @pytest.mark.parametrize(
@@ -21,6 +23,8 @@ HIDDEN = Part(PartKind.SKILL, "x:c", hidden_from_model=True)
         ((SKILL,), "1 skill", "1 skill"),
         ((SKILL, HIDDEN), "2 skills", "2 skills"),
         ((SKILL, COMMAND), "1 skill · 1 command", "2 parts"),
+        ((SERVER,), "1 MCP server", "1 MCP server"),
+        ((SKILL, SERVER), "1 skill · 1 MCP server", "2 parts"),
         ((), "", "0 parts"),
     ],
 )
@@ -34,6 +38,9 @@ def test_counts_the_parts(parts, counts, label):
     [
         ((SKILL,), "Its skills add about 1,000 tokens to every request while on"),
         ((COMMAND,), "Its skills add under 100 tokens to every request while on"),
+        ((SKILL, SERVER), "Its skills add about 1,000 tokens to every request while on, plus its MCP servers’ tools"),
+        ((COMMAND, SERVER), "Its skills add under 100 tokens to every request while on, plus its MCP servers’ tools"),
+        ((SERVER,), ""),
         ((HIDDEN,), ""),
         ((), ""),
     ],

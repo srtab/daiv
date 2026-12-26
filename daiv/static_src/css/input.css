@@ -5612,12 +5612,56 @@ html {
     border-radius: 10px;
   }
 
-  label.tools-menu__row {
+  :is(label.tools-menu__row, .tools-menu__row--plugin) {
     cursor: pointer;
   }
 
-  label.tools-menu__row:hover {
+  :is(label.tools-menu__row, .tools-menu__row--plugin):hover {
     background: var(--color-surface-3);
+  }
+
+  .tools-menu__disclosure {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 6px;
+    color: var(--color-text-muted);
+  }
+
+  .tools-menu__disclosure:not(:disabled):hover {
+    color: var(--color-text-strong);
+  }
+
+  .tools-menu__disclosure:disabled {
+    cursor: not-allowed;
+    opacity: 0.35;
+  }
+
+  .tools-menu__disclosure[aria-expanded="true"] > span {
+    rotate: 90deg;
+  }
+
+  .tools-menu__nested {
+    margin-left: 22px;
+    padding-left: 6px;
+    border-left: 1px solid var(--color-border);
+  }
+
+  .tools-menu__folded {
+    padding: 8px 10px;
+    font-size: 12px;
+    color: var(--color-text-faint);
+  }
+
+  .tools-menu__problem {
+    flex: 0 0 auto;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--color-status-found);
   }
 
   .tools-menu__tile {
@@ -5638,8 +5682,8 @@ html {
   }
 
   /* Both are `surface-3` at rest, which the hovered row would swallow. */
-  label.tools-menu__row:hover .tools-menu__tile,
-  label.tools-menu__row:hover .toggle-switch__input:not(:checked) + .toggle-switch__track {
+  :is(label.tools-menu__row, .tools-menu__row--plugin):hover .tools-menu__tile,
+  :is(label.tools-menu__row, .tools-menu__row--plugin):hover .toggle-switch__input:not(:checked) + .toggle-switch__track {
     background: var(--color-surface-2);
   }
 
@@ -5715,6 +5759,11 @@ html {
     .tools-menu__close {
       min-width: 30px;
       min-height: 30px;
+    }
+
+    .tools-menu__disclosure {
+      width: 24px;
+      height: 24px;
     }
 
     .tools-menu__filter input {
@@ -7227,6 +7276,20 @@ html {
   .plugin-part__head { @apply flex flex-wrap items-center gap-2; }
   .plugin-part__name { @apply min-w-0 font-mono text-[13px] break-all text-text-strong; }
   .plugin-part__desc { @apply mt-0.5 line-clamp-2 text-[13px] break-words text-text-muted; }
+  .plugin-server { @apply flex flex-wrap items-center justify-between gap-x-4 gap-y-2; }
+  .plugin-server__status { @apply w-36 shrink-0; }
+  .plugin-server__state { @apply inline-flex shrink-0 items-center gap-2 text-[13px] text-text-muted; }
+  .plugin-server__host { @apply mt-0.5 text-[13px] break-words text-text-muted; }
+  .plugin-server__warning { @apply mt-1.5 flex items-start gap-2 text-[13px] text-status-found; }
+  .plugin-options { @apply mt-4 space-y-5; }
+  .plugin-option__input { @apply relative mt-1.5; }
+  .plugin-option__input > :is(input, select, textarea) { @apply w-full; }
+  .plugin-option__lock {
+    @apply pointer-events-none absolute inset-y-0 left-3 my-auto h-3.5 w-3.5 text-text-faint;
+  }
+  .plugin-option__input:has(.plugin-option__lock) > input:placeholder-shown { @apply pl-9; }
+  .plugin-option__input > input:not(:placeholder-shown) ~ .plugin-option__lock { @apply hidden; }
+  .plugin-option__secrecy { @apply flex items-center gap-1.5; }
   .plugin-loads { @apply mt-3 flex items-baseline gap-2 text-[13px] text-text-muted; }
   .plugin-loads__status { @apply font-medium text-text-strong; }
   .plugin-tokens { @apply mt-4 flex items-center gap-2 text-[13px] text-text-muted; }

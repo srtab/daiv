@@ -19,13 +19,14 @@ from core.mixins import Breadcrumb, BreadcrumbMixin
 from core.models import LoadStatus
 from core.utils import safe_next
 from plugins.filters import PluginFilter
-from plugins.forms import PluginSourceForm
+from plugins.forms import PluginOptionsForm, PluginSourceForm
 from plugins.manifest import Manifest
 from plugins.models import Plugin
 from plugins.pages import VersionPage
 from plugins.platform import RecordedRepository
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.services import Fetch, FetchStatus, PluginService
+from plugins.user_config import UserConfig
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -84,7 +85,7 @@ class PluginListView(PersonMixin, FilterView):
         rows = [(plugin, VersionPage.of(plugin), plugin.is_owned_by(self.person)) for plugin in context["object_list"]]
         owner = self.filterset.owner_user
         picker = OwnerPicker(self.person, owner, items="plugins", count_label=self.PERSONAL_LABEL)
-        summary = self.object_list.status_counts()
+        summary = self.object_list.summary_for(self.person)
         return context | {"rows": rows, "owner_picker": picker, "summary": summary, "statuses": LoadStatus}
 
 
@@ -134,6 +135,7 @@ class PluginReviewView(BreadcrumbMixin, PersonMixin, TemplateView):
 
     http_method_names = ["get", "post"]
     template_name = "plugins/review.html"
+    FORM_ID = "plugin-review-form"
 
     def get_breadcrumbs(self) -> list[Breadcrumb]:
         return [
@@ -149,11 +151,14 @@ class PluginReviewView(BreadcrumbMixin, PersonMixin, TemplateView):
             return redirect(FetchResponses.refused_url(fetch))
         source, scope = Fetch.asked(state)
         repository = RecordedRepository(**state["repository"]) if state.get("repository") else None
-        page = VersionPage(Manifest.from_dict(state["manifest"]), source, state["commit"], repository)
+        manifest = Manifest.from_dict(state["manifest"])
+        page = VersionPage(manifest, source, state["commit"], repository, state.get("blocked_hosts", ()))
         return self.render_to_response(
             self.get_context_data(
                 page=page,
                 form=PluginSourceForm.of(source, scope, for_admin=self.person.is_admin),
+                form_id=self.FORM_ID,
+                option_rows=self._options_form(manifest).rows(),
                 plugin=Plugin(name=page.manifest.name, scope=scope),
                 status=LoadStatus.ACTIVE,
                 statuses=LoadStatus,
@@ -167,11 +172,22 @@ class PluginReviewView(BreadcrumbMixin, PersonMixin, TemplateView):
         if status not in LoadStatus.values:
             return HttpResponseBadRequest("invalid status")
         try:
-            fetch = PluginService(self.person).start_install(request.POST.get("token", ""), LoadStatus(status))
+            state = Fetch(self.person.pk, fetch_id).read()
+            if state is None or state["status"] != FetchStatus.REVIEWED:
+                raise PluginRefusedError(Code.REVIEW_EXPIRED)
+            options = self._options_form(Manifest.from_dict(state["manifest"]), request.POST)
+            if not options.is_valid():
+                return JsonResponse({"errors": options.field_errors()}, status=400)
+            fetch = PluginService(self.person).start_install(
+                request.POST.get("token", ""), LoadStatus(status), options.values()
+            )
         except PluginRefusedError as refused:
             source, scope = self._posted(request)
             fetch = Fetch.refuse(self.person.pk, source, refused.reason, scope)
         return FetchResponses.started(fetch)
+
+    def _options_form(self, manifest: Manifest, data: Mapping[str, Any] | None = None) -> PluginOptionsForm:
+        return PluginOptionsForm(data, config=UserConfig(manifest.options), form_id=self.FORM_ID, needs_values=True)
 
     def _posted(self, request: HttpRequest) -> tuple[GitSource | ArchiveSource, PluginScope]:
         """What the review was of, only to fill in the source form again: the token no longer vouches for it."""
@@ -235,7 +251,13 @@ class PluginInstalledView(PersonMixin, View):
 
 
 class PluginDetailView(BreadcrumbMixin, PersonMixin, TemplateView):
+    """A plugin's page. A POST saves what its owner set on it: the plugin's status, its options, and the status of each
+    MCP server the page showed, in a field named after the server."""
+
+    http_method_names = ["get", "post"]
     template_name = "plugins/detail.html"
+    FORM_ID = "plugin-form"
+    SERVER_PREFIX = "server-"
 
     def get_breadcrumbs(self) -> list[Breadcrumb]:
         return [
@@ -246,14 +268,48 @@ class PluginDetailView(BreadcrumbMixin, PersonMixin, TemplateView):
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         self.plugin = Plugin.objects.visible_get(self.person, self.kwargs["pk"])
         page = VersionPage.of(self.plugin)
+        owned = self.plugin.is_owned_by(self.person)
+        defaults = {
+            "status": self.plugin.status,
+            "option_rows": self._options_form(self.plugin).rows() if owned else [],
+            "server_statuses": {},
+            "has_edits": False,
+        }
         return super().get_context_data(
             plugin=self.plugin,
             page=page,
-            owned=self.plugin.is_owned_by(self.person),
+            owned=owned,
+            form_id=self.FORM_ID,
             statuses=LoadStatus,
             current_group=page.group(self.request.GET.get("parts", "")),
-            **kwargs,
+            **defaults | kwargs,
         )
+
+    def post(self, request: HttpRequest, pk: int) -> HttpResponse:
+        plugin = Plugin.objects.owned_get(self.person, pk)
+        status = request.POST.get("status")
+        server_statuses = {
+            name.removeprefix(self.SERVER_PREFIX): value
+            for name, value in request.POST.items()
+            if name.startswith(self.SERVER_PREFIX)
+        }
+        if not {status, *server_statuses.values()} <= set(LoadStatus.values):
+            return HttpResponseBadRequest("invalid status")
+        options = self._options_form(plugin, request.POST)
+        if not options.is_valid():
+            context = self.get_context_data(
+                status=status, option_rows=options.rows(), server_statuses=server_statuses, has_edits=True
+            )
+            return self.render_to_response(context, status=400)
+        chosen = {name: LoadStatus(value) for name, value in server_statuses.items()}
+        PluginService.save_settings(plugin, LoadStatus(status), options.values(), chosen)
+        messages.success(
+            request, gettext("Saved %(name)s. Runs that start from now on use your changes.") % {"name": plugin.name}
+        )
+        return redirect(request.get_full_path())
+
+    def _options_form(self, plugin: Plugin, data: Mapping[str, Any] | None = None) -> PluginOptionsForm:
+        return PluginOptionsForm(data, config=plugin.user_config, form_id=self.FORM_ID)
 
 
 class PluginStatusView(PersonMixin, View):
@@ -264,8 +320,7 @@ class PluginStatusView(PersonMixin, View):
         status = request.POST.get("status")
         if status not in LoadStatus.values:
             return HttpResponseBadRequest("invalid status")
-        plugin.status = status
-        plugin.save(update_fields=["status", "modified"])
+        PluginService.save_settings(plugin, LoadStatus(status), plugin.user_config.values, {})
         messages.success(
             request,
             gettext("Set %(name)s to %(status)s.") % {"name": plugin.name, "status": plugin.get_status_display()},

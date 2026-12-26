@@ -1,0 +1,42 @@
+{% load i18n icon_tags %}
+{% comment %}The MCP servers of a plugin's page. Its owner sets each one's status, saved with the rest of the page.{% endcomment %}
+<ul class="plugin-parts">
+    {% for row in server_rows %}
+    <li class="plugin-part plugin-server">
+        <div class="min-w-0">
+            <p class="plugin-part__name">{{ row.host.name }}</p>
+            <p class="plugin-server__host">
+                {% if row.host.host %}
+                {% blocktranslate trimmed with host=row.host.host %}Connects to <span class="font-mono">{{ host }}</span>{% endblocktranslate %}
+                {% elif owned %}
+                {% blocktranslate with option=row.host.option %}Connects to the host you enter in {{ option }}{% endblocktranslate %}
+                {% else %}
+                {% blocktranslate with option=row.host.option %}Connects to the host its owner enters in {{ option }}{% endblocktranslate %}
+                {% endif %}
+                · {{ row.tools_label }} ·
+                <a href="{% url 'mcp_connectors:detail' row.server.pk %}" class="link" aria-label="{% blocktranslate with name=row.host.name %}Open the MCP server {{ name }}{% endblocktranslate %}">{% translate "Open ↗" %}</a>
+            </p>
+            {% if not row.can_load %}
+            <p class="plugin-server__warning" data-testid="plugin-server-problem">
+                {% icon "exclamation-triangle" "h-4 w-4 shrink-0" %}
+                <span>{% translate "Can’t load" %}{% if row.problem %}: {{ row.problem }}{% endif %}</span>
+            </p>
+            {% endif %}
+        </div>
+        {% if owned %}
+        <select name="server-{{ row.host.name }}" form="{{ form_id }}" class="plugin-server__status"
+                aria-label="{% blocktranslate with name=row.host.name %}Status of {{ name }}{% endblocktranslate %}">
+            {% for choice in statuses %}
+            <option value="{{ choice.value }}"{% if choice == row.status %} selected{% endif %}>{{ choice.label }}</option>
+            {% endfor %}
+        </select>
+        {% else %}
+        {% for choice in statuses %}
+        {% if choice == row.status %}
+        <span class="plugin-server__state"><span class="status-dot status-dot-{{ choice.tone }}"></span>{{ choice.label }}</span>
+        {% endif %}
+        {% endfor %}
+        {% endif %}
+    </li>
+    {% endfor %}
+</ul>

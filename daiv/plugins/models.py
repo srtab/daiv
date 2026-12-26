@@ -13,10 +13,12 @@ from django.utils.translation import gettext_lazy as _
 from django_extensions.db.models import CreationDateTimeField, TimeStampedModel
 
 from codebase.models import PlatformType
-from core.models import LoadStatus
+from core.encryption import DecryptionError
+from core.models import EncryptedJSONFieldDescriptor, LoadStatus
 from plugins.manifest import PLUGIN_NAME_MAX_LENGTH, Manifest
 from plugins.platform import RecordedRepository
 from plugins.sources import ArchiveSource, GitSource
+from plugins.user_config import UserConfig
 
 if TYPE_CHECKING:
     from accounts.models import User
@@ -65,6 +67,17 @@ class PluginQuerySet(models.QuerySet["Plugin"]):
         """How many plugins there are, and how many have each status, by the status's name in lower case."""
         by_status = {status.name.lower(): Count("pk", filter=Q(status=status)) for status in LoadStatus}
         return self.aggregate(total=Count("pk"), **by_status)
+
+    def summary_for(self, user: User) -> dict[str, int]:
+        """:meth:`status_counts` as ``user`` reads the list: a plugin of theirs that needs a value counts under
+        ``attention``, not its status."""
+        counts = self.status_counts() | {"attention": 0}
+        owned = self.filter(scope=PluginScope.GLOBAL) if user.is_admin else self.none()
+        for plugin in (owned | self.filter(user=user)).with_namesakes().select_related("active_version"):
+            if plugin.needs_value and not plugin.is_shadowed:
+                counts[LoadStatus(plugin.status).name.lower()] -= 1
+                counts["attention"] += 1
+        return counts
 
     def visible_get(self, user: User, pk: int) -> Plugin:
         """Plugin ``pk`` for reading. One ``user`` may not see answers as not found, so nobody can probe for it."""
@@ -125,6 +138,8 @@ class Plugin(TimeStampedModel):
     )
 
     status = models.CharField(_("status"), max_length=10, choices=LoadStatus.choices, default=LoadStatus.ACTIVE)
+    _option_values_encrypted = models.TextField(blank=True, null=True, editable=False)  # noqa: DJ001
+    option_values = EncryptedJSONFieldDescriptor("option_values")
 
     objects: ClassVar[PluginManager] = PluginManager()
 
@@ -182,6 +197,24 @@ class Plugin(TimeStampedModel):
     def shadows(self) -> bool:
         """Whether it keeps a personal plugin of its name from loading."""
         return self.scope == PluginScope.GLOBAL and self.has_namesake
+
+    @property
+    def user_config(self) -> UserConfig:
+        """The active version's options with the owner's values.
+
+        Values that can't be decrypted leave every option unset, its default too: the owner is asked for them again,
+        and no MCP server is reached with a default they had replaced.
+        """
+        options = self.active_version.manifest.options
+        try:
+            return UserConfig(options, self.option_values)
+        except DecryptionError:
+            return UserConfig({key: {**option, "default": None} for key, option in options.items()})
+
+    @property
+    def needs_value(self) -> bool:
+        """Whether a required option has no value, so its owner has something to do."""
+        return self.active_version is not None and bool(self.user_config.missing)
 
     @property
     def source(self) -> GitSource | ArchiveSource:

@@ -62,25 +62,39 @@ McpServerSwitches = Annotated[
 ]
 """``{server: enabled}`` as API callers send it: ``True`` adds a server to the default set, ``False`` drops one."""
 
+# A page sends every server it lists, those nested under its plugins included.
+MAX_SELECTED_SERVERS = 1000
 
 MAX_PLUGIN_NAMES = max(MAX_SERVER_NAMES, 2 * plugins_settings.MAX_PER_PERSON)
+
+
+def parse_server_switches(raw: object) -> dict[str, bool]:
+    """Every MCP server a client's page listed and whether it is on, from its raw ``mcp_servers``. Raises
+    ``ValueError``, as :func:`_parse_names` does."""
+    return _parse_switches(
+        raw, field="mcp_servers", noun="server", max_names=MAX_SELECTED_SERVERS, max_length=MAX_SERVER_NAME_LENGTH
+    )
 
 
 def parse_server_names(raw: object) -> list[str]:
     """The MCP servers a client switched on, from its raw ``mcp_servers`` (:func:`_parse_names`)."""
     return _parse_names(
-        raw, field="mcp_servers", noun="server", max_names=MAX_SERVER_NAMES, max_length=MAX_SERVER_NAME_LENGTH
+        raw, field="mcp_servers", noun="server", max_names=MAX_SELECTED_SERVERS, max_length=MAX_SERVER_NAME_LENGTH
     )
 
 
 def parse_plugin_switches(raw: object) -> dict[str, bool]:
     """Every plugin a client's page listed and whether it is on, from its raw ``plugins``. Raises ``ValueError``, as
     :func:`_parse_names` does."""
-    if not isinstance(raw, dict) or not all(isinstance(on, bool) for on in raw.values()):
-        raise ValueError("plugins must map plugin names to true or false.")
-    _parse_names(
-        list(raw), field="plugins", noun="plugin", max_names=MAX_PLUGIN_NAMES, max_length=PLUGIN_NAME_MAX_LENGTH
+    return _parse_switches(
+        raw, field="plugins", noun="plugin", max_names=MAX_PLUGIN_NAMES, max_length=PLUGIN_NAME_MAX_LENGTH
     )
+
+
+def _parse_switches(raw: object, *, field: str, noun: str, max_names: int, max_length: int) -> dict[str, bool]:
+    if not isinstance(raw, dict) or not all(isinstance(on, bool) for on in raw.values()):
+        raise ValueError(f"{field} must map {noun} names to true or false.")
+    _parse_names(list(raw), field=field, noun=noun, max_names=max_names, max_length=max_length)
     return raw
 
 
@@ -114,7 +128,7 @@ def overrides_from_switches(
     if unknown := sorted(set(switches) - names):
         raise ValueError(f"unknown MCP server(s) {unknown}; valid: {sorted(names)}")
     selected = effective_selection(current or {}, pool) | {name for name, on in switches.items() if on}
-    return diff_selection(selected - {name for name, on in switches.items() if not on}, pool)
+    return diff_selection(selected - {name for name, on in switches.items() if not on}, pool, current)
 
 
 OVERRIDE_ON = "on"
@@ -130,14 +144,13 @@ def default_names(pool: Sequence[Switchable]) -> set[str]:
     return {entry.name for entry in pool if entry.is_default}
 
 
-def diff_selection(selected: set[str], pool: Sequence[Switchable]) -> dict[str, str]:
+def diff_selection(
+    selected: set[str], pool: Sequence[Switchable], stored: dict[str, str] | None = None
+) -> dict[str, str]:
     """Server-side diff: emit only deviations from the live default set. A name not in ``pool``
-    is ignored, so a stale checked box can never store an override for something that vanished."""
-    overrides: dict[str, str] = {}
-    for entry in pool:
-        if (entry.name in selected) != entry.is_default:
-            overrides[entry.name] = override_against_default(entry.is_default)
-    return overrides
+    is ignored, so a stale checked box can never store an override for something that vanished.
+    A plugin's server keeps its ``stored`` override outside ``pool``, as in :func:`apply_server_switches`."""
+    return apply_server_switches({entry.name: entry.name in selected for entry in pool}, pool, stored or {})
 
 
 def apply_switches(switches: dict[str, bool], pool: Sequence[Switchable], stored: dict[str, str]) -> dict[str, str]:
@@ -153,6 +166,28 @@ def apply_switches(switches: dict[str, bool], pool: Sequence[Switchable], stored
         else:
             overrides[entry.name] = override_against_default(entry.is_default)
     return overrides
+
+
+def apply_server_switches(
+    switches: dict[str, bool], pool: Sequence[Switchable], stored: dict[str, str]
+) -> dict[str, str]:
+    """:func:`apply_switches` for MCP servers: outside ``pool``, only a plugin's server keeps its stored override, as
+    its plugin does."""
+    names = {entry.name for entry in pool}
+    kept = {
+        name: override
+        for name, override in stored.items()
+        if name in names or name.startswith(MCPServer.PLUGIN_NAME_PREFIX)
+    }
+    return apply_switches(switches, pool, kept)
+
+
+def submitted_server_overrides(raw: object, pool: Sequence[Switchable], stored: dict[str, str]) -> dict[str, str]:
+    """The overrides an API client's raw ``mcp_servers`` leaves: a map of switches, applied over the ``stored`` ones,
+    or, as DAIV 3.0's clients send it, the list of every server that is on. Raises ``ValueError`` on any other."""
+    if isinstance(raw, list):
+        return diff_selection(set(parse_server_names(raw)), pool, stored)
+    return apply_server_switches(parse_server_switches(raw), pool, stored)
 
 
 def effective_selection(overrides: dict, pool: Sequence[Switchable], *, warn: bool = False) -> set[str]:

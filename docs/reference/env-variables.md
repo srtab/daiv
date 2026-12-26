@@ -314,11 +314,11 @@ These variables configure the tools the agent calls.
 
 ### Internal networks
 
-`web_fetch` and personal MCP servers reach public addresses only, so that members and the agent cannot reach DAIV's own network through them. To let them reach intranet hosts, list those hosts' networks in the **Internal networks** group of [Site configuration](site-configuration.md#setting-groups), one per line, or in this variable, which then locks that field.
+`web_fetch`, personal MCP servers and [plugins' MCP servers](../customization/plugins.md#use-a-plugins-mcp-servers) reach public addresses only, so that members and the agent cannot reach DAIV's own network through them. To let them reach intranet hosts, list those hosts' networks in the **Internal networks** group of [Site configuration](site-configuration.md#setting-groups), one per line, or in this variable, which then locks that field.
 
 | Variable                        | Description                                                    | Default        | Example |
 |---------------------------------|----------------------------------------------------------------|:--------------:|---------|
-| `DAIV_ALLOWED_INTERNAL_NETWORKS` | JSON array of internal networks, in CIDR notation, that `web_fetch` and personal MCP servers may reach besides public addresses. A single address is a network of one | *(none)* | `'["10.20.0.0/16", "192.168.40.0/24"]'` |
+| `DAIV_ALLOWED_INTERNAL_NETWORKS` | JSON array of internal networks, in CIDR notation, that `web_fetch` and the MCP servers of members and plugins may reach besides public addresses. A single address is a network of one | *(none)* | `'["10.20.0.0/16", "192.168.40.0/24"]'` |
 
 DAIV judges the addresses a host resolves to, not its name. Without a proxy it connects to the address it checked, so a DNS answer that changes later cannot move a connection outside the listed networks. Once a network is listed, names reserved for local use, such as `.internal` or `.local`, are looked up and judged by their addresses too. Loopback, link-local (the cloud metadata address `169.254.169.254` included), unspecified and multicast addresses stay refused even inside a listed network. An IPv4-mapped or NAT64 network, such as `::ffff:10.20.0.0/112`, counts as the IPv4 network it carries, `10.20.0.0/16`. An empty value allows no network. So does a value that is not a JSON array of networks, or that holds a network with host bits set, such as `10.0.0.1/8`, and DAIV logs it as an error; the configuration page refuses such an entry when you save it.
 
