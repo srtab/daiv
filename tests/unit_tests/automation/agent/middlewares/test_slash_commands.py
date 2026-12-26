@@ -87,6 +87,7 @@ async def test_resets_thread_prepends_remove_all(emit_custom_event):
     assert result["active_skill_mode"] is None
     assert result["active_skill_model"] is None
     assert result["sent_prompt"] is None
+    assert result["loaded_tool_names"] is None
     assert result["active_skill_thinking_level"] is None
 
 

@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import AIMessage, ToolMessage
 
+from automation.agent.deferred.call_tool import CALL_TOOL_NAME, called_tool
 from automation.agent.deferred.coercion import decode_stringified_args
 from automation.agent.deferred.conf import settings as deferred_settings
-from automation.agent.deferred.dispatch import CALL_TOOL_NAME, dispatch_view, make_call_tool, record_dispatch
+from automation.agent.deferred.definitions import ChangedTool
+from automation.agent.deferred.dispatch import dispatch_view, make_call_tool, record_dispatch
 from automation.agent.deferred.index import DeferredToolsIndex
-from automation.agent.deferred.inline import inline_block_builder, with_inline_definitions
+from automation.agent.deferred.inline import inline_format, with_inline_definitions
 from automation.agent.deferred.prompt import build_deferred_tools_block, deferred_tool_lines
 from automation.agent.deferred.search_tool import TOOL_SEARCH_NAME, make_tool_search
 from automation.agent.deferred.state import DeferredToolsState
@@ -21,9 +23,11 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable, Sequence
 
     from langchain.agents.middleware.types import ModelRequest, ModelResponse, ToolCallRequest
+    from langchain_core.messages import ToolCall
     from langchain_core.tools import BaseTool
     from langgraph.types import Command
 
+    from automation.agent.context import RuntimeCtx
     from automation.agent.sent_prompt import Fact
 
 logger = logging.getLogger("daiv.tools")
@@ -135,9 +139,7 @@ class DeferredToolsMiddleware(AgentMiddleware):
                 logger.warning("Dropping stale loaded_tool_names not present in deferred index: %s", stale)
 
         # Evaluated per call, so a mid-run fallback model is gated right.
-        frozen = _listed(request.model, deferred_settings.FROZEN_TOOLS_MODELS) or (
-            inline_block_builder(request.model) is not None
-        )
+        frozen = self._is_frozen(request.model)
         dispatch = not frozen and _listed(request.model, deferred_settings.DISPATCH_TOOLS_MODELS)
 
         suffix = build_deferred_tools_block(self._index, dispatch=dispatch)
@@ -174,7 +176,7 @@ class DeferredToolsMiddleware(AgentMiddleware):
         if dispatch:
             overrides["messages"] = dispatch_view(request.messages)
         response = await handler(request.override(**overrides))
-        self._inject_corrective_messages(response, loaded_names, dispatch=dispatch)
+        self._inject_corrective_messages(response, request, loaded_names, dispatch=dispatch)
         if messages := getattr(response, "result", None):
             response.result = [
                 record_dispatch(message, self._index, self._always_loaded)
@@ -186,7 +188,19 @@ class DeferredToolsMiddleware(AgentMiddleware):
 
     async def prompt_facts(self, request: ModelRequest) -> list[Fact]:
         lines = deferred_tool_lines(self._get_index())
-        return [LinesFact(key="deferred_tools", value=lines, statement="The list of deferred tools")]
+        listed = LinesFact(key="deferred_tools", value=lines, statement="The list of deferred tools")
+        return [listed, *(tool.fact for tool in self._changed_tools(request))]
+
+    @staticmethod
+    def _is_frozen(model: object) -> bool:
+        return _listed(model, deferred_settings.FROZEN_TOOLS_MODELS) or inline_format(model) is not None
+
+    def _changed_tools(self, request: ModelRequest) -> list[ChangedTool]:
+        """The loaded tools the model knows by an outdated definition. None on a model that gets each loaded tool's
+        live definition in its tools array."""
+        if not self._is_frozen(request.model) and not _listed(request.model, deferred_settings.DISPATCH_TOOLS_MODELS):
+            return []
+        return ChangedTool.all_in(request.state.get("messages") or (), self._get_index())
 
     async def awrap_tool_call(
         self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]]
@@ -212,10 +226,15 @@ class DeferredToolsMiddleware(AgentMiddleware):
             request = request.override(tool_call={**request.tool_call, "args": {**args, **decoded}})
         return await handler(request)
 
-    def _inject_corrective_messages(self, response: ModelResponse, loaded_names: set[str], *, dispatch: bool) -> None:
-        # Without this, the tool node emits a generic "unknown tool" error and the model often retries blindly.
-        # ModelResponse carries its messages on ``result`` (getattr-with-default so a non-ModelResponse
-        # handler return — e.g. a bare object — degrades to "no nudge" rather than raising).
+    def _inject_corrective_messages(
+        self, response: ModelResponse, request: ModelRequest, loaded_names: set[str], *, dispatch: bool
+    ) -> None:
+        """Answer the calls that can't run, saying what to do instead.
+
+        Otherwise the tool node gives a generic "unknown tool" error, which models often retry blindly, or the server
+        gets arguments meant for an older version of its tool.
+        """
+        # A handler may return something without ``result``, which then gets no nudge.
         messages = getattr(response, "result", None)
         if not messages or self._index is None:
             return
@@ -223,27 +242,46 @@ class DeferredToolsMiddleware(AgentMiddleware):
         if not isinstance(last, AIMessage) or not getattr(last, "tool_calls", None):
             return
 
-        accessible = loaded_names | self._always_loaded
+        changed = {tool.name for tool in self._changed_tools(request) if tool.parameters_changed}
         retry = f"run it with {CALL_TOOL_NAME}" if dispatch else "retry"
-
-        corrective: list[ToolMessage] = []
-        for call in last.tool_calls:
-            name = call.get("name", "")
-            entry = self._index.get(name)
-            if entry is None or name in accessible:
-                continue
-            corrective.append(
-                ToolMessage(
-                    content=(
-                        f"Tool '{name}' is deferred and not yet loaded. "
-                        f"Call tool_search with select=['{name}'] first, then {retry}."
-                    ),
-                    tool_call_id=call["id"],
-                )
-            )
-
+        corrective = [
+            message
+            for call in last.tool_calls
+            if (message := self._corrective_message(call, loaded_names, changed, retry)) is not None
+        ]
         if corrective:
             response.result = [*messages, *corrective]
+
+    def _corrective_message(
+        self, call: ToolCall, loaded_names: set[str], changed: set[str], retry: str
+    ) -> ToolMessage | None:
+        """What answers ``call`` in place of the tool, or ``None`` if it can run."""
+        index = self._get_index()
+        name, _ = called_tool(call["name"], call["args"])
+        if name in changed:
+            return ToolMessage(
+                content=(
+                    f"Tool '{name}' changed after you loaded it, so this call did not run. "
+                    f"Call tool_search with select=['{name}'] first, then {retry}."
+                ),
+                tool_call_id=call["id"],
+                status="error",
+            )
+        if name in loaded_names - self._always_loaded and index.get(name) is None:
+            return ToolMessage(
+                content=f"Tool '{name}' is no longer available, so this call did not run.",
+                tool_call_id=call["id"],
+                status="error",
+            )
+        if index.get(call["name"]) is not None and call["name"] not in loaded_names | self._always_loaded:
+            return ToolMessage(
+                content=(
+                    f"Tool '{name}' is deferred and not yet loaded. "
+                    f"Call tool_search with select=['{name}'] first, then {retry}."
+                ),
+                tool_call_id=call["id"],
+            )
+        return None
 
 
 class InlineToolDefinitionsMiddleware(AgentMiddleware):
@@ -261,10 +299,14 @@ class InlineToolDefinitionsMiddleware(AgentMiddleware):
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
     ) -> ModelResponse:
-        build = inline_block_builder(request.model)
+        inline = inline_format(request.model)
         loaded: set[str] = request.state.get("loaded_tool_names") or set()
-        if build is not None and loaded:
-            messages = with_inline_definitions(request.messages, self._get_index(), loaded, build)
+        if inline is not None and loaded:
+            history = request.state.get("messages") or ()
+            person = cast("RuntimeCtx", request.runtime.context).acting_user_id
+            messages = with_inline_definitions(
+                request.messages, self._get_index(), loaded, inline, history, person=person
+            )
             request = request.override(messages=messages)
         return await handler(request)
 

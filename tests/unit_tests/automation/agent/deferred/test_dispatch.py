@@ -5,6 +5,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import StructuredTool
 
 from automation.agent.deferred.call_tool import CALL_TOOL_NAME, called_tool
+from automation.agent.deferred.definitions import LOADED_TOOLS_ARTIFACT_KEY
 from automation.agent.deferred.dispatch import (
     DISPATCH_CALL_HINT,
     DISPATCH_METADATA_KEY,
@@ -13,7 +14,6 @@ from automation.agent.deferred.dispatch import (
     record_dispatch,
 )
 from automation.agent.deferred.index import DeferredToolsIndex
-from automation.agent.deferred.inline import LOADED_TOOLS_ARTIFACT_KEY
 from automation.agent.deferred.search_tool import DIRECT_CALL_HINT
 
 ALWAYS_LOADED = {"read_file", "tool_search"}

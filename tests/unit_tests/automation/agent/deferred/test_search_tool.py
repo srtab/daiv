@@ -5,8 +5,8 @@ from langchain_core.messages import ToolMessage
 from langchain_core.tools import StructuredTool
 from langgraph.types import Command
 
+from automation.agent.deferred.definitions import LOADED_TOOLS_ARTIFACT_KEY
 from automation.agent.deferred.index import DeferredToolsIndex
-from automation.agent.deferred.inline import LOADED_TOOLS_ARTIFACT_KEY
 from automation.agent.deferred.search_tool import make_tool_search
 
 
@@ -68,7 +68,7 @@ class TestToolSearch:
         assert isinstance(result, Command)
         assert result.update["loaded_tool_names"] == {"sentry_find_orgs"}
 
-    async def test_loaded_result_names_its_tools_in_the_artifact(self):
+    async def test_loaded_result_keeps_the_definitions_it_shows_in_the_artifact(self):
         tools = [
             _make_tool("github_create_issue", "Create a GitHub issue"),
             _make_tool("sentry_find_orgs", "List orgs"),
@@ -78,8 +78,11 @@ class TestToolSearch:
         by_select = await tool_search.ainvoke({"select": ["sentry_find_orgs", "nope"], "runtime": _runtime()})
         by_query = await tool_search.ainvoke({"query": "github issue", "runtime": _runtime()})
 
-        assert by_select.update["messages"][0].artifact == {LOADED_TOOLS_ARTIFACT_KEY: ["sentry_find_orgs"]}
-        assert by_query.update["messages"][0].artifact == {LOADED_TOOLS_ARTIFACT_KEY: ["github_create_issue"]}
+        for result, name in ((by_select, "sentry_find_orgs"), (by_query, "github_create_issue")):
+            [message] = result.update["messages"]
+            [(loaded, text)] = message.artifact[LOADED_TOOLS_ARTIFACT_KEY].items()
+            assert loaded == name
+            assert f"<function>{text}</function>" in message.content
 
     async def test_result_that_loads_nothing_has_no_artifact(self):
         index = DeferredToolsIndex([_make_tool("github_create_issue", "Create issue")])

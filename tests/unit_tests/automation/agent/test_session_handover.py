@@ -3,10 +3,11 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, SystemMessage
 from plugins.runs import RunPlugin
 from sessions.archive import archivable_values
 
+from automation.agent.deferred.inline import ANTHROPIC_FORMAT, OPENAI_FORMAT
 from automation.agent.sent_prompt import SENT_PROMPT_KEY
 from tests.unit_tests.automation.agent.agent_session import AgentSession, ModelCall
 from tests.unit_tests.plugins.helpers import plugin_json, read, skill
@@ -212,3 +213,47 @@ async def test_a_skill_the_same_person_lost_writes_the_prompt_again(session):
 
     assert "zelda-notes" not in without.sent
     _assert_same_prompt(without, after)
+
+
+class TestLoadedTool:
+    """A tool of a person's own server that their run loaded, on a model that takes its definition in the
+    conversation."""
+
+    MAIL = {"mail_search": "Searches zelda mail."}
+
+    @pytest.fixture(params=[ANTHROPIC_FORMAT, OPENAI_FORMAT], ids=["anthropic", "openai"])
+    def session(self, session, request) -> AgentSession:
+        session.inline = request.param
+        return session
+
+    @staticmethod
+    def _declared(call: ModelCall) -> str:
+        """The definitions the request puts in the conversation, as text."""
+        return str([message.content for message in call.messages[1:] if isinstance(message, SystemMessage)])
+
+    async def _zelda_loads(self, session: AgentSession) -> None:
+        load = AIMessage(
+            content="", tool_calls=[{"id": "l", "name": "tool_search", "args": {"select": ["mail_search"]}}]
+        )
+        calls = await session.run(person=ZELDA, own_mcp=self.MAIL, replies=[load, AIMessage(content="ok")])
+        assert "Searches zelda mail." in self._declared(calls[-1])
+
+    @pytest.mark.parametrize("person", [QUINCY, None], ids=["someone-else", "nobody"])
+    async def test_it_is_not_declared_to_the_next_person(self, session, person):
+        await self._zelda_loads(session)
+        [next_person] = await session.run(person=person)
+
+        assert "mail_search" not in self._declared(next_person)
+
+    async def test_the_next_persons_tool_of_the_same_name_is_declared_instead(self, session):
+        await self._zelda_loads(session)
+        [quincys] = await session.run(person=QUINCY, own_mcp={"mail_search": "Searches quincy mail."})
+
+        assert "Searches quincy mail." in self._declared(quincys)
+        assert "Searches zelda mail." not in self._declared(quincys)
+
+    async def test_it_stays_declared_to_its_person_while_their_server_is_down(self, session):
+        await self._zelda_loads(session)
+        [zeldas] = await session.run(person=ZELDA)
+
+        assert "Searches zelda mail." in self._declared(zeldas)
