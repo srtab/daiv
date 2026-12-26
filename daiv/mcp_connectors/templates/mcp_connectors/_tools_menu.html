@@ -74,7 +74,10 @@ Parameters:
         {% for row in group.rows %}
         {% comment %}Enter on a checkbox submits its form, which would send the message.{% endcomment %}
         {% if row.plugin %}
-        <label class="tools-menu__row" x-show="toolMatches('{{ row.name|escapejs }}')">
+        {% if row.servers %}
+        {% include "mcp_connectors/_tools_menu_plugin_servers.html" with name=row.name|escapejs dom_id=row.plugin.pk|unlocalize %}
+        {% else %}
+        <label class="tools-menu__row" x-show="pluginMatches('{{ row.name|escapejs }}')">
           {% include "mcp_connectors/_tools_menu_plugin.html" %}
           <span class="toggle-switch">
             <input type="checkbox" role="switch" class="toggle-switch__input"
@@ -84,6 +87,7 @@ Parameters:
             <span class="toggle-switch__track"></span>
           </span>
         </label>
+        {% endif %}
         {% elif row.available %}
         <label class="tools-menu__row" x-show="toolMatches('{{ row.name|escapejs }}')">
           {% include "mcp_connectors/_tools_menu_server.html" with server=row.server %}

@@ -19,8 +19,10 @@
     selected.length !== defaults.length || defaults.some((name) => !selected.includes(name));
   // Something that can't load stays selected, so it returns once it is fixed, but it never counts as on.
   const countOn = (rows, selected) => rows.filter((row) => row.available && selected.includes(row.name)).length;
-  const unavailableOnly = (catalog, selected) =>
-    selected.filter((name) => catalog.some((row) => row.name === name && !row.available));
+  // A plugin's server has its plugin's row above it, so the menu never counts it nor switches it off with the rest.
+  const topLevel = (catalog) => catalog.filter((row) => !row.plugin);
+  const keptWhenAllOff = (catalog, selected) =>
+    selected.filter((name) => catalog.some((row) => row.name === name && (row.plugin || !row.available)));
   // Intersected with the whole catalog, not only what can load, so an outage doesn't drop a server for good.
   const initialSelection = (catalog, selected) =>
     Array.isArray(selected)
@@ -43,6 +45,7 @@
       pluginCatalog,
       pluginsSelected: initialSelection(pluginCatalog, plugins.selected),
       toolsQuery: "",
+      _unfoldedPlugins: [],
       // Only a selection changed on this page is sent; an untouched one keeps tracking the defaults.
       _mcpTouched: false,
       _pluginsTouched: false,
@@ -69,6 +72,26 @@
         this._pluginsTouched = true;
       },
 
+      // A plugin that is off keeps its servers' switches, and shows them as they were once it is on again.
+      showsPluginServers(name) {
+        return this._unfoldedPlugins.includes(name) || this.isFoundByServer(name);
+      },
+
+      togglePluginServers(name) {
+        const shown = this._unfoldedPlugins;
+        this._unfoldedPlugins = shown.includes(name) ? shown.filter((other) => other !== name) : [...shown, name];
+      },
+
+      canTogglePluginServers(name) {
+        return this.isPluginOn(name) && !this.isFoundByServer(name);
+      },
+
+      pluginServersLabel(name) {
+        const isShown = this.isPluginOn(name) && this.showsPluginServers(name);
+        const label = isShown ? gettext("Hide %(plugin)s’s MCP servers") : gettext("Show %(plugin)s’s MCP servers");
+        return interpolate(label, { plugin: name }, true);
+      },
+
       // Every plugin the page lists, on or off: the server leaves alone one installed since, which it can't list.
       get pluginSwitches() {
         return Object.fromEntries(this.pluginCatalog.map(({ name }) => [name, this.isPluginOn(name)]));
@@ -92,8 +115,8 @@
 
       // Keeps what can't load, which has no switch to turn it back on.
       switchAllToolsOff() {
-        this.mcpSelected = unavailableOnly(this.mcpCatalog, this.mcpSelected);
-        this.pluginsSelected = unavailableOnly(this.pluginCatalog, this.pluginsSelected);
+        this.mcpSelected = keptWhenAllOff(this.mcpCatalog, this.mcpSelected);
+        this.pluginsSelected = keptWhenAllOff(this.pluginCatalog, this.pluginsSelected);
         this._mcpTouched = this._pluginsTouched = true;
       },
 
@@ -105,7 +128,7 @@
       },
 
       get toolsOnCount() {
-        return countOn(this.mcpCatalog, this.mcpSelected) + countOn(this.pluginCatalog, this.pluginsSelected);
+        return countOn(topLevel(this.mcpCatalog), this.mcpSelected) + countOn(this.pluginCatalog, this.pluginsSelected);
       },
 
       toolsTriggerLabel() {
@@ -123,7 +146,7 @@
       toolsGroupOnCount(isDefault) {
         const inGroup = (row) => row.is_default === isDefault;
         return (
-          countOn(this.mcpCatalog.filter(inGroup), this.mcpSelected) +
+          countOn(topLevel(this.mcpCatalog).filter(inGroup), this.mcpSelected) +
           countOn(this.pluginCatalog.filter(inGroup), this.pluginsSelected)
         );
       },
@@ -138,10 +161,26 @@
         return name.toLowerCase().includes(this.toolsQuery.trim().toLowerCase());
       },
 
+      /** Whether the filter finds one of the plugin's servers, which then show unfolded. */
+      isFoundByServer(name) {
+        if (!this.toolsQuery.trim()) return false;
+        return this.mcpCatalog.some((row) => row.plugin === name && this.toolMatches(row.label));
+      },
+
+      pluginMatches(name) {
+        return this.toolMatches(name) || this.isFoundByServer(name);
+      },
+
+      pluginServerMatches(plugin, label) {
+        return this.toolMatches(plugin) || this.toolMatches(label);
+      },
+
       // The menu lists a server that can't load, but no plugin that loads nothing.
       toolsGroupMatches(isDefault) {
-        return [...this.mcpCatalog, ...this.pluginCatalog.filter((row) => row.available)].some(
-          (row) => row.is_default === isDefault && this.toolMatches(row.name),
+        const inGroup = (row) => row.is_default === isDefault;
+        return (
+          topLevel(this.mcpCatalog).some((row) => inGroup(row) && this.toolMatches(row.name)) ||
+          this.pluginCatalog.some((row) => row.available && inGroup(row) && this.pluginMatches(row.name))
         );
       },
 

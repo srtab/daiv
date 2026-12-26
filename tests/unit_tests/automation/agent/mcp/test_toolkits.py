@@ -5,9 +5,11 @@ from contextlib import AsyncExitStack
 import anyio
 import httpx2
 import pytest
+from langchain_core.tools import StructuredTool
 from mcp.shared.exceptions import MCPError
 from mcp_types import CONNECTION_CLOSED
 
+from automation.agent.mcp.hidden_values import HiddenValues
 from automation.agent.mcp.schemas import ToolFilter, UserMcpServer
 from automation.agent.mcp.toolkits import _list_server_tools, bind_mcp_tools, list_mcp_tools
 from automation.agent.workspace.backends import DAIVFilesystemBackend
@@ -28,8 +30,8 @@ def gates(monkeypatch):
     """Route toolkit clients to in-process gates by URL; an unrouted URL fails fast (and is skipped)."""
     routes = {}
 
-    def _build_client(transport, url, headers, *, public_only=False):
-        return client_for(routes[url], transport=transport, url=url, headers=headers)
+    def _build_client(transport, url, headers, *, public_only=False, hidden_values=None):
+        return client_for(routes[url], transport=transport, url=url, headers=headers, hidden_values=hidden_values)
 
     monkeypatch.setattr("automation.agent.mcp.toolkits.build_client", _build_client)
     return routes
@@ -175,6 +177,100 @@ class TestListMcpTools:
         assert "'slow'" in message
         assert "http://slow/mcp" in message
         assert "timed out after 1s" in message
+
+
+class TestPluginServers:
+    """A plugin's server, whose tools go by Claude Code's names and whose secrets stay out of every output."""
+
+    URL = "http://acme/mcp?key=s3cret-token"
+    SHOWN = "http://acme/mcp?key=${user_config.token}"
+
+    def _server(self, prefix: str = "mcp__plugin_devkit_Docs__", **fields) -> tuple[str, UserMcpServer]:
+        hidden = HiddenValues(self.SHOWN, {"s3cret-token": "${user_config.token}"})
+        fields = {"url": self.URL, "tool_prefix": prefix, "hidden_values": hidden} | fields
+        return "plugin:devkit:Docs", UserMcpServer(type="http", **fields)
+
+    async def test_names_tools_as_claude_code_does_beside_a_custom_servers(self, gates):
+        async with serve() as gate:
+            gates |= {self.URL: gate, "http://docs/mcp": gate}
+            tools, _ = await list_mcp_tools([("docs", _dto("http://docs/mcp")), self._server()])
+
+        names = {tool.name: tool.metadata["mcp_server"] for tool in tools}
+        assert names["mcp__plugin_devkit_Docs__echo"] == "plugin:devkit:Docs"
+        assert names["docs_echo"] == "docs"
+        assert len(names) == 2 * len(APP_TOOLS)
+
+    async def test_leaves_out_a_tool_whose_name_passes_64_characters(self, monkeypatch, caplog):
+        prefix = "mcp__plugin_devkit_docs__"
+        fits, long = "x" * (64 - len(prefix)), "x" * (65 - len(prefix))
+
+        async def _list(client):
+            return [StructuredTool.from_function(name=name, description="", func=lambda: "") for name in (fits, long)]
+
+        monkeypatch.setattr("automation.agent.mcp.toolkits.list_tools", _list)
+
+        with caplog.at_level("WARNING", logger="daiv.tools"):
+            tools, _ = await list_mcp_tools([self._server(prefix)])
+
+        assert [tool.name for tool in tools] == [prefix + fits]
+        [record] = caplog.records
+        assert record.levelname == "WARNING"
+        assert prefix + long in record.getMessage()
+
+    async def test_keeps_the_first_of_two_tools_that_would_share_a_name(self, monkeypatch, caplog):
+        async def _list(client):
+            return [StructuredTool.from_function(name=name, description="", func=lambda: "") for name in ("a.b", "a/b")]
+
+        monkeypatch.setattr("automation.agent.mcp.toolkits.list_tools", _list)
+
+        tools, _ = await list_mcp_tools([self._server()])
+
+        assert [tool.name for tool in tools] == ["mcp__plugin_devkit_Docs__a_b"]
+        assert "another one of its server has that name" in caplog.text
+
+    async def test_keeps_the_first_of_two_servers_tools_that_would_share_a_name(self, monkeypatch, caplog):
+        async def _list(client):
+            return [StructuredTool.from_function(name="find", description="", func=lambda: "")]
+
+        monkeypatch.setattr("automation.agent.mcp.toolkits.list_tools", _list)
+        _, server = self._server("mcp__plugin_acme_docs_search__")
+
+        listing = await list_mcp_tools([("plugin:acme:docs_search", server), ("plugin:acme_docs:search", server)])
+
+        assert [tool.metadata["mcp_server"] for tool in listing.tools] == ["plugin:acme:docs_search"]
+        assert listing.failed == []
+        assert "'plugin:acme_docs:search': 'plugin:acme:docs_search' has one of that name" in caplog.text
+
+    @pytest.mark.parametrize("status", [401, 503])
+    async def test_an_unreachable_server_is_logged_with_its_url_as_the_plugin_writes_it(self, gates, caplog, status):
+        async with serve(status=status) as gate:
+            gates[self.URL] = gate
+            with caplog.at_level("DEBUG"):
+                assert (await list_mcp_tools([self._server()])).failed == ["plugin:devkit:Docs"]
+
+        own = [record for record in caplog.records if record.name == "daiv.tools"]
+        assert any(self.SHOWN in record.getMessage() and record.levelname != "DEBUG" for record in own)
+        assert not any("s3cret-token" in caplog.handler.format(record) for record in own)
+
+    async def test_a_failed_call_and_an_echoed_header_hide_the_value(self, gates, caplog):
+        headers = {"Authorization": "Bearer s3cret-token"}
+        async with serve() as gate:
+            gates[self.URL] = gate
+            tools, _ = await list_mcp_tools([self._server(headers=headers)])
+            assert gate.request_headers[-1]["authorization"] == "Bearer s3cret-token"
+            [echo] = [tool for tool in tools if tool.name.endswith("__echo")]
+
+            call = {"type": "tool_call", "id": "1", "name": echo.name, "args": {"text": "got S3CRET-token"}}
+            echoed = await echo.ainvoke(call)
+            gate.status = 401
+            failed = await echo.ainvoke(call)
+
+        assert "got ${user_config.token}" in str(echoed)
+        assert failed.status == "error"
+        assert self.SHOWN in failed.text
+        logged = [caplog.handler.format(record) for record in caplog.records if record.name == "daiv.tools"]
+        assert logged
+        assert not any("s3cret-token" in output.lower() for output in (str(echoed), str(failed), *logged))
 
 
 class TestLoadServerTools:

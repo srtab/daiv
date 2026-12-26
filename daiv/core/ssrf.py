@@ -92,6 +92,22 @@ class PublicResolver:
         return any(ip in network for network in networks)
 
     @classmethod
+    def refuses_literal(cls, host: str) -> bool:
+        """Whether ``host`` is ``localhost`` or an address, in any spelling, that DAIV may not reach. A name that needs
+        a lookup is never refused here."""
+        host = host.rstrip(".").lower()
+        if host == "localhost" or host.endswith(".localhost"):
+            return True
+        try:
+            address = ip_address(host)
+        except ValueError:
+            try:
+                address = IPv4Address(socket.inet_aton(host))
+            except OSError, UnicodeError:
+                return False
+        return not cls.is_allowed(address, site_settings.allowed_internal_networks)
+
+    @classmethod
     def resolve(cls, host: str, *, timeout: float | None = None) -> list[str]:
         """The addresses ``host`` resolves to, in the resolver's order, once DAIV may reach every one of them.
 
@@ -115,6 +131,15 @@ class PublicResolver:
             if not cls.is_allowed(address, networks):
                 raise BlockedAddressError(host, internal_allowed=bool(networks))
         return list(dict.fromkeys(str(address) for address in addresses))
+
+    @classmethod
+    def reaches(cls, host: str, *, timeout: float | None = None) -> bool:
+        """Whether :meth:`resolve` finds only addresses DAIV may reach."""
+        try:
+            cls.resolve(host, timeout=timeout)
+        except BlockedAddressError:
+            return False
+        return True
 
     @classmethod
     async def aresolve(cls, host: str, *, timeout: float | None = None) -> list[str]:

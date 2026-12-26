@@ -5,10 +5,15 @@ from typing import TYPE_CHECKING, Self
 
 from django.utils.formats import number_format
 from django.utils.translation import gettext, ngettext
+from django.utils.translation import gettext_lazy as _
 
 from plugins.manifest import Manifest, Part, PartKind
+from plugins.user_config import UserConfig
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
+    from plugins.mcp_servers import PluginMcpServer
     from plugins.models import Plugin
     from plugins.platform import RecordedRepository
     from plugins.sources import ArchiveSource, GitSource
@@ -19,16 +24,39 @@ class PartGroup:
     kind: PartKind
     parts: list[Part]
 
+    TITLES = {PartKind.SKILL: _("Skills"), PartKind.COMMAND: _("Commands"), PartKind.MCP_SERVER: _("MCP servers")}
+
     @property
     def title(self) -> str:
-        return gettext("Skills") if self.kind == PartKind.SKILL else gettext("Commands")
+        return str(self.TITLES[self.kind])
 
     @property
     def count_label(self) -> str:
         count = len(self.parts)
-        if self.kind == PartKind.SKILL:
-            return ngettext("%(count)d skill", "%(count)d skills", count) % {"count": count}
-        return ngettext("%(count)d command", "%(count)d commands", count) % {"count": count}
+        match self.kind:
+            case PartKind.SKILL:
+                label = ngettext("%(count)d skill", "%(count)d skills", count)
+            case PartKind.COMMAND:
+                label = ngettext("%(count)d command", "%(count)d commands", count)
+            case _:
+                label = ngettext("%(count)d MCP server", "%(count)d MCP servers", count)
+        return label % {"count": count}
+
+
+@dataclass(frozen=True)
+class ServerHost:
+    """What an MCP server connects to: the host the plugin names, or else the option it comes from."""
+
+    name: str
+    transport: str
+    host: str
+    option: str
+    is_blocked: bool = False
+
+    @classmethod
+    def of(cls, name: str, server: PluginMcpServer, manifest: Manifest, blocked: Collection[str] = ()) -> Self:
+        option = UserConfig(manifest.options).title(server.host_option) if server.host_option else ""
+        return cls(name, server.transport.upper(), server.host, option, server.host in blocked)
 
 
 class VersionPage:
@@ -39,6 +67,7 @@ class VersionPage:
         source: Where it came from.
         commit: The commit it was fetched at, or the archive's SHA-256.
         repository: The platform repository DAIV fetched it from with its own access.
+        blocked_hosts: The MCP servers' hosts that resolved, at the review, to an address DAIV can't connect to.
     """
 
     def __init__(
@@ -47,14 +76,16 @@ class VersionPage:
         source: GitSource | ArchiveSource,
         commit: str,
         repository: RecordedRepository | None = None,
+        blocked_hosts: Collection[str] = (),
     ) -> None:
         self.manifest = manifest
         self.source = source
         self.commit = commit
         self.repository = repository
         self.label = manifest.label(commit)
-        self.groups = [
-            PartGroup(kind, parts) for kind in (PartKind.SKILL, PartKind.COMMAND) if (parts := manifest.of_kind(kind))
+        self.groups = [PartGroup(kind, parts) for kind in PartGroup.TITLES if (parts := manifest.of_kind(kind))]
+        self.servers = [
+            ServerHost.of(name, server, manifest, blocked_hosts) for name, server in manifest.servers.items()
         ]
 
     @classmethod
@@ -64,8 +95,28 @@ class VersionPage:
         return cls(version.manifest, plugin.source, version.commit, plugin.repository)
 
     @property
+    def prompt_groups(self) -> list[PartGroup]:
+        """The groups of what a run reads as text: the review shows the MCP servers apart, with their hosts."""
+        return [group for group in self.groups if group.kind != PartKind.MCP_SERVER]
+
+    @property
+    def prompts_line(self) -> str:
+        return " · ".join(group.count_label for group in self.prompt_groups)
+
+    @property
     def counts_line(self) -> str:
         return " · ".join(group.count_label for group in self.groups)
+
+    def loads_line(self, servers: Collection[str]) -> str:
+        """:attr:`counts_line` with only the MCP servers named in ``servers``: those the plugin's owner left enabled."""
+        groups = [
+            PartGroup(group.kind, [part for part in group.parts if self._loads(part, servers)]) for group in self.groups
+        ]
+        return " · ".join(group.count_label for group in groups if group.parts)
+
+    @staticmethod
+    def _loads(part: Part, servers: Collection[str]) -> bool:
+        return part.kind != PartKind.MCP_SERVER or part.name in servers
 
     @property
     def parts_label(self) -> str:
@@ -79,10 +130,16 @@ class VersionPage:
     def tokens_line(self) -> str:
         if not self.manifest.lists_parts:
             return ""
+        with_tools = bool(self.servers)
         if tokens := self.manifest.tokens:
-            return gettext("Its skills add about %(count)s tokens to every request while on") % {
-                "count": number_format(tokens, force_grouping=True)
-            }
+            line = (
+                gettext("Its skills add about %(count)s tokens to every request while on, plus its MCP servers’ tools")
+                if with_tools
+                else gettext("Its skills add about %(count)s tokens to every request while on")
+            )
+            return line % {"count": number_format(tokens, force_grouping=True)}
+        if with_tools:
+            return gettext("Its skills add under 100 tokens to every request while on, plus its MCP servers’ tools")
         return gettext("Its skills add under 100 tokens to every request while on")
 
     def group(self, kind: str) -> PartGroup | None:

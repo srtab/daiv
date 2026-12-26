@@ -154,9 +154,9 @@ class AgentRunFieldsMixin(forms.Form):
         # editing a member's schedule sees the member's USER-scoped servers and personal plugins.
         self.mcp_owner = owner or user
         owner_id = getattr(self.mcp_owner, "pk", None)
-        self.mcp_rows = deduped_pool_rows(owner_id)
-        self.mcp_pool = pool_from_rows(self.mcp_rows)
         self.plugin_pool = list(Plugin.objects.pool_for(owner_id))
+        self.mcp_rows = deduped_pool_rows(owner_id, plugins=self.plugin_pool)
+        self.mcp_pool = pool_from_rows(self.mcp_rows)
         # The overrides arguments are for the instance-less forms (a copied schedule prefills from its
         # source); ``ModelForm`` subclasses fall back to the row being edited.
         instance = getattr(self, "instance", None)
@@ -196,7 +196,9 @@ class AgentRunFieldsMixin(forms.Form):
         # (``chat/api/views.py``); an empty list is a real answer and still diffs.
         submitted = cleaned.get("mcp_servers")
         cleaned["mcp_overrides"] = (
-            diff_selection(set(submitted), self.mcp_pool) if submitted is not None else self.stored_mcp_overrides
+            diff_selection(set(submitted), self.mcp_pool, self.stored_mcp_overrides)
+            if submitted is not None
+            else self.stored_mcp_overrides
         )
         cleaned["plugin_overrides"] = apply_switches(
             cleaned.get("plugins") or {}, self.plugin_pool, self.stored_plugin_overrides

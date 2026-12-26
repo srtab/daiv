@@ -1,8 +1,8 @@
 import pytest
 from mcp_connectors.models import MCPServer
 from mcp_connectors.selection import (
+    MAX_SELECTED_SERVERS,
     MAX_SERVER_NAME_LENGTH,
-    MAX_SERVER_NAMES,
     PoolEntry,
     build_selection_pool,
     default_names,
@@ -36,8 +36,8 @@ def test_parse_server_names_strips_and_dedupes():
         [1],
         [""],
         ["   "],
-        list(range(MAX_SERVER_NAMES + 1)),
-        ["a"] * (MAX_SERVER_NAMES + 1),
+        list(range(MAX_SELECTED_SERVERS + 1)),
+        ["a"] * (MAX_SELECTED_SERVERS + 1),
         ["x" * (MAX_SERVER_NAME_LENGTH + 1)],
     ],
 )
@@ -55,6 +55,12 @@ def test_diff_selection_emits_only_deviations():
     assert diff_selection({"b"}, POOL) == {"a": "off", "b": "on", "mine": "off"}
     # unknown checked name ignored
     assert diff_selection({"a", "mine", "ghost"}, POOL) == {}
+
+
+def test_diff_selection_keeps_a_plugins_stored_switch_while_its_plugin_is_disabled():
+    stored = {"plugin:devkit:docs": "off", "plugin:other:docs": "on", "gone": "on"}
+    pool = [PoolEntry(name="plugin:other:docs", scope="user", description="", is_default=False)]
+    assert diff_selection(set(), pool, stored) == {"plugin:devkit:docs": "off"}
 
 
 def test_effective_selection_roundtrips_with_diff():

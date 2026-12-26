@@ -6,8 +6,10 @@ back the review's signed token, and a second fetch stores the plugin only when i
 
 from __future__ import annotations
 
+import json
 import logging
 import secrets
+import time
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Self
@@ -19,15 +21,19 @@ from django.db import transaction
 from django.db.models import Q
 
 from accounts.models import Role
+from core.encryption import decrypt_value, encrypt_value
 from core.models import LoadStatus
+from core.ssrf import PublicResolver
 from plugins.archives import ArchiveFetcher
 from plugins.conf import settings
 from plugins.manifest import Manifest, ManifestReader
 from plugins.models import Plugin, PluginScope, PluginVersion
 from plugins.platform import PlatformAccess, RecordedRepository
 from plugins.reasons import Code, PluginRefusedError, Reason
+from plugins.signals import plugin_changed
 from plugins.sources import ArchiveSource, GitSource, PluginFetcher, PluginSource, SourceFetcher
 from plugins.storage import PluginArchive
+from plugins.user_config import UserConfig
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -36,6 +42,7 @@ if TYPE_CHECKING:
 
     from accounts.models import User
     from plugins.sources import FetchedPlugin
+    from plugins.user_config import OptionValues
 
 logger = logging.getLogger("daiv.plugins")
 
@@ -160,6 +167,12 @@ class Fetch:
         """The source and the scope a fetch's ``state`` was started with."""
         return PluginSource.from_dict(state["source"]), PluginScope(state.get("scope", PluginScope.USER))
 
+    @staticmethod
+    def option_values(state: Mapping[str, Any]) -> OptionValues:
+        """The option values an install was started with."""
+        stored = state.get("option_values")
+        return json.loads(decrypt_value(stored)) if stored else {}
+
     @classmethod
     def refuse(
         cls, user_id: int, source: GitSource | ArchiveSource, reason: Reason, scope: PluginScope = PluginScope.USER
@@ -237,8 +250,11 @@ class PluginService:
         self._enqueue(review_plugin_task, fetch)
         return fetch
 
-    def start_install(self, token: str, status: LoadStatus = LoadStatus.ACTIVE) -> Fetch:
-        """Fetch what ``token``'s review showed again, in a worker, and install it with ``status``.
+    def start_install(
+        self, token: str, status: LoadStatus = LoadStatus.ACTIVE, values: OptionValues | None = None
+    ) -> Fetch:
+        """Fetch what ``token``'s review showed again, in a worker, and install it with ``status`` and the option
+        ``values`` the person entered.
 
         Raises :class:`PluginRefusedError` when the token isn't valid for the person, or they have a fetch going.
         """
@@ -246,10 +262,28 @@ class PluginService:
 
         reviewed = ReviewToken.read(self.user.pk, token)
         fetch = Fetch.start(
-            self.user.pk, reviewed.source, reviewed.scope, reviewed=reviewed.as_dict(), load_status=status.value
+            self.user.pk,
+            reviewed.source,
+            reviewed.scope,
+            reviewed=reviewed.as_dict(),
+            load_status=status.value,
+            option_values=encrypt_value(json.dumps(values or {})),
         )
         self._enqueue(install_plugin_task, fetch)
         return fetch
+
+    @staticmethod
+    def _blocked_hosts(manifest: Manifest) -> list[str]:
+        """The hosts of ``manifest``'s MCP servers that DAIV can't connect to now, among those looked up in ten seconds.
+        One from an option isn't known yet."""
+        blocked = []
+        deadline = time.monotonic() + 10
+        for host in dict.fromkeys(server.fixed_host for server in manifest.servers.values() if server.fixed_host):
+            if (left := deadline - time.monotonic()) <= 0:
+                break
+            if not PublicResolver.reaches(host, timeout=min(left, 3.0)):
+                blocked.append(host)
+        return blocked
 
     def _enqueue(self, task: Task, fetch: Fetch) -> None:
         try:
@@ -261,13 +295,26 @@ class PluginService:
     def remove(self, plugin: Plugin) -> None:
         plugin.delete()
 
+    @staticmethod
+    def save_settings(
+        plugin: Plugin, status: LoadStatus, values: OptionValues, server_statuses: Mapping[str, LoadStatus]
+    ) -> None:
+        """Keep what ``plugin``'s owner set on its page, for the runs that start from now on."""
+        with transaction.atomic():
+            plugin.status = status
+            # Values that can't be decrypted read as none, so an untouched form must not write over them.
+            if values != plugin.user_config.values:
+                plugin.option_values = values or None
+            plugin.save(update_fields=["status", "_option_values_encrypted", "modified"])
+            plugin_changed.send(
+                sender=Plugin, plugin=plugin, new_server_status=LoadStatus.DISABLED, server_statuses=server_statuses
+            )
+
     def run_review(self, fetch: Fetch) -> None:
         """The review's fetch: leaves its outcome in ``fetch`` and stores nothing else."""
 
         def review() -> None:
             fetched, archive, manifest = self._read(fetch.source, cancelled=fetch.is_cancelled)
-            if manifest.unset_option:
-                raise PluginRefusedError(Code.OPTION_VALUES, option=manifest.unset_option)
             self._check_name(manifest.name, fetch.scope)
             reviewed = ReviewedVersion(
                 fetch.source, fetched.commit, archive.digest, manifest.digest, fetched.repository, fetch.scope
@@ -277,24 +324,35 @@ class PluginService:
                 commit=fetched.commit,
                 manifest=manifest.as_dict(),
                 repository=fetched.repository.as_dict() if fetched.repository else None,
+                blocked_hosts=self._blocked_hosts(manifest),
                 token=ReviewToken.sign(self.user.pk, reviewed),
             )
 
         self._run(fetch, review)
 
-    def run_install(self, fetch: Fetch, reviewed: ReviewedVersion, status: LoadStatus = LoadStatus.ACTIVE) -> None:
+    def run_install(
+        self,
+        fetch: Fetch,
+        reviewed: ReviewedVersion,
+        status: LoadStatus = LoadStatus.ACTIVE,
+        values: OptionValues | None = None,
+    ) -> None:
         """**Install**'s fetch: stores the plugin when it finds the reviewed version again."""
 
         def install() -> None:
-            plugin = self.install(reviewed, status)
+            plugin = self.install(reviewed, status, values)
             fetch.finish(FetchStatus.INSTALLED, plugin_id=plugin.pk)
 
         self._run(fetch, install)
 
-    def install(self, reviewed: ReviewedVersion, status: LoadStatus = LoadStatus.ACTIVE) -> Plugin:
-        """Fetch the reviewed commit again and store it, with ``status``, as the plugin of whom the review was for.
+    def install(
+        self, reviewed: ReviewedVersion, status: LoadStatus = LoadStatus.ACTIVE, values: OptionValues | None = None
+    ) -> Plugin:
+        """Fetch the reviewed commit again and store it, with ``status`` and the option ``values``, as the plugin of
+        whom the review was for.
 
-        Raises :class:`PluginRefusedError` when it isn't the reviewed version, or its owner can't hold it anymore.
+        Raises :class:`PluginRefusedError` when it isn't the reviewed version, a required option has no value, or its
+        owner can't hold it anymore.
         """
         try:
             fetched, archive, manifest = self._read(reviewed.source.at(reviewed.commit))
@@ -308,6 +366,9 @@ class PluginService:
         )
         if found != reviewed:
             raise PluginRefusedError(Code.REVIEW_EXPIRED)
+        config = UserConfig(manifest.options, values)
+        if missing := config.missing:
+            raise PluginRefusedError(Code.OPTION_VALUES, option=config.title(missing[0]))
         with transaction.atomic():
             scope = self._lock_owner(reviewed.scope)
             self._check_name(manifest.name, scope)
@@ -323,7 +384,9 @@ class PluginService:
                 manifest_digest=manifest.digest,
                 manifest_data=manifest.as_dict(),
             )
-            plugin.save(update_fields=["active_version"])
+            plugin.option_values = values or None
+            plugin.save(update_fields=["active_version", "_option_values_encrypted"])
+            plugin_changed.send(sender=Plugin, plugin=plugin, new_server_status=LoadStatus.ACTIVE, server_statuses={})
         return plugin
 
     @staticmethod

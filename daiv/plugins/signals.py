@@ -5,10 +5,14 @@ from typing import Any
 
 from django.db import transaction
 from django.db.models.signals import post_delete
-from django.dispatch import receiver
+from django.dispatch import Signal, receiver
 
 from plugins.models import PluginVersion
 from plugins.storage import PluginArchive
+
+# Sent in the transaction that moves a plugin's active version or saves its settings. Arguments: plugin (Plugin),
+# new_server_status (LoadStatus, for the MCP servers it adds), server_statuses (dict[str, LoadStatus], by server name).
+plugin_changed = Signal()
 
 
 @receiver(post_delete, sender=PluginVersion, dispatch_uid="plugins.delete_unused_archive")

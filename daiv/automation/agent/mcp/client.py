@@ -29,6 +29,8 @@ if TYPE_CHECKING:
     from langchain_core.tools.base import BaseTool
     from mcp_types import Icon
 
+    from .hidden_values import HiddenValues
+
 logger = logging.getLogger("daiv.tools")
 
 # mcp's own defaults; httpx2's 5s read timeout would cut off slow tool calls.
@@ -78,8 +80,9 @@ async def _drop_server_log(message: LogMessage) -> None:
 
 
 class StatusTrackingClient(Client):
-    def __init__(self, transport):
+    def __init__(self, transport, hidden_values: HiddenValues | None = None):
         super().__init__(transport, log_handler=_drop_server_log)
+        self.hidden_values = hidden_values
 
 
 def build_client(
@@ -88,12 +91,14 @@ def build_client(
     headers: dict[str, str] | None,
     *,
     public_only: bool = True,
+    hidden_values: HiddenValues | None = None,
     http_transport: httpx2.AsyncBaseTransport | None = None,
 ) -> StatusTrackingClient:
     """Build a plain client (no elicitation/sampling handlers) whose HTTP failures are recorded.
 
     ``public_only`` (on unless a caller turns it off) connects only to public addresses, checked on every connection
     (``core.ssrf``).
+    ``hidden_values`` stay out of its tools' results and errors.
     ``http_transport`` is the test seam (e.g. ``httpx2.ASGITransport``); ``None`` in production.
     """
 
@@ -126,7 +131,7 @@ def build_client(
         mcp_transport = SSETransport(url, headers=headers, httpx_client_factory=httpx_client_factory)
     else:
         raise ValueError(f"Unsupported transport: {transport!r}")
-    return StatusTrackingClient(mcp_transport)
+    return StatusTrackingClient(mcp_transport, hidden_values)
 
 
 _ICON_DATA_URI = re.compile(r"data:image/(png|jpeg|webp|gif|svg\+xml)[;,]")
@@ -196,6 +201,7 @@ def _report_call_failures(tool: BaseTool, client: StatusTrackingClient) -> None:
         raise TypeError(f"langchain.mcp built tool {tool.name!r} in an unexpected shape")
     call, handle_server_error = tool.coroutine, tool.handle_tool_error
     tracks_status = isinstance(client.transport, StreamableHttpTransport)
+    hidden = client.hidden_values
     retry_note = (
         "" if read_only_hint(tool) else "\nThe server may have run it anyway: check its effect before retrying."
     )
@@ -204,7 +210,8 @@ def _report_call_failures(tool: BaseTool, client: StatusTrackingClient) -> None:
         recorder = StatusRecorder() if tracks_status else None
         try:
             with _recording_status(recorder):
-                return await call(**arguments)
+                result = await call(**arguments)
+            return hidden.in_result(result) if hidden else result
         except GraphBubbleUp:
             raise
         except Exception as exc:  # never BaseException: CancelledError must propagate
@@ -212,14 +219,18 @@ def _report_call_failures(tool: BaseTool, client: StatusTrackingClient) -> None:
                 exc = exc.__cause__
             if isinstance(exc, ToolException):
                 raise
-            failure = classify(_restore_status(recorder, exc) or exc)
-            logger.error(
-                "MCP tool %r failed: %s", tool.name, failure.message, exc_info=not failure.kinds <= SOFT_FAILURES
-            )
-            raise MCPCallError(f"The MCP tool call failed: {failure.message}{retry_note}") from exc
+            failure = classify(_restore_status(recorder, exc) or exc, hidden)
+            show_traceback = hidden is None and not failure.kinds <= SOFT_FAILURES
+            logger.error("MCP tool %r failed: %s", tool.name, failure.message, exc_info=show_traceback)
+            # Traces keep the chain of a failed call, whose exceptions may hold a hidden value.
+            cause = None if hidden else exc
+            raise MCPCallError(f"The MCP tool call failed: {failure.message}{retry_note}") from cause
 
     def handle_tool_error(error: ToolException):
-        return str(error) if isinstance(error, MCPCallError) else handle_server_error(error)
+        if isinstance(error, MCPCallError):
+            return str(error)
+        shown = handle_server_error(error)
+        return hidden.in_result(shown) if hidden else shown
 
     tool.coroutine = coroutine
     tool.handle_tool_error = handle_tool_error

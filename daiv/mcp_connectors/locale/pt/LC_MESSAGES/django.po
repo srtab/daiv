@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-24 14:30+0000\n"
+"POT-Creation-Date: 2026-12-26 17:54+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -38,6 +38,12 @@ msgid "MCP server · %(count)d tool"
 msgid_plural "MCP server · %(count)d tools"
 msgstr[0] "Servidor MCP · %(count)d ferramenta"
 msgstr[1] "Servidor MCP · %(count)d ferramentas"
+
+#, python-format
+msgid "%(count)d tool"
+msgid_plural "%(count)d tools"
+msgstr[0] "%(count)d ferramenta"
+msgstr[1] "%(count)d ferramentas"
 
 msgid "Global"
 msgstr "Global"
@@ -105,8 +111,16 @@ msgid "Disabled"
 msgstr "Desativado"
 
 #, python-format
+msgctxt "plugin"
+msgid "Shadowed by global %(name)s"
+msgstr "Sobreposto pelo plugin global %(name)s"
+
+#, python-format
 msgid "Shadowed by global %(name)s"
 msgstr "Sobreposto pelo servidor global %(name)s"
+
+msgid "Can’t load"
+msgstr "Não é possível carregar"
 
 msgid "Degraded"
 msgstr "Degradado"
@@ -124,18 +138,15 @@ msgstr "Não sincronizado"
 msgid "%(on)d of %(total)d"
 msgstr "%(on)d de %(total)d"
 
-#, python-format
-msgid "%(count)d tool"
-msgid_plural "%(count)d tools"
-msgstr[0] "%(count)d ferramenta"
-msgstr[1] "%(count)d ferramentas"
-
 msgctxt "server"
 msgid "Built-in"
 msgstr "Integrado"
 
 msgid "Custom"
 msgstr "Personalizado"
+
+msgid "Plugin"
+msgstr "Plugin"
 
 msgid "HTTP (streamable)"
 msgstr "HTTP (streamable)"
@@ -197,6 +208,28 @@ msgstr "ícone"
 
 msgid "tools synced at"
 msgstr "ferramentas sincronizadas em"
+
+msgid "name in the plugin"
+msgstr "nome no plugin"
+
+msgid "blocked"
+msgstr "bloqueado"
+
+msgid "Its host resolved to an address DAIV may not reach, the last time DAIV connected."
+msgstr "O anfitrião correspondia a um endereço que o DAIV não pode alcançar, da última vez que o DAIV se ligou."
+
+#, python-format
+msgid "no value for the option “%(option)s”"
+msgstr "a opção “%(option)s” não tem valor"
+
+msgid "the plugin’s options don’t make a valid URL"
+msgstr "as opções do plugin não formam um URL válido"
+
+msgid "the plugin’s options don’t make a valid header"
+msgstr "as opções do plugin não formam um cabeçalho válido"
+
+msgid "its host resolves to an address DAIV can’t connect to"
+msgstr "o anfitrião corresponde a um endereço a que o DAIV não se pode ligar"
 
 #, python-format
 msgid "Connection timed out after %(seconds)ss"
@@ -266,6 +299,9 @@ msgstr "Diz às pessoas para que serve este servidor. O agente não o vê."
 
 msgid "When it loads"
 msgstr "Quando é carregado"
+
+msgid "Whenever its plugin is on, unless someone switches it off"
+msgstr "Sempre que o plugin estiver ligado, a menos que alguém o desative"
 
 msgid "In every run, unless someone switches it off"
 msgstr "Em todas as execuções, a menos que alguém o desative"
@@ -419,6 +455,29 @@ msgstr "Atualizar ferramentas"
 msgid "More actions"
 msgstr "Mais ações"
 
+#, python-format
+msgid "Connects to <span class=\"font-mono\">%(host)s</span>"
+msgstr "Liga-se a <span class=\"font-mono\">%(host)s</span>"
+
+#, python-format
+msgid "Connects to the host you enter in %(option)s"
+msgstr "Liga-se ao anfitrião que indicar em %(option)s"
+
+#, python-format
+msgid "Connects to the host its owner enters in %(option)s"
+msgstr "Liga-se ao anfitrião que o proprietário indicar em %(option)s"
+
+#, python-format
+msgid "Open the MCP server %(name)s"
+msgstr "Abrir o servidor MCP %(name)s"
+
+msgid "Open ↗"
+msgstr "Abrir ↗"
+
+#, python-format
+msgid "Status of %(name)s"
+msgstr "Estado de %(name)s"
+
 msgid "About"
 msgstr "Sobre"
 
@@ -433,6 +492,9 @@ msgstr "Criado por si em %(created)s"
 #, python-format
 msgid "Created by %(creator)s on %(created)s"
 msgstr "Criado por %(creator)s em %(created)s"
+
+msgid "Shadowed by the global plugin"
+msgstr "Sobreposto pelo plugin global"
 
 msgid "Shadowed by the global server"
 msgstr "Sobreposto pelo servidor global"
@@ -571,6 +633,22 @@ msgstr "Desativar todos"
 msgid "Back to defaults"
 msgstr "Repor predefinições"
 
+msgid "Can’t load. Check the plugin’s options."
+msgstr "Não é possível carregar. Verifique as opções do plugin."
+
+msgid "Can’t load. Ask an admin to check the plugin’s options."
+msgstr "Não é possível carregar. Peça a um administrador que verifique as opções do plugin."
+
+msgid "One of its MCP servers can’t load"
+msgstr "Não é possível carregar um dos seus servidores MCP"
+
+#, python-format
+msgid "%(name)s’s MCP servers"
+msgstr "Servidores MCP de %(name)s"
+
+msgid "Its MCP servers are off with it"
+msgstr "Os seus servidores MCP estão desligados com ele"
+
 msgid "Can’t load. Check its credentials."
 msgstr "Não é possível carregar. Verifique as credenciais."
 
@@ -647,6 +725,14 @@ msgstr "Alterações por guardar"
 
 msgid "Stored headers could not be decrypted (encryption key changed?). Saving is disabled until they are reset."
 msgstr "Não foi possível desencriptar os cabeçalhos armazenados (a chave de encriptação foi alterada?). A gravação está desativada até serem repostos."
+
+#, python-format
+msgid "Part of the plugin <a href=\"%(plugin_url)s\" class=\"link font-mono\">%(plugin)s</a>. Change its status on the plugin’s page."
+msgstr "Faz parte do plugin <a href=\"%(plugin_url)s\" class=\"link font-mono\">%(plugin)s</a>. Altere o estado na página do plugin."
+
+#, python-format
+msgid "Part of the plugin <a href=\"%(plugin_url)s\" class=\"link font-mono\">%(plugin)s</a>. Only its owner changes its status."
+msgstr "Faz parte do plugin <a href=\"%(plugin_url)s\" class=\"link font-mono\">%(plugin)s</a>. Só o proprietário altera o estado."
 
 #, python-format
 msgid "%(name)s’s personal server. %(name)s is a service account, so admins change its connection and tools."

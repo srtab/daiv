@@ -13,6 +13,8 @@ from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
 
 from django_extensions.db.models import TimeStampedModel
+from plugins.mcp_servers import PluginMcpServer
+from plugins.models import Plugin
 
 from core.models import EncryptedJSONFieldDescriptor, LoadStatus
 from mcp_connectors.constants import MCP_NAME_RE
@@ -51,6 +53,11 @@ class MCPServerQuerySet(models.QuerySet):
         """What ``user`` may open: an admin, every server; a member, their own set."""
         return self if user.is_admin else self.global_or_owned_by(user)
 
+    def with_plugins(self):
+        """Loads each plugin server's plugin once, with what its rows on the pages read."""
+        plugins = Plugin.objects.with_namesakes().select_related("active_version")
+        return self.prefetch_related(models.Prefetch("plugin", queryset=plugins))
+
     def scope_counts(self) -> dict[str, int]:
         counts = self.aggregate(
             global_count=Count("pk", filter=Q(scope=MCPServer.Visibility.GLOBAL)),
@@ -60,9 +67,11 @@ class MCPServerQuerySet(models.QuerySet):
         return {"all": global_count + personal_count, "global": global_count, "personal": personal_count}
 
     def _get_if(self, user, pk, allowed):
-        server = get_object_or_404(self.select_related("user"), pk=pk)
+        server = get_object_or_404(self.select_related("user", "plugin"), pk=pk)
         if allowed(server, user):
             return server
+        if server.is_from_plugin and server.visible_to(user):
+            raise PermissionDenied("A plugin's MCP server changes only on the plugin's page")
         if server.is_user_scoped and server.service_account is None:
             raise Http404("Not found")
         raise PermissionDenied("Admin required")
@@ -79,7 +88,7 @@ class MCPServerQuerySet(models.QuerySet):
     def viewable_get(self, user, pk):
         """Fetch ``pk`` for READING (``viewable_by``). A global server is everyone's, so a refusal is a 404, but a
         service account's server is admin-managed, so a member refused it gets a ``PermissionDenied``."""
-        return self._get_if(user, pk, lambda server, user: not server.is_user_scoped or server.manageable_by(user))
+        return self._get_if(user, pk, MCPServer.visible_to)
 
 
 class MCPServer(TimeStampedModel):
@@ -88,9 +97,12 @@ class MCPServer(TimeStampedModel):
     legacy ``MCP_SERVERS_CONFIG_FILE`` JSON config, if set, is imported once by
     the 0002 migration and ignored thereafter."""
 
+    PLUGIN_NAME_PREFIX = "plugin:"
+
     class Source(models.TextChoices):
         BUILTIN = "builtin", pgettext_lazy("server", "Built-in")
         CUSTOM = "custom", _("Custom")
+        PLUGIN = "plugin", _("Plugin")
 
     class Transport(models.TextChoices):
         HTTP = "http", _("HTTP (streamable)")
@@ -114,7 +126,8 @@ class MCPServer(TimeStampedModel):
 
     Status = LoadStatus
 
-    name = models.SlugField(_("name"), max_length=80, validators=[RegexValidator(regex=MCP_NAME_RE)])
+    # Wider than MCP_NAME_RE allows a person's: a plugin's server is ``plugin:<plugin>:<server>``.
+    name = models.SlugField(_("name"), max_length=255, validators=[RegexValidator(regex=MCP_NAME_RE)])
     description = models.CharField(_("description"), max_length=1024, blank=True, default="")
     source = models.CharField(_("source"), max_length=10, choices=Source.choices, default=Source.CUSTOM)
     scope = models.CharField(_("scope"), max_length=10, choices=Visibility.choices, default=Visibility.GLOBAL)
@@ -122,11 +135,11 @@ class MCPServer(TimeStampedModel):
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True, related_name="owned_mcp_servers"
     )
     transport = models.CharField(_("transport"), max_length=10, choices=Transport.choices)
-    # CharField, not URLField (varchar(200) either way): URLValidator rejects internal hosts —
+    # CharField, not URLField: URLValidator rejects internal hosts —
     # single-label names and underscores, e.g. a Docker service like ``mcp_rt`` — that MCP servers
     # use on the internal network. Validated by validate_http_url on the form / full_clean path;
     # see its docstring for the full rationale.
-    url = models.CharField(_("URL"), max_length=200, validators=[validate_http_url])
+    url = models.CharField(_("URL"), max_length=PluginMcpServer.MAX_URL_LENGTH, validators=[validate_http_url])
     _headers_encrypted = models.TextField(blank=True, null=True, editable=False)  # noqa: DJ001
     headers = EncryptedJSONFieldDescriptor("headers")
     tool_filter_mode = models.CharField(
@@ -141,11 +154,27 @@ class MCPServer(TimeStampedModel):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="mcp_servers"
     )
 
+    # ``related_name="+"``: the plugins app sits below this one and must not reach up to these rows.
+    plugin = models.ForeignKey(Plugin, on_delete=models.CASCADE, null=True, editable=False, related_name="+")
+    plugin_server = models.CharField(_("name in the plugin"), max_length=64, blank=True, default="", editable=False)
+    is_blocked = models.BooleanField(
+        _("blocked"),
+        default=False,
+        editable=False,
+        help_text=_("Its host resolved to an address DAIV may not reach, the last time DAIV connected."),
+    )
+
     objects = MCPServerQuerySet.as_manager()
 
     class Meta:
         ordering = ["name"]
         constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(source="plugin") & models.Q(plugin__isnull=False) & ~models.Q(plugin_server=""))
+                | (~models.Q(source="plugin") & models.Q(plugin__isnull=True) & models.Q(plugin_server="")),
+                name="mcp_plugin_shape",
+            ),
+            models.UniqueConstraint(fields=["plugin", "plugin_server"], name="mcp_plugin_server_unique"),
             # Empty items with allow/block silently inverts the admin's intent
             # (allow-nothing / block-nothing); reject at the DB layer.
             models.CheckConstraint(
@@ -206,8 +235,32 @@ class MCPServer(TimeStampedModel):
         return self.source == self.Source.BUILTIN
 
     @property
+    def is_from_plugin(self) -> bool:
+        """Whether an installed plugin declares it: only the plugin's own changes write such a row
+        (``mcp_connectors.plugin_servers``)."""
+        return self.source == self.Source.PLUGIN
+
+    @property
+    def label(self) -> str:
+        """Its name beside its plugin's: the one the plugin gives it."""
+        return self.plugin_server or self.name
+
+    @property
+    def tool_prefix(self) -> str:
+        """What the names of its tools start with in a run; for a plugin's server, as Claude Code starts them."""
+        if not self.is_from_plugin:
+            return f"{self.name}_"
+        plugin, server = map(PluginMcpServer.tool_name_part, (self.plugin.name, self.plugin_server))
+        return f"mcp__plugin_{plugin}_{server}__"
+
+    @property
+    def plugin_connection(self) -> PluginMcpServer:
+        """How a plugin's server is reached, as the plugin writes it."""
+        return PluginMcpServer(self.transport, self.url)
+
+    @property
     def display_icon(self) -> ServerIcon:
-        return resolve_icon(name=self.name, url=self.url, own_icon=self.icon)
+        return resolve_icon(name=self.label.lower(), url=self.url, own_icon=self.icon)
 
     @property
     def is_user_scoped(self) -> bool:
@@ -215,9 +268,11 @@ class MCPServer(TimeStampedModel):
 
     @property
     def is_loadable(self) -> bool:
-        """Whether the row participates at runtime at all — anything but ``disabled``.
+        """Whether the row participates at runtime at all — anything but ``disabled``, its plugin included.
         The single predicate behind ``deduped_pool_rows``' exclude, the list-page dimming,
         and health/shadow decoration."""
+        if self.is_from_plugin and self.plugin.status == self.Status.DISABLED:
+            return False
         return self.status != self.Status.DISABLED
 
     @property
@@ -230,13 +285,16 @@ class MCPServer(TimeStampedModel):
         """Whether this personal server is superseded at runtime by a global server
         of the same name. ``build_runtime_servers`` skips such rows (global wins) and
         the list page flags them 'Shadowed'. ``global_names`` is the set of existing
-        global-server names."""
+        global-server names. A plugin's server is never shadowed alone: its whole plugin is."""
+        if self.is_from_plugin:
+            return self.plugin.is_shadowed
         return self.is_user_scoped and self.name in global_names
 
     @classmethod
     def shadowing_servers(cls) -> models.QuerySet[MCPServer]:
         """Loadable global servers: only these shadow a personal server of the same name at runtime."""
-        return cls.objects.filter(scope=cls.Visibility.GLOBAL).exclude(status=cls.Status.DISABLED)
+        servers = cls.objects.filter(scope=cls.Visibility.GLOBAL).exclude(status=cls.Status.DISABLED)
+        return servers.exclude(source=cls.Source.PLUGIN)
 
     @classmethod
     def shadowing_names(cls) -> frozenset[str]:
@@ -244,6 +302,8 @@ class MCPServer(TimeStampedModel):
 
     def is_shadowed(self) -> bool:
         """``is_shadowed_by`` for one server, read from the database."""
+        if self.is_from_plugin:
+            return self.plugin.is_shadowed
         return self.is_user_scoped and self.shadowing_servers().filter(name=self.name).exists()
 
     def header_counts(self) -> dict[str, int]:
@@ -264,7 +324,10 @@ class MCPServer(TimeStampedModel):
         return owner if owner is not None and owner.is_service_account else None
 
     def editable_by(self, user) -> bool:
-        """GLOBAL → admins; USER → its owner only, or any admin when the owner is a service account."""
+        """GLOBAL → admins; USER → its owner only, or any admin when the owner is a service account; a plugin's →
+        nobody, since its plugin's page changes it."""
+        if self.is_from_plugin:
+            return False
         if self.is_user_scoped:
             if self.user_id == user.id:
                 return True
@@ -272,11 +335,20 @@ class MCPServer(TimeStampedModel):
         return bool(user.is_admin)
 
     def manageable_by(self, user) -> bool:
-        """GLOBAL → admins; USER → its owner or an admin."""
+        """GLOBAL → admins; USER → its owner or an admin; a plugin's → nobody, as :meth:`editable_by`."""
+        if self.is_from_plugin:
+            return False
         if self.is_user_scoped:
             return self.user_id == user.id or bool(user.is_admin)
         return bool(user.is_admin)
 
+    def visible_to(self, user) -> bool:
+        """GLOBAL → everyone; USER → its owner or an admin."""
+        return not self.is_user_scoped or self.user_id == user.id or bool(user.is_admin)
+
     def details_visible_to(self, user) -> bool:
-        """Who sees the URL, the headers and the switched-off tools: whoever may manage the server."""
+        """Who sees the URL, the headers and the switched-off tools: whoever may manage the server, or its plugin's
+        owner and the admins. A plugin's server holds no option value there, only what the plugin writes."""
+        if self.is_from_plugin:
+            return bool(user.is_admin) or self.plugin.is_owned_by(user)
         return self.manageable_by(user)

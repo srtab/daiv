@@ -16,6 +16,7 @@ from mcp_connectors.models import MCPServer
 from accounts.models import Role
 from tests.unit_tests.conftest import choose_language
 from tests.unit_tests.htmltree import ElementStack
+from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json
 from tests.unit_tests.translation_stub import ON_MEANINGS, catalog
 
 
@@ -513,7 +514,7 @@ def test_test_endpoint_invokes_services_with_payload(client, admin_user, monkeyp
     [
         ("http", "", "This field cannot be blank."),
         ("http", "mcp.example.com/mcp", "Enter a valid http(s) URL, e.g. http://mcp-server:8000/mcp."),
-        ("http", "http://" + "a" * 200, "Ensure this value has at most 200 characters (it has 207)."),
+        ("http", "http://" + "a" * 2048, "Ensure this value has at most 2048 characters (it has 2055)."),
         ("stdio", "http://demo.test", "Value 'stdio' is not a valid choice."),
     ],
     ids=["blank-url", "scheme-less-url", "too-long-url", "unknown-transport"],
@@ -1803,6 +1804,7 @@ def _populate(owners, indexes):
             tool_filter_items=["t1"],
             **common,
         )
+        install(owners[0], plugin_json(name=f"plugin-{i}", mcpServers={"docs": {"type": "http", "url": common["url"]}}))
         MCPServer.objects.create(
             name=f"off-{i}", scope=MCPServer.Visibility.GLOBAL, status=MCPServer.Status.DISABLED, **common
         )
@@ -1872,7 +1874,7 @@ def test_list_query_count_does_not_grow_with_rows(request, monkeypatch, django_u
     assert large_rows > 0
     if "page" not in params:
         assert large_rows > small_rows
-    assert large_queries == small_queries
+    assert large_queries <= small_queries
 
 
 @pytest.mark.django_db
@@ -3042,3 +3044,158 @@ def test_a_refused_address_keeps_what_the_admin_typed(admin_client, fake_dns):
     assert (value("tool_filter_mode"), value("tool_filter_items")) == ("block", "drop_ticket")
     assert (value("headers-0-name"), value("headers-0-value")) == ("X-Team", "platform")
     assert not MCPServer.objects.filter(name="tickets").exists()
+
+
+PLUGIN_FILES = plugin_json(
+    name="devkit",
+    mcpServers={
+        "docs": {"type": "http", "url": "https://u.test/mcp", "headers": {"Authorization": "${user_config.token}"}},
+        "tenant": {"type": "sse", "url": "https://${user_config.host}/sse"},
+    },
+    userConfig={
+        "token": {"type": "string", "title": "API token", "description": "Signs in", "sensitive": True},
+        "host": {"type": "string", "title": "Host", "description": "Where it runs"},
+    },
+)
+PLUGIN_VALUES = {"token": "s3cret-token", "host": "x.test"}
+
+
+@pytest.mark.django_db
+class TestPluginServers:
+    """A plugin's servers, read-only on the MCP servers pages."""
+
+    @staticmethod
+    def server(plugin, name="docs"):
+        return MCPServer.objects.get(plugin=plugin, plugin_server=name)
+
+    def test_the_list_shows_them_without_a_menu(self, member_client, member_user):
+        _drop_builtins()
+        server = self.server(install(member_user, PLUGIN_FILES, option_values=PLUGIN_VALUES))
+
+        row = _row_html(_list(member_client), server)
+
+        assert "plugin:devkit:docs Plugin u.test · HTTP" in _text(row)
+        assert "card__menu-panel" not in row
+        assert "s3cret-token" not in row
+
+    def test_only_its_plugins_owner_reads_why_one_cannot_load(self, member_client, admin_client, member_user):
+        _drop_builtins()
+        server = self.server(install(member_user, PLUGIN_FILES))
+        assert "No value for the option “API token”" in _row(_list(member_client), server)
+        others = _row(_list(admin_client), server)
+        assert "Can’t load" in others
+        assert "API token" not in others
+
+    def test_its_page_leads_to_the_plugin(self, member_client, admin_client, member_user):
+        plugin = install(member_user, PLUGIN_FILES, option_values=PLUGIN_VALUES)
+        url = reverse("mcp_connectors:detail", args=[self.server(plugin).pk])
+        notices = []
+        for client in (member_client, admin_client):
+            body = client.get(url).content.decode()
+            notice = BeautifulSoup(body, "html.parser").select_one("[data-testid=plugin-server-notice]")
+            assert notice.select_one("a")["href"] == reverse("plugins:detail", args=[plugin.pk])
+            assert "s3cret-token" not in body
+            assert "save-bar" not in body
+            notices.append(" ".join(notice.get_text(" ").split()))
+        assert notices == [
+            "Part of the plugin devkit . Change its status on the plugin’s page.",
+            "Part of the plugin devkit . Only its owner changes its status.",
+        ]
+
+    @pytest.mark.parametrize(
+        ("status", "shown"), [("active", "active"), ("on-demand", "active"), ("disabled", "disabled")]
+    )
+    def test_its_page_shows_it_disabled_while_its_plugin_is(self, member_client, member_user, status, shown):
+        server = self.server(install(member_user, PLUGIN_FILES, status=status, option_values=PLUGIN_VALUES))
+
+        body = member_client.get(reverse("mcp_connectors:detail", args=[server.pk])).content.decode()
+
+        page = BeautifulSoup(body, "html.parser")
+        assert page.select_one("input[name=status][checked]")["value"] == shown
+        assert "Whenever its plugin is on, unless someone switches it off" in body
+        assert "In every run" not in body
+
+    @pytest.mark.parametrize("action", ["detail", "delete", "set_status", "refresh_tools"])
+    def test_nobody_changes_one_there(self, member_client, admin_client, member_user, admin_user, action):
+        hers = self.server(install(member_user, PLUGIN_FILES))
+        unseen = self.server(install(admin_user, PLUGIN_FILES))
+        data = _create_post_data(name="renamed") | {"status": "disabled"}
+
+        answers = [
+            client.post(reverse(f"mcp_connectors:{action}", args=[server.pk]), data).status_code
+            for client, server in ((member_client, hers), (admin_client, hers), (member_client, unseen))
+        ]
+
+        assert answers == [403, 403, 404]
+        assert set(MCPServer.objects.filter(plugin__isnull=False).values_list("status", flat=True)) == {"active"}
+
+
+@pytest.mark.django_db
+class TestPluginPage:
+    """The MCP servers tab of a plugin's page, which this app adds to it."""
+
+    @staticmethod
+    def url(plugin):
+        return f"{reverse('plugins:detail', args=[plugin.pk])}?parts=mcp_server"
+
+    def rows(self, client, plugin):
+        page = BeautifulSoup(client.get(self.url(plugin)).content, "html.parser")
+        return [
+            (" ".join(row.select_one("div").get_text(" ").split()), row.select_one("select"))
+            for row in page.select(".plugin-server")
+        ]
+
+    def test_its_owner_sees_each_server_with_its_status(self, member_client, member_user):
+        plugin = install(member_user, PLUGIN_FILES, option_values=PLUGIN_VALUES)
+        MCPServer.objects.filter(plugin_server="docs").update(
+            status="on-demand", discovered_tools=[{"name": "a"}, {"name": "b"}], tools_synced_at=timezone.now()
+        )
+
+        docs, tenant = self.rows(member_client, plugin)
+
+        assert docs[0] == "docs Connects to u.test · 2 tools · Open ↗"
+        assert tenant[0] == "tenant Connects to the host you enter in Host · Not synced · Open ↗"
+        assert docs[1].select_one("[selected]")["value"] == "on-demand"
+        assert docs[1]["form"] == "plugin-form"
+
+    def test_others_read_the_status_and_no_reason_or_value(self, admin_client, member_user):
+        plugin = install(member_user, PLUGIN_FILES, option_values={"host": "x.test"})
+
+        (docs, docs_status), (tenant, tenant_status) = self.rows(admin_client, plugin)
+
+        assert docs == "docs Connects to u.test · Not synced · Open ↗ Can’t load"
+        assert tenant == "tenant Connects to the host its owner enters in Host · Not synced · Open ↗"
+        assert (docs_status, tenant_status) == (None, None)
+
+    def test_says_why_one_cannot_load(self, member_client, member_user):
+        [docs, _] = self.rows(member_client, install(member_user, PLUGIN_FILES))
+        assert docs[0].endswith("Can’t load: No value for the option “API token”")
+
+    def test_saves_the_servers_status_with_the_page(self, member_client, member_user):
+        plugin = install(member_user, PLUGIN_FILES, option_values=PLUGIN_VALUES)
+
+        response = member_client.post(self.url(plugin), {"status": "active", "server-docs": "disabled"})
+
+        assert response["Location"] == self.url(plugin)
+        statuses = dict(MCPServer.objects.filter(plugin=plugin).values_list("plugin_server", "status"))
+        assert statuses == {"docs": "disabled", "tenant": "active"}
+        plugin.refresh_from_db()
+        assert plugin.option_values == PLUGIN_VALUES
+
+    @pytest.mark.parametrize("name", ["server-docs", "status"])
+    def test_an_unknown_status_is_refused(self, member_client, member_user, name):
+        plugin = install(member_user, PLUGIN_FILES)
+        assert member_client.post(self.url(plugin), {"status": "active", name: "sometimes"}).status_code == 400
+        assert set(MCPServer.objects.filter(plugin=plugin).values_list("status", flat=True)) == {"active"}
+
+    def test_who_does_not_own_it_changes_no_status(self, member_client, admin_client, member_user, admin_user):
+        hers, shared = install(member_user, PLUGIN_FILES), install_for_everyone(admin_user, PLUGIN_FILES)
+        unseen = install(admin_user, PLUGIN_FILES)
+
+        answers = [
+            client.post(self.url(plugin), {"status": "active", "server-docs": "disabled"}).status_code
+            for client, plugin in ((admin_client, hers), (member_client, shared), (member_client, unseen))
+        ]
+
+        assert answers == [403, 403, 404]
+        assert not MCPServer.objects.filter(plugin__isnull=False, status="disabled").exists()

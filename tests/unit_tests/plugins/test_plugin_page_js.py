@@ -20,6 +20,7 @@ const focused = [];
 const loads = [];
 const radios = ["active", "on-demand", "disabled"].map((value) => ({
   name: "status", value, checked: value === "active", focus: () => focused.push(value),
+  getAttribute: (name) => (name === "aria-invalid" && value === payload.invalid ? "true" : null),
 }));
 const pick = (value) => radios.forEach((radio) => (radio.checked = radio.value === value));
 const form = Object.assign(new EventTarget(), { elements: radios, reset: () => pick("active") });
@@ -36,7 +37,7 @@ for (const radio of radios) {
   radio.cloneNode = () => ({ value: radio.value, checked: radio.checked, rendered, removeAttribute() {} });
 }
 const window = Object.assign(new EventTarget(), {
-  location: { href: "/dashboard/plugins/1/", replace: (url) => loads.push(url) },
+  location: { pathname: "/dashboard/plugins/1/", search: "", hash: "#options", replace: (url) => loads.push(url) },
 });
 class FormData {
   *[Symbol.iterator]() {
@@ -48,9 +49,11 @@ vm.createContext(sandbox);
 for (const source of payload.sources) vm.runInContext(readFileSync(source, "utf8"), sandbox);
 
 const root = new EventTarget();
-const page = Object.assign(components.pluginPage(), { $el: root, $refs: { form } });
+const $nextTick = (run) => setTimeout(run);
+const page = Object.assign(components.pluginPage(payload.state), { $el: root, $refs: { form }, $nextTick });
 page.init();
 const dirty = [];
+const asked = [];
 for (const step of payload.steps) {
   if (step.pick) {
     root.dispatchEvent(new Event("pointerdown"));
@@ -58,24 +61,39 @@ for (const step of payload.steps) {
     root.dispatchEvent(new Event("change"));
   }
   if (step.discard) page.discard();
-  if (step.submit) form.dispatchEvent(new Event("submit"));
+  if (step.submit) {
+    form.dispatchEvent(new Event("submit"));
+    window.dispatchEvent(new Event("submit"));
+  }
+  if (step.leave) {
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    asked.push(leaving.defaultPrevented);
+  }
   if (step.restored) window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
   await new Promise((resolve) => setTimeout(resolve));
   dirty.push(page.dirty);
 }
 const status = radios.find((radio) => radio.checked).value;
-process.stdout.write(JSON.stringify({ dirty, status, focused, loads }));
+process.stdout.write(JSON.stringify({ dirty, status, focused, loads, asked }));
 """
 
 
-def _run(*steps):
-    return run_node(HARNESS, {"sources": SOURCES, "steps": steps})
+def _run(*steps, invalid=None, **state):
+    return run_node(HARNESS, {"sources": SOURCES, "steps": steps, "state": state, "invalid": invalid})
 
 
 def test_discard_puts_the_stored_status_back():
     result = _run({"pick": "disabled"}, {"discard": True})
 
-    assert result == {"dirty": [True, False], "status": "active", "focused": ["active"], "loads": []}
+    assert result == {"dirty": [True, False], "status": "active", "focused": ["active"], "loads": [], "asked": []}
+
+
+def test_discarding_a_refused_save_loads_the_stored_page():
+    result = _run({"pick": "disabled"}, {"discard": True}, dirty=True)
+
+    assert result["dirty"][0]
+    assert result["loads"] == ["/dashboard/plugins/1/"]
 
 
 def test_picking_the_stored_status_again_leaves_nothing_to_save():
@@ -91,3 +109,14 @@ def test_a_page_restored_with_unsaved_edits_keeps_them():
 
     assert result["loads"] == []
     assert result["status"] == "disabled"
+
+
+def test_leaving_asks_first_only_while_edits_are_unsaved():
+    leave = {"leave": True}
+    assert _run(leave, {"pick": "disabled"}, leave, {"discard": True}, leave)["asked"] == [False, True, False]
+    assert _run({"pick": "disabled"}, {"submit": True}, leave)["asked"] == [False]
+    assert _run({"discard": True}, leave, dirty=True)["asked"] == [False]
+
+
+def test_a_refused_save_focuses_its_first_error():
+    assert _run({}, dirty=True, invalid="on-demand")["focused"] == ["on-demand"]

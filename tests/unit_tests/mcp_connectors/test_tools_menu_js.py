@@ -293,3 +293,83 @@ def test_only_the_touched_kind_is_sent(touch, sent):
     body = touch + "process.stdout.write(JSON.stringify(page.toolsRequest()));"
 
     assert _run(MENU + body, catalog=CATALOG, plugins=PLUGINS) == sent
+
+
+NESTED = [
+    {"name": "sentry", "label": "sentry", "plugin": "", "is_default": True, "available": True},
+    {"name": "plugin:devkit:docs", "label": "docs", "plugin": "devkit", "is_default": True, "available": True},
+    {"name": "plugin:devkit:ci", "label": "ci", "plugin": "devkit", "is_default": False, "available": True},
+]
+
+
+def test_a_plugins_servers_never_count_and_still_move_the_dot():
+    body = """
+const before = [...counts(), page.toolsDirty];
+page.toggleMcp("plugin:devkit:docs");
+process.stdout.write(JSON.stringify([before, [...counts(), page.toolsDirty]]));
+"""
+    assert _run(MENU + body, catalog=NESTED, plugins=PLUGINS) == [[2, 2, 0, False], [2, 2, 0, True]]
+
+
+def test_turning_all_off_leaves_a_plugins_servers_and_back_to_defaults_resets_them():
+    body = """
+page.toggleMcp("plugin:devkit:ci");
+page.switchAllToolsOff();
+const off = page.mcpSelected;
+page.resetTools();
+process.stdout.write(JSON.stringify([off, page.mcpSelected]));
+"""
+    assert _run(MENU + body, catalog=NESTED, plugins=PLUGINS) == [
+        ["plugin:devkit:docs", "plugin:devkit:ci"],
+        ["sentry", "plugin:devkit:docs"],
+    ]
+
+
+FOLD = """
+const seen = [];
+const look = () => seen.push([
+  page.showsPluginServers("devkit"), page.canTogglePluginServers("devkit"), page.pluginServersLabel("devkit"),
+]);
+"""
+
+
+def test_a_plugin_switched_off_folds_its_servers_and_brings_them_back_as_they_were():
+    body = """
+look();
+page.togglePluginServers("devkit");
+page.toggleMcp("plugin:devkit:docs");
+look();
+page.togglePlugin("devkit");
+look();
+page.togglePlugin("devkit");
+look();
+process.stdout.write(JSON.stringify([seen, page.isMcpOn("plugin:devkit:docs")]));
+"""
+    show, hide = "Show devkit’s MCP servers", "Hide devkit’s MCP servers"
+    assert _run(MENU + FOLD + body, catalog=NESTED, plugins=PLUGINS) == [
+        [[False, True, show], [True, True, hide], [True, False, show], [True, True, hide]],
+        False,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("query", "groups", "plugin_shown", "unfolded", "servers"),
+    [
+        ("doc", [True, False], True, True, ["docs"]),
+        ("devkit", [True, False], True, False, ["docs", "ci"]),
+        ("d", [True, False], True, True, ["docs", "ci"]),
+        ("sentry", [True, True], False, False, []),
+    ],
+)
+def test_the_filter_finds_a_plugin_by_its_servers(query, groups, plugin_shown, unfolded, servers):
+    body = """
+page.toolsQuery = payload.query;
+process.stdout.write(JSON.stringify([
+  [page.toolsGroupMatches(true), page.toolsGroupMatches(false)],
+  page.pluginMatches("devkit"),
+  page.showsPluginServers("devkit"),
+  ["docs", "ci"].filter((label) => page.pluginServerMatches("devkit", label)),
+]));
+"""
+    found = _run(MENU + body, catalog=NESTED, plugins=PLUGINS, query=query)
+    assert found == [groups, plugin_shown, unfolded, servers]

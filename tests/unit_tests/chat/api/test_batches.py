@@ -137,6 +137,19 @@ async def test_a_hand_offs_plugin_switches_are_deviations_from_each_status(clien
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_a_hand_off_carries_the_switch_of_a_plugins_server(client, authed, submit):
+    _, raw, user = authed
+    await sync_to_async(only_servers)(("sentry", MCPServer.Status.ACTIVE))
+    files = plugin_json(name="devkit", mcpServers={"docs": {"type": "http", "url": "https://mcp.example.com/mcp"}})
+    await sync_to_async(install)(user, files)
+
+    await _post(client, raw, mcp_servers=["sentry"])
+
+    stored = await aresolve_mcp_overrides(user, submit.await_args.kwargs["mcp_overrides"])
+    assert stored == {"plugin:devkit:docs": "off"}
+
+
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("value", ["devkit", ["devkit"], {"devkit": "on"}, {"": True}])
 async def test_a_hand_off_with_malformed_plugin_switches_starts_nothing(client, authed, submit, value):
     _, raw, _ = authed

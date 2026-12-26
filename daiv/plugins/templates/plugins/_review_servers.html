@@ -1,0 +1,29 @@
+{% load i18n icon_tags %}
+{% comment %}The MCP servers a reviewed plugin adds, each with what it connects to.{% endcomment %}
+{% if page.servers %}
+<section class="panel schedule-card" aria-labelledby="plugin-servers-title">
+    <h2 id="plugin-servers-title" class="schedule-card__title">{% translate "MCP servers" %} <span class="plugin-count">{{ page.servers|length }}</span></h2>
+    <p class="field-help">{% translate "Once installed, these connect from DAIV’s servers while the plugin is on." %}</p>
+    <ul class="plugin-parts">
+        {% for server in page.servers %}
+        <li class="plugin-part">
+            <p class="plugin-part__name">{{ server.name }}</p>
+            <p class="plugin-server__host">
+                {% if server.host %}
+                {% blocktranslate trimmed with host=server.host %}Connects to <span class="font-mono">{{ host }}</span> from DAIV’s servers{% endblocktranslate %}
+                {% else %}
+                {% blocktranslate with option=server.option %}Connects to the host you enter in {{ option }}{% endblocktranslate %}
+                {% endif %}
+                · {{ server.transport }}
+            </p>
+            {% if server.is_blocked %}
+            <p class="plugin-server__warning" data-testid="plugin-server-blocked">
+                {% icon "exclamation-triangle" "h-4 w-4 shrink-0" %}
+                <span>{% blocktranslate trimmed with host=server.host %}<span class="font-mono">{{ host }}</span> resolves to an address DAIV can’t connect to now, so this server won’t load until that changes.{% endblocktranslate %}</span>
+            </p>
+            {% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}

@@ -480,6 +480,18 @@ def test_schedule_form_offers_the_owners_plugins_and_stores_their_switches(membe
     assert form.save(commit=False).plugin_overrides == {"hers": "on"}
 
 
+def test_a_schedule_stores_the_switch_of_a_plugins_server(member_user):
+    only_servers(("sentry", MCPServer.Status.ACTIVE))
+    servers = {name: {"type": "http", "url": "https://mcp.example.com/mcp"} for name in ("docs", "search")}
+    install(member_user, plugin_json(name="devkit", mcpServers=servers))
+
+    form = ScheduledJobCreateForm(
+        data=_valid_data(mcp_servers='["sentry", "plugin:devkit:search"]'), owner=member_user, user=member_user
+    )
+
+    assert form.save(commit=False).mcp_overrides == {"plugin:devkit:docs": "off"}
+
+
 def test_a_rejected_form_without_plugin_switches_shows_the_stored_ones(member_user):
     install(member_user, plugin_json(name="active"))
     install(member_user, plugin_json(name="on-demand"), status="on-demand")
@@ -500,3 +512,15 @@ def test_a_rejected_form_shows_a_plugin_its_page_never_listed_as_it_is(member_us
 
     assert not form.is_valid()
     assert form["plugins"].value() == {"listed": False, "new": True}
+
+
+def test_a_schedule_keeps_the_switch_of_a_disabled_plugins_server(member_user):
+    only_servers(("sentry", MCPServer.Status.ACTIVE))
+    servers = {"docs": {"type": "http", "url": "https://mcp.example.com/mcp"}}
+    install(member_user, plugin_json(name="devkit", mcpServers=servers), status="disabled")
+    job = ScheduledJob(user=member_user, mcp_overrides={"plugin:devkit:docs": "off"})
+
+    form = ScheduledJobUpdateForm(data=_valid_data(mcp_servers="[]"), instance=job, owner=member_user, user=member_user)
+
+    assert form.is_valid(), form.errors
+    assert form.cleaned_data["mcp_overrides"] == {"sentry": "off", "plugin:devkit:docs": "off"}

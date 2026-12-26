@@ -6,7 +6,7 @@
         {% if health.ok %}
         <span class="status-badge status-badge-success">{% translate "Healthy" %}</span>
         {% else %}
-        <span class="status-badge status-badge-failed">{% translate "Degraded" %}</span>
+        <span class="status-badge status-badge-failed">{% if object.is_from_plugin %}{% translate "Can’t load" %}{% else %}{% translate "Degraded" %}{% endif %}</span>
         {% endif %}
     </div>
     {% if page_mode != "read" %}

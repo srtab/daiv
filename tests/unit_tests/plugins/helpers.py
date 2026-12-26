@@ -8,11 +8,16 @@ from plugins.manifest import MANIFEST_PATH, Manifest, ManifestReader
 from plugins.models import Plugin, PluginScope, PluginVersion
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.runs import RunPlugin
+from plugins.signals import plugin_changed
 from plugins.sources import PluginFile
 from plugins.storage import PluginArchive
 
+from core.models import LoadStatus
+
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
+
+    from plugins.user_config import OptionValues
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
@@ -67,26 +72,30 @@ FULL_PLUGIN = (
 
 def run_plugin(files: Mapping[str, str | bytes], *, executable: Collection[str] = ()) -> RunPlugin:
     """The plugin of ``files``, its archive stored, as a run's set holds it."""
-    archive = PluginArchive.build({
-        path: PluginFile(content.encode() if isinstance(content, str) else content, executable=path in executable)
-        for path, content in files.items()
-    })
+    archive = archive_of(files, executable=executable)
     archive.store()
     manifest = read(files)
     return RunPlugin(manifest.name, archive.digest, manifest)
 
 
-def install(user, files: Mapping[str, str | bytes] = FULL_PLUGIN, **source: str) -> Plugin:
+def install(user, files: Mapping[str, str | bytes] = FULL_PLUGIN, **fields: Any) -> Plugin:
     """``user``'s personal plugin of ``files``, stored without a fetch."""
-    return _store(files, user=user, **source)
+    return _store(files, user=user, **fields)
 
 
-def install_for_everyone(admin, files: Mapping[str, str | bytes] = FULL_PLUGIN, **source: str) -> Plugin:
+def install_for_everyone(admin, files: Mapping[str, str | bytes] = FULL_PLUGIN, **fields: Any) -> Plugin:
     """The global plugin of ``files`` that ``admin`` installed, stored without a fetch."""
-    return _store(files, scope=PluginScope.GLOBAL, installed_by=admin, **source)
+    return _store(files, scope=PluginScope.GLOBAL, installed_by=admin, **fields)
 
 
-def _store(files: Mapping[str, str | bytes], **fields: Any) -> Plugin:
+def archive_of(files: Mapping[str, str | bytes], *, executable: Collection[str] = ()) -> PluginArchive:
+    return PluginArchive.build({
+        path: PluginFile(content.encode() if isinstance(content, str) else content, executable=path in executable)
+        for path, content in files.items()
+    })
+
+
+def _store(files: Mapping[str, str | bytes], *, option_values: OptionValues | None = None, **fields: Any) -> Plugin:
     manifest = read(files)
     plugin = Plugin.objects.create(**{"name": manifest.name, "url": "https://github.com/owner/repo.git"} | fields)
     plugin.active_version = PluginVersion.objects.create(
@@ -96,5 +105,7 @@ def _store(files: Mapping[str, str | bytes], **fields: Any) -> Plugin:
         manifest_digest=manifest.digest,
         manifest_data=manifest.as_dict(),
     )
+    plugin.option_values = option_values
     plugin.save()
+    plugin_changed.send(sender=Plugin, plugin=plugin, new_server_status=LoadStatus.ACTIVE, server_statuses={})
     return plugin

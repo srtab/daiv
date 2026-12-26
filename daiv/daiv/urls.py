@@ -6,9 +6,11 @@ from configuration.views import MemorySettingsView, SandboxSettingsView, SignInS
 from dashboard.sitemaps import ComparisonSitemap, StaticSitemap
 from dashboard.views import ComparisonView, HomepageView, PrivacyContactView, PrivacyView, SkillUsageView
 from mcp_api.oauth import AuthorizationView, oauth_metadata
+from mcp_connectors.views import PluginPageView
 from memory import urls as memory_urls
 from notifications.views import UserChannelsView
 from oauth2_provider import views as oauth2_views
+from plugins import urls as plugins_urls
 from sandbox_envs import urls as sandbox_envs_urls
 from skills import urls as skills_urls
 
@@ -29,6 +31,9 @@ skills_patterns = [
     path("<slug:name>/models/", SkillModelsView.as_view(), name="models"),
     path("<slug:name>/usage/", SkillUsageView.as_view(), name="usage"),
 ]
+
+# A plugin's page shows its MCP servers, whose app sits above plugins.
+plugins_patterns = [*plugins_urls.urlpatterns, path("<int:pk>/", PluginPageView.as_view(), name="detail")]
 
 # Ahead of the memory routes: a repository's page takes any path.
 memory_patterns = [path("settings/", MemorySettingsView.as_view(), name="settings"), *memory_urls.urlpatterns]
@@ -66,7 +71,7 @@ urlpatterns = [
     path("dashboard/schedules/", include("schedules.urls")),
     path("dashboard/memory/", include((memory_patterns, memory_urls.app_name), namespace="memory")),
     path("dashboard/skills/", include((skills_patterns, skills_urls.app_name), namespace="skills")),
-    path("dashboard/plugins/", include("plugins.urls", namespace="plugins")),
+    path("dashboard/plugins/", include((plugins_patterns, plugins_urls.app_name), namespace="plugins")),
     path("dashboard/mcp-servers/", include("mcp_connectors.urls", namespace="mcp_connectors")),
     path("codebase/", include("codebase.urls")),
     path("api/", api.urls),

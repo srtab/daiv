@@ -1,0 +1,34 @@
+{% load i18n icon_tags %}
+{% comment %}One field per option of `option_rows`. With `live`, the page's `errors` hold what the server refused;
+without it, the page came with its errors.{% endcomment %}
+{% if option_rows %}
+<section id="options" class="panel schedule-card" aria-labelledby="plugin-options-title">
+    <h2 id="plugin-options-title" class="schedule-card__title">{% translate "Options" %}</h2>
+    <div class="plugin-options">
+        {% for row in option_rows %}
+        {% with field=row.field %}
+        <div>
+            <label for="{{ field.id_for_label }}" class="field-label">{{ field.label }}{% if row.is_required %} <span class="text-status-fail" aria-hidden="true">*</span><span class="sr-only"> ({% translate "required" %})</span>{% endif %}</label>
+            <div class="plugin-option__input">
+                {{ field }}
+                {% if row.is_kept %}{% icon "lock-closed" "plugin-option__lock" %}{% endif %}
+            </div>
+            <div id="{{ field.auto_id }}_help">
+                {% if field.help_text %}<p class="field-help break-words">{{ field.help_text }}</p>{% endif %}
+                {% if row.is_sensitive %}
+                <p class="field-help plugin-option__secrecy">{% icon "lock-closed" "h-3.5 w-3.5 shrink-0" %}{% translate "Stored encrypted. The agent sees a placeholder, never the value." %}</p>
+                {% else %}
+                <p class="field-help">{% translate "The agent can read this value." %}</p>
+                {% endif %}
+            </div>
+            {% if live %}
+            <p id="{{ field.auto_id }}_error" class="field-error" x-show="errors['{{ field.html_name|escapejs }}']" x-text="errors['{{ field.html_name|escapejs }}']" x-cloak></p>
+            {% else %}
+            <p id="{{ field.auto_id }}_error" class="field-error">{{ row.error }}</p>
+            {% endif %}
+        </div>
+        {% endwith %}
+        {% endfor %}
+    </div>
+</section>
+{% endif %}

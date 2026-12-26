@@ -25,7 +25,9 @@
         <li class="schedule-about__item">
             <span class="schedule-about__icon" aria-hidden="true">{% icon "users" "h-4 w-4" %}</span>
             <span class="schedule-about__text">
-                {% if about.shadowed %}
+                {% if about.shadowed and object.is_from_plugin %}
+                {% translate "Shadowed by the global plugin" %} <span class="font-mono">{{ object.plugin.name }}</span>
+                {% elif about.shadowed %}
                 {% translate "Shadowed by the global server" %} <span class="font-mono">{{ object.name }}</span>
                 {% elif object.is_user_scoped and object.user == request.user %}
                 {% translate "Loads only in runs you start" %}
@@ -45,7 +47,7 @@
         <li class="schedule-about__item">
             <span class="schedule-about__icon" aria-hidden="true">{% icon "lock-closed" "h-4 w-4" %}</span>
             <span class="schedule-about__text">
-                {% translate "The name is fixed; tools reach the agent as" %} <span class="font-mono">{{ object.name }}_*</span>
+                {% translate "The name is fixed; tools reach the agent as" %} <span class="font-mono">{{ about.tool_prefix }}*</span>
             </span>
         </li>
     </ul>

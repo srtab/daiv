@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-24 14:30+0000\n"
+"POT-Creation-Date: 2026-12-26 17:33+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -66,6 +66,34 @@ msgstr "URL do arquivo"
 
 msgid "SHA-256"
 msgstr "SHA-256"
+
+msgid "Enter a value."
+msgstr "Introduza um valor."
+
+msgid "Enter a number."
+msgstr "Introduza um número."
+
+msgid "Enter it on one line."
+msgstr "Introduza-o numa só linha."
+
+msgid "Enter it again."
+msgstr "Introduza-o novamente."
+
+msgid "keep existing"
+msgstr "manter existente"
+
+msgid "Yes"
+msgstr "Sim"
+
+msgid "No"
+msgstr "Não"
+
+#, python-format
+msgid "Default: %(value)s"
+msgstr "Predefinição: %(value)s"
+
+msgid "Not set"
+msgstr "Não definido"
 
 msgid "Skill"
 msgstr "Competência"
@@ -176,6 +204,9 @@ msgstr "Competências"
 msgid "Commands"
 msgstr "Comandos"
 
+msgid "MCP servers"
+msgstr "Servidores MCP"
+
 #, python-format
 msgid "%(count)d skill"
 msgid_plural "%(count)d skills"
@@ -189,14 +220,27 @@ msgstr[0] "%(count)d comando"
 msgstr[1] "%(count)d comandos"
 
 #, python-format
+msgid "%(count)d MCP server"
+msgid_plural "%(count)d MCP servers"
+msgstr[0] "%(count)d servidor MCP"
+msgstr[1] "%(count)d servidores MCP"
+
+#, python-format
 msgid "%(count)d part"
 msgid_plural "%(count)d parts"
 msgstr[0] "%(count)d parte"
 msgstr[1] "%(count)d partes"
 
 #, python-format
+msgid "Its skills add about %(count)s tokens to every request while on, plus its MCP servers’ tools"
+msgstr "As suas competências acrescentam cerca de %(count)s tokens a cada pedido enquanto estiver ativo, além das ferramentas dos seus servidores MCP"
+
+#, python-format
 msgid "Its skills add about %(count)s tokens to every request while on"
 msgstr "As suas competências acrescentam cerca de %(count)s tokens a cada pedido enquanto estiver ativo"
+
+msgid "Its skills add under 100 tokens to every request while on, plus its MCP servers’ tools"
+msgstr "As suas competências acrescentam menos de 100 tokens a cada pedido enquanto estiver ativo, além das ferramentas dos seus servidores MCP"
 
 msgid "Its skills add under 100 tokens to every request while on"
 msgstr "As suas competências acrescentam menos de 100 tokens a cada pedido enquanto estiver ativo"
@@ -265,8 +309,8 @@ msgid "This review expired. Fetch the plugin again."
 msgstr "Esta revisão expirou. Obtenha o plugin novamente."
 
 #, python-format
-msgid "It needs a value for “%(option)s”, and DAIV can’t collect option values yet."
-msgstr "Precisa de um valor para “%(option)s”, e o DAIV ainda não consegue recolher valores de opções."
+msgid "It needs a value for “%(option)s”. Fetch the plugin again."
+msgstr "Precisa de um valor para “%(option)s”. Obtenha o plugin novamente."
 
 msgid "DAIV is still fetching another plugin for you. Try again when it finishes."
 msgstr "O DAIV ainda está a obter outro plugin para si. Tente novamente quando acabar."
@@ -407,6 +451,16 @@ msgstr "Só são suportados servidores MCP HTTP e SSE"
 msgid "DAIV doesn’t load MCP servers from plugins yet"
 msgstr "O DAIV ainda não carrega servidores MCP de plugins"
 
+#, python-format
+msgid "Uses ${%(name)s}, which DAIV doesn’t fill"
+msgstr "Usa ${%(name)s}, que o DAIV não preenche"
+
+msgid "DAIV doesn’t run header helpers"
+msgstr "O DAIV não executa programas que geram cabeçalhos"
+
+msgid "Connects only to public addresses"
+msgstr "Só se liga a endereços públicos"
+
 msgid "DAIV doesn’t load agents yet"
 msgstr "O DAIV ainda não carrega agentes"
 
@@ -446,6 +500,18 @@ msgstr "Todos"
 msgid "A global plugin, loaded in every member’s runs."
 msgstr "Um plugin global, carregado nas execuções de todos os membros."
 
+msgid "Options"
+msgstr "Opções"
+
+msgid "required"
+msgstr "obrigatório"
+
+msgid "Stored encrypted. The agent sees a placeholder, never the value."
+msgstr "Armazenado encriptado. O agente vê um marcador, nunca o valor."
+
+msgid "The agent can read this value."
+msgstr "O agente pode ler este valor."
+
 msgid "Hidden from the model"
 msgstr "Oculto do modelo"
 
@@ -464,6 +530,9 @@ msgstr "Abrir %(name)s"
 msgctxt "plugin"
 msgid "Shadowed by global %(name)s"
 msgstr "Sobreposto pelo plugin global %(name)s"
+
+msgid "Needs a value"
+msgstr "Precisa de um valor"
 
 #, python-format
 msgid "More actions for %(name)s"
@@ -502,6 +571,21 @@ msgstr "Os plugins pessoais dos membros chamados %(name)s voltam a ser carregado
 
 msgid "Cancel"
 msgstr "Cancelar"
+
+msgid "Once installed, these connect from DAIV’s servers while the plugin is on."
+msgstr "Depois da instalação, estes ligam-se a partir dos servidores do DAIV enquanto o plugin estiver ligado."
+
+#, python-format
+msgid "Connects to <span class=\"font-mono\">%(host)s</span> from DAIV’s servers"
+msgstr "Liga-se a <span class=\"font-mono\">%(host)s</span> a partir dos servidores do DAIV"
+
+#, python-format
+msgid "Connects to the host you enter in %(option)s"
+msgstr "Liga-se ao anfitrião que indicar em %(option)s"
+
+#, python-format
+msgid "<span class=\"font-mono\">%(host)s</span> resolves to an address DAIV can’t connect to now, so this server won’t load until that changes."
+msgstr "<span class=\"font-mono\">%(host)s</span> corresponde a um endereço a que o DAIV não se pode ligar neste momento, por isso este servidor não será carregado até isso mudar."
 
 msgid "optional"
 msgstr "opcional"
@@ -609,6 +693,12 @@ msgid "%(count)s on-demand"
 msgstr "%(count)s a pedido"
 
 #, python-format
+msgid "%(counter)s needs attention"
+msgid_plural "%(counter)s need attention"
+msgstr[0] "%(counter)s requer atenção"
+msgstr[1] "%(counter)s requerem atenção"
+
+#, python-format
 msgid "%(count)s disabled"
 msgstr "%(count)s desativados"
 
@@ -661,6 +751,10 @@ msgstr "%(name)s instalado. Nenhuma execução o carrega enquanto estiver desati
 #, python-format
 msgid "Installed %(name)s. Runs that start from now on can use it."
 msgstr "%(name)s instalado. As execuções que começarem a partir de agora podem usá-lo."
+
+#, python-format
+msgid "Saved %(name)s. Runs that start from now on use your changes."
+msgstr "%(name)s guardado. As execuções que começarem a partir de agora usam as suas alterações."
 
 #, python-format
 msgid "Set %(name)s to %(status)s."

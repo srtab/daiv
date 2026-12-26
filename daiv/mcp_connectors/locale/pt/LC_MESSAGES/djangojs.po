@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-24 14:30+0000\n"
+"POT-Creation-Date: 2026-12-26 17:34+0000\n"
 "PO-Revision-Date: 2026-12-20 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -37,6 +37,12 @@ msgstr "%(ms)s ms"
 
 msgid "Couldn't run the test — check your connection and try again."
 msgstr "Não foi possível executar o teste — verifique a ligação e tente novamente."
+
+msgid "Hide %(plugin)s’s MCP servers"
+msgstr "Ocultar os servidores MCP de %(plugin)s"
+
+msgid "Show %(plugin)s’s MCP servers"
+msgstr "Mostrar os servidores MCP de %(plugin)s"
 
 msgid "Tools, %(count)s on, changed from the defaults"
 msgid_plural "Tools, %(count)s on, changed from the defaults"

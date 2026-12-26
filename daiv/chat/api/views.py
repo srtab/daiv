@@ -398,16 +398,17 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
     return {"run_id": run_id, "thread_id": thread_id}
 
 
-async def _amcp_overrides(user, raw: object) -> dict[str, str] | None:
+async def _amcp_overrides(user, raw: object, thread_id: str | None = None) -> dict[str, str] | None:
     """A submitted server selection as its ``"on"``/``"off"`` deviations from the owner's live defaults, or ``None``
-    when none was sent, which keeps the stored or default servers."""
+    when none was sent, which keeps the stored or default servers. ``thread_id``'s session may store more of them."""
     if raw is None:
         return None
     try:
         names = parse_server_names(raw)
     except ValueError as err:
         raise HttpError(400, str(err)) from err
-    return diff_selection(set(names), await sync_to_async(build_selection_pool)(user.pk))
+    stored = await _astored_overrides("mcp_overrides", thread_id)
+    return diff_selection(set(names), await sync_to_async(build_selection_pool)(user.pk), stored)
 
 
 async def _aplugin_overrides(user, raw: object, thread_id: str | None = None) -> dict[str, str] | None:
@@ -419,16 +420,20 @@ async def _aplugin_overrides(user, raw: object, thread_id: str | None = None) ->
         switches = parse_plugin_switches(raw)
     except ValueError as err:
         raise HttpError(400, str(err)) from err
-    stored = None
-    if thread_id is not None:
-        stored = await Session.objects.filter(thread_id=thread_id).values_list("plugin_overrides", flat=True).afirst()
-    return apply_switches(switches, [plugin async for plugin in Plugin.objects.pool_for(user.pk)], stored or {})
+    stored = await _astored_overrides("plugin_overrides", thread_id)
+    return apply_switches(switches, [plugin async for plugin in Plugin.objects.pool_for(user.pk)], stored)
+
+
+async def _astored_overrides(field: str, thread_id: str | None) -> dict[str, str]:
+    if thread_id is None:
+        return {}
+    return await Session.objects.filter(thread_id=thread_id).values_list(field, flat=True).afirst() or {}
 
 
 async def _atools_selection(user, thread_id: str, mcp_servers: object, plugins: object) -> dict[str, dict[str, str]]:
     """The session fields a turn's Tools selection sets: only those whose switches were sent."""
     submitted = {
-        "mcp_overrides": await _amcp_overrides(user, mcp_servers),
+        "mcp_overrides": await _amcp_overrides(user, mcp_servers, thread_id),
         "plugin_overrides": await _aplugin_overrides(user, plugins, thread_id),
     }
     return {field: overrides for field, overrides in submitted.items() if overrides is not None}
