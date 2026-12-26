@@ -3086,6 +3086,17 @@ class TestPluginServers:
         assert "Can’t load" in others
         assert "API token" not in others
 
+    def test_its_page_says_why_it_cannot_load_to_its_plugins_owner_only(self, member_client, admin_client, member_user):
+        url = reverse("mcp_connectors:detail", args=[self.server(install(member_user, PLUGIN_FILES)).pk])
+        health = [
+            BeautifulSoup(client.get(url).content, "html.parser").select_one("[aria-labelledby=mcp-health-title]")
+            for client in (member_client, admin_client)
+        ]
+        assert [" ".join(card.get_text(" ").split()) for card in health] == [
+            "Health Can’t load No value for the option “API token”",
+            "Health Can’t load",
+        ]
+
     def test_its_page_leads_to_the_plugin(self, member_client, admin_client, member_user):
         plugin = install(member_user, PLUGIN_FILES, option_values=PLUGIN_VALUES)
         url = reverse("mcp_connectors:detail", args=[self.server(plugin).pk])

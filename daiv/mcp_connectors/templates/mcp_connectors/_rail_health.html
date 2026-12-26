@@ -58,6 +58,8 @@
             {% endif %}
         </li>
     </ul>
+    {% elif health.reason %}
+    <p class="next-runs__note">{{ health.reason|capfirst }}</p>
     {% endif %}
 </section>
 {% endif %}

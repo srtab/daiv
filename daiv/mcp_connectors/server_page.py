@@ -119,13 +119,12 @@ class ServerPage:
         return rows
 
     def _health(self, server: MCPServer) -> dict:
-        """A failure reason can name env vars and header names, so only an editor gets it."""
         discovered = server.discovered_tools or []
         exposed = services.exposed_tools(server)
         health = services.server_health(server)
         return {
             "ok": health["ok"],
-            "reason": health["reason"] if self.mode == "edit" else None,
+            "reason": health["reason"] if server.problem_visible_to(self.viewer) else None,
             "tools_total": len(discovered),
             "tools_on": len(exposed),
             "tools_off": len(discovered) - len(exposed),

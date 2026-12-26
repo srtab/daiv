@@ -355,3 +355,8 @@ class MCPServer(TimeStampedModel):
         if self.is_from_plugin:
             return bool(user.is_admin) or self.plugin.is_owned_by(user)
         return self.manageable_by(user)
+
+    def problem_visible_to(self, user) -> bool:
+        """Who reads why it can't load, which can name env vars, headers and options: whoever can fix it there or on
+        its plugin's page."""
+        return self.plugin.is_owned_by(user) if self.is_from_plugin else self.editable_by(user)

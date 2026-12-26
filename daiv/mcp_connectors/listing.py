@@ -119,11 +119,10 @@ class ServerList:
 
     def row(self, server: MCPServer) -> ServerRow:
         details_visible = server.details_visible_to(self.viewer)
-        owned = server.plugin.is_owned_by(self.viewer) if server.plugin else server.editable_by(self.viewer)
         return ServerRow(
             server=server,
             can_manage=server.manageable_by(self.viewer),
-            state=self.row_state(server, show_reason=owned),
+            state=self.row_state(server, show_reason=server.problem_visible_to(self.viewer)),
             tools_label=self._tools_label(server, details_visible=details_visible),
             meta=self._meta(server, details_visible=details_visible),
         )
