@@ -34,9 +34,10 @@ code belongs to, and the `Workspace`, are [layering](layering.md)'s.
    agent as a message. A middleware whose prompt text can change during a session states each
    such fact in `prompt_facts`. A kept prompt never names what the run may not see. When it,
    or a message about a change, holds a skill or a skill warning the run lacks, or a tool of
-   another person's own MCP server that the run lacks, the prompt is written again and those
-   messages are deleted. A run that acts for nobody counts as another person. A middleware that
-   names skills in the prompt lists them in `prompt_mentions`. _Prevents_: a resumed session
-   paying again for a prompt the provider had cached, Claude losing the reasoning tied to the old
-   prompt, an agent acting on a branch, date or instruction that is no longer true, and one
-   person's plugins or MCP servers shown to the next person in the session.
+   another person's own MCP server that the run lacks, bound or deferred, the prompt is
+   written again and those messages are deleted. A run that acts for nobody counts as another
+   person. A middleware that names skills in the prompt lists them in `prompt_mentions`.
+   _Prevents_: a resumed session paying again for a prompt the provider had cached, Claude
+   losing the reasoning tied to the old prompt, an agent acting on a branch, date or
+   instruction that is no longer true, and one person's plugins or MCP servers shown to the
+   next person in the session.

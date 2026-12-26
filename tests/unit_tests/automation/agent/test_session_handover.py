@@ -96,19 +96,50 @@ async def test_compaction_in_the_next_persons_run_does_not_read_the_reminder(ses
     assert "zelda" not in f"{summary.sent}{reply.sent}{history.read_text()}".lower()
 
 
-async def test_two_peoples_skills_and_tools_of_one_name_are_told_apart(session):
-    await session.run(
-        person=ZELDA, plugins=[_plugin("notes", "Reads zelda notes")], own_mcp={"mail_search": "Searches zelda mail."}
+@pytest.mark.parametrize("deferred", [True, False], ids=["deferred", "bound"])
+async def test_two_peoples_skills_and_tools_of_one_name_are_told_apart(session, deferred):
+    [zeldas] = await session.run(
+        person=ZELDA,
+        plugins=[_plugin("notes", "Reads zelda notes")],
+        own_mcp={"mail_search": "Searches zelda mail."},
+        deferred=deferred,
     )
     [quincys] = await session.run(
         person=QUINCY,
         plugins=[_plugin("notes", "Reads quincy notes")],
         own_mcp={"mail_search": "Searches quincy mail."},
+        deferred=deferred,
     )
 
+    assert "Searches zelda mail." in zeldas.sent
     assert "zelda" not in quincys.sent
     assert "Reads quincy notes" in quincys.system
-    assert "Searches quincy mail." in quincys.system
+    assert "Searches quincy mail." in quincys.sent
+    assert quincys.reminders == []
+
+
+async def test_a_change_of_bound_tools_deletes_the_reminders_that_name_one_persons(session):
+    await session.run(person=ZELDA, deferred=False)
+    [told] = await session.run(person=ZELDA, plugins=ZELDAS["plugins"], deferred=False)
+    [quincys] = await session.run(**QUINCYS, deferred=False)
+
+    [reminder] = told.reminders
+    assert "zelda-notes:hello" in reminder.text
+    assert "quincy_search" in quincys.tool_names
+    assert "zelda" not in quincys.sent.lower()
+    assert quincys.reminders == []
+
+
+async def test_a_reminder_that_a_persons_tool_is_gone_is_deleted_for_the_next_after_a_rewrite(session):
+    without_server = ZELDAS | {"own_mcp": {}}
+    await session.run(**ZELDAS)
+    [told] = await session.run(**without_server)
+    [rewritten] = await session.run(**without_server, deferred=False)
+    [quincys] = await session.run(**ZELDAS | {"person": QUINCY, "own_mcp": {}}, deferred=False)
+
+    assert "Removed:\nzelda_search: Searches Zelda mail." in told.reminders[0].text
+    assert "zelda_search" not in rewritten.system
+    assert "zelda_search" not in quincys.sent
 
 
 async def test_what_the_next_person_only_adds_is_announced(session):

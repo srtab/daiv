@@ -145,10 +145,9 @@ class StablePromptMiddleware(AgentMiddleware):
         records = sent.records if sent is not None else {fact.key: fact.record for fact in facts}
         if (reminder := self._reminder(facts, records, request.messages)) is None:
             return await handler(request)
-        mentions = self._mentions(request.state, _person(request))
-        reminder.additional_kwargs[MENTIONS_KWARG] = [
-            list(mention) for mention in mentions - (sent.mentions if sent is not None else frozenset())
-        ]
+        # The reminder names what was removed too, and it can outlive the prompt that did.
+        mentions = self._mentions(request.state, _person(request)) | (sent.mentions if sent is not None else set())
+        reminder.additional_kwargs[MENTIONS_KWARG] = [list(mention) for mention in mentions]
         response = await handler(request.override(messages=[*request.messages, reminder]))
         return persist_reminder(response, reminder)
 
