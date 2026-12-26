@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 from sandbox_envs.models import SandboxEnvironment, Visibility
 
 from accounts.models import Role, User
+from core.sandbox.registries import PackageRegistries
 from tests.unit_tests.conftest import choose_language, view_tabs
 from tests.unit_tests.test_picker_popovers import CONTAINER as POPOVER_CONTAINER
 from tests.unit_tests.translation_stub import ON_MEANINGS, catalog
@@ -749,6 +750,31 @@ def test_field_variant_names_auto_from_the_callers_expression():
     html = _render_picker(variant="field", auto_label_expr="autoEnvLabel")
 
     assert "_isAutoSelected() ? (autoEnvLabel) || 'Auto' : pillLabel.name" in html
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("enabled", [True, False])
+def test_the_form_shows_the_registries_switch_and_its_hosts(client, user, enabled):
+    env = SandboxEnvironment.objects.create(
+        scope=Visibility.USER,
+        user=user,
+        name="dev",
+        base_image="x",
+        egress_policy={"default": "deny", "rules": [{"host": "x.example"}]},
+        package_registries_enabled=enabled,
+    )
+    client.force_login(user)
+
+    response = client.get(reverse("sandbox_envs:edit", args=[env.id]), HTTP_HX_REQUEST="true")
+
+    form = BeautifulSoup(response.content, "html.parser")
+    switch = form.select_one('input[name="package_registries_enabled"]')
+    assert switch.has_attr("checked") is enabled
+    assert switch.find_parent("label").get_text(strip=True) == "Package registries"
+    hosts = form.select_one("dl").get_text()
+    assert all(address in hosts for group in PackageRegistries.GROUPS for address in group.addresses)
+    assert "storage.googleapis.com/proxy-golang-org-prod" in hosts
+    assert form.select_one("dl + p a")["href"].endswith("/issues/new?template=feature_request.yml")
 
 
 SITE_OFF_NOTE = "The site's Browser setting is off, so this has no effect yet."

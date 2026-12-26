@@ -1,7 +1,7 @@
-"""Repository-wide guard on how the stylesheet's animations fill.
+"""Repository-wide guards on motion: how the stylesheet's animations fill, and where timings come from.
 
 Lives at the top of tests/unit_tests/ rather than mirroring an app package: there is one
-stylesheet and the rule below holds for every rule in it.
+stylesheet, and the rules below hold for all of it and for every template.
 
 An animation that fills forwards keeps its properties under animation control after it
 ends, and `transform` then resolves to a matrix — an *identity* matrix for a keyframe set
@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 
 from tests.unit_tests.test_surface_contrast import iter_rules
-from tests.unit_tests.test_template_comments import DAIV_DIR
+from tests.unit_tests.test_template_comments import DAIV_DIR, iter_template_files
 
 INPUT_CSS = DAIV_DIR / "static_src" / "css" / "input.css"
 
@@ -30,6 +30,23 @@ CONTAINING_BLOCK_PROPERTIES = ("transform", "translate", "rotate", "scale", "per
 TRANSFORM = re.compile(r"\b({})\s*:".format("|".join(CONTAINING_BLOCK_PROPERTIES)))
 
 FORWARD_FILL = {"both", "forwards"}
+
+TIMING = re.compile(r"(?<![\w-])(?:transition|animation)(?:-duration|-delay)?:\s*([^;\"]+)")
+LITERAL_TIME = re.compile(r"(?<![\w.-])(?:\d*\.)?\d+m?s\b")
+FOREIGN_TIMING = re.compile(
+    r"(?<![\w-])(?:(?:duration|delay)-\d+|transition-all|animate-(?:pulse|spin|ping|bounce)"
+    r"|x-transition(?:\.[\w.]+)?(?=[\s>]))"
+)
+BACKDROP = re.compile(r"<div\s[^>]*class=\"(?:drawer|sheet)-backdrop\"[^>]*>")
+
+
+def _literal_times(source: str) -> list[str]:
+    """Declarations that write a time out; a `var()` fallback, as the toast's lifetime has, is not one."""
+    return [
+        declared.group(0)
+        for declared in TIMING.finditer(source)
+        if LITERAL_TIME.search(re.sub(r"var\([^()]*\)", "", declared.group(1)))
+    ]
 
 
 def test_transform_animations_never_fill_forwards():
@@ -85,3 +102,49 @@ def test_every_element_fading_out_through_display_keeps_its_transitions_under_re
     ]
 
     assert not offenders, "fades out through `display` but isn't exempt from the whitelist:\n" + "\n".join(offenders)
+
+
+def test_literal_times_sees_past_tokens_and_fallbacks():
+    assert _literal_times("transition: color 0.15s ease; animation: x var(--motion-loop) linear;") == [
+        "transition: color 0.15s ease"
+    ]
+    assert _literal_times("animation: toast-timer var(--toast-ttl, 5s) linear forwards;") == []
+    assert _literal_times('style="animation-delay: 80ms"') == ["animation-delay: 80ms"]
+
+
+def test_every_duration_is_a_motion_token():
+    """A written-out time drifts from the tokens one rule at a time, and Tailwind's stock loops and Alpine's
+    `x-transition` modifiers bring timings of their own."""
+    offenders = []
+    for path in [INPUT_CSS, *(path for path in iter_template_files() if path.suffix == ".html")]:
+        source = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.DOTALL)
+        found = _literal_times(source) + FOREIGN_TIMING.findall(source)
+        offenders += [f"{path.relative_to(DAIV_DIR)}: {match}" for match in found]
+
+    assert not offenders, "use the motion tokens (DESIGN.md, Motion):\n" + "\n".join(offenders)
+
+
+def test_every_backdrop_fades_with_its_panel():
+    tags = [
+        (path, tag)
+        for path in iter_template_files()
+        if path.suffix == ".html"
+        for tag in BACKDROP.findall(path.read_text(encoding="utf-8"))
+    ]
+    offenders = [
+        f"{path.relative_to(DAIV_DIR)}: {tag}"
+        for path, tag in tags
+        if ('data-fades="slow"' if "drawer-backdrop" in tag else "data-fades") not in tag
+    ]
+
+    assert tags, "expected the templates to still carry backdrops"
+    assert not offenders, "backdrops that hard-cut or run out of step:\n" + "\n".join(offenders)
+
+
+def test_the_homepage_reveals_only_its_hero():
+    """An entrance further down plays on load, before anyone has scrolled to it."""
+    source = (DAIV_DIR / "dashboard/templates/dashboard/homepage.html").read_text(encoding="utf-8")
+    hero, _, below = source.partition("</section>")
+
+    assert "animate-fade-up" in hero
+    assert "animate-fade-up" not in below

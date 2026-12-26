@@ -8,6 +8,9 @@ step sits where it does:
    executor only heartbeats it. Any error here — a ``Wait`` that gives up (``lock.SessionLockTimeoutError``) or
    another failure inside the claim — reaches ``hooks.on_failure`` without the slot, which was never claimed, so the
    trigger can tell its user. A one-shot run (``thread_id=None``, evals) has no session and holds no slot.
+   A session run's relay opens next (``run._live_relay``), so its page follows the setup of steps 2-4, which
+   ``setup.RunSetup`` reports to ``hooks.on_setup`` as one list of steps. The list ends just before the agent is
+   invoked, or with the error that cut it short, and is then kept as ``Run.setup``.
 2. The sandbox spec is built from ``spec.sandbox_env_id`` (``None``: the GLOBAL default alone); an id that names
    no environment fails the run here, as a setup error, and the run's plugins are the global ones and those of
    ``spec.acting_user_id`` (``plugins.runs.RunPlugin``). ``set_runtime_ctx`` clones the repository at ``spec.ref``

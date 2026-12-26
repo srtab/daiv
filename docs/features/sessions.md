@@ -400,6 +400,7 @@ When the repository's own model can't be used, for example because an admin swit
 
 As the agent works, the workspace shows:
 
+- **Setup**: before the agent starts, a list shows the steps that prepare the run, such as cloning the repository, connecting the MCP servers and starting the sandbox, each checked as it finishes. The list then folds to one line, such as **Ready in 9s**, which you can open again. When the run goes on without something, the line says so: **without sentry** when that MCP server didn't connect, or **main not updated** when the sandbox kept its own copy of the branch. If a step fails, the list stays open at it. The line stays with the run: when a run that took steps ends, it is the first row under **Worked for**. Otherwise it stays above the answer.
 - **Assistant text**: replies render as Markdown.
 - **Steps**: consecutive steps (thinking and tool calls) collapse into one line that summarizes what they did, such as `read 3 files · ran 2 commands`, with any failures. Open it to list the steps, and open a step for its details.
 - **Finished runs**: when a run ends, its steps fold behind one **Worked for 3m 12s · 14 steps** line. The answer, its artifacts and any question the agent asked stay visible below it, and an answered question collapses to one quiet line.

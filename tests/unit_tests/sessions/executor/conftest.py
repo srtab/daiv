@@ -21,16 +21,18 @@ from sessions.inbox.ownership import Ownerships
 from sessions.models import Run
 
 from automation.agent.agent_settings import RunOverrides
+from automation.agent.mcp.toolkits import McpListing
 from automation.agent.workspace.session import SessionSeed
 from codebase.base import Scope
 from core.site_settings import site_settings
-from tests.unit_tests.conftest import agent_settings, site_snapshot, stub_sandbox_spec
+from tests.unit_tests.conftest import agent_settings, sandbox_spec, site_snapshot, stub_sandbox_spec
 from tests.unit_tests.sessions.conftest import claim_recorder
 
 if TYPE_CHECKING:
     from automation.agent.agent_settings import AgentSettings
     from codebase.base import MergeRequest
     from core.site_settings import SiteSnapshot
+    from tests.unit_tests.conftest import FakeSandboxClient
 
 
 def resolved_to(*model_names: str, thinking_level: str | None = None) -> AgentSettings:
@@ -41,6 +43,39 @@ def resolved_to(*model_names: str, thinking_level: str | None = None) -> AgentSe
 def disk_ctx(**attrs) -> MagicMock:
     """A ``RuntimeCtx`` stub with no sandbox, so the executor builds a disk workspace for it."""
     return MagicMock(**{"sandbox": None, "sandbox_client": None, "bot_username": "daiv", **attrs})
+
+
+def stub_repo(**attrs) -> SimpleNamespace:
+    """A ``RepoHandle`` stub of a repository this run cloned; ``clone_seconds=None`` is one it did not."""
+    fields = {"repo_id": "owner/repo", "ref": "main", "current_ref": "main", "head_detached": False, "submodules": ()}
+    return SimpleNamespace(**(fields | {"clone_seconds": 2.5} | attrs))
+
+
+def sandbox_ctx(client: FakeSandboxClient, *, credential_source=None, browser: bool = False, **repo) -> MagicMock:
+    """The stubbed clone's ``RuntimeCtx`` for a sandbox run: its spec, its open client and its credential source.
+    ``repo`` goes to the main repository's :func:`stub_repo`."""
+    main = stub_repo(**repo)
+    ctx = MagicMock(
+        repo=main,
+        repos=(main,),
+        extra_repos=(),
+        sandbox=sandbox_spec(name="Python", browser=browser),
+        sandbox_client=client,
+        credential_source=credential_source,
+        bot_username="daiv",
+        scope=Scope.GLOBAL,
+        fetched_submodules=(),
+    )
+    ctx.adownload_deferred_lfs = AsyncMock(return_value=ctx)
+    return ctx
+
+
+def stub_agent(*, messages: list | None = None, state: dict | None = None) -> AsyncMock:
+    agent = AsyncMock()
+    agent.get_name = MagicMock(return_value="DAIV Agent")
+    agent.ainvoke = AsyncMock(return_value={"messages": [MagicMock(content="done")] if messages is None else messages})
+    agent.aget_state = AsyncMock(return_value=MagicMock(values={} if state is None else state))
+    return agent
 
 
 def make_spec(**overrides) -> RunSpec:
@@ -78,7 +113,8 @@ SITE_URL = "https://daiv.test"
 
 @contextmanager
 def _stub_live_relay(stack: SimpleNamespace):
-    """Stub the run relay ``execute_run`` streams to, recording each live invocation in ``stack.live_calls``."""
+    """Stub the run relay ``execute_run`` streams to, recording each live invocation in ``stack.live_calls`` and each
+    list of setup steps in ``stack.setups``."""
 
     async def _ainvoke_live(agent, graph_input, *, config, context, recursion_limit, run_relay):
         stack.live_calls.append(
@@ -86,18 +122,23 @@ def _stub_live_relay(stack: SimpleNamespace):
         )
         return await agent.ainvoke(graph_input, config=config, context=context)
 
+    async def _publish_setup(run_relay, listing):
+        stack.setups.append((run_relay.run_id, listing))
+
     async def _end_stream(run_relay):
         stack.events.append("stream ended")
 
     with (
         patch("sessions.live.publisher.ainvoke_live", _ainvoke_live),
+        patch("sessions.live.publisher.open_stream", AsyncMock(return_value=True)) as open_stream,
+        patch("sessions.live.publisher.publish_setup", _publish_setup),
         patch("sessions.live.publisher.end_stream", _end_stream),
         patch("core.redis.RedisConnections.configured", new_callable=PropertyMock, return_value=True) as configured,
         patch(
             "core.redis.redis_connections.build_async_client", return_value=MagicMock(aclose=AsyncMock())
         ) as build_client,
     ):
-        yield configured, build_client
+        yield configured, build_client, open_stream
 
 
 @contextmanager
@@ -111,7 +152,7 @@ def agent_stack(
     agent to ``claude-4-7-opus`` at ``medium``), and ``site`` is the snapshot the run takes (the field defaults).
     ``checkpointed`` is the session thread's last checkpoint values (``None``: no checkpoint yet); a fresh container
     is seeded with an empty archive. ``build_spec`` stubs ``build_sandbox_spec``; the spec it returns, ``ctx``'s own
-    when it has one, is the one handed to the clone. ``build_servers`` stubs ``build_runtime_servers`` and
+    when it has one, is the one handed to the clone. ``build_servers`` stubs ``build_runtime_servers`` (one server) and
     ``list_tools`` stubs ``list_mcp_tools``: the tools it lists from those servers are the ones handed to the agent.
     ``build_absolute_url`` stubs the session links' URL builder, resolving
     against ``SITE_URL``.
@@ -130,6 +171,7 @@ def agent_stack(
         checkpointer=SimpleNamespace(aget_tuple=AsyncMock(return_value=last_checkpoint)),
         claimed=[],
         live_calls=[],
+        setups=[],
         resolve=resolve or MagicMock(return_value=resolved_to("claude-4-7-opus", "fallback", thinking_level="medium")),
         site=site or site_snapshot(),
     )
@@ -171,15 +213,17 @@ def agent_stack(
 
     with (
         stub_sandbox_spec(stack.ctx.sandbox if isinstance(stack.ctx.sandbox, SandboxSpec) else None) as build_spec,
-        _stub_live_relay(stack) as (configured, build_client),
+        _stub_live_relay(stack) as (configured, build_client, open_stream),
         patch("automation.agent.context.set_runtime_ctx", context or _set_runtime_ctx),
         patch("core.checkpointer.open_checkpointer", _open_checkpointer),
         patch.object(site_settings, "snapshot", return_value=stack.site) as snapshot,
         patch("automation.agent.agent_settings.resolve_agent_settings", stack.resolve),
         patch("automation.agent.graph.create_daiv_agent", new=AsyncMock(return_value=agent)) as create_agent,
         patch.object(RunPlugin, "for_user", return_value=()) as plugins_for,
-        patch("mcp_connectors.services.build_runtime_servers", return_value=[]) as build_servers,
-        patch("automation.agent.mcp.toolkits.list_mcp_tools", new=AsyncMock(return_value=[])) as list_tools,
+        patch("mcp_connectors.services.build_runtime_servers", return_value=[("sentry", MagicMock())]) as build_servers,
+        patch(
+            "automation.agent.mcp.toolkits.list_mcp_tools", new=AsyncMock(return_value=McpListing([], []))
+        ) as list_tools,
         patch("automation.agent.utils.build_langsmith_config", return_value={"configurable": {}}) as langsmith,
         patch("sessions.executor.result.build_agent_result", side_effect=_build_result) as build_result,
         patch("automation.agent.usage_tracking.build_usage_summary", return_value=MagicMock(to_dict=dict)),
@@ -210,6 +254,7 @@ def agent_stack(
         stack.build_spec = build_spec
         stack.build_client = build_client
         stack.configured = configured
+        stack.open_stream = open_stream
         stack.snapshot = snapshot
         stack.create_agent = create_agent
         stack.build_servers = build_servers

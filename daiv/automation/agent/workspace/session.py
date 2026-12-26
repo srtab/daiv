@@ -23,7 +23,10 @@ import httpx
 from skills.services import global_skill_files
 
 from automation.agent.context import in_threads, wait_out
+from automation.agent.setup_progress import SetupProgress, SetupStep, StepState
+from core.sandbox.capabilities import SandboxCapabilityProbe
 from core.sandbox.egress import is_platform_secret_name, with_platform_credentials
+from core.sandbox.registries import PackageRegistries
 from core.sandbox.schemas import StartSessionRequest
 
 if TYPE_CHECKING:
@@ -95,6 +98,7 @@ class SandboxSession:
         credential_source: Mints every repository's git egress credential, main first; ``None`` provisions the spec's
             egress alone.
         fetched_submodules: ``RuntimeCtx.fetched_submodules``; a warm container that holds another set is replaced.
+        progress: The run's setup steps, which ``acquire`` reports to.
     """
 
     def __init__(
@@ -104,6 +108,7 @@ class SandboxSession:
         *,
         credential_source: CredentialSource | None = None,
         fetched_submodules: tuple[str, ...] = (),
+        progress: SetupProgress | None = None,
     ) -> None:
         if not spec.enabled:
             raise ValueError("A sandbox session needs a spec with a base image")
@@ -111,6 +116,7 @@ class SandboxSession:
         self._spec = spec
         self._credential_source = credential_source
         self._fetched_submodules = fetched_submodules
+        self._progress = progress or SetupProgress()
         self._session_id: str | None = None
         self._egress: EgressConfigRequest | None = None
         self._credentials: list[GitEgressCredential | None] = []
@@ -127,6 +133,10 @@ class SandboxSession:
     @property
     def spec(self) -> SandboxSpec:
         return self._spec
+
+    @property
+    def progress(self) -> SetupProgress:
+        return self._progress
 
     @property
     def session_id(self) -> str | None:
@@ -180,7 +190,10 @@ class SandboxSession:
         acquisition = SandboxAcquisition.NEW
         if prior_id is not None:
             try:
-                acquisition = await self._reuse(prior_id, prior_fingerprint, egress)
+                async with self._progress.step(SetupStep.WAKE):
+                    acquisition = await self._reuse(prior_id, prior_fingerprint, egress)
+                    if acquisition is not SandboxAcquisition.WARM:
+                        await self._progress.finish(SetupStep.WAKE, StepState.SKIPPED, reason=acquisition.value)
             except BaseException:
                 # Not held yet, so ``release`` would leave running the container the probe may have restarted.
                 await self._finish(self._close(prior_id, force=False, after="a failed or cancelled reuse"))
@@ -189,9 +202,12 @@ class SandboxSession:
                 self._session_id, self._egress, self._acquisition = prior_id, egress, acquisition
                 self._checkpointed = True
                 return
+            await self._progress.drop(SetupStep.UPDATE)
         archives = await seed()
-        session_id = await self._start(egress)
-        await self._seed(session_id, archives)
+        async with self._progress.step(SetupStep.START):
+            session_id = await self._start(egress)
+        async with self._progress.step(SetupStep.COPY):
+            await self._seed(session_id, archives)
         self._session_id, self._egress, self._acquisition = session_id, egress, acquisition
 
     async def refresh_credential(self) -> bool:
@@ -307,7 +323,8 @@ class SandboxSession:
             )
 
     async def _provision_egress(self) -> EgressConfigRequest | None:
-        """The spec's egress plus the git-platform rules.
+        """The spec's egress plus the package registries' rules, when the environment allows them, and the git-platform
+        rules.
 
         DAIV pushes from inside the sandbox, so a network-off environment is still opened to the git host when the run
         holds a push token. Without one (evals' token-less platform) it stays isolated: there is nothing to push, and
@@ -315,11 +332,13 @@ class SandboxSession:
         """
         credentials = await self._credential_source() if self._credential_source is not None else []
         self._credentials = credentials
-        if not any(credentials) or (
-            self._spec.egress is None and all(c is None or c.value is None for c in credentials)
-        ):
-            return self._spec.egress
-        return with_platform_credentials(self._spec.egress, credentials)
+        egress = self._spec.egress
+        if egress is not None and self._spec.package_registries:
+            status = await SandboxCapabilityProbe().aget(self._client)
+            egress = PackageRegistries.allow_in(egress, by_path=status is not None and status.enforces_path_prefix)
+        if not any(credentials) or (egress is None and all(c is None or c.value is None for c in credentials)):
+            return egress
+        return with_platform_credentials(egress, credentials)
 
     async def _reuse(
         self, prior_id: str, prior_fingerprint: str | None, egress: EgressConfigRequest | None
@@ -555,12 +574,21 @@ async def acquire_sandbox(session: SandboxSession, ctx: RuntimeCtx, checkpointed
 
     async def seed() -> SessionSeed:
         nonlocal acquired
-        await in_threads(lambda: ctx.gitrepo, *((lambda handle=handle: handle.gitrepo) for handle in ctx.extra_repos))
-        acquired = await ctx.adownload_deferred_lfs()
-        return await _seed_archives(
-            str(acquired.gitrepo.working_dir),
-            {h.repository.slug: str(h.gitrepo.working_dir) for h in acquired.extra_repos},
-        )
+        clone = SetupProgress.clone_of((handle.repo_id for handle in ctx.repos), ctx.repo.ref)
+        await session.progress.plan({
+            SetupStep.CLONE: clone,
+            SetupStep.START: {"env": session.spec.name},
+            SetupStep.COPY: {},
+        })
+        async with session.progress.step(SetupStep.CLONE):
+            await in_threads(
+                lambda: ctx.gitrepo, *((lambda handle=handle: handle.gitrepo) for handle in ctx.extra_repos)
+            )
+            acquired = await ctx.adownload_deferred_lfs()
+            return await _seed_archives(
+                str(acquired.gitrepo.working_dir),
+                {h.repository.slug: str(h.gitrepo.working_dir) for h in acquired.extra_repos},
+            )
 
     await session.acquire(
         prior_id=checkpointed.get("session_id"), prior_fingerprint=checkpointed.get("sandbox_fingerprint"), seed=seed

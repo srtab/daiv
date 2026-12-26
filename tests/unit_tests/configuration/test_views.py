@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, time
 from pathlib import Path
-from typing import ClassVar
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 from django.contrib.messages import get_messages
@@ -20,6 +20,7 @@ from configuration.forms import WEB_FETCH_AUTH_HEADERS_FORMSET_PREFIX as PREFIX
 from configuration.views import SiteConfigurationGroupView
 
 from accounts.models import Role, User
+from codebase.base import GitPlatform
 from core.models import Provider, ProviderType, SiteConfiguration, WebFetchAuthHeader
 from core.sandbox.capabilities import BELOW_FLOOR_MESSAGE, NO_BROWSER_MESSAGE, SandboxStatus
 from core.site_settings import site_settings
@@ -52,28 +53,35 @@ def _text(tag) -> str:
 
 @dataclass(frozen=True)
 class MovedGroup:
-    """A group edited outside Configuration, with a numeric setting of it to store and read back."""
+    """A group edited outside Configuration, with a setting of it, the value it starts from and another to give it."""
 
     key: str
     url: str
     field: str
-
-    STORED: ClassVar[int] = 150
+    stored: Any
+    other: Any
 
     @property
     def old_url(self) -> str:
         return reverse("site_configuration", kwargs={"group_key": self.key})
 
     def store(self) -> None:
-        SiteConfiguration.objects.update_or_create(pk=1, defaults={self.field: self.STORED})
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={self.field: self.stored})
 
-    def value(self) -> float:
+    def value(self) -> Any:
         return getattr(SiteConfiguration.objects.get(pk=1), self.field)
 
 
 MOVED_GROUPS = [
-    MovedGroup("memory", reverse("memory:settings"), "memory_max_lines"),
-    MovedGroup("sandbox", reverse("sandbox_envs:settings"), "sandbox_timeout"),
+    MovedGroup("memory", reverse("memory:settings"), "memory_max_lines", 150, 300),
+    MovedGroup("sandbox", reverse("sandbox_envs:settings"), "sandbox_timeout", 150.0, 300.0),
+    MovedGroup(
+        "authentication",
+        reverse("user_sign_in_settings"),
+        "auth_gitlab_url",
+        "https://gitlab.example.com",
+        "https://git.example.org",
+    ),
 ]
 
 
@@ -675,36 +683,6 @@ class TestEnvLockedSecretSave:
 
         config.refresh_from_db()
         assert config.web_search_api_key == "sk-original"
-
-
-class TestAuthFieldFiltering:
-    def _get_form_fields(self, platform):
-        from configuration.forms import SiteConfigurationForm
-
-        from codebase.base import GitPlatform
-        from core.models import SiteConfiguration
-
-        config = SiteConfiguration.objects.get_instance()
-        with patch("codebase.conf.settings") as mock_codebase:
-            mock_codebase.CLIENT = getattr(GitPlatform, platform)
-            form = SiteConfigurationForm(instance=config)
-        return set(form.fields.keys())
-
-    def test_gitlab_shows_all_auth_fields(self, db):
-        fields = self._get_form_fields("GITLAB")
-        assert "auth_login_enabled" in fields
-        assert "auth_client_id" in fields
-        assert "auth_client_secret" in fields
-        assert "auth_gitlab_url" in fields
-        assert "auth_gitlab_server_url" in fields
-
-    def test_github_hides_gitlab_specific_fields(self, db):
-        fields = self._get_form_fields("GITHUB")
-        assert "auth_login_enabled" in fields
-        assert "auth_client_id" in fields
-        assert "auth_client_secret" in fields
-        assert "auth_gitlab_url" not in fields
-        assert "auth_gitlab_server_url" not in fields
 
 
 class TestAuthCredentialValidation:
@@ -1851,21 +1829,25 @@ class TestMovedGroups:
     def moved(self, request) -> MovedGroup:
         return request.param
 
-    def test_only_the_page_title_names_the_section(self, admin_client, group_url, moved):
-        def headings(url: str) -> list[str]:
-            page = _page(admin_client.get(url))
-            return [heading.get_text(strip=True) for heading in page.select("form h2.schedule-card__title")]
+    def test_only_a_section_with_a_switch_keeps_its_heading(self, admin_client, moved):
+        page = _page(admin_client.get(moved.url))
 
-        assert headings(moved.url) == []
-        assert headings(group_url("titling")) == ["Titling"]
+        group = SiteConfiguration.get_group_by_key(moved.key)
+        headings = [heading.get_text(strip=True) for heading in page.select("form h2.schedule-card__title")]
+        assert headings == ([group.title] if group.toggle_field else [])
+
+    def test_a_section_in_configuration_keeps_its_heading(self, admin_client, group_url):
+        page = _page(admin_client.get(group_url("titling")))
+
+        assert [heading.get_text(strip=True) for heading in page.select("form h2.schedule-card__title")] == ["Titling"]
 
     def test_an_environment_variable_shows_its_value_locked(self, admin_client, monkeypatch, moved):
         moved.store()
-        monkeypatch.setenv(site_settings.get_env_var_name(moved.field), "99")
+        monkeypatch.setenv(site_settings.get_env_var_name(moved.field), str(moved.other))
 
         field = _page(admin_client.get(moved.url)).select_one(f'input[name="{moved.field}"]')
 
-        assert float(field["value"]) == 99
+        assert field["value"] == str(moved.other)
         assert field.has_attr("disabled")
 
     def test_a_save_is_confirmed_there_and_keeps_another_admins_concurrent_change(
@@ -1873,11 +1855,11 @@ class TestMovedGroups:
     ):
         save_concurrently(agent_model_name="openai:gpt-5.4")
 
-        response = admin_client.post(moved.url, {moved.field: "300"}, follow=True)
+        response = admin_client.post(moved.url, {moved.field: str(moved.other)}, follow=True)
 
         assert response.redirect_chain == [(moved.url, 302)]
         assert [str(message) for message in response.context["messages"]] == ["Settings saved."]
-        assert moved.value() == 300
+        assert moved.value() == moved.other
         assert SiteConfiguration.objects.get(pk=1).agent_model_name == "openai:gpt-5.4"
 
     @pytest.mark.parametrize("address", ["url", "old_url"])
@@ -1885,10 +1867,10 @@ class TestMovedGroups:
         moved.store()
 
         opened = member_client.get(getattr(moved, address))
-        saved = member_client.post(getattr(moved, address), {moved.field: "10"})
+        saved = member_client.post(getattr(moved, address), {moved.field: str(moved.other)})
 
         assert (opened.status_code, saved.status_code) == (403, 403)
-        assert moved.value() == moved.STORED
+        assert moved.value() == moved.stored
 
     def test_the_old_address_opens_it(self, admin_client, moved):
         response = admin_client.get(moved.old_url, follow=True)
@@ -1897,10 +1879,10 @@ class TestMovedGroups:
         assert response.status_code == 200
 
     def test_a_page_opened_at_the_old_address_still_saves(self, admin_client, moved):
-        response = admin_client.post(moved.old_url, {moved.field: "300"}, follow=True)
+        response = admin_client.post(moved.old_url, {moved.field: str(moved.other)}, follow=True)
 
         assert response.request["PATH_INFO"] == moved.url
-        assert moved.value() == 300
+        assert moved.value() == moved.other
 
 
 @pytest.mark.django_db
@@ -2046,6 +2028,86 @@ class TestSandboxSettings:
 
         admin_client.post(self.URL, {"sandbox_api_key": "", "clear_sandbox_api_key": "on"})
         assert SiteConfiguration.objects.get(pk=1).sandbox_api_key is None
+
+
+@pytest.mark.django_db
+class TestSignInSettings:
+    URL = reverse("user_sign_in_settings")
+
+    SETTINGS = {"auth_signup_open", "auth_client_id", "auth_client_secret"}
+    GITLAB_SETTINGS = {"auth_gitlab_url", "auth_gitlab_server_url"}
+    CLIENT_ID = "made-up-id"
+    CLIENT_SECRET = "made-up-secret-0123456789"  # noqa: S105
+
+    def test_shows_the_connected_platforms_settings_with_their_labels_help_and_defaults(self, admin_client, platform):
+        SiteConfiguration.objects.update_or_create(pk=1, defaults={"auth_login_enabled": True})
+
+        response = admin_client.get(self.URL)
+
+        section = _page(response).select_one("form section")
+        expected = self.SETTINGS | (self.GITLAB_SETTINGS if platform == GitPlatform.GITLAB else set())
+        assert {field["name"] for field in section.select('[name^="auth_"]')} == {"auth_login_enabled", *expected}
+        assert section.select_one('input[type="checkbox"][name="auth_login_enabled"]').has_attr("checked")
+        text = _text(section)
+        for name in expected:
+            field = response.context["form"].fields[name]
+            assert str(field.label) in text
+            assert str(field.help_text) in text
+        if platform == GitPlatform.GITLAB:
+            assert section.select_one('input[name="auth_gitlab_url"]')["placeholder"] == "https://gitlab.com"
+
+    def test_a_save_without_the_secret_keeps_it_and_it_only_shows_masked(self, admin_client):
+        config = SiteConfiguration.objects.get_instance()
+        config.auth_client_id = self.CLIENT_ID
+        config.auth_client_secret = self.CLIENT_SECRET
+        config.save()
+
+        response = admin_client.post(
+            self.URL,
+            {
+                "auth_login_enabled": "on",
+                "auth_signup_open": "on",
+                "auth_client_id": self.CLIENT_ID,
+                "auth_client_secret": "",
+                "clear_auth_client_secret": "",
+            },
+            follow=True,
+        )
+
+        config = SiteConfiguration.objects.get(pk=1)
+        assert (config.auth_signup_open, config.auth_client_secret) == (True, self.CLIENT_SECRET)
+        assert self.CLIENT_SECRET not in response.content.decode()
+        assert config.get_secret_hint("auth_client_secret") in _text(_page(response).select_one("form section"))
+
+    def test_the_oauth_app_set_in_the_environment_shows_locked(self, admin_client, monkeypatch):
+        monkeypatch.setenv("ALLAUTH_CLIENT_ID", self.CLIENT_ID)
+        monkeypatch.setenv("ALLAUTH_CLIENT_SECRET", self.CLIENT_SECRET)
+
+        response = admin_client.get(self.URL)
+
+        page = _page(response)
+        client_id = page.select_one('input[name="auth_client_id"]')
+        assert (client_id["value"], client_id.has_attr("disabled")) == (self.CLIENT_ID, True)
+        assert page.select_one('input[name="auth_client_secret"]') is None
+        assert self.CLIENT_SECRET not in response.content.decode()
+
+    @pytest.mark.parametrize(
+        ("typed", "missing"),
+        [
+            ({"auth_client_id": CLIENT_ID}, "auth_client_secret"),
+            ({"auth_client_secret": CLIENT_SECRET}, "auth_client_id"),
+        ],
+        ids=["only-an-id", "only-a-secret"],
+    )
+    def test_half_an_oauth_app_is_refused_with_the_error_on_the_other_half(self, admin_client, typed, missing):
+        response = admin_client.post(self.URL, {"auth_signup_open": "on", **typed})
+
+        errors = _page(response).select(".field-error")
+        assert [error.parent.select_one("input")["name"] for error in errors] == [missing]
+        config = SiteConfiguration.objects.get_instance()
+        assert config.auth_client_id is None
+        assert config.auth_client_secret is None
+        assert config.auth_signup_open is None
 
 
 @pytest.mark.django_db

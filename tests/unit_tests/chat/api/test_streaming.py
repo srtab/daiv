@@ -62,6 +62,7 @@ def _patch_run_lifecycle():
     with (
         patch("chat.api.streaming.finalize_chat_run", side_effect=_fake_finalize),
         patch("sessions.executor.run._record_measurements", new=AsyncMock()),
+        patch("sessions.executor.setup.RunSetup._save", new=AsyncMock()),
         # Chat's own usage summary; the executor's ``_after_run`` still builds one from the live handler.
         patch("chat.api.streaming.build_usage_summary", return_value=MagicMock(to_dict=lambda: None)),
     ):
@@ -1259,6 +1260,20 @@ class TestChatAfterRunMatrix:
             events = [event async for event in _streamer().events()]
 
         assert (events[0].name, events[0].value) == ("run_record", {"id": "run-pk"})
+
+    async def test_the_setup_steps_reach_the_relay_before_any_event_of_the_agent(self):
+        published = []
+
+        async def _publish(run_relay, listing):
+            published.append((run_relay.run_id, listing["outcome"]))
+
+        with _recorded_turn(_mock_agent([_snapshot()])), patch("chat.api.streaming.publish_setup", _publish):
+            async for event in _streamer().events():
+                if event.type == EventType.STATE_SNAPSHOT:
+                    published.append("agent")
+
+        assert published[0] == ("r-1", None)
+        assert published[-2:] == [("r-1", "ready"), "agent"]
 
     async def test_a_setup_failure_fails_the_run_the_view_recorded(self):
         with _recorded_turn(_mock_agent([]), runtime_ctx=_failing_ctx) as calls:

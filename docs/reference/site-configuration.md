@@ -12,7 +12,7 @@ You need an account with the **admin** role. Members do not see Site Configurati
 
 1. Sign in as an admin.
 2. Open `/dashboard/configuration/`. DAIV redirects you to the first group, **General**, at `/dashboard/configuration/general/`.
-3. Select a group. Each group is a page at `/dashboard/configuration/<group_key>/`, and an unknown key returns a 404. Two groups open the **Settings** view of another page instead, and their address here redirects there: **Memory** opens the **Memory** page's, at `/dashboard/memory/settings/`, and **Sandbox** opens the **Sandbox environments** page's, at `/dashboard/sandbox-envs/settings/`.
+3. Select a group. Each group is a page at `/dashboard/configuration/<group_key>/`, and an unknown key returns a 404. Three groups open a view of another page instead, and their address here redirects there: **Memory** opens the **Memory** page's **Settings** view, at `/dashboard/memory/settings/`, **Sandbox** opens the **Sandbox environments** page's **Settings** view, at `/dashboard/sandbox-envs/settings/`, and **Authentication** opens the **Users** page's **Sign-in** view, at `/accounts/users/sign-in/`.
 4. Change the fields. A bar at the bottom of the page shows **Unsaved changes**.
 5. Select **Save changes**. DAIV shows "Configuration saved." To go back to the saved values instead, select **Discard**.
 
@@ -41,7 +41,7 @@ The configuration has the following groups, organized by category.
 | **Pipeline Watch** | Runtime | Watch CI on merge requests DAIV publishes and try to fix failures, and how many fix attempts (at least 1) to spend on one merge request before handing back. |
 | **Rocket Chat** | Integrations | Offer Rocket.Chat as a notification channel, with the instance URL, the Rocket.Chat account's ID and auth token. |
 | **Telegram** | Integrations | Offer Telegram as a notification channel, with the bot token from @BotFather. See [Set up Telegram](#set-up-telegram). |
-| **Authentication** | Integrations | OAuth login with your Git platform: the login toggle, open signup, the OAuth client ID and secret and, for GitLab, the instance URLs. See [Turn on OAuth login](#turn-on-oauth-login). |
+| **Authentication** | Integrations | Set in the **Users** page's **Sign-in** view: see [Turn on OAuth login](#turn-on-oauth-login). OAuth login with your Git platform: the login toggle, open signup, the OAuth client ID and secret and, for GitLab, the instance URLs. |
 
 ## How environment variables and the UI interact
 
@@ -154,14 +154,15 @@ Replace `192.0.2.10` with the address SearXNG sees for the DAIV app and workers,
 
 OAuth login lets users sign in with their Git platform account. You need an OAuth app on that platform: see [Create the OAuth app](../getting-started/accounts.md#create-the-oauth-app).
 
-1. In **Configuration**, open **Authentication**.
-2. Turn on the toggle next to the group title. It is the **Enable OAuth login** setting, and DAIV hides the group's other fields while it is off.
-3. Enter the **OAuth client ID** and the **Auth Client Secret**. Enter both: DAIV rejects a save that sets only one.
-4. On GitLab, set **GitLab URL** to the address your users' browsers open. If DAIV reaches GitLab at a different address, such as one inside a Docker network, set **GitLab server URL** to it. GitHub installs do not show these two fields.
-5. Optionally, turn on **Open social signup** to let anyone who authenticates through the Git platform create an account. When it is off, only users an admin created can sign in.
-6. Select **Save changes**.
+1. In the sidebar, select **Settings** → **Users**.
+2. At the top of the page, select **Sign-in**.
+3. Turn on the toggle next to **Authentication**. It is the **Enable OAuth login** setting, and DAIV hides the other fields while it is off.
+4. Enter the **OAuth client ID** and the **Auth Client Secret**. Enter both: DAIV rejects a save that sets only one.
+5. On GitLab, set **GitLab URL** to the address your users' browsers open. If DAIV reaches GitLab at a different address, such as one inside a Docker network, set **GitLab server URL** to it. GitHub installs do not show these two fields.
+6. Optionally, turn on **Open social signup** to let anyone who authenticates through the Git platform create an account. When it is off, only users an admin created can sign in.
+7. Select **Save changes**. DAIV shows "Settings saved."
 
-The `CODEBASE_CLIENT` setting decides which fields the group shows and which provider DAIV offers. DAIV creates no accounts through standard email signup, which is off.
+The `CODEBASE_CLIENT` setting decides which fields the view shows and which provider DAIV offers. DAIV creates no accounts through standard email signup, which is off.
 
 ## Set up Telegram
 

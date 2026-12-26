@@ -153,7 +153,11 @@ class TestResolveActiveSection:
 
     @pytest.mark.parametrize(
         ("path", "section"),
-        [("/dashboard/memory/settings/", "memory"), ("/dashboard/sandbox-envs/settings/", "sandbox_envs")],
+        [
+            ("/dashboard/memory/settings/", "memory"),
+            ("/dashboard/sandbox-envs/settings/", "sandbox_envs"),
+            ("/accounts/users/sign-in/", "users"),
+        ],
     )
     def test_moved_settings_belong_to_the_page_that_holds_them(self, path, section):
         request = RequestFactory().get("/")
