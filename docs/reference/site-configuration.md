@@ -12,7 +12,7 @@ You need an account with the **admin** role. Members do not see Site Configurati
 
 1. Sign in as an admin.
 2. Open `/dashboard/configuration/`. DAIV redirects you to the first group, **General**, at `/dashboard/configuration/general/`.
-3. Select a group. Each group is a page at `/dashboard/configuration/<group_key>/`, and an unknown key returns a 404.
+3. Select a group. Each group is a page at `/dashboard/configuration/<group_key>/`, and an unknown key returns a 404. Three groups open a view of another page instead, and their address here redirects there: **Memory** opens the **Memory** page's **Settings** view, at `/dashboard/memory/settings/`, **Sandbox** opens the **Sandbox environments** page's **Settings** view, at `/dashboard/sandbox-envs/settings/`, and **Authentication** opens the **Users** page's **Sign-in** view, at `/accounts/users/sign-in/`.
 4. Change the fields. A bar at the bottom of the page shows **Unsaved changes**.
 5. Select **Save changes**. DAIV shows "Configuration saved." To go back to the saved values instead, select **Discard**.
 
@@ -30,18 +30,18 @@ The configuration has the following groups, organized by category.
 | **Agent** | AI tasks | Primary, fallback and `daiv-max` models; their thinking levels; the agent recursion limit; the per-request LLM timeout and retry count (applied to every provider and model-backed task; an OpenAI-typed provider can set its own [response timeout](#provider-fields)); whether to suggest a context file (e.g. `AGENTS.md`) on new merge requests; whether to link sessions from merge requests; and **Subagent models**, the model and thinking level the general-purpose and explore subagents run on in every repository (see [Subagents](../features/subagents.md#subagent-model-precedence)). An entry already stored for a skill or subagent that only repositories define is listed there too, so it can be changed or cleared. A skill's model and thinking level, and those of the code-review detectors, are set on the skill's page in **Skills** (see [Agent skills](../customization/agent-skills.md#run-a-skill-on-another-model)). |
 | **Commit & PR Writer** | AI tasks | Primary and fallback models that generate commit messages and pull/merge request descriptions from diffs. |
 | **Titling** | AI tasks | Primary and fallback models that generate session and run titles from prompts. |
-| **Memory** | AI tasks | Capture learnings from finished runs, consolidate them into a per-repository memory document, and inject them into future runs. The models that extract observations from each finished run's transcript and rewrite the memory document, the consolidation thresholds (minimum pending observations, maximum pending age, minimum interval), and the caps on the memory document's lines and bytes. |
+| **Memory** | AI tasks | Set on the **Memory** page: see [Turn memory on or off](../features/memory.md#turn-memory-on-or-off) and [Change the memory settings](../features/memory.md#change-the-memory-settings). Capture learnings from finished runs, consolidate them into a per-repository memory document, and inject them into future runs. The models that extract observations from each finished run's transcript and rewrite the memory document, the consolidation thresholds (minimum pending observations, maximum pending age, minimum interval), and the caps on the memory document's lines and bytes. |
 | **Run classifier** | AI tasks | Primary and fallback models that classify each finished scheduled run's report into an envelope. |
 | **Providers** | Models | LLM provider records (slug, wire protocol, base URL, API key, extra headers and more) that every model field draws from. See [Providers](#providers). |
 | **Web Search** | Agent tools | Turn the web search tool on or off, pick DuckDuckGo, Tavily or SearXNG, set the maximum results, store the Tavily API key, and set the SearXNG search URL and timeout. See [Set up SearXNG](#set-up-searxng). |
 | **Web Fetch** | Agent tools | Turn the web fetch tool on or off, choose the model that processes fetched pages, set the cache TTL, timeout and maximum content size, and define per-domain auth headers. |
 | **Internal networks** | Agent tools | Internal networks, one per line in CIDR notation, that web fetch and personal MCP servers may reach besides public addresses. Every member can then reach them through those tools. See [Internal networks](env-variables.md#internal-networks). |
-| **Sandbox** | Runtime | Sandbox request timeout, the sandbox API key, and the [browser](../features/browser.md) switch with its memory limit, in MiB or GiB, and its CPU limit. The page also shows what the sandbox service reports: a warning while it is older than daiv-sandbox 1.0, the **Sandbox runtime** and any clock warning (see [Sandbox service status](../features/sandbox.md#sandbox-service-status)). |
+| **Sandbox** | Runtime | Set on the **Sandbox environments** page: see [Change the sandbox settings](../features/sandbox.md#change-the-sandbox-settings). Sandbox request timeout, the sandbox API key, and the [browser](../features/browser.md) switch with its memory limit, in MiB or GiB, and its CPU limit. The view also shows what the sandbox service reports: a warning while it is older than daiv-sandbox 1.0, the **Sandbox runtime** and any clock warning (see [Sandbox service status](../features/sandbox.md#sandbox-service-status)). |
 | **Jobs** | Runtime | Per-user rate limit for [Jobs API](../features/jobs-api.md) submissions (e.g. `20/hour`), how many repositories one shared session can hold (default `5`), and the [hand-off limit](env-variables.md#jobs-api): how many repositories one hand-off, job submission, schedule or schedule template can take (default `20`, from 1 to 100). |
 | **Pipeline Watch** | Runtime | Watch CI on merge requests DAIV publishes and try to fix failures, and how many fix attempts (at least 1) to spend on one merge request before handing back. |
 | **Rocket Chat** | Integrations | Offer Rocket.Chat as a notification channel, with the instance URL, the Rocket.Chat account's ID and auth token. |
 | **Telegram** | Integrations | Offer Telegram as a notification channel, with the bot token from @BotFather. See [Set up Telegram](#set-up-telegram). |
-| **Authentication** | Integrations | OAuth login with your Git platform: the login toggle, open signup, the OAuth client ID and secret and, for GitLab, the instance URLs. See [Turn on OAuth login](#turn-on-oauth-login). |
+| **Authentication** | Integrations | Set in the **Users** page's **Sign-in** view: see [Turn on OAuth login](#turn-on-oauth-login). OAuth login with your Git platform: the login toggle, open signup, the OAuth client ID and secret and, for GitLab, the instance URLs. |
 
 ## How environment variables and the UI interact
 
@@ -66,7 +66,7 @@ The environment variable for a field is `DAIV_<FIELD_NAME>`; for example, `agent
 
 ## Secrets
 
-DAIV stores the secret fields on this page encrypted in the database: the **Web Search API key**, **Sandbox API key**, **Auth Client Secret**, **Rocketchat Auth Token**, **Telegram Bot Token**, each provider's **API key** and the per-domain web fetch header values. [External URL and encryption key](env-variables.md#external-url-and-encryption-key) lists everything DAIV encrypts. The page never shows a stored secret again: it shows a masked hint. Type a new value over a stored secret to replace it, leave the field blank to keep it, or select **Clear** to remove it. The key comes from `DAIV_ENCRYPTION_KEY`.
+DAIV stores the secret fields of these groups encrypted in the database: the **Web Search API key**, **Sandbox API key**, **Auth Client Secret**, **Rocketchat Auth Token**, **Telegram Bot Token**, each provider's **API key** and the per-domain web fetch header values. [External URL and encryption key](env-variables.md#external-url-and-encryption-key) lists everything DAIV encrypts. DAIV never shows a stored secret again: it shows a masked hint. Type a new value over a stored secret to replace it, leave the field blank to keep it, or select **Clear** to remove it. The key comes from `DAIV_ENCRYPTION_KEY`.
 
 ## Providers
 
@@ -154,14 +154,15 @@ Replace `192.0.2.10` with the address SearXNG sees for the DAIV app and workers,
 
 OAuth login lets users sign in with their Git platform account. You need an OAuth app on that platform: see [Create the OAuth app](../getting-started/accounts.md#create-the-oauth-app).
 
-1. In **Configuration**, open **Authentication**.
-2. Turn on the toggle next to the group title. It is the **Enable OAuth login** setting, and DAIV hides the group's other fields while it is off.
-3. Enter the **OAuth client ID** and the **Auth Client Secret**. Enter both: DAIV rejects a save that sets only one.
-4. On GitLab, set **GitLab URL** to the address your users' browsers open. If DAIV reaches GitLab at a different address, such as one inside a Docker network, set **GitLab server URL** to it. GitHub installs do not show these two fields.
-5. Optionally, turn on **Open social signup** to let anyone who authenticates through the Git platform create an account. When it is off, only users an admin created can sign in.
-6. Select **Save changes**.
+1. In the sidebar, select **Settings** → **Users**.
+2. At the top of the page, select **Sign-in**.
+3. Turn on the toggle next to **Authentication**. It is the **Enable OAuth login** setting, and DAIV hides the other fields while it is off.
+4. Enter the **OAuth client ID** and the **Auth Client Secret**. Enter both: DAIV rejects a save that sets only one.
+5. On GitLab, set **GitLab URL** to the address your users' browsers open. If DAIV reaches GitLab at a different address, such as one inside a Docker network, set **GitLab server URL** to it. GitHub installs do not show these two fields.
+6. Optionally, turn on **Open social signup** to let anyone who authenticates through the Git platform create an account. When it is off, only users an admin created can sign in.
+7. Select **Save changes**. DAIV shows "Settings saved."
 
-The `CODEBASE_CLIENT` setting decides which fields the group shows and which provider DAIV offers. DAIV creates no accounts through standard email signup, which is off.
+The `CODEBASE_CLIENT` setting decides which fields the view shows and which provider DAIV offers. DAIV creates no accounts through standard email signup, which is off.
 
 ## Set up Telegram
 

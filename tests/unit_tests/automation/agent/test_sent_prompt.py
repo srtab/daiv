@@ -30,15 +30,18 @@ def _request(system: list[dict], tools: list, **state) -> ModelRequest:
 
 
 def _sent(tools: list, *system: str) -> str:
-    return SentPrompt.of(_request([{"type": "text", "text": text} for text in system or ("old",)], tools), []).dump()
+    request = _request([{"type": "text", "text": text} for text in system or ("old",)], tools)
+    return SentPrompt.of(request, [], model_guidance="", mentions=frozenset()).dump()
 
 
 def test_a_replay_sends_the_kept_text_and_keeps_the_requests_cache_breakpoints():
     first = _request([{"type": "text", "text": "a", "cache_control": CACHED}, {"type": "text", "text": "old"}], [])
     later = [{"type": "text", "text": "a"}, {"type": "text", "text": "new", "cache_control": CACHED}]
 
-    request = _request(later, [], **{SENT_PROMPT_KEY: SentPrompt.of(first, []).dump()})
-    replayed = SentPrompt.for_request(request).replay(request)
+    request = _request(
+        later, [], **{SENT_PROMPT_KEY: SentPrompt.of(first, [], model_guidance="", mentions=frozenset()).dump()}
+    )
+    replayed = SentPrompt.for_request(request, model_guidance="").replay(request)
 
     assert replayed.system_message.content == [
         {"type": "text", "text": "a"},
@@ -51,7 +54,7 @@ def test_a_replay_keeps_the_tools_text_and_order_and_leaves_the_loaded_deferred_
     tools = [_tool("web_fetch", "v9"), _tool("task", "v2"), _tool("bash")]
 
     request = _request([{"type": "text", "text": "new"}], tools, **state)
-    replayed = SentPrompt.for_request(request).replay(request)
+    replayed = SentPrompt.for_request(request, model_guidance="").replay(request)
 
     assert [(tool.name, tool.description) for tool in replayed.tools] == [
         ("bash", "v1"),
@@ -69,7 +72,7 @@ def test_a_replay_keeps_the_tools_text_and_order_and_leaves_the_loaded_deferred_
 def test_a_prompt_does_not_outlive_the_tools_it_was_sent_with(tools):
     state = {SENT_PROMPT_KEY: _sent([_tool("bash"), _tool("task")])}
 
-    assert SentPrompt.for_request(_request([], tools, **state)) is None
+    assert SentPrompt.for_request(_request([], tools, **state), model_guidance="") is None
 
 
 def test_a_lines_fact_is_announced_as_the_lines_that_differ():

@@ -1,0 +1,4 @@
+{% load icon_tags %}
+{% if page.tokens_line %}
+<p class="plugin-tokens" data-testid="plugin-tokens">{% icon "light-bulb" "h-4 w-4 shrink-0" %}{{ page.tokens_line }}</p>
+{% endif %}

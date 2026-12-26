@@ -23,7 +23,7 @@ from sessions.inbox.render import RunInput
 from sessions.live import relay
 from sessions.live.agui import RuntimeContextLangGraphAGUIAgent
 from sessions.live.event_filter import SubagentEventFilter
-from sessions.live.publisher import RootOutcome, close_graph_stream, run_error_event, sanitize_run_error
+from sessions.live.publisher import RootOutcome, close_graph_stream, publish_setup, run_error_event, sanitize_run_error
 from sessions.models import (
     CHAT_PROMPT_MAX_LENGTH,
     Run,
@@ -203,6 +203,7 @@ class ChatRunStreamer:
     agent_model: str | None = None
     agent_thinking_level: str | None = None
     mcp_overrides: dict = field(default_factory=dict)
+    plugin_overrides: dict = field(default_factory=dict)
     external_refs: tuple[ExternalRef, ...] = ()
     # When set, ``{id, name, scope}`` of the env the view auto-resolved for this run.
     # The chat composer's locked pill is still showing "Auto" on the client; the
@@ -235,7 +236,12 @@ class ChatRunStreamer:
                 yield CustomEvent(type=EventType.CUSTOM, name="resolved_env", value=self.auto_resolved_env)
             # Names the run's row so the page keys its live marker as a reload renders it.
             yield CustomEvent(type=EventType.CUSTOM, name="run_record", value={"id": str(self.chat_run.pk)})
-            hooks = RunHooks(on_context_ready=self._on_context_ready, on_success=partial(self._record_outcome, turn))
+            # Straight to the relay: setup runs before the executor's stream yields its first event.
+            hooks = RunHooks(
+                on_context_ready=self._on_context_ready,
+                on_setup=partial(publish_setup, run_relay),
+                on_success=partial(self._record_outcome, turn),
+            )
             async with contextlib.aclosing(
                 stream_run(
                     self._run_spec(), partial(self._agui_events, turn), hooks, should_stop=run_relay.cancel_requested
@@ -292,6 +298,7 @@ class ChatRunStreamer:
             sandbox_env_id=self.sandbox_environment_id,
             acting_user_id=self.user_id,
             mcp_overrides=self.mcp_overrides,
+            plugin_overrides=self.plugin_overrides,
             references=self.external_refs,
             persist_ref=True,
             arm_watch=True,

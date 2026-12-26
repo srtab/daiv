@@ -61,6 +61,8 @@ from core.sandbox.schemas import (
     BrowserStartResponse,
     BrowserStopResponse,
     EgressConfigRequest,
+    FsWriteRequest,
+    FsWriteResponse,
     RunCommandResult,
     RunCommandsRequest,
     RunCommandsResponse,
@@ -142,9 +144,23 @@ def agent_settings(
 
 
 def sandbox_spec(
-    *, base_image: str | None = "python:3.12", egress: EgressConfigRequest | None = None, browser: bool = False
+    *,
+    base_image: str | None = "python:3.12",
+    egress: EgressConfigRequest | None = None,
+    package_registries: bool = False,
+    browser: bool = False,
+    name: str = "",
 ) -> SandboxSpec:
-    return SandboxSpec(base_image=base_image, memory_bytes=None, cpus=None, env_vars={}, egress=egress, browser=browser)
+    return SandboxSpec(
+        base_image=base_image,
+        memory_bytes=None,
+        cpus=None,
+        env_vars={},
+        egress=egress,
+        package_registries=package_registries,
+        browser=browser,
+        name=name,
+    )
 
 
 @contextmanager
@@ -189,6 +205,12 @@ def json_ld(content: str | bytes) -> dict[str, dict]:
     by_type = {block["@type"]: block for block in blocks}
     assert len(by_type) == len(blocks), "two JSON-LD blocks share a @type"
     return by_type
+
+
+def view_tabs(response, label: str) -> list[tuple[str, str, bool]]:
+    """The links of the page's ``label`` tabs: text, address, and whether each is the open view."""
+    links = BeautifulSoup(response.content, "html.parser").select(f'main nav[aria-label="{label}"] a')
+    return [(link.get_text(strip=True), link["href"], link.has_attr("aria-current")) for link in links]
 
 
 def recording_backend(*, error: str | None = None) -> CompositeBackend:
@@ -383,6 +405,11 @@ class FakeSandboxClient:
     def auth_headers(self) -> dict[str, str]:
         return {"X-API-KEY": "fake-key"}
 
+    async def fs_write(self, session_id: str, request: FsWriteRequest) -> FsWriteResponse:
+        self._record("fs_write", session_id, request.path)
+        self._require("fs_write", session_id)
+        return FsWriteResponse()
+
     async def run_commands(self, session_id: str, request: RunCommandsRequest) -> RunCommandsResponse:
         self._record("run_commands", session_id, tuple(request.commands))
         self._require("run_commands", session_id).state = "running"
@@ -414,6 +441,7 @@ class FakeWorkspace:
     fs_permissions: Any = None
     provisions_skills: bool = False
     skills_provisioning_errors: Any = ()
+    plugins: Any = field(default_factory=lambda: SimpleNamespace(placed=(), unplaced=()))
     is_ready: bool = True
     repo_path: str = REPO_PATH
 
@@ -422,6 +450,9 @@ class FakeWorkspace:
 
     async def aresolve_browser(self, site: Any) -> None:
         return None
+
+    async def aplace_plugins(self, plugins: Any) -> None:
+        self.plugins = SimpleNamespace(placed=tuple(plugins), unplaced=())
 
     async def download_file(self, path: str, *, max_bytes: int) -> Any:
         (response,) = await self.backend.adownload_files([path])

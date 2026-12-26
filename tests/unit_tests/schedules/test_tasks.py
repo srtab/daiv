@@ -367,7 +367,7 @@ def test_dispatch_skips_only_inactive_owner_in_mixed_run(member_user):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_dispatch_stamps_schedule_mcp_overrides_onto_session(member_user):
+def test_dispatch_stamps_the_schedules_switches_onto_session(member_user):
     past = datetime.now(tz=UTC) - timedelta(minutes=1)
     schedule = ScheduledJob.objects.create(
         user=member_user,
@@ -377,6 +377,7 @@ def test_dispatch_stamps_schedule_mcp_overrides_onto_session(member_user):
         frequency="daily",
         time="09:00",
         mcp_overrides={"a": "off"},
+        plugin_overrides={"devkit": "on"},
         is_enabled=True,
         next_run_at=past,
     )
@@ -392,7 +393,8 @@ def test_dispatch_stamps_schedule_mcp_overrides_onto_session(member_user):
     from sessions.models import Session
 
     session = Session.objects.get(scheduled_job=schedule)
-    assert session.mcp_overrides == {"a": "off"}
+    assert (session.mcp_overrides, session.plugin_overrides) == ({"a": "off"}, {"devkit": "on"})
+    assert mock_task.aenqueue.call_args.kwargs["plugin_switches"] is True
 
 
 @pytest.mark.django_db(transaction=True)

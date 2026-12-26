@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-24 00:34+0000\n"
+"POT-Creation-Date: 2026-12-25 01:41+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -48,6 +48,15 @@ msgstr "Extra alto"
 msgctxt "switch"
 msgid "Off"
 msgstr "Desligado"
+
+msgid "Active"
+msgstr "Ativo"
+
+msgid "On-demand"
+msgstr "A pedido"
+
+msgid "Disabled"
+msgstr "Desativado"
 
 msgid "DuckDuckGo"
 msgstr "DuckDuckGo"
@@ -595,6 +604,9 @@ msgstr "O serviço de sandbox não suporta o navegador, por isso as execuções 
 #, python-format
 msgid "DAIV requires daiv-sandbox 1.0 or later, and the sandbox service reports %(version)s. Runs still start, but upgrade the sandbox service."
 msgstr "O DAIV requer o daiv-sandbox 1.0 ou posterior, e o serviço de sandbox indica %(version)s. As execuções continuam a iniciar, mas atualize o serviço de sandbox."
+
+msgid "GitHub downloads"
+msgstr "Transferências do GitHub"
 
 msgid "Breadcrumb"
 msgstr "Navegação estrutural"

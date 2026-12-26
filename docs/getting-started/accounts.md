@@ -4,7 +4,7 @@ description: "How sign-in works in the DAIV dashboard: admin and member roles, G
 
 # Accounts and roles
 
-DAIV's web dashboard requires you to sign in. Every signed-in user has one of two roles, **admin** or **member**, which decide what they can see and change. Members manage their own work: agent runs, chats, schedules and API keys. Admins also manage the deployment: users, site configuration, schedule templates, skills, and global MCP servers and sandbox environments.
+DAIV's web dashboard requires you to sign in. Every signed-in user has one of two roles, **admin** or **member**, which decide what they can see and change. Members manage their own work: agent runs, chats, schedules and API keys. Admins also manage the deployment: users, site configuration, schedule templates, skills, and global MCP servers, plugins and sandbox environments.
 
 DAIV does not offer email-and-password signup. Signup through your Git platform is off by default: an admin turns it on with **Open social signup**, described in [Turn on OAuth login](../reference/site-configuration.md#turn-on-oauth-login). Otherwise an admin creates each user, who then signs in with a one-time email code, a passkey, or the Git platform account when OAuth login is on.
 
@@ -20,13 +20,18 @@ DAIV has two roles. New users are members.
 | Revoke API keys | Their own | Any user's key |
 | Manage notification channels | Their own | Their own |
 | **Users**: create, edit and delete users | No | Yes |
+| Decide who can sign in with the Git platform, in the **Users** page's **Sign-in** view (see [Turn on OAuth login](../reference/site-configuration.md#turn-on-oauth-login)) | No | Yes |
 | **Service accounts**: create, rename, deactivate and delete them, and manage their API keys and personal MCP servers | No | Yes |
 | **Configuration**: edit the site configuration | No | Yes |
 | **Schedule templates**: create, edit and delete them | No | Yes |
 | **Skills**: open the skills dashboard | No | Yes |
 | Add and change the global MCP servers every user gets | No | Yes |
+| Install and remove the global [plugins](../customization/plugins.md#install-a-plugin-for-everyone), and set when they load | No | Yes |
+| See every member's personal plugins | No | Yes |
 | Create and change global sandbox environments | No | Yes |
+| Change the [sandbox settings](../features/sandbox.md#change-the-sandbox-settings) on the **Sandbox environments** page | No | Yes |
 | Consolidate a repository's memory on demand | No | Yes |
+| [Turn memory on or off](../features/memory.md#turn-memory-on-or-off) and change the [memory settings](../features/memory.md#change-the-memory-settings) on the **Memory** page | No | Yes |
 
 The admin-only pages are under **Admin** in the sidebar's **Settings** menu, the cog beside your account.
 
@@ -120,7 +125,7 @@ To create the app on GitLab:
 6. Select **Save application**.
 7. Copy the **Application ID** and the **Secret**.
 
-Enter the client ID and secret under **Configuration** → **Authentication**, where DAIV calls the secret **Auth Client Secret**: [Turn on OAuth login](../reference/site-configuration.md#turn-on-oauth-login) gives the steps, and [Authentication](../reference/env-variables.md#authentication) lists the variables that override the same fields and lock them.
+Enter the client ID and secret in the **Users** page's **Sign-in** view, where DAIV calls the secret **Auth Client Secret**: [Turn on OAuth login](../reference/site-configuration.md#turn-on-oauth-login) gives the steps, and [Authentication](../reference/env-variables.md#authentication) lists the variables that override the same fields and lock them.
 
 ## The first admin
 
@@ -146,7 +151,7 @@ Use this path when OAuth login is off. The [`bootstrap_admin`](../reference/mana
 
 ## Manage users
 
-Admins manage users under **Admin** → **Users**, at `/accounts/users/`. The list searches by name or email address and filters by role or to [service accounts](#service-accounts), with a count beside each filter. Each row shows the user's role and whether the account is **Active** or **Inactive**. Select a row to open the user.
+Admins manage users under **Admin** → **Users**, at `/accounts/users/`. The page opens on its **Users** view, beside a **Sign-in** view that [turns on OAuth login](../reference/site-configuration.md#turn-on-oauth-login) and opens signup. The list searches by name or email address and filters by role or to [service accounts](#service-accounts), with a count beside each filter. Each row shows the user's role and whether the account is **Active** or **Inactive**. Select a row to open the user.
 
 ### Create a user
 

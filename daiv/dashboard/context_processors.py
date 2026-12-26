@@ -56,7 +56,14 @@ _SETTINGS_SECTION_URL_NAMES: dict[str, set[str]] = {
         "schedule_template_update",
         "schedule_template_delete",
     },
-    "users": {"user_list", "user_create", "user_update", "user_delete", "service_account_create"},
+    "users": {
+        "user_list",
+        "user_sign_in_settings",
+        "user_create",
+        "user_update",
+        "user_delete",
+        "service_account_create",
+    },
     "configuration": {"site_configuration", "site_configuration_index"},
     "skills": {
         "skills:list",
@@ -70,12 +77,14 @@ _SETTINGS_SECTION_URL_NAMES: dict[str, set[str]] = {
     },
     "sandbox_envs": {
         "sandbox_envs:list",
+        "sandbox_envs:settings",
         "sandbox_envs:create",
         "sandbox_envs:edit",
         "sandbox_envs:delete",
         "sandbox_envs:set_default",
     },
-    "memory": {"memory:list", "memory:detail", "memory:consolidate"},
+    "plugins": {"plugins:list", "plugins:install", "plugins:review", "plugins:detail"},
+    "memory": {"memory:list", "memory:settings", "memory:detail", "memory:consolidate"},
     # Only page-rendering routes need a section for sidebar highlighting. The endpoints that only
     # return JSON (``test``) or redirect (``toggle``, ``refresh_tools``) never render a sidebar, so
     # they are omitted; ``delete`` stays because its GET renders a confirmation page.

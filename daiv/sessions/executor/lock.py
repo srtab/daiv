@@ -41,11 +41,13 @@ def stale_cutoff(now: datetime | None = None) -> datetime:
 
 @dataclass(frozen=True)
 class LiveRun:
-    """The run a session page can stream: ``id`` is the slot holder's relay id, ``stoppable`` is whether the
-    cancel endpoint can stop it (an inline chat turn, or a task-backed run holding the slot under its own pk; with
-    ``live_run_for`` only for the session's owner), ``started_at`` seeds the page's working timer."""
+    """The run a session page can stream: ``id`` is the slot holder's relay id, ``record_id`` is the pk of its ``Run``,
+    which its turns carry as ``run_id``, ``stoppable`` is whether the cancel endpoint can stop it (an inline chat turn,
+    or a task-backed run holding the slot under its own pk; with ``live_run_for`` only for the session's owner),
+    ``started_at`` seeds the page's working timer."""
 
     id: str
+    record_id: str
     stoppable: bool
     started_at: datetime
 
@@ -79,8 +81,8 @@ def session_activity(session: Session, runs: Iterable[Run]) -> SessionActivity:
     ~60s, so a holder stranded past the window (crashed worker, orphaned queue entry) is dead, whatever its runs'
     status says.
 
-    ``live`` falls back to the oldest RUNNING run, else the newest unfinished one, while the holder is not
-    identifiable, so the page still streams the slot's relay id."""
+    ``live`` is the unfinished run the slot names, started or not. It falls back to the oldest RUNNING run, else the
+    newest unfinished one, while the holder is not identifiable, so the page still streams the slot's relay id."""
     unfinished = sorted((run for run in runs if run.status not in RunStatus.terminal()), key=attrgetter("created_at"))
     if not unfinished or session.last_active_at < stale_cutoff():
         return SessionActivity()
@@ -90,12 +92,14 @@ def session_activity(session: Session, runs: Iterable[Run]) -> SessionActivity:
         )
     running = [run for run in unfinished if run.status == RunStatus.RUNNING]
     holder = _slot_holder(session.active_run_id, running)
-    shown = holder or (running[0] if running else unfinished[-1])
+    named = next((run for run in unfinished if str(run.pk) == session.active_run_id), None)
+    shown = named or holder or (running[0] if running else unfinished[-1])
     return SessionActivity(
         in_flight=True,
         holder=holder,
         live=LiveRun(
             id=session.active_run_id,
+            record_id=str(shown.pk),
             stoppable=_stoppable(shown, session.active_run_id),
             started_at=shown.started_at or shown.created_at,
         ),

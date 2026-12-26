@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from deepagents.backends.composite import CompositeBackend
+from deepagents.backends.protocol import BackendProtocol
 from deepagents.graph import _apply_custom_middleware
 from deepagents.middleware.filesystem import FilesystemMiddleware as UpstreamFilesystemMiddleware
 from deepagents.middleware.filesystem import FilesystemPermission, _check_fs_permission
@@ -24,7 +25,12 @@ from automation.agent.middlewares.file_system import (
     large_tool_results_prefix,
     write_tool_result_to_file,
 )
-from automation.agent.workspace.backends import DAIVFilesystemBackend, build_disk_workspace_backend
+from automation.agent.workspace.backends import (
+    PLUGIN_ROOTS_READ_ONLY,
+    WORKSPACE_FENCE_PERMISSIONS,
+    DAIVFilesystemBackend,
+    build_disk_workspace_backend,
+)
 from tests.unit_tests.conftest import recording_backend, unacquired_backend
 
 if TYPE_CHECKING:
@@ -481,3 +487,21 @@ async def test_write_tool_result_to_file_fails_loudly_when_tool_call_id_missing(
     assert result.startswith("error:")
     assert "tool_call_id" in result
     backend.awrite.assert_not_called()
+
+
+@pytest.mark.parametrize("permissions", [PLUGIN_ROOTS_READ_ONLY, WORKSPACE_FENCE_PERMISSIONS], ids=["sandbox", "disk"])
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [("write_file", {"content": "x"}), ("edit_file", {"old_string": "a", "new_string": "b"}), ("delete", {})],
+)
+@pytest.mark.parametrize("path", ["/workspace/plugins/demo/.mcp.json", "/workspace//plugins/demo/a.md"])
+async def test_the_file_tools_refuse_to_change_a_plugin(permissions, tool, args, path):
+    backend = AsyncMock(spec=BackendProtocol)
+    middleware = DAIVFilesystemMiddleware(backend=backend, _permissions=permissions)
+    runtime = MagicMock(tool_call_id="call_1", state={})
+
+    result = await {t.name: t for t in middleware.tools}[tool].coroutine(file_path=path, runtime=runtime, **args)
+
+    assert "permission denied for write" in str(result)
+    for method in (backend.awrite, backend.aedit, backend.adelete):
+        method.assert_not_awaited()

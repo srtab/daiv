@@ -1,4 +1,5 @@
-"""Turn and segment builders shaped like ``build_turns`` / ``annotate_transcript`` output, for the JS suites."""
+"""Turn, segment and setup-list builders shaped like ``build_turns``, ``annotate_transcript`` and
+``SetupProgress.as_dict`` output."""
 
 from __future__ import annotations
 
@@ -143,3 +144,14 @@ def question(call_id: str) -> dict[str, Any]:
 def status_turn(status: str) -> dict[str, Any]:
     message = CANCELLED_BY_USER_MESSAGE if status == "aborted" else RUN_FAILED_MESSAGE
     return {"id": f"run-status-{status}", "role": "run_status", "status": status, "message": message}
+
+
+def setup_step(step_id: str, state: str = "done", *, took: int | None = 2000, **values: Any) -> dict[str, Any]:
+    """A step of ``SetupProgress.as_dict``; ``took`` is in milliseconds, ``None`` while it runs or waits."""
+    started = None if state in ("pending", "skipped") else 1000
+    ended = None if started is None or took is None else started + took
+    return {"id": step_id, "state": state, "started_at": started, "ended_at": ended, **values}
+
+
+def setup_listing(*steps: dict[str, Any], outcome: str | None = "ready", took: int = 9000) -> dict[str, Any]:
+    return {"started_at": 1000, "ended_at": 1000 + took if outcome else None, "outcome": outcome, "steps": list(steps)}

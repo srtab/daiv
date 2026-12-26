@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import ANY, AsyncMock, MagicMock, Mock, call, patch
 
 from django.contrib.sites.models import Site
+from django.core.files.storage import InMemoryStorage
 from django.urls import reverse
 
 import pytest
@@ -46,6 +47,7 @@ from sessions.models import Run, RunStatus, Session, SessionOrigin, SpendRecord
 from automation.agent.agent_settings import RunOverrides, resolve_agent_settings
 from automation.agent.events import PUBLISH_RESULT_EVENT, publish_result_payload, repo_publish_payload
 from automation.agent.git_state import RepoPublish
+from automation.agent.mcp.toolkits import McpListing
 from automation.agent.provider_errors import tag_provider_failure
 from automation.agent.publishers import PublishOutcome
 from automation.agent.questions import render_questions
@@ -75,8 +77,17 @@ from tests.unit_tests.conftest import (
     sandbox_spec,
     site_snapshot,
 )
+from tests.unit_tests.plugins.helpers import plugin_json, run_plugin, skill
 from tests.unit_tests.sessions.conftest import active_holder, amake_job_session
-from tests.unit_tests.sessions.executor.conftest import SITE_URL, agent_stack, disk_ctx, make_spec, resolved_to
+from tests.unit_tests.sessions.executor.conftest import (
+    SITE_URL,
+    agent_stack,
+    disk_ctx,
+    make_spec,
+    resolved_to,
+    sandbox_ctx,
+)
+from tests.unit_tests.sessions.executor.conftest import stub_agent as _agent
 
 MR = {"merge_request_id": 7, "source_branch": "feat/published"}
 
@@ -86,14 +97,6 @@ def _session_links(thread_id: str) -> SessionLinks:
         detail=SITE_URL + reverse("session_detail", kwargs={"thread_id": thread_id}),
         merge_request=SITE_URL + reverse("session_merge_request", kwargs={"thread_id": thread_id}),
     )
-
-
-def _agent(*, messages: list | None = None, state: dict | None = None) -> AsyncMock:
-    agent = AsyncMock()
-    agent.get_name = MagicMock(return_value="DAIV Agent")
-    agent.ainvoke = AsyncMock(return_value={"messages": [MagicMock(content="done")] if messages is None else messages})
-    agent.aget_state = AsyncMock(return_value=MagicMock(values={} if state is None else state))
-    return agent
 
 
 async def test_it_builds_the_context_and_the_agent_from_the_spec():
@@ -125,6 +128,7 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         "extra_repos": [],
         "sandbox_spec": stack.build_spec.return_value,
         "acting_user_id": 7,
+        "plugins": stack.plugins_for.return_value,
         "references": refs,
         "defer_clone": False,
     }
@@ -136,6 +140,7 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         repo=stack.ctx.config,
         run=RunOverrides(agent_model="openrouter:z-ai/glm-5.2", agent_thinking_level="low"),
     )
+    stack.plugins_for.assert_called_once_with(7)
     stack.build_servers.assert_called_once_with(7, {"sentry": "off"})
     stack.list_tools.assert_awaited_once_with(stack.build_servers.return_value)
     stack.create_agent.assert_awaited_once_with(
@@ -146,7 +151,7 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         workspace=ANY,
         artifact_store=ANY,
         tool_media_store=ANY,
-        mcp_tools=stack.list_tools.return_value,
+        mcp_tools=stack.list_tools.return_value.tools,
         session_links=_session_links(spec.thread_id),
         is_merged=ANY,
         delegator=ANY,
@@ -173,7 +178,7 @@ async def test_it_lists_the_mcp_tools_while_the_workspace_is_prepared():
             stack.events.append("listing started")
             listing_started.set()
             await workspace_prepared.wait()
-            return ["listed"]
+            return McpListing(["listed"], [])
 
         async def _fast_forward(*args):
             await listing_started.wait()
@@ -323,6 +328,18 @@ async def test_a_session_run_without_a_relay_still_runs():
     assert stack.live_calls == []
     agent.ainvoke.assert_awaited_once()
     assert outcome.response_text == "done"
+
+
+async def test_a_session_run_whose_stream_cannot_open_still_runs():
+    agent = _agent()
+
+    with agent_stack(agent) as stack:
+        stack.open_stream.return_value = False
+        await execute_run(make_spec(lock=Held(holder_id="h-1")))
+
+    assert (stack.live_calls, stack.setups) == ([], [])
+    agent.ainvoke.assert_awaited_once()
+    stack.build_client.return_value.aclose.assert_awaited_once()
 
 
 @pytest.mark.parametrize("error", [None, RuntimeError("boom")])
@@ -1955,25 +1972,10 @@ async def test_an_unknown_environment_id_fails_the_run_before_the_clone():
     on_failure.assert_awaited_once_with(error, draft_published=False, snapshot=None)
 
 
-def _sandbox_ctx(client: FakeSandboxClient, *, credential_source=None, browser: bool = False) -> MagicMock:
-    """The stubbed clone's ``RuntimeCtx`` for a sandbox run: its spec, its open client and its credential source."""
-    ctx = MagicMock(
-        repo=SimpleNamespace(ref="main", clone_seconds=2.5),
-        sandbox=sandbox_spec(browser=browser),
-        sandbox_client=client,
-        credential_source=credential_source,
-        bot_username="daiv",
-        scope=Scope.GLOBAL,
-        fetched_submodules=(),
-    )
-    ctx.adownload_deferred_lfs = AsyncMock(return_value=ctx)
-    return ctx
-
-
 async def test_the_agent_is_built_with_the_lfs_a_fresh_containers_seed_downloaded():
     client = FakeSandboxClient.opened()
-    ctx = _sandbox_ctx(client)
-    downloaded = _sandbox_ctx(client)
+    ctx = sandbox_ctx(client)
+    downloaded = sandbox_ctx(client)
     ctx.adownload_deferred_lfs = AsyncMock(return_value=downloaded)
 
     with agent_stack(_agent(), ctx=ctx) as stack:
@@ -1985,7 +1987,7 @@ async def test_the_agent_is_built_with_the_lfs_a_fresh_containers_seed_downloade
 async def test_a_run_that_fetched_the_warm_containers_submodules_reuses_it():
     client = FakeSandboxClient.opened()
     session_id = client.add_running_session("sess-1")
-    ctx = _sandbox_ctx(client)
+    ctx = sandbox_ctx(client)
     ctx.fetched_submodules = ("g/app:libs/core=g/core",)
     earlier = SandboxSession(client, ctx.sandbox, fetched_submodules=ctx.fetched_submodules).fingerprint
 
@@ -2008,7 +2010,7 @@ async def test_a_sandbox_run_defers_its_clone_only_when_its_checkpoint_names_a_c
     client = FakeSandboxClient.opened()
     client.add_running_session("sess-1")
 
-    with agent_stack(_agent(), ctx=_sandbox_ctx(client), checkpointed=checkpointed) as stack:
+    with agent_stack(_agent(), ctx=sandbox_ctx(client), checkpointed=checkpointed) as stack:
         await execute_run(make_spec())
 
     assert stack.context_kwargs["defer_clone"] is defer
@@ -2023,7 +2025,7 @@ async def test_a_finished_run_releases_its_sandbox_session_before_the_context_cl
     client = FakeSandboxClient.opened()
     session_id = client.add_running_session("sess-1")
 
-    with agent_stack(_agent(), ctx=_sandbox_ctx(client), checkpointed={"session_id": session_id}) as stack:
+    with agent_stack(_agent(), ctx=sandbox_ctx(client), checkpointed={"session_id": session_id}) as stack:
         close_session = client.close_session
 
         async def _recorded_close(sid, *, force=False):
@@ -2047,7 +2049,7 @@ async def test_a_raising_agent_still_releases_its_sandbox_session(one_shot, forc
     agent.ainvoke = AsyncMock(side_effect=RuntimeError("agent blew up"))
 
     with (
-        agent_stack(agent, ctx=_sandbox_ctx(client), checkpointed={"session_id": session_id}),
+        agent_stack(agent, ctx=sandbox_ctx(client), checkpointed={"session_id": session_id}),
         pytest.raises(RuntimeError, match="agent blew up"),
     ):
         await execute_run(make_spec(thread_id=None) if one_shot else make_spec())
@@ -2061,7 +2063,7 @@ async def test_the_container_is_acquired_before_the_agent_is_built():
 
     acquired_at_build = []
 
-    with agent_stack(_agent(), ctx=_sandbox_ctx(client)) as stack:
+    with agent_stack(_agent(), ctx=sandbox_ctx(client)) as stack:
         agent = stack.create_agent.return_value
 
         async def _build(**kwargs):
@@ -2072,6 +2074,30 @@ async def test_the_container_is_acquired_before_the_agent_is_built():
         await execute_run(make_spec())
 
     assert acquired_at_build == [True]
+
+
+@pytest.mark.parametrize("sandbox", [True, False], ids=["sandbox", "disk"])
+async def test_the_contexts_plugins_are_placed_before_the_agent_is_built(sandbox, tmp_path, monkeypatch):
+    monkeypatch.setattr("plugins.storage.default_storage", InMemoryStorage())
+    plugin = run_plugin(plugin_json(name="demo") | {"skills/hello/SKILL.md": skill("Says hello")})
+    disk = disk_ctx(repo=SimpleNamespace(ref="", clone_seconds=0))
+    ctx = sandbox_ctx(FakeSandboxClient.opened()) if sandbox else disk
+    ctx.plugins = (plugin,)
+    ctx.gitrepo.working_dir = str(tmp_path / "repo")
+    ctx.extra_repos = ()
+    placed_at_build = []
+
+    with agent_stack(_agent(), ctx=ctx) as stack:
+        agent = stack.create_agent.return_value
+
+        async def _build(**kwargs):
+            placed_at_build.extend(kwargs["workspace"].plugins.placed)
+            return agent
+
+        stack.create_agent.side_effect = _build
+        await execute_run(make_spec())
+
+    assert placed_at_build == [plugin]
 
 
 @pytest.mark.parametrize(
@@ -2088,7 +2114,7 @@ async def test_a_slash_command_turn_acquires_a_container_only_when_the_agent_nee
     client = FakeSandboxClient.opened()
     resolve = None if repo is None else MagicMock(return_value=agent_settings(repo=repo))
 
-    with agent_stack(_agent(), ctx=_sandbox_ctx(client), resolve=resolve):
+    with agent_stack(_agent(), ctx=sandbox_ctx(client), resolve=resolve):
         await execute_run(make_spec(input_messages=(HumanMessage(content=content),)))
 
     assert len(client.calls_to("start_session")) == starts
@@ -2103,7 +2129,7 @@ def _browser_client() -> FakeSandboxClient:
 async def test_a_run_whose_switch_and_environment_allow_the_browser_is_built_with_one():
     site = site_snapshot(sandbox_browser_enabled=True)
 
-    with agent_stack(_agent(), ctx=_sandbox_ctx(_browser_client(), browser=True), site=site) as stack:
+    with agent_stack(_agent(), ctx=sandbox_ctx(_browser_client(), browser=True), site=site) as stack:
         await execute_run(make_spec())
 
     assert isinstance(stack.create_agent.await_args.kwargs["workspace"].browser, SandboxBrowser)
@@ -2111,7 +2137,7 @@ async def test_a_run_whose_switch_and_environment_allow_the_browser_is_built_wit
 
 async def test_a_fresh_install_gives_no_run_a_browser():
     """The site switch is off by default, so an environment with Browser on still gets none."""
-    with agent_stack(_agent(), ctx=_sandbox_ctx(_browser_client(), browser=True)) as stack:
+    with agent_stack(_agent(), ctx=sandbox_ctx(_browser_client(), browser=True)) as stack:
         await execute_run(make_spec())
 
     assert stack.create_agent.await_args.kwargs["workspace"].browser is None
@@ -2121,7 +2147,7 @@ async def test_a_turn_that_skips_the_sandbox_gets_no_browser():
     client = _browser_client()
     site = site_snapshot(sandbox_browser_enabled=True)
 
-    with agent_stack(_agent(), ctx=_sandbox_ctx(client, browser=True), site=site) as stack:
+    with agent_stack(_agent(), ctx=sandbox_ctx(client, browser=True), site=site) as stack:
         await execute_run(make_spec(input_messages=(HumanMessage(content="/help"),)))
 
     assert stack.create_agent.await_args.kwargs["workspace"].browser is None
@@ -2134,7 +2160,7 @@ async def test_a_new_container_is_kept_only_once_the_checkpoint_names_it(recorde
     client = FakeSandboxClient.opened()
     agent = _agent()
 
-    with agent_stack(agent, ctx=_sandbox_ctx(client)) as stack:
+    with agent_stack(agent, ctx=sandbox_ctx(client)) as stack:
 
         async def _invoke(*_args, **_kwargs):
             if recorded:
@@ -2153,7 +2179,7 @@ async def test_the_sandbox_session_mints_its_egress_credential_from_the_context(
     client = FakeSandboxClient.opened()
     credential = GitEgressCredential.for_token(host="gitlab.com", token="tok")  # noqa: S106
 
-    with agent_stack(_agent(), ctx=_sandbox_ctx(client, credential_source=AsyncMock(return_value=[credential]))):
+    with agent_stack(_agent(), ctx=sandbox_ctx(client, credential_source=AsyncMock(return_value=[credential]))):
         await execute_run(make_spec())
 
     [(request,)] = client.calls_to("start_session")
@@ -2172,7 +2198,7 @@ async def test_a_disk_run_works_in_the_clone():
 
 async def test_a_sandbox_run_works_in_a_session_over_the_contexts_client():
     client = FakeSandboxClient.opened()
-    ctx = _sandbox_ctx(client)
+    ctx = sandbox_ctx(client)
 
     with agent_stack(_agent(), ctx=ctx) as stack:
         await execute_run(make_spec())
@@ -2200,7 +2226,7 @@ async def test_a_failing_sandbox_release_still_closes_the_context(caplog):
     client = FakeSandboxClient.opened()
 
     with (
-        agent_stack(_agent(), ctx=_sandbox_ctx(client)) as stack,
+        agent_stack(_agent(), ctx=sandbox_ctx(client)) as stack,
         patch(
             "automation.agent.workspace.session.SandboxSession.release",
             AsyncMock(side_effect=RuntimeError("release bug")),
@@ -2234,7 +2260,7 @@ async def test_a_sandbox_run_records_how_it_got_its_container(error):
         agent.ainvoke = AsyncMock(side_effect=error)
 
     with (
-        agent_stack(agent, ctx=_sandbox_ctx(client)),
+        agent_stack(agent, ctx=sandbox_ctx(client)),
         pytest.raises(RuntimeError, match="agent blew up") if error else nullcontext(),
     ):
         await execute_run(make_spec(thread_id=session.thread_id, run_id=str(run.pk)))
@@ -2247,7 +2273,7 @@ async def test_a_sandbox_run_records_how_it_got_its_container(error):
 async def test_a_sandbox_run_that_never_acquires_a_container_is_recorded_as_not_acquired():
     session, run = await _job_run()
 
-    with agent_stack(_agent(), ctx=_sandbox_ctx(FakeSandboxClient.opened())):
+    with agent_stack(_agent(), ctx=sandbox_ctx(FakeSandboxClient.opened())):
         await execute_run(
             make_spec(thread_id=session.thread_id, run_id=str(run.pk), input_messages=(HumanMessage(content="/help"),))
         )
@@ -2261,7 +2287,7 @@ async def test_a_release_cancelled_by_a_repeated_stop_still_records_the_measurem
     session, run = await _job_run()
 
     with (
-        agent_stack(_agent(), ctx=_sandbox_ctx(FakeSandboxClient.opened())),
+        agent_stack(_agent(), ctx=sandbox_ctx(FakeSandboxClient.opened())),
         patch("sessions.executor.run._release_sandbox", AsyncMock(side_effect=asyncio.CancelledError)),
         pytest.raises(asyncio.CancelledError),
     ):
@@ -2693,7 +2719,7 @@ class TestStreamRun:
         session_id = client.add_running_session("sess-1")
 
         with (
-            agent_stack(_agent(), ctx=_sandbox_ctx(client), checkpointed={"session_id": session_id}),
+            agent_stack(_agent(), ctx=sandbox_ctx(client), checkpointed={"session_id": session_id}),
             patch("sessions.executor.run.STREAM_HEARTBEAT_INTERVAL_S", 0.0),
         ):
             events = stream_run(
@@ -2719,7 +2745,7 @@ class TestStreamRun:
             waiting.set()
             await asyncio.Event().wait()
 
-        with agent_stack(_agent(), ctx=_sandbox_ctx(client), checkpointed={"session_id": session_id}):
+        with agent_stack(_agent(), ctx=sandbox_ctx(client), checkpointed={"session_id": session_id}):
             task = asyncio.create_task(_drain(make_spec(lock=NoLock()), _hanging))
             await waiting.wait()
             task.cancel()
@@ -2746,7 +2772,7 @@ class TestStreamRun:
         with (
             agent_stack(
                 _agent(state={"session_id": checkpointed}),
-                ctx=_sandbox_ctx(client),
+                ctx=sandbox_ctx(client),
                 checkpointed={"session_id": session_id},
             ),
             patch("sessions.executor.run.STREAM_HEARTBEAT_INTERVAL_S", 0.0),
@@ -2925,7 +2951,7 @@ class TestFastForward:
         workspace.git.fast_forward.side_effect = RuntimeError("container gone")
 
         with caplog.at_level("ERROR", logger="daiv.sessions"):
-            assert await _fast_forward(make_spec(), self._ctx(), workspace) is None
+            assert await _fast_forward(make_spec(), self._ctx(), workspace) == "unreachable"
 
         assert "could not fast-forward the checkout of g/main" in caplog.text
 
@@ -2991,7 +3017,7 @@ class TestBrowserRelease:
         client = client or _browser_client()
         site = site_snapshot(sandbox_browser_enabled=True)
         return client, agent_stack(
-            _agent(), ctx=_sandbox_ctx(client, browser=True), site=site, checkpointed=checkpointed
+            _agent(), ctx=sandbox_ctx(client, browser=True), site=site, checkpointed=checkpointed
         )
 
     @staticmethod
@@ -3023,7 +3049,7 @@ class TestBrowserRelease:
 
     async def test_a_run_without_a_browser_releases_none(self):
         events: list[str] = []
-        with agent_stack(_agent(), ctx=_sandbox_ctx(_browser_client())), self._record_release(events):
+        with agent_stack(_agent(), ctx=sandbox_ctx(_browser_client())), self._record_release(events):
             await execute_run(make_spec())
 
         assert events == []
@@ -3105,7 +3131,7 @@ class TestBrowserRelease:
         with (
             agent_stack(
                 _agent(state={"session_id": "sess-1"}),
-                ctx=_sandbox_ctx(client, browser=True),
+                ctx=sandbox_ctx(client, browser=True),
                 site=site,
                 checkpointed={"session_id": session_id},
             ),
@@ -3386,3 +3412,23 @@ class TestSubmoduleHintsLoad:
 
         assert merged == frozenset({"owner/repo"})
         client.get_merge_request.assert_called_once_with("owner/repo", 7)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "loaded"),
+    [
+        ({}, ["always"]),
+        ({"always": "off"}, []),
+        ({"picked": "on"}, ["always", "picked"]),
+        ({"always": "off", "picked": "on", "removed": "on"}, ["picked"]),
+    ],
+)
+async def test_a_run_loads_the_plugins_its_switches_leave_on(overrides, loaded):
+    always = run_plugin(plugin_json(name="always"))
+    picked = dataclasses.replace(run_plugin(plugin_json(name="picked")), is_default=False)
+
+    with agent_stack(_agent()) as stack:
+        stack.plugins_for.return_value = (always, picked)
+        await execute_run(make_spec(plugin_overrides=overrides))
+
+    assert [plugin.name for plugin in stack.context_kwargs["plugins"]] == loaded

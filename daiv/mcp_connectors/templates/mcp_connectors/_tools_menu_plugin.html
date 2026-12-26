@@ -1,0 +1,10 @@
+{% load i18n icon_tags %}
+{% comment %}One plugin in `_tools_menu.html`, without its switch: its name and the parts it loads.{% endcomment %}
+<span class="tools-menu__tile tools-menu__tile--plugin" aria-hidden="true">{% icon "cube" "h-4 w-4" %}</span>
+<span class="tools-menu__body">
+  <span class="tools-menu__name">
+    <span class="truncate">{{ row.name }}</span>
+    {% if row.is_personal %}<span class="tools-menu__tag">{% translate "Personal" %}</span>{% endif %}
+  </span>
+  <span class="tools-menu__meta">{{ row.parts_line }}</span>
+</span>

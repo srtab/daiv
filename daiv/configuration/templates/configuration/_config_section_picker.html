@@ -9,7 +9,7 @@ the sheet the pickers already use.
 The visibility switch is `popover:` (`--breakpoint-popover`), the width where
 `.picker-popover` stops being a bottom sheet: this surface only ever exists below it.
 
-Context (from `SiteConfigurationGroupView`): `all_groups`, `active_group`.
+Context (from `SiteConfigurationGroupView`): `sections`, `active_group`.
 `configuration/js/config-section-picker.js` must be loaded for the Alpine state to bind.
 {% endcomment %}
 <div class="popover:hidden" x-data="configSectionPicker()">
@@ -18,7 +18,7 @@ Context (from `SiteConfigurationGroupView`): `all_groups`, `active_group`.
             :aria-expanded="open"
             aria-haspopup="dialog"
             class="flex w-full items-center gap-3 rounded-xl border border-border bg-surface-2 px-3.5 py-2.5
-                   text-left transition-colors duration-200 hover:bg-surface-3">
+                   text-left transition-colors hover:bg-surface-3">
         <span class="icon-tile icon-tile--sm">
             {% icon active_group.icon "h-3.5 w-3.5 text-text-muted" %}
         </span>
@@ -38,22 +38,22 @@ Context (from `SiteConfigurationGroupView`): `all_groups`, `active_group`.
          data-surface
          class="picker-popover">
         {% include "core/_sheet_head.html" with title=_("Section") close_expr="close()" %}
-        {% regroup all_groups by category as grouped %}
+        {% regroup sections by group.category as grouped %}
         {% for category in grouped %}
         <div class="{% if not forloop.first %}mt-3 {% endif %}mb-1 px-2.5 label-caps text-text-faint">
             {{ category.grouper }}
         </div>
-        {% for group in category.list %}
-        <a href="{% url 'site_configuration' group_key=group.key %}"
-           {% if group.key == active_group.key %}x-ref="current" aria-current="page"{% endif %}
-           class="env-popover__row{% if group.key == active_group.key %} env-popover__row--selected{% endif %}">
-            {% icon group.icon "mt-1 h-3.5 w-3.5 shrink-0 text-text-faint" %}
+        {% for section in category.list %}
+        <a href="{{ section.url }}"
+           {% if section.group.key == active_group.key %}x-ref="current" aria-current="page"{% endif %}
+           class="env-popover__row{% if section.group.key == active_group.key %} env-popover__row--selected{% endif %}">
+            {% icon section.group.icon "mt-1 h-3.5 w-3.5 shrink-0 text-text-faint" %}
             <span class="env-popover__row-body">
                 <span class="env-popover__row-head">
-                    <span class="env-popover__row-name">{{ group.title }}</span>
+                    <span class="env-popover__row-name">{{ section.group.title }}</span>
                 </span>
             </span>
-            {% if group.key == active_group.key %}{% icon "check" "env-popover__check" %}{% endif %}
+            {% if section.group.key == active_group.key %}{% icon "check" "env-popover__check" %}{% endif %}
         </a>
         {% endfor %}
         {% endfor %}

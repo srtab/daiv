@@ -1,0 +1,175 @@
+{% extends "base_app.html" %}
+{% load i18n icon_tags static %}
+
+{% block title %}{{ plugin.name }} — DAIV{% endblock %}
+
+{% block container_width %}max-w-6xl{% endblock %}
+
+{% block main_padding_bottom %}pb-4{% endblock %}
+
+{% block alpine_plugins %}
+{% if owned %}
+<script defer src="{% static 'core/js/unsaved-edits.js' %}"></script>
+<script defer src="{% static 'plugins/js/plugin-page.js' %}"></script>
+{% endif %}
+{% endblock alpine_plugins %}
+
+{% block breadcrumb %}
+{% include "core/_breadcrumb.html" %}
+{% endblock breadcrumb %}
+
+{% block app_content %}
+{% with manifest=page.manifest %}
+<div class="page-header schedule-head" x-data="{ open: false }">
+    <div class="page-header__title">
+        <div class="schedule-head__identity">
+            <span class="schedule-head__tile">{% icon "cube" "h-5 w-5" %}</span>
+            <div class="min-w-0 grow">
+                <div class="schedule-head__line">
+                    <h1 class="min-w-0 break-words text-2xl font-bold tracking-tight text-text-strong">{{ plugin.name }}</h1>
+                    <span class="status-badge status-badge-{{ plugin.tone }} schedule-head__badge"><span class="status-dot status-dot-{{ plugin.tone }}"></span>{{ plugin.get_status_display }}</span>
+                </div>
+                <p class="schedule-head__meta">{{ plugin.get_scope_display }} · {{ page.label }}{% if page.groups %} · {{ page.counts_line }}{% endif %}</p>
+            </div>
+        </div>
+    </div>
+    {% if owned %}
+    <div class="page-header__actions">
+        <div class="relative">
+            <button type="button"
+                    @click="open = !open"
+                    :aria-expanded="open"
+                    aria-label="{% translate 'More actions' %}"
+                    class="card__menu-btn">
+                {% icon "ellipsis-horizontal" "h-4 w-4" %}
+            </button>
+            <div x-show="open" @click.outside="open = false" x-cloak data-surface class="card__menu-panel top-full">
+                <button type="button" class="card__menu-item card__menu-item--danger"
+                        @click="open = false; $refs.removeDialog.showModal()">
+                    {% icon "trash" "h-4 w-4 shrink-0" %}
+                    {% translate "Remove" %}
+                </button>
+            </div>
+        </div>
+    </div>
+    {% include "plugins/_remove_dialog.html" %}
+    {% endif %}
+</div>
+
+<div class="schedule-page"{% if owned %} x-data="pluginPage()"{% endif %}>
+    <div class="schedule-page__form">
+        <div class="schedule-page__fields">
+            {% if owned and plugin.is_shadowed %}
+            <div class="notice notice--found" data-testid="plugin-shadow-notice">
+                {% icon "exclamation-triangle" "notice__icon" %}
+                <p>{% blocktranslate with name=plugin.name %}A global plugin named {{ name }} is installed, so yours doesn’t load. It loads again if an admin removes it.{% endblocktranslate %}</p>
+            </div>
+            {% elif not owned and plugin.user %}
+            <div class="notice" data-testid="plugin-owner-notice">
+                {% icon "lock-closed" "notice__icon" %}
+                <p>{% blocktranslate with owner=plugin.user.name|default:plugin.user.email %}{{ owner }}’s personal plugin. Only {{ owner }} can change it.{% endblocktranslate %}</p>
+            </div>
+            {% endif %}
+            {% if owned %}
+            <form id="plugin-status-form" method="post" action="{% url 'plugins:set_status' plugin.pk %}" x-ref="form" hidden>
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{% url 'plugins:detail' plugin.pk %}">
+            </form>
+            {% include "plugins/_card_loads.html" with status=plugin.status form_id="plugin-status-form" %}
+            {% else %}
+            {% include "plugins/_card_loads.html" with status=plugin.status %}
+            {% endif %}
+            {% if current_group %}
+            <section class="panel schedule-card" aria-labelledby="plugin-adds-title">
+                <div class="schedule-card__head">
+                    <h2 id="plugin-adds-title" class="schedule-card__title">{% translate "What it adds" %}</h2>
+                    <nav class="segmented-nav" aria-label="{% translate 'What it adds' %}">
+                        {% for group in page.groups %}
+                        <a href="?parts={{ group.kind }}" class="segmented-nav__item"{% if group.kind == current_group.kind %} aria-current="page"{% endif %}>{{ group.title }}<span class="segmented-nav__count">{{ group.parts|length }}</span></a>
+                        {% endfor %}
+                    </nav>
+                </div>
+                {% include "plugins/_plugin_parts.html" with group=current_group %}
+            </section>
+            {% else %}
+            <div class="notice">
+                {% icon "light-bulb" "notice__icon" %}
+                <p>{% blocktranslate with name=plugin.name %}Nothing in {{ name }} loads in DAIV. Every part is skipped.{% endblocktranslate %}</p>
+            </div>
+            {% endif %}
+            {% include "plugins/_plugin_skipped.html" %}
+        </div>
+        {% if owned %}
+        {% translate "Unsaved changes" as unsaved %}
+        <div class="sr-only" role="status" x-text="dirty ? '{{ unsaved|escapejs }}' : ''"></div>
+        <div class="save-bar" x-show="dirty" x-cloak>
+            <span class="save-bar__status"><span class="save-bar__dot"></span>{{ unsaved }}</span>
+            <div class="save-bar__actions">
+                <button type="button" class="btn-secondary btn-sm" @click="discard()">{% translate "Discard" %}</button>
+                <button type="submit" form="plugin-status-form" class="btn-accent btn-sm">{% translate "Save changes" %}</button>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="schedule-page__rail">
+        <section class="panel schedule-about" aria-labelledby="plugin-source-title">
+            <h2 id="plugin-source-title" class="label-caps text-text-faint">{% translate "Source" %}</h2>
+            {% include "plugins/_plugin_source.html" %}
+        </section>
+        <section class="panel schedule-about" aria-labelledby="plugin-about-title">
+            <h2 id="plugin-about-title" class="label-caps text-text-faint">{% translate "About" %}</h2>
+            <ul class="schedule-about__list">
+                <li class="schedule-about__item">
+                    <span class="schedule-about__icon" aria-hidden="true">{% icon "calendar" "h-4 w-4" %}</span>
+                    <span class="schedule-about__text">
+                        {% with installed=plugin.created|date:"DATE_FORMAT" installer=plugin.installer %}
+                        {% if not installer %}
+                        {% blocktranslate %}Installed on {{ installed }}{% endblocktranslate %}
+                        {% elif installer == user %}
+                        {% blocktranslate %}Installed by you on {{ installed }}{% endblocktranslate %}
+                        {% else %}
+                        {% blocktranslate with name=installer.name|default:installer.username %}Installed by {{ name }} on {{ installed }}{% endblocktranslate %}
+                        {% endif %}
+                        {% endwith %}
+                    </span>
+                </li>
+                <li class="schedule-about__item">
+                    {% if not plugin.user %}
+                    <span class="schedule-about__icon" aria-hidden="true">{% icon "users" "h-4 w-4" %}</span>
+                    <span class="schedule-about__text">{% translate "Loads in everyone’s runs." %}</span>
+                    {% else %}
+                    <span class="schedule-about__icon" aria-hidden="true">{% icon "lock-closed" "h-4 w-4" %}</span>
+                    <span class="schedule-about__text">
+                        {% if owned %}
+                        {% translate "Loads only in runs you start." %}
+                        {% else %}
+                        {% blocktranslate with owner=plugin.user.name|default:plugin.user.email %}Loads only in runs {{ owner }} starts.{% endblocktranslate %}
+                        {% endif %}
+                    </span>
+                    {% endif %}
+                </li>
+                {% if manifest.description %}
+                <li class="schedule-about__item">
+                    <span class="schedule-about__icon" aria-hidden="true">{% icon "document-text" "h-4 w-4" %}</span>
+                    <span class="schedule-about__text break-words">{{ manifest.description }}</span>
+                </li>
+                {% endif %}
+                {% if manifest.author %}
+                <li class="schedule-about__item">
+                    <span class="schedule-about__icon" aria-hidden="true">{% icon "users" "h-4 w-4" %}</span>
+                    <span class="schedule-about__text break-words">{% blocktranslate with author=manifest.author %}By {{ author }}{% endblocktranslate %}</span>
+                </li>
+                {% endif %}
+                {% if manifest.homepage %}
+                <li class="schedule-about__item">
+                    <span class="schedule-about__icon" aria-hidden="true">{% icon "link" "h-4 w-4" %}</span>
+                    <span class="schedule-about__text">{% include "plugins/_plugin_homepage.html" %}</span>
+                </li>
+                {% endif %}
+            </ul>
+        </section>
+    </div>
+</div>
+{% endwith %}
+{% endblock app_content %}

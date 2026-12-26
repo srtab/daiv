@@ -236,3 +236,11 @@ async def test_aget_answers_when_neither_the_version_nor_the_node_can_be_read():
 )
 def test_below_floor_reads_the_major_and_minor_version(version, below):
     assert SandboxStatus(version=version).below_floor is below
+
+
+@pytest.mark.parametrize(
+    ("version", "enforced"),
+    [("0.6.1", False), ("v1.0.0", True), ("sha-badc0cc", True), pytest.param("", False, id="unread")],
+)
+def test_only_a_version_known_to_enforce_path_prefix_counts(version, enforced):
+    assert SandboxStatus(version=version).enforces_path_prefix is enforced

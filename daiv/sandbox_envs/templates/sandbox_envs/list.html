@@ -1,29 +1,19 @@
-{% extends "base_app.html" %}
+{% extends "sandbox_envs/sandbox_envs_page.html" %}
 {% load i18n static %}
-
-{% block title %}{% translate "Sandbox environments" %} — DAIV{% endblock %}
 
 {% block head_extra %}
 {% include "sandbox_envs/_scripts.html" %}
 <script defer src="{% static 'sandbox_envs/js/env-delete-dialog.js' %}"></script>
 {% endblock head_extra %}
 
-{% block container_width %}max-w-6xl{% endblock %}
+{% block sandbox_envs_action %}
+<a href="{% url 'sandbox_envs:create' %}"
+   @click.prevent="window.dispatchEvent(new CustomEvent('open-env-drawer', {detail: {mode: 'create', url: '{% url 'sandbox_envs:create' %}'}}))"
+   data-env-create
+   class="btn-accent">{% translate "New environment" %}</a>
+{% endblock sandbox_envs_action %}
 
-{% block app_content %}
-<div class="page-header">
-    <div class="page-header__title">
-        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Sandbox environments" %}</h1>
-        <p class="page-lede">
-            {% translate "Reusable sandbox configurations for agent runs." %}
-        </p>
-    </div>
-    <a href="{% url 'sandbox_envs:create' %}"
-       @click.prevent="window.dispatchEvent(new CustomEvent('open-env-drawer', {detail: {mode: 'create', url: '{% url 'sandbox_envs:create' %}'}}))"
-       data-env-create
-       class="btn-accent">{% translate "New environment" %}</a>
-</div>
-
+{% block sandbox_envs_view %}
 <section class="mt-8">
     <h2 class="schedule-card__title">{% translate "Global environments" %}</h2>
     {% include "sandbox_envs/_global_envs.html" %}
@@ -51,4 +41,4 @@
         else if (mode === "delete") open("confirm-env-delete", {url: `${base}${encodeURIComponent(id)}/delete/`});
     });
 </script>
-{% endblock app_content %}
+{% endblock sandbox_envs_view %}

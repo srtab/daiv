@@ -13,8 +13,15 @@ here fails closed: when the configuration a check needs is missing, the request 
    network-isolated (`SandboxEnvironment.is_networked`). Outbound access exists only through
    the environment's allow-list, enforced by the egress proxy; there is no unrestricted mode.
    DAIV adds the repository's own git platform at runtime so a run can clone and publish, and
-   every other host is the operator's to allow. _Prevents_: an agent exfiltrating code or
-   secrets, or fetching what the operator never approved.
+   every other host is the operator's to allow: by name, or with an environment's **Package
+   registries** switch. That switch opens the list in `daiv/core/sandbox/registries.py`,
+   which holds exact hosts that serve packages, never a wildcard, and allows them `GET`,
+   `HEAD` and `OPTIONS` only. A rule limited to a path allows every method, so the list has
+   one only for a path the registries' security audits post to, or for a registry's own
+   bucket on a host where anyone can own one, and DAIV sends it only to a sandbox known to
+   enforce paths. A host the environment's own rules match gets nothing from the list.
+   _Prevents_: an agent exfiltrating code or secrets, or fetching what the operator never
+   approved.
 3. **Least privilege, shortest life.** Git credentials are minted per repository where the
    platform allows it (GitLab project access tokens,
    `daiv/codebase/clients/gitlab/clone_tokens.py`), and a publish mints a fresh one

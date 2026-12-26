@@ -9,13 +9,14 @@ Each app may import only the apps below it, bottom to top:
 2. `codebase` and `sandbox_envs`, which do not import each other
 3. `accounts`
 4. `skills`
-5. `slash_commands`
-6. `automation`
-7. `mcp_connectors`
-8. `sessions`
-9. `memory` and `schedules`, which do not import each other
-10. `notifications`
-11. `chat`, `jobs`, `mcp_api`, `webhooks`, `configuration` and `dashboard`. The trigger apps
+5. `plugins`
+6. `slash_commands`
+7. `automation`
+8. `mcp_connectors`
+9. `sessions`
+10. `memory` and `schedules`, which do not import each other
+11. `notifications`
+12. `chat`, `jobs`, `mcp_api`, `webhooks`, `configuration` and `dashboard`. The trigger apps
     (`chat`, `jobs`, `mcp_api`, `webhooks`) do not import each other, not even through a
     lower layer.
 

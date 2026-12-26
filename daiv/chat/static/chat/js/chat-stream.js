@@ -36,6 +36,7 @@
 
   const PUBLISH_RESULT_EVENT = "daiv_publish_result";
   const TOOL_MEDIA_EVENT = "daiv_tool_media";
+  const SETUP_EVENT = "daiv_setup";
 
   // Structured-response tools of the diff_to_metadata subagents: their lifecycle only names the
   // working line's phase; the raw JSON never surfaces as a tool card.
@@ -168,17 +169,23 @@
     return Array.isArray(rows) ? rows : [];
   };
 
+  // Every plugin this user could load; one with nothing that loads carries `available: false` and has no row.
+  const loadPluginCatalog = () => {
+    const rows = loadJSONScript("chat-plugins", []);
+    return Array.isArray(rows) ? rows : [];
+  };
+
   // The thread's stored overrides, already resolved against the live pool server-side.
-  const loadMcpSelection = () => {
-    const stored = loadJSONScript("chat-mcp-selected", null);
+  const loadSelection = (id) => {
+    const stored = loadJSONScript(id, null);
     return Array.isArray(stored) ? stored.filter((n) => typeof n === "string") : null;
   };
 
-  // Menu-while-token form of the backend bare-command parser (slash_commands/parser.py):
-  // a space or newline after the token breaks the match and closes the menu.
-  const SLASH_TOKEN_RE = /^\s*\/([a-z0-9-]*)$/;
+  // Menu-while-token form of the backend bare-command parser (slash_commands/parser.py): a space
+  // or newline closes the menu, while a plugin's "<plugin>:<name>" may hold any other character.
+  const SLASH_TOKEN_RE = /^\s*\/([^\s@/\\]*)$/;
 
-  // Shape-filtered like loadMcpSelection: a row without a name would throw inside the
+  // Shape-filtered like loadSelection: a row without a name would throw inside the
   // getters the menu, its $watch and its x-for all read, rather than degrade to no menu.
   const loadSlashCatalog = () => {
     const rows = loadJSONScript("chat-slash-commands", []);
@@ -472,6 +479,7 @@
     waitingSince: config.waitingSince || "",
     runStoppable: config.liveRunStoppable ?? true,
     publishPhase: "",
+    setupSpoken: "",
     _phaseCalls: new Set(),
     _source: null,
     _activeRun: null,
@@ -515,9 +523,9 @@
     now: 0,
     _nowTimer: null,
     _announceOpen: null,
-    // Which composer surface is open: "" | "mcp" | "context" | "progress" (the drawer). One at a time.
+    // Which composer surface is open: "" | "tools" | "context" | "progress" (the drawer). One at a time.
     sheet: "",
-    // "/" autocomplete: slash commands + global skills, server-rendered into the page.
+    // "/" autocomplete: its rows are server-rendered into the page.
     slashCatalog: loadSlashCatalog(),
     slashDismissed: false,
     slashIndex: 0,
@@ -634,16 +642,20 @@
       return m ? m[1].toLowerCase() : null;
     },
 
+    get slashRows() {
+      return this.slashCatalog.filter((row) => !row.plugin || this.isPluginOn(row.plugin));
+    },
+
     // Empty whenever the menu should be closed, so the list's `x-for` stops diffing rows
     // into a panel nobody can see and `slashMenuOpen` derives from this alone.
     get slashMatches() {
       if (this.slashDismissed || this.streaming || this.resuming) return [];
       const token = this.slashToken;
       if (token === null) return [];
-      if (!token) return this.slashCatalog;
+      if (!token) return this.slashRows;
       const starts = [];
       const contains = [];
-      for (const row of this.slashCatalog) {
+      for (const row of this.slashRows) {
         const name = row.name.toLowerCase();
         if (name.startsWith(token)) starts.push(row);
         else if (name.includes(token)) contains.push(row);
@@ -651,7 +663,7 @@
       return [...starts, ...contains];
     },
 
-    // A token that matches nothing hides the menu entirely: unlike the MCP filter's
+    // A token that matches nothing hides the menu entirely: unlike the Tools filter's
     // empty row inside a sheet the user opened, this menu is unsolicited.
     get slashMenuOpen() {
       return this.slashMatches.length > 0;
@@ -873,6 +885,7 @@
       if (this.resuming && this.thread && config.activeRunId) {
         this._followRun({
           id: config.activeRunId,
+          record_id: config.activeRunRecordId,
           stoppable: this.runStoppable,
           started_at: config.activeRunStartedAt,
         });
@@ -920,14 +933,14 @@
 
     // Rejoin a run executing server-side with a full replay; the clock counts from the
     // server-reported start so a rejoined run doesn't restart at 0.
-    _followRun({ id, stoppable, started_at }) {
+    _followRun({ id, record_id, stoppable, started_at }) {
       this.waitingSince = "";
       this.queuedRunId = "";
       this.runStoppable = stoppable;
       this.sessionLive = true;
       this.resuming = true;
       this.runStartedAt = Date.parse(started_at || "") || Date.now();
-      this._resumeRun(id);
+      this._resumeRun(id, record_id);
     },
 
     // An attached stream owns this state while it runs.
@@ -946,7 +959,7 @@
       if ("waiting_since" in data) this.waitingSince = data.waiting_since || "";
     },
 
-    async _resumeRun(runId) {
+    async _resumeRun(runId, recordId) {
       // LangChain message ids (turn.id) and tool_call ids from the hydrated
       // checkpoint are the same ids the AG-UI events carry — anything already
       // rendered server-side gets skipped during replay. Reasoning is the
@@ -962,7 +975,7 @@
       }
       this._replayDedup = { messages, tools };
 
-      this.turns.push({ id: uuid(), role: "assistant", segments: [], streaming: true });
+      this.turns.push({ id: uuid(), role: "assistant", run_id: recordId, segments: [], streaming: true });
       const turn = this.turns[this.turns.length - 1];
       this._toolIndex.clear();
       this._reasoningIndex.clear();
@@ -1000,6 +1013,8 @@
           // replays the whole run at once, so its own clock measures every thought as 0ms.
           const at = evt.timestamp || Date.now();
           this._lastFrameAt = at;
+          // Until its setup is over, a run sends custom events only.
+          if (!turn.ready && evt.type !== AGUI.CUSTOM) turn.ready = true;
           if (this._isReplayDuplicate(evt)) {
             if (evt.type === AGUI.TOOL_CALL_RESULT) this._fillReplayedResult(evt);
             this._dropReplayedThinking(turn);
@@ -1124,6 +1139,11 @@
 
     get waiting() {
       return !!this.waitingSince;
+    },
+
+    get unready() {
+      const block = this.runBlocks.findLast(({ event }) => !event);
+      return !this.waiting && Boolean(block?.preparing || (block?.setup && block.setup.outcome !== "ready"));
     },
 
     get runStatus() {
@@ -1310,6 +1330,15 @@
       this.openKeys[key] = open;
     },
 
+    // A followed run's block changes its own key once its turns come from the checkpoint.
+    setupKey(block) {
+      return `setup-${block.runId || block.key}`;
+    },
+
+    opensSetup(block) {
+      return Boolean(block.setup?.steps.length) && (block.preparing || block.setup.outcome === "failed");
+    },
+
     // A group draws its rows inside its fold, and a question card draws itself.
     stepRowsOf(item) {
       return item.row && !(item.kind === "question" && this.isQuestionCard(item.seg)) ? [item] : [];
@@ -1321,8 +1350,7 @@
       const started = Date.parse(block.startedAt ?? "");
       const ended = Date.parse(block.endedAt ?? "");
       if (!Number.isFinite(started) || !Number.isFinite(ended) || ended < started) return steps;
-      const seconds = Math.max(1, Math.round((ended - started) / 1000));
-      return `${T.t("worked_for", { duration: T.duration(seconds) })} · ${steps}`;
+      return `${T.t("worked_for", { duration: T.duration(T.wholeSeconds(started, ended)) })} · ${steps}`;
     },
 
     // ---------- ask_user_question card ---------------------------------
@@ -1616,6 +1644,7 @@
       this.streaming = true;
       this.runStoppable = true;
       this.runStartedAt = Date.now();
+      this.setupSpoken = window.TranscriptLabels.t("setup_say_preparing");
       this._activeRun = { threadId: this.thread.thread_id, runId, own: true };
 
       let reason = "not_started";
@@ -1665,9 +1694,9 @@
         repos: this.draftRepos,
         agent_model: this._agentModel,
         agent_thinking_level: this._agentThinkingLevel,
+        ...this.toolsRequest(),
       };
       if (this.selectedSandboxEnvId) body.sandbox_environment_id = this.selectedSandboxEnvId;
-      if (this._mcpTouched) body.mcp_servers = [...this.mcpSelected];
       try {
         const resp = await fetch(config.batchEndpoint, {
           method: "POST",
@@ -1706,10 +1735,9 @@
     },
 
     _postRun({ runId = uuid(), messages, forwardedProps }) {
-      // Only sent once the user has actually touched the MCP servers menu: an absent key tells
-      // the server to keep the thread's stored overrides. Sending an untouched selection
-      // would be harmless but would re-diff it against a pool the admin may have changed.
-      if (this._mcpTouched) forwardedProps = { ...forwardedProps, mcp_servers: [...this.mcpSelected] };
+      // Only what the user touched in the Tools menu: an absent key keeps the thread's stored overrides, while an
+      // untouched selection would be re-diffed against a pool the admin may have changed.
+      forwardedProps = { ...forwardedProps, ...this.toolsRequest() };
       // Every request of a page opened as a new chat carries the list, so a retry or a message queued
       // mid-flight can't be the one that creates a single-repo session; the server ignores it afterwards.
       if (!config.thread && this.draftRepos.length > 1) {
@@ -2037,8 +2065,13 @@
         const v = evt.value || {};
         if (v.using) this._applyRepoState({ ref: v.using });
         console.debug("chat: ref_fallback %o → %o", v.requested, v.using);
+      } else if (type === AGUI.CUSTOM && evt.name === SETUP_EVENT) {
+        this._applySetup(turn, evt.value);
       } else if (type === AGUI.CUSTOM && evt.name === "run_record") {
-        if (this._activeRun && evt.value?.id) this._activeRun.recordId = evt.value.id;
+        if (this._activeRun && evt.value?.id) {
+          this._activeRun.recordId = evt.value.id;
+          if (this._activeRun.own) this.turns.findLast(({ role }) => role === "user").run_id = evt.value.id;
+        }
       } else if (type === AGUI.CUSTOM && evt.name === "resolved_env") {
         // Server resolved Auto → real env for this run. Swap the locked pill text in
         // place when the user is still on Auto client-side; an explicit mid-flight
@@ -2088,6 +2121,13 @@
         console.debug("chat: unhandled AG-UI event", type);
       }
       this.scrollToBottom();
+    },
+
+    // A replay sends every list that led to the ended one; the page may already have that from the server.
+    _applySetup(turn, listing) {
+      if (turn.setup?.outcome || this.runBlocks[this.runBlocks.length - 1]?.setup?.outcome) return;
+      turn.setup = listing;
+      this.setupSpoken = window.setupView(turn.setup).spoken;
     },
 
     _applyRepoState(value) {
@@ -2218,7 +2258,10 @@
   };
   return window.mergeAlpine(
     component,
-    window.mcpSelection({ catalog: loadMcpCatalog(), selected: loadMcpSelection() }),
+    window.toolsMenu({
+      servers: { catalog: loadMcpCatalog(), selected: loadSelection("chat-mcp-selected") },
+      plugins: { catalog: loadPluginCatalog(), selected: loadSelection("chat-plugins-selected") },
+    }),
   );
   };
 

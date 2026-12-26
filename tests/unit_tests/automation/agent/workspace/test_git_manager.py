@@ -1230,7 +1230,7 @@ async def test_fast_forward_through_a_sandbox_that_cannot_reach_the_remote_chang
     gm, client = _sandbox_manager({"fetch origin b": (128, "fatal: unable to access")})
 
     with caplog.at_level("WARNING", logger="daiv.tools"):
-        assert await gm.fast_forward("b") == "unchanged"
+        assert await gm.fast_forward("b") == "unreachable"
 
     assert not client.ran("FETCH_HEAD")
     assert "Could not fetch origin/b" in caplog.text

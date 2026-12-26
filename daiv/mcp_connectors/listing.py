@@ -6,17 +6,18 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Literal
 from urllib.parse import urlsplit
 
-from django.db.models import Count, Q
 from django.utils.text import capfirst
 from django.utils.translation import gettext as _
-from django.utils.translation import ngettext
+from django.utils.translation import ngettext, ngettext_lazy
 
-from accounts.models import User
+from accounts.owners import OwnerPicker
 from mcp_connectors.models import MCPServer
 from mcp_connectors.services import exposed_tools, server_health
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+
+    from accounts.models import User
 
 Bucket = Literal["active", "on-demand", "attention", "disabled"]
 
@@ -49,6 +50,8 @@ class ListSummary:
 class ServerList:
     """The server list as ``viewer`` sees it: each row's state, tools label and meta line, the summary over the
     whole result, and the owner picker's labels."""
+
+    PERSONAL_LABEL = ngettext_lazy("%(count)d personal server", "%(count)d personal servers", "count")
 
     def __init__(self, viewer: User):
         self.viewer = viewer
@@ -112,21 +115,5 @@ class ServerList:
             return f"{parts.netloc.rpartition('@')[2]}{parts.path.rstrip('/')} · {transport}"
         return f"{transport} · {server.description}" if server.description else transport
 
-    def owner_label(self, owner: User | None) -> str:
-        if owner is None:
-            return _("Any owner")
-        if owner.pk == self.viewer.pk:
-            return _("Owner: you")
-        return _("Owner: %(name)s") % {"name": owner.name or owner.email}
-
-    def top_owners(self, limit: int = 5) -> list[User]:
-        """Other active members with personal servers, busiest first, each annotated with ``personal_count``."""
-        personal = Q(owned_mcp_servers__scope=MCPServer.Visibility.USER)
-        owners = (
-            User.objects
-            .filter(personal, is_active=True)
-            .exclude(pk=self.viewer.pk)
-            .annotate(personal_count=Count("owned_mcp_servers", filter=personal))
-            .order_by("-personal_count", "name")
-        )
-        return list(owners[:limit])
+    def owner_picker(self, owner: User | None) -> OwnerPicker:
+        return OwnerPicker(self.viewer, owner, items="owned_mcp_servers", count_label=self.PERSONAL_LABEL)

@@ -1,22 +1,14 @@
-{% extends "base_app.html" %}
-{% load i18n icon_tags static %}
+{% extends "accounts/users_page.html" %}
+{% load i18n icon_tags %}
 
-{% block title %}{% translate "Users" %} — DAIV{% endblock %}
-
-{% block container_width %}max-w-6xl{% endblock %}
-
-{% block app_content %}
-<div class="page-header">
-    <div class="page-header__title">
-        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Users" %}</h1>
-        <p class="page-lede">{% translate "Manage who has access to DAIV, and the service accounts integrations run as." %}</p>
-    </div>
-    <div class="page-header__actions">
-        <a href="{% url 'service_account_create' %}" class="btn-secondary">{% translate "Create service account" %}</a>
-        <a href="{% url 'user_create' %}" class="btn-accent">{% translate "Create user" %}</a>
-    </div>
+{% block users_action %}
+<div class="page-header__actions">
+    <a href="{% url 'service_account_create' %}" class="btn-secondary">{% translate "Create service account" %}</a>
+    <a href="{% url 'user_create' %}" class="btn-accent">{% translate "Create user" %}</a>
 </div>
+{% endblock users_action %}
 
+{% block users_view %}
 <div class="filter-toolbar mt-8">
     <form method="get" role="search" class="mcp-list__search">
         <span class="filter-search__icon">{% icon "magnifying-glass" "h-4 w-4" %}</span>
@@ -80,4 +72,4 @@
     <a href="{% url 'user_list' %}" class="btn-secondary btn-sm mt-4">{% translate "Clear filters" %}</a>
 </div>
 {% endif %}
-{% endblock app_content %}
+{% endblock users_view %}

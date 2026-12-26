@@ -14,7 +14,7 @@ from django.utils.translation import pgettext_lazy
 
 from django_extensions.db.models import TimeStampedModel
 
-from core.models import EncryptedJSONFieldDescriptor
+from core.models import EncryptedJSONFieldDescriptor, LoadStatus
 from mcp_connectors.constants import MCP_NAME_RE
 from mcp_connectors.icons import ServerIcon, resolve_icon
 from mcp_connectors.validators import validate_http_url
@@ -23,17 +23,6 @@ if TYPE_CHECKING:
     from accounts.models import User
 
 _UNSET = object()
-
-
-class MCPServerStatus(models.TextChoices):
-    ACTIVE = "active", _("Active")
-    ON_DEMAND = "on-demand", _("On-demand")
-    DISABLED = "disabled", _("Disabled")
-
-    @property
-    def tone(self) -> str:
-        """The ``status-dot-*`` / ``status-badge-*`` colour this status shows in."""
-        return {"active": "success", "on-demand": "running", "disabled": "pending"}[self.value]
 
 
 class MCPServerQuerySet(models.QuerySet):
@@ -123,7 +112,7 @@ class MCPServer(TimeStampedModel):
         GLOBAL = "global", _("Global")
         USER = "user", _("User")
 
-    Status = MCPServerStatus
+    Status = LoadStatus
 
     name = models.SlugField(_("name"), max_length=80, validators=[RegexValidator(regex=MCP_NAME_RE)])
     description = models.CharField(_("description"), max_length=1024, blank=True, default="")
@@ -177,9 +166,7 @@ class MCPServer(TimeStampedModel):
             models.CheckConstraint(
                 condition=~(models.Q(source="builtin") & models.Q(scope="user")), name="mcp_builtin_is_global"
             ),
-            models.CheckConstraint(
-                condition=models.Q(status__in=MCPServerStatus.values), name="mcp_server_status_valid"
-            ),
+            models.CheckConstraint(condition=models.Q(status__in=LoadStatus.values), name="mcp_server_status_valid"),
         ]
 
     def __init__(self, *args, **kwargs) -> None:

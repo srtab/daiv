@@ -39,7 +39,7 @@ A session is the conversation. It has a repository, a ref, an origin (how it was
 
 A run is one agent execution inside a session. Retries, chat turns and API submissions that continue the session each add a run to the same session.
 
-The agent gets its instructions once, in the session's first run: the system prompt, the repository's instruction files and [memory](memory.md), and the list of skills. When something in them changes before a later run, such as the branch, the merge request, the date or a line of the memory, DAIV tells the agent in a message and leaves the instructions as they were, so the model provider can reuse the prompt it cached. DAIV writes the instructions again after a [`/clear`](slash-commands.md#clear), and when the tools the agent always has change, for example after an upgrade.
+The agent gets its instructions once, in the session's first run: the system prompt, the repository's instruction files and [memory](memory.md), and the list of skills. When something in them changes before a later run, such as the branch, the merge request, the date or a line of the memory, DAIV tells the agent in a message and leaves the instructions as they were, so the model provider can reuse the prompt it cached. DAIV writes the instructions again after a [`/clear`](slash-commands.md#clear), when the tools the agent always has change, for example after an upgrade, and when a run uses a model that DAIV gives its own guidance. It also writes them again when a run lacks a skill they name, or tools from another person's [personal MCP server](../customization/mcp-tools.md#personal-servers), so they never show the next person in a session what only the last one had. The conversation itself stays as it was.
 
 A run starts as **Queued** (waiting for the session's current run to end) or **Pending**, then becomes **Running**, and ends as **Done**, **Needs input** or **Failed**.
 
@@ -400,6 +400,7 @@ When the repository's own model can't be used, for example because an admin swit
 
 As the agent works, the workspace shows:
 
+- **Setup**: before the agent starts, a list shows the steps that prepare the run, such as cloning the repository, connecting the MCP servers and starting the sandbox, each checked as it finishes. The list then folds to one line, such as **Ready in 9s**, which you can open again. When the run goes on without something, the line says so: **without sentry** when that MCP server didn't connect, or **main not updated** when the sandbox kept its own copy of the branch. If a step fails, the list stays open at it. The line stays with the run: when a run that took steps ends, it is the first row under **Worked for**. Otherwise it stays above the answer.
 - **Assistant text**: replies render as Markdown.
 - **Steps**: consecutive steps (thinking and tool calls) collapse into one line that summarizes what they did, such as `read 3 files · ran 2 commands`, with any failures. Open it to list the steps, and open a step for its details.
 - **Finished runs**: when a run ends, its steps fold behind one **Worked for 3m 12s · 14 steps** line. The answer, its artifacts and any question the agent asked stay visible below it, and an answered question collapses to one quiet line.
@@ -421,6 +422,10 @@ Each session pins three choices, set before your first message and fixed afterwa
 | Sandbox environment | The [sandbox environment](sandbox-environments.md) the agent's commands run in | **Auto**, resolved for the main repository |
 
 A chat, a hand-off or a scheduled run that you left on the default keeps the model and thinking level of its first run, even when the repository or the site changes its default later. If that run used no thinking level, only the model is kept, and the level follows the default until a run uses one. A session that a webhook, the [jobs API](jobs-api.md) or [MCP](mcp-endpoint.md) started without a model follows the default at each run.
+
+### Tools
+
+The plug in the message row opens the **Tools** menu, where you switch [plugins](../customization/plugins.md#switch-plugins-for-a-chat-a-hand-off-or-a-schedule) and [MCP servers](../customization/mcp-tools.md) on or off for this session. Unlike the three choices above, you can change them at any time: a change applies from the session's next run, and a session you reopen shows the switches it keeps.
 
 ## Expired sessions
 
@@ -468,7 +473,7 @@ Switching **Mode** never removes repositories. While the list holds more reposit
 | Ref | The branch each run reads from, and the target of any merge request it opens. Defaults to the repository's default branch |
 | Sandbox environment | The [sandbox environment](sandbox-environments.md) the run executes in. **Auto** lets DAIV choose for each repository |
 | Agent model and **Effort** | The model and thinking level for every run, from the [model picker](#pick-a-model-and-effort) in the message row. Left alone, each run uses its repository's defaults |
-| **MCP servers** | The [MCP servers](../customization/mcp-tools.md) the runs can use, behind the plug in the message row. The number beside the plug is how many are on |
+| **Tools** | The [plugins](../customization/plugins.md#switch-plugins-for-a-chat-a-hand-off-or-a-schedule) and [MCP servers](../customization/mcp-tools.md) the runs load, behind the plug in the message row. Every session the hand-off starts keeps the selection |
 
 DAIV notifies you on outcomes that need you: found issues, needs attention, needs input and failed. To silence a run, pass `muted` through the [jobs API](jobs-api.md) or the [MCP endpoint](mcp-endpoint.md). For a scheduled run, use the schedule's **Mute notifications** setting.
 

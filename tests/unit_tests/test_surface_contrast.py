@@ -38,10 +38,10 @@ THEME_TOKEN = re.compile(r"(--color-[\w-]+):\s*(#[0-9a-fA-F]{3,6}|var\(--color-[
 # dropdown on its own darker background, with no shared rows to measure.
 SURFACES = frozenset({".composer-sheet", ".composer-autocomplete", ".picker-popover", ".filter-menu"})
 
-# BEM families rendering on those surfaces, even when unnamed (`.mcp-menu` is a `.composer-sheet`).
+# BEM families rendering on those surfaces, even when unnamed (`.tools-menu` is a `.composer-sheet`).
 # The progress drawer and its `.chat-todo` rows sit on darker surface-1, so the sheets' background is the stricter bar.
 FAMILIES = re.compile(
-    r"\.(composer-sheet|composer-autocomplete|picker-popover|env-popover|mcp-menu|filter-menu|chat-todo|progress-drawer)"
+    r"\.(composer-sheet|composer-autocomplete|picker-popover|env-popover|tools-menu|filter-menu|chat-todo|progress-drawer)"
 )
 
 AA_NORMAL_TEXT = 4.5
@@ -131,7 +131,7 @@ def test_the_floating_surfaces_share_one_background():
 
 def test_surface_text_clears_aa_on_the_surface_background():
     """Every colour that renders on a floating surface, not just the ones whose selector
-    spells the surface's name — `.mcp-menu__meta` mounts on a `.composer-sheet` without that
+    spells the surface's name — `.tools-menu__meta` mounts on a `.composer-sheet` without that
     word appearing in it."""
     tokens = theme_colours()
     background = next(

@@ -8,7 +8,7 @@ import pytest
 from mcp.shared.exceptions import MCPError
 from mcp_types import CONNECTION_CLOSED
 
-from automation.agent.mcp.schemas import ToolFilter, UserMcpServer
+from automation.agent.mcp.schemas import PERSONAL_SERVER_KEY, ToolFilter, UserMcpServer
 from automation.agent.mcp.toolkits import _list_server_tools, bind_mcp_tools, list_mcp_tools
 from automation.agent.workspace.backends import DAIVFilesystemBackend
 from tests.unit_tests.automation.agent.mcp.helpers import APP_TOOLS, client_for, empty_event_stream, serve, status_error
@@ -37,14 +37,14 @@ def gates(monkeypatch):
 
 class TestListMcpTools:
     async def test_returns_empty_when_there_are_no_servers(self):
-        assert await list_mcp_tools([]) == []
+        assert await list_mcp_tools([]) == ([], [])
 
     async def test_prefixes_names_and_sets_tags_and_metadata(self, gates):
         async with serve() as gate:
             gates["http://acme/mcp"] = gate
             servers = [("acme", _dto("http://acme/mcp"))]
 
-            tools = await list_mcp_tools(servers)
+            tools, _ = await list_mcp_tools(servers)
 
         assert {tool.name for tool in tools} == {f"acme_{name}" for name in APP_TOOLS}
         for tool in tools:
@@ -52,12 +52,22 @@ class TestListMcpTools:
             assert tool.metadata["mcp_server"] == "acme"
             assert "mcp" in tool.metadata
 
+    async def test_marks_the_tools_of_a_personal_server(self, gates):
+        async with serve() as gate:
+            gates["http://acme/mcp"] = gate
+            own = _dto("http://acme/mcp").model_copy(update={"personal": True})
+
+            tools, _ = await list_mcp_tools([("shared", _dto("http://acme/mcp")), ("own", own)])
+
+        personal = {tool.name for tool in tools if tool.metadata[PERSONAL_SERVER_KEY]}
+        assert personal == {f"own_{name}" for name in APP_TOOLS}
+
     async def test_renamed_tool_still_calls_the_original_mcp_tool(self, gates):
         async with serve() as gate:
             gates["http://acme/mcp"] = gate
             servers = [("acme", _dto("http://acme/mcp"))]
 
-            tools = await list_mcp_tools(servers)
+            tools, _ = await list_mcp_tools(servers)
             echo = next(tool for tool in tools if tool.name == "acme_echo")
             result = await echo.ainvoke({"text": "hi"})
 
@@ -68,7 +78,7 @@ class TestListMcpTools:
         echo_backend = DAIVFilesystemBackend(root_dir=tmp_path, virtual_mode=True)
         async with serve() as gate:
             gates["http://acme/mcp"] = gate
-            tools = await list_mcp_tools([("acme", _dto("http://acme/mcp"))])
+            tools, _ = await list_mcp_tools([("acme", _dto("http://acme/mcp"))])
             bind_mcp_tools(tools, echo_backend)
             echo = next(tool for tool in tools if tool.name == "acme_echo")
             result = await echo.ainvoke({"text": png})
@@ -91,7 +101,7 @@ class TestListMcpTools:
             gates["http://acme/mcp"] = gate
             servers = [("acme", _dto("http://acme/mcp"))]
 
-            tools = await list_mcp_tools(servers)
+            tools, _ = await list_mcp_tools(servers)
             boom = next(tool for tool in tools if tool.name == "acme_boom")
             message = await boom.ainvoke({"id": "call-1", "name": "acme_boom", "args": {}, "type": "tool_call"})
 
@@ -110,7 +120,7 @@ class TestListMcpTools:
             gates["http://acme/mcp"] = gate
             servers = [("acme", _dto("http://acme/mcp", tool_filter))]
 
-            tools = await list_mcp_tools(servers)
+            tools, _ = await list_mcp_tools(servers)
 
         assert {tool.name for tool in tools} == {f"acme_{name}" for name in expected}
 
@@ -120,7 +130,7 @@ class TestListMcpTools:
             servers = [("acme", _dto("http://acme/mcp", ToolFilter(mode="allow", items=["does-not-exist"])))]
 
             with caplog.at_level("WARNING", logger="daiv.tools"):
-                assert await list_mcp_tools(servers) == []
+                assert await list_mcp_tools(servers) == ([], [])
 
         assert gate.request_headers
         assert [r for r in caplog.records if r.name == "daiv.tools"] == []
@@ -136,13 +146,13 @@ class TestListMcpTools:
                 ("git_hub", _dto("http://git-hub/mcp")),
             ]
 
-            tools = await list_mcp_tools(servers)
+            tools, _ = await list_mcp_tools(servers)
 
         names = {tool.name for tool in tools}
         assert {name for name in names if name.startswith("git_") and not name.startswith("git_hub_")} == {"git_echo"}
         assert {f"git_hub_{name}" for name in APP_TOOLS} <= names
 
-    async def test_failing_server_does_not_blank_its_peers(self, gates):
+    async def test_a_failing_server_is_named_and_does_not_blank_its_peers(self, gates):
         async with AsyncExitStack() as stack:
             good = await stack.enter_async_context(serve())
             bad = await stack.enter_async_context(serve(status=503))
@@ -150,9 +160,10 @@ class TestListMcpTools:
             gates["http://bad/mcp"] = bad
             servers = [("bad", _dto("http://bad/mcp")), ("good", _dto("http://good/mcp"))]
 
-            tools = await list_mcp_tools(servers)
+            tools, failed = await list_mcp_tools(servers)
 
         assert {tool.name for tool in tools} == {f"good_{name}" for name in APP_TOOLS}
+        assert failed == ["bad"]
 
     async def test_hanging_server_times_out_without_blanking_peers(self, gates, monkeypatch, caplog):
         monkeypatch.setattr("automation.agent.mcp.toolkits.settings.TOOL_LOAD_TIMEOUT", 1.0)
@@ -164,7 +175,7 @@ class TestListMcpTools:
             servers = [("slow", _dto("http://slow/mcp")), ("good", _dto("http://good/mcp"))]
 
             with caplog.at_level("WARNING", logger="daiv.tools"):
-                tools = await list_mcp_tools(servers)
+                tools, _ = await list_mcp_tools(servers)
 
         assert {tool.name for tool in tools} == {f"good_{name}" for name in APP_TOOLS}
         [record] = [r for r in caplog.records if r.name == "daiv.tools"]
@@ -215,7 +226,7 @@ class TestLogPolicy:
         servers = [("acme", _dto("http://acme/mcp"))]
 
         with caplog.at_level("DEBUG", logger="daiv.tools"):
-            assert await list_mcp_tools(servers) == []
+            assert (await list_mcp_tools(servers)).tools == []
 
         [record] = [r for r in caplog.records if r.name == "daiv.tools" and r.levelname != "DEBUG"]
         assert record.levelname == level
@@ -228,7 +239,7 @@ class TestLogPolicy:
             servers = [("bad", _dto("http://bad/mcp"))]
 
             with caplog.at_level("WARNING", logger="daiv.tools"):
-                assert await list_mcp_tools(servers) == []
+                assert (await list_mcp_tools(servers)).tools == []
 
         assert [r.levelname for r in caplog.records if r.name == "daiv.tools"] == ["WARNING"]
 
@@ -238,7 +249,7 @@ class TestLogPolicy:
             servers = [("bad", _dto("http://bad/mcp"))]
 
             with caplog.at_level("WARNING", logger="daiv.tools"):
-                assert await list_mcp_tools(servers) == []
+                assert (await list_mcp_tools(servers)).tools == []
 
         [record] = [r for r in caplog.records if r.name == "daiv.tools"]
         assert record.levelname == "WARNING"
@@ -258,7 +269,7 @@ async def test_end_to_end_db_row_yields_prefixed_tools(gates):
 
     async with serve() as gate:
         gates["http://acme.test/mcp"] = gate
-        tools = await list_mcp_tools(await sync_to_async(build_runtime_servers)())
+        tools, _ = await list_mcp_tools(await sync_to_async(build_runtime_servers)())
 
     assert {f"acme_{name}" for name in APP_TOOLS} <= {tool.name for tool in tools}
 
@@ -280,7 +291,7 @@ async def test_end_to_end_db_tool_filter_is_applied(gates):
 
     async with serve() as gate:
         gates["http://acme.test/mcp"] = gate
-        tools = await list_mcp_tools(await sync_to_async(build_runtime_servers)())
+        tools, _ = await list_mcp_tools(await sync_to_async(build_runtime_servers)())
 
     names = {tool.name for tool in tools if tool.name.startswith("acme_")}
     assert "acme_echo" in names
@@ -294,6 +305,6 @@ async def test_a_public_only_server_that_resolves_internally_loads_no_tools(fake
     with caplog.at_level("WARNING", logger="daiv.tools"):
         tools = await _list_server_tools("mine", server)
 
-    assert tools == []
+    assert tools is None
     assert "must resolve to public addresses only" in caplog.text
     assert fake_network.connections == []
