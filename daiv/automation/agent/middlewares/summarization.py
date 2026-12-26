@@ -11,6 +11,7 @@ from deepagents.middleware.summarization import (
 )
 from langchain_core.messages.utils import count_tokens_approximately
 
+from automation.agent.synthetic import CHANGED_FACTS_KIND, synthetic_kind
 from automation.agent.usage_tracking import chat_model_name, resolve_window_by_name
 
 if TYPE_CHECKING:
@@ -24,6 +25,24 @@ if TYPE_CHECKING:
 COMPACTION_WINDOW_FRACTION = 0.85
 MAX_IMAGES_BEFORE_COMPACTION = 90
 SCREENSHOT_TOKENS = 1600
+
+
+class HistoryWithoutRemindersMiddleware(SummarizationMiddleware):
+    """deepagents' summarization, whose saved history leaves out the reminders about changed facts.
+
+    A later run of the session can read that file, and a reminder may name the skills and MCP tools of the person who
+    ran the one before. ``StablePromptMiddleware`` announces again the facts that still differ. The summary call keeps
+    the reminders: it repeats the agent's own request, and without them it would miss the prompt cache.
+    """
+
+    @property
+    def name(self) -> str:
+        """deepagents' own name, by which ``create_deep_agent`` replaces its default instance with this one."""
+        return SummarizationMiddleware.serialized_name
+
+    def _filter_summary_messages(self, messages: list[AnyMessage]) -> list[AnyMessage]:
+        kept = super()._filter_summary_messages(messages)
+        return [message for message in kept if synthetic_kind(message) != CHANGED_FACTS_KIND]
 
 
 def build_summarization_middleware(model: BaseChatModel, backend: BackendProtocol) -> SummarizationMiddleware:
@@ -47,8 +66,7 @@ def build_summarization_middleware(model: BaseChatModel, backend: BackendProtoco
     counts at least ``SCREENSHOT_TOKENS``, near what a screenshot costs, rather than langchain's 85. The count decides
     only when compaction runs and how much it keeps, never what a request holds, so the prompt cache is unaffected.
 
-    The instance reports deepagents' own ``SummarizationMiddleware`` name, so passing it to
-    ``create_deep_agent`` replaces the default one in place.
+    Passing the instance to ``create_deep_agent`` replaces the default one in place.
     """
     defaults = compute_summarization_defaults(model)
     trigger = defaults["trigger"]
@@ -63,7 +81,7 @@ def build_summarization_middleware(model: BaseChatModel, backend: BackendProtoco
     trigger_tokens = trigger[1] if trigger[0] == "tokens" else int(profile_window * trigger[1])
     tokens_per_image = max(SCREENSHOT_TOKENS, int(trigger_tokens // MAX_IMAGES_BEFORE_COMPACTION))
 
-    return SummarizationMiddleware(
+    return HistoryWithoutRemindersMiddleware(
         model=model,
         backend=backend,
         trigger=trigger,

@@ -77,7 +77,7 @@ def _built_with(model, catalog_window: int | None) -> dict:
     resolved = ResolvedWindow(catalog_window, "genai_prices") if catalog_window else None
     with (
         patch(f"{MODULE}.resolve_window_by_name", return_value=resolved),
-        patch(f"{MODULE}.SummarizationMiddleware") as summarization,
+        patch(f"{MODULE}.HistoryWithoutRemindersMiddleware") as summarization,
     ):
         build_summarization_middleware(model, StateBackend())
     return summarization.call_args.kwargs
@@ -126,7 +126,7 @@ def test_the_catalog_is_looked_up_by_the_configured_model_name(attribute):
 
     with (
         patch(f"{MODULE}.resolve_window_by_name", return_value=None) as lookup,
-        patch(f"{MODULE}.SummarizationMiddleware"),
+        patch(f"{MODULE}.HistoryWithoutRemindersMiddleware"),
     ):
         build_summarization_middleware(model, StateBackend())
 

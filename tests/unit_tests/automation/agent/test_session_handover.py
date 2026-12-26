@@ -80,20 +80,43 @@ async def test_a_reminder_that_names_one_persons_is_deleted_for_the_next(session
     assert kept[SENT_PROMPT_KEY]
 
 
-async def test_compaction_in_the_next_persons_run_does_not_read_the_reminder(session, tmp_path):
-    await session.run(person=ZELDA)
-    await session.run(**ZELDAS)
+async def _compacting_run(session: AgentSession, prompt: str = "hi", **run) -> list[ModelCall]:
+    """A run that compacts the session first: its summary call, then its reply."""
     eager = {"trigger": ("messages", 4), "keep": ("messages", 1), "truncate_args_settings": None}
     with patch(
         "automation.agent.middlewares.summarization.compute_summarization_defaults", MagicMock(return_value=eager)
     ):
-        summary, reply = await session.run(
-            person=QUINCY, replies=[AIMessage(content="A summary."), AIMessage(content="ok")]
-        )
+        return await session.run(prompt, **run, replies=[AIMessage(content="A summary."), AIMessage(content="ok")])
+
+
+async def test_compaction_in_the_next_persons_run_does_not_read_the_reminder(session, tmp_path):
+    await session.run(person=ZELDA)
+    await session.run(**ZELDAS)
+    summary, reply = await _compacting_run(session, person=QUINCY)
 
     [history] = (tmp_path / "conversation_history").iterdir()
     assert "A summary." in reply.sent
     assert "zelda" not in f"{summary.sent}{reply.sent}{history.read_text()}".lower()
+
+
+async def test_what_the_first_persons_compaction_saves_does_not_hold_the_reminder(session, tmp_path):
+    await session.run("first question", person=ZELDA)
+    [told] = await session.run("second question", **ZELDAS)
+    summary, reply = await _compacting_run(session, "third question", **ZELDAS)
+    [history] = (tmp_path / "conversation_history").iterdir()
+    saved = history.read_text()
+    [quincys] = await session.run("fourth question", person=QUINCY)
+
+    [reminder] = told.reminders
+    assert summary.messages[: len(told.messages)] == told.messages
+    assert "second question" in saved
+    assert "zelda" not in saved.lower()
+    [again] = reply.reminders
+    assert again.id != reminder.id
+    assert "zelda-notes:hello" in again.text
+    assert "zelda_search" in again.text
+    assert "A summary." in quincys.sent
+    assert "zelda" not in quincys.sent.lower()
 
 
 @pytest.mark.parametrize("deferred", [True, False], ids=["deferred", "bound"])
