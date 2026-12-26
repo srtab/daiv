@@ -33,6 +33,9 @@
     if (!catalog.some((row) => row.name === name && row.available)) return null;
     return selected.includes(name) ? selected.filter((other) => other !== name) : [...selected, name];
   };
+  // Every row the page lists, on or off: the server leaves alone one added since, which the page can't list.
+  const switchesOf = (catalog, selected) =>
+    Object.fromEntries(catalog.map(({ name }) => [name, selected.includes(name)]));
 
   // Each kind has a `catalog`, everything the user could load with `is_default` on the `active` ones, and `selected`,
   // the names that are on (`null` means the defaults). A plugin and a server may share a name, so they never mix.
@@ -92,15 +95,18 @@
         return interpolate(label, { plugin: name }, true);
       },
 
-      // Every plugin the page lists, on or off: the server leaves alone one installed since, which it can't list.
+      get mcpSwitches() {
+        return switchesOf(this.mcpCatalog, this.mcpSelected);
+      },
+
       get pluginSwitches() {
-        return Object.fromEntries(this.pluginCatalog.map(({ name }) => [name, this.isPluginOn(name)]));
+        return switchesOf(this.pluginCatalog, this.pluginsSelected);
       },
 
       /** The request's fields for the switches touched on this page. */
       toolsRequest() {
         return {
-          ...(this._mcpTouched ? { mcp_servers: [...this.mcpSelected] } : {}),
+          ...(this._mcpTouched ? { mcp_servers: this.mcpSwitches } : {}),
           ...(this._pluginsTouched ? { plugins: this.pluginSwitches } : {}),
         };
       },

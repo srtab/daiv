@@ -208,7 +208,7 @@ def test_a_hand_off_posts_the_batch_and_opens_its_sessions():
 def test_a_touched_tools_selection_is_sent_with_the_hand_off():
     out = _run(HAND_OFF, {"repos": TWO, "touchMcp": True, "status": 202, "response": {"batch_id": "b-1"}})
 
-    assert out["sent"][0]["body"]["mcp_servers"] == ["github"]
+    assert out["sent"][0]["body"]["mcp_servers"] == {"github": True}
     assert "sandbox_environment_id" not in out["sent"][0]["body"]
 
 

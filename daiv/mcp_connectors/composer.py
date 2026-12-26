@@ -99,12 +99,13 @@ class ComposerTools:
     def form_context(cls, form) -> dict[str, Any]:
         """Context for the menu on a schedule form: the owner's pools and their selections, which the form's hidden
         ``mcp_servers`` and ``plugins`` inputs also carry as JSON."""
-        servers, switches = list(form["mcp_servers"].value() or []), form["plugins"].value()
-        plugins_on = [name for name, on in switches.items() if on]
+        servers, plugins = form["mcp_servers"].value(), form["plugins"].value()
         return {
-            **cls(form.mcp_rows, form.plugin_pool, viewer=form.user).context(servers, plugins_on),
-            "mcp_selected_json": json.dumps(servers),
-            "plugin_switches_json": json.dumps(switches),
+            **cls(form.mcp_rows, form.plugin_pool, viewer=form.user).context(
+                [name for name, on in servers.items() if on], [name for name, on in plugins.items() if on]
+            ),
+            "mcp_switches_json": json.dumps(servers),
+            "plugin_switches_json": json.dumps(plugins),
         }
 
     def context(self, servers_on: list[str], plugins_on: list[str]) -> dict[str, Any]:

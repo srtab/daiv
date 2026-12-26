@@ -4,12 +4,15 @@ from mcp_connectors.selection import (
     MAX_SELECTED_SERVERS,
     MAX_SERVER_NAME_LENGTH,
     PoolEntry,
+    apply_server_switches,
     build_selection_pool,
     default_names,
     diff_selection,
     effective_selection,
     overrides_from_switches,
     parse_server_names,
+    parse_server_switches,
+    submitted_server_overrides,
 )
 
 POOL = [
@@ -46,6 +49,42 @@ def test_parse_server_names_rejects_malformed_and_unbounded_payloads(raw):
     an unknown name only after it has been held — so shape *and* bounds are checked here."""
     with pytest.raises(ValueError):
         parse_server_names(raw)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        ["a"],
+        {"a": "on"},
+        {"a": 1},
+        {" ": True},
+        {str(index): True for index in range(MAX_SELECTED_SERVERS + 1)},
+        {"x" * (MAX_SERVER_NAME_LENGTH + 1): True},
+    ],
+    ids=["a-list", "a-word", "a-number", "blank", "too-many", "too-long"],
+)
+def test_parse_server_switches_rejects_malformed_and_unbounded_payloads(raw):
+    with pytest.raises(ValueError):
+        parse_server_switches(raw)
+
+
+def test_a_server_added_since_the_page_loaded_keeps_its_setting():
+    assert apply_server_switches({"a": True, "b": True}, POOL, {}) == {"b": "on"}
+    assert apply_server_switches({"a": False}, POOL, {"mine": "off"}) == {"a": "off", "mine": "off"}
+
+
+def test_switches_forget_a_vanished_server_but_not_a_disabled_plugins():
+    stored = {"plugin:devkit:docs": "off", "gone": "on"}
+    assert apply_server_switches({"a": True, "gone": True}, POOL, stored) == {"plugin:devkit:docs": "off"}
+
+
+@pytest.mark.parametrize(
+    ("raw", "overrides"),
+    [({"a": True, "b": True}, {"b": "on"}), (["a", "b"], {"b": "on", "mine": "off"})],
+    ids=["switches", "every-server-that-is-on"],
+)
+def test_an_api_client_may_send_switches_or_the_whole_selection(raw, overrides):
+    assert submitted_server_overrides(raw, POOL, {}) == overrides
 
 
 def test_diff_selection_emits_only_deviations():
@@ -182,4 +221,4 @@ def test_form_context_uses_the_owner_pool(member_user, admin_user):
     assert [row["name"] for row in context["mcp_server_rows"]] == ["owners"]
     assert [row.name for group in context["tools_groups"] for row in group.rows] == ["owners"]
     assert context["mcp_servers_selected"] == ["owners"]
-    assert context["mcp_selected_json"] == '["owners"]'
+    assert context["mcp_switches_json"] == '{"owners": true}'

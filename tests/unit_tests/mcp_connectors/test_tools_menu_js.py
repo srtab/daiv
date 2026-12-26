@@ -278,14 +278,20 @@ process.stdout.write(JSON.stringify([page.toolsGroupMatches(true), page.toolsGro
     [
         ("", {}),
         ('page.togglePlugin("sentry");', {"plugins": {"devkit": True, "sentry": True, "hooks": True}}),
-        ('page.toggleMcp("grafana");', {"mcp_servers": ["sentry", "grafana"]}),
+        ('page.toggleMcp("grafana");', {"mcp_servers": {"sentry": True, "grafana": True, "jira": False}}),
         (
             "page.switchAllToolsOff();",
-            {"mcp_servers": [], "plugins": {"devkit": False, "sentry": False, "hooks": True}},
+            {
+                "mcp_servers": {"sentry": False, "grafana": False, "jira": False},
+                "plugins": {"devkit": False, "sentry": False, "hooks": True},
+            },
         ),
         (
             "page.resetTools();",
-            {"mcp_servers": ["sentry"], "plugins": {"devkit": True, "sentry": False, "hooks": True}},
+            {
+                "mcp_servers": {"sentry": True, "grafana": False, "jira": False},
+                "plugins": {"devkit": True, "sentry": False, "hooks": True},
+            },
         ),
     ],
 )

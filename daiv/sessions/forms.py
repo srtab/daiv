@@ -12,11 +12,11 @@ from django import forms
 from django.utils.translation import gettext_lazy as _
 
 from mcp_connectors.selection import (
+    apply_server_switches,
     apply_switches,
-    diff_selection,
     effective_selection,
     parse_plugin_switches,
-    parse_server_names,
+    parse_server_switches,
     pool_from_rows,
 )
 from mcp_connectors.services import deduped_pool_rows
@@ -66,16 +66,14 @@ class RepoListField(forms.JSONField):
 
 
 class MCPSelectionField(forms.JSONField):
-    """Hidden JSON list of checked MCP server names. ``required=False``; ``to_python`` rejects
-    non-list-of-str and returns ``None`` for an absent value, which ``clean()`` reads as "leave the
-    stored selection alone" — collapsing it to ``[]`` would let an unpopulated input (Alpine
-    blocked, a scripted POST, a surface that doesn't render the picker) disable every server.
-    ``prepare_value`` returns the list itself, not a JSON string: ``ComposerTools.form_context`` reads
-    ``BoundField.value()`` and expects a list."""
+    """Hidden JSON object of every MCP server the page listed and whether it is on. ``to_python`` returns ``None`` for
+    an absent value, which ``clean()`` reads as "leave the stored switches alone": an unpopulated input (Alpine
+    blocked, a scripted POST, a surface that doesn't render the picker) must change none. Its value is that object,
+    never a JSON string: ``ComposerTools.form_context`` reads ``BoundField.value()``."""
 
     widget = forms.HiddenInput
     default_error_messages = {"invalid": _("Malformed MCP selection.")}
-    parse = staticmethod(parse_server_names)
+    parse = staticmethod(parse_server_switches)
 
     def to_python(self, value):
         parsed = super().to_python(value)
@@ -87,30 +85,8 @@ class MCPSelectionField(forms.JSONField):
             raise forms.ValidationError(self.error_messages["invalid"], code="invalid") from err
 
     def bound_data(self, data, initial):
-        """A rejected form posted without a selection shows the stored one again, which a valid one keeps."""
-        return initial if data in (None, "") else super().bound_data(data, initial)
-
-    def prepare_value(self, value):
-        if isinstance(value, str):
-            # Bound-form re-render: BoundField.value() feeds the raw submitted string back through
-            # prepare_value; parse it so callers always see a list, degrading a malformed value to [].
-            try:
-                value = self.to_python(value)
-            except forms.ValidationError:
-                value = None
-        return list(value) if value else []
-
-
-class PluginSelectionField(MCPSelectionField):
-    """Hidden JSON object of every plugin the page listed and whether it is on; absent, the stored switches stay, as
-    with :class:`MCPSelectionField`. Its value is that object, never a JSON string."""
-
-    default_error_messages = {"invalid": _("Malformed plugin selection.")}
-    parse = staticmethod(parse_plugin_switches)
-
-    def bound_data(self, data, initial):
-        """A rejected form shows what was submitted over the stored switches, so a plugin its page never listed shows
-        as it is."""
+        """A rejected form shows what was submitted over the stored switches, so what its page never listed shows as
+        it is."""
         try:
             submitted = self.to_python(data)
         except forms.ValidationError:
@@ -119,6 +95,13 @@ class PluginSelectionField(MCPSelectionField):
 
     def prepare_value(self, value):
         return value or {}
+
+
+class PluginSelectionField(MCPSelectionField):
+    """Hidden JSON object of every plugin the page listed and whether it is on."""
+
+    default_error_messages = {"invalid": _("Malformed plugin selection.")}
+    parse = staticmethod(parse_plugin_switches)
 
 
 class AgentRunFieldsMixin(forms.Form):
@@ -163,7 +146,8 @@ class AgentRunFieldsMixin(forms.Form):
         self.stored_mcp_overrides = mcp_overrides or getattr(instance, "mcp_overrides", {}) or {}
         self.stored_plugin_overrides = plugin_overrides or getattr(instance, "plugin_overrides", {}) or {}
         if "mcp_servers" in self.fields:
-            self.fields["mcp_servers"].initial = sorted(effective_selection(self.stored_mcp_overrides, self.mcp_pool))
+            servers_on = effective_selection(self.stored_mcp_overrides, self.mcp_pool)
+            self.fields["mcp_servers"].initial = {entry.name: entry.name in servers_on for entry in self.mcp_pool}
         if "plugins" in self.fields:
             plugins_on = effective_selection(self.stored_plugin_overrides, self.plugin_pool)
             self.fields["plugins"].initial = {plugin.name: plugin.name in plugins_on for plugin in self.plugin_pool}
@@ -192,11 +176,9 @@ class AgentRunFieldsMixin(forms.Form):
             except AdmissionError as err:
                 self.add_error("agent_model", str(err))
 
-        # Absent leaves the stored selection alone, matching the chat endpoint
-        # (``chat/api/views.py``); an empty list is a real answer and still diffs.
         submitted = cleaned.get("mcp_servers")
         cleaned["mcp_overrides"] = (
-            diff_selection(set(submitted), self.mcp_pool, self.stored_mcp_overrides)
+            apply_server_switches(submitted, self.mcp_pool, self.stored_mcp_overrides)
             if submitted is not None
             else self.stored_mcp_overrides
         )
