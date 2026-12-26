@@ -179,6 +179,7 @@ DELEGATION_MODELS = _models_from_env("DAIV_EVAL_DELEGATION_MODELS", [EVAL_MODEL]
 BROWSER_MODELS = _models_from_env("DAIV_EVAL_BROWSER_MODELS", [EVAL_MODEL])
 VERIFICATION_MODELS = _models_from_env("DAIV_EVAL_VERIFICATION_MODELS", [EVAL_MODEL])
 SESSION_URL_MODELS = _models_from_env("DAIV_EVAL_SESSION_URL_MODELS", [EVAL_MODEL])
+FOLLOW_UP_MODELS = _models_from_env("DAIV_EVAL_FOLLOW_UP_MODELS", [EVAL_MODEL])
 EVAL_SUITE_MODELS = [
     *ASK_USER_MODELS,
     *SKILLS_MODELS,
@@ -191,6 +192,7 @@ EVAL_SUITE_MODELS = [
     *BROWSER_MODELS,
     *VERIFICATION_MODELS,
     *SESSION_URL_MODELS,
+    *FOLLOW_UP_MODELS,
 ]
 
 
@@ -275,7 +277,7 @@ async def eval_sandbox() -> AsyncGenerator[tuple[RuntimeCtx, SandboxSession]]:
 
 @cache
 def eval_plugins() -> tuple[RunPlugin, ...]:
-    """The plugins every ``run_agent_once`` run has: the comma-separated plugin directories of ``DAIV_EVAL_PLUGINS``.
+    """The plugins every ``build_eval_agent`` run has: the comma-separated plugin directories of ``DAIV_EVAL_PLUGINS``.
 
     Unset for the side a plugin is compared against."""
     from plugins.manifest import ManifestReader
@@ -308,6 +310,33 @@ async def run_in_sandbox(session: SandboxSession, *commands: str) -> list[tuple[
     return [(result.exit_code, result.output) for result in response.results]
 
 
+async def build_eval_agent(
+    model_name: str,
+    ctx: RuntimeCtx,
+    session: SandboxSession,
+    *,
+    site_overrides: dict[str, Any] | None = None,
+    **agent_kwargs: Any,
+) -> Any:
+    """The agent of one run in an ``eval_sandbox``, on ``model_name`` alone; ``agent_kwargs`` are
+    ``create_daiv_agent``'s."""
+    from automation.agent.graph import create_daiv_agent
+    from automation.agent.workspace.sandbox import SandboxWorkspace
+
+    workspace = SandboxWorkspace(session)
+    await workspace.aplace_plugins(eval_plugins())
+    assert not workspace.plugins.unplaced, "A plugin of DAIV_EVAL_PLUGINS did not reach the sandbox"
+    return await create_daiv_agent(
+        settings=agent_settings_on(model_name, ctx, **(site_overrides or {})),
+        ctx=ctx,
+        auto_commit_changes=False,
+        workspace=workspace,
+        mcp_tools=await default_mcp_tools(),
+        session_links=SessionLinks(detail=EVAL_SESSION_URL, merge_request=f"{EVAL_SESSION_URL}merge-request/"),
+        **agent_kwargs,
+    )
+
+
 async def run_agent_once(
     model_name: str,
     prompt: str | Sequence[BaseMessage],
@@ -323,24 +352,17 @@ async def run_agent_once(
     from langgraph.checkpoint.memory import InMemorySaver
 
     from automation.agent.constants import REPO_PATH
-    from automation.agent.graph import create_daiv_agent
-    from automation.agent.workspace.sandbox import SandboxWorkspace
 
     async with eval_sandbox() as (ctx, session):
-        workspace = SandboxWorkspace(session)
-        await workspace.aplace_plugins(eval_plugins())
-        assert not workspace.plugins.unplaced, "A plugin of DAIV_EVAL_PLUGINS did not reach the sandbox"
-        agent = await create_daiv_agent(
-            settings=agent_settings_on(model_name, ctx, **(site_overrides or {})),
-            ctx=ctx,
-            auto_commit_changes=False,
+        agent = await build_eval_agent(
+            model_name,
+            ctx,
+            session,
+            site_overrides=site_overrides,
             checkpointer=InMemorySaver(),
             interrupt_on=interrupt_on,
-            workspace=workspace,
-            mcp_tools=await default_mcp_tools(),
             ask_user_enabled=ask_user_enabled,
             delegator=delegator,
-            session_links=SessionLinks(detail=EVAL_SESSION_URL, merge_request=f"{EVAL_SESSION_URL}merge-request/"),
         )
         messages = [{"role": "user", "content": prompt}] if isinstance(prompt, str) else list(prompt)
         result = await agent.ainvoke({"messages": messages}, context=ctx, config={"configurable": {"thread_id": "1"}})

@@ -4,18 +4,45 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from deepagents.middleware import SummarizationMiddleware
-from deepagents.middleware.summarization import compute_summarization_defaults
+from deepagents.middleware.summarization import (
+    _cutoff_message_id,
+    _resolve_cutoff_index,
+    compute_summarization_defaults,
+)
 from langchain_core.messages.utils import count_tokens_approximately
 
+from automation.agent.synthetic import CHANGED_FACTS_KIND, synthetic_kind
 from automation.agent.usage_tracking import chat_model_name, resolve_window_by_name
 
 if TYPE_CHECKING:
+    from collections.abc import Collection, Sequence
+
     from deepagents.backends import BackendProtocol
+    from deepagents.middleware.summarization import SummarizationEvent
     from langchain.chat_models import BaseChatModel
+    from langchain_core.messages import AnyMessage
 
 COMPACTION_WINDOW_FRACTION = 0.85
 MAX_IMAGES_BEFORE_COMPACTION = 90
 SCREENSHOT_TOKENS = 1600
+
+
+class HistoryWithoutRemindersMiddleware(SummarizationMiddleware):
+    """deepagents' summarization, whose saved history leaves out the reminders about changed facts.
+
+    A later run of the session can read that file, and a reminder may name the skills and MCP tools of the person who
+    ran the one before. ``StablePromptMiddleware`` announces again the facts that still differ. The summary call keeps
+    the reminders: it repeats the agent's own request, and without them it would miss the prompt cache.
+    """
+
+    @property
+    def name(self) -> str:
+        """deepagents' own name, by which ``create_deep_agent`` replaces its default instance with this one."""
+        return SummarizationMiddleware.serialized_name
+
+    def _filter_summary_messages(self, messages: list[AnyMessage]) -> list[AnyMessage]:
+        kept = super()._filter_summary_messages(messages)
+        return [message for message in kept if synthetic_kind(message) != CHANGED_FACTS_KIND]
 
 
 def build_summarization_middleware(model: BaseChatModel, backend: BackendProtocol) -> SummarizationMiddleware:
@@ -39,8 +66,7 @@ def build_summarization_middleware(model: BaseChatModel, backend: BackendProtoco
     counts at least ``SCREENSHOT_TOKENS``, near what a screenshot costs, rather than langchain's 85. The count decides
     only when compaction runs and how much it keeps, never what a request holds, so the prompt cache is unaffected.
 
-    The instance reports deepagents' own ``SummarizationMiddleware`` name, so passing it to
-    ``create_deep_agent`` replaces the default one in place.
+    Passing the instance to ``create_deep_agent`` replaces the default one in place.
     """
     defaults = compute_summarization_defaults(model)
     trigger = defaults["trigger"]
@@ -55,7 +81,7 @@ def build_summarization_middleware(model: BaseChatModel, backend: BackendProtoco
     trigger_tokens = trigger[1] if trigger[0] == "tokens" else int(profile_window * trigger[1])
     tokens_per_image = max(SCREENSHOT_TOKENS, int(trigger_tokens // MAX_IMAGES_BEFORE_COMPACTION))
 
-    return SummarizationMiddleware(
+    return HistoryWithoutRemindersMiddleware(
         model=model,
         backend=backend,
         trigger=trigger,
@@ -72,3 +98,22 @@ def _window_by_name(model: BaseChatModel) -> int | None:
         return None
     resolved = resolve_window_by_name(name)
     return resolved.tokens if resolved else None
+
+
+def event_without(
+    event: SummarizationEvent, messages: Sequence[AnyMessage], removed: Collection[str | None]
+) -> SummarizationEvent:
+    """The compaction ``event`` of a thread of ``messages`` once those with an id in ``removed`` are deleted. Its
+    positions would otherwise count them, and hide as many messages from the model when it cut at one of them."""
+    cutoff = _resolve_cutoff_index(list(messages), event)
+    left = [message for message in messages if message.id not in removed]
+
+    def moved(index: int) -> int:
+        return index - sum(message.id in removed for message in messages[:index])
+
+    cut = event.copy()
+    cut["cutoff_index"] = moved(cutoff)
+    cut["cutoff_message_id"] = _cutoff_message_id(left, cut["cutoff_index"])
+    if "created_at_index" in event:
+        cut["created_at_index"] = moved(event["created_at_index"])
+    return cut

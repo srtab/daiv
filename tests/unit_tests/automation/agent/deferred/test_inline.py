@@ -2,7 +2,6 @@ import warnings
 from types import SimpleNamespace
 
 import pytest
-from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import StructuredTool
 from langchain_core.utils.function_calling import convert_to_openai_tool
@@ -10,6 +9,7 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
 from automation.agent.chat_models import ChatOpenRouter, LimitedChatOpenAI
+from automation.agent.claude_model import ChatClaude
 from automation.agent.deferred import inline as inline_module
 from automation.agent.deferred.index import DeferredToolsIndex
 from automation.agent.deferred.inline import (
@@ -67,8 +67,8 @@ def _declared(message: SystemMessage) -> list[str]:
     return [block["tool"]["definition"]["name"] for block in message.content]
 
 
-def _anthropic(model: str = "claude-opus-5-5") -> ChatAnthropic:
-    return ChatAnthropic(model=model, api_key="sk-ant-not-used")
+def _anthropic(model: str = "claude-opus-5-5") -> ChatClaude:
+    return ChatClaude(model=model, api_key="sk-ant-not-used")
 
 
 class TestInlineBlockBuilder:

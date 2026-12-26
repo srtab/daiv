@@ -33,6 +33,7 @@ from sessions.archive import (
 from automation.agent.agent_settings import RunOverrides
 from automation.agent.deferred.conf import settings as deferred_settings
 from automation.agent.graph import create_daiv_agent
+from automation.agent.synthetic import CHANGED_FACTS_KIND, synthetic_message
 from tests.unit_tests.conftest import FakeArtifactStore, FakeWorkspace, agent_settings, site_snapshot
 from tests.unit_tests.sessions.conftest import acreate_archive, amake_job_session, fake_checkpointer, make_merge_request
 
@@ -251,6 +252,16 @@ class TestArchiveThread:
             assert await aarchive_thread(fake_checkpointer({"messages": _turns("h1", "a1")}), thread_id) is False
 
         assert "fewer than its archived 4; keeping the archive" in caplog.text
+        assert await _contexts(thread_id) == [(0, ["h1", "a1", "h2", "a2"], False)]
+
+    async def test_a_context_may_lose_its_reminders_about_changed_facts(self):
+        thread_id = await amake_job_session()
+        reminders = [synthetic_message("changed", kind=CHANGED_FACTS_KIND, message_id=f"r{i}") for i in range(3)]
+        before = _turns("h1", "a1")
+        await aarchive_thread(fake_checkpointer({"messages": [*before, *reminders]}), thread_id)
+
+        assert await aarchive_thread(fake_checkpointer({"messages": _turns("h1", "a1", "h2", "a2")}), thread_id)
+
         assert await _contexts(thread_id) == [(0, ["h1", "a1", "h2", "a2"], False)]
 
     async def test_nothing_is_archived_without_messages(self):

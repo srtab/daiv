@@ -86,6 +86,7 @@ async def test_resets_thread_prepends_remove_all(emit_custom_event):
     # fresh thread (history is wiped, so SkillsMiddleware's clear-on-followup can never fire).
     assert result["active_skill_mode"] is None
     assert result["active_skill_model"] is None
+    assert result["sent_prompt"] is None
     assert result["active_skill_thinking_level"] is None
 
 

@@ -13,7 +13,7 @@ from langchain.agents import AgentState
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
 from langchain.agents.middleware.types import PrivateStateAttr
 from langchain_core.callbacks.manager import adispatch_custom_event
-from langchain_core.prompts import SystemMessagePromptTemplate
+from langchain_core.prompts import PromptTemplate, SystemMessagePromptTemplate
 from langsmith import get_current_run_tree
 
 from automation.agent.context import RepoHandle, RuntimeCtx, SubmoduleRole, message_language
@@ -41,6 +41,7 @@ from automation.agent.publishers import (
     mark_recorded,
     publish_failure,
 )
+from automation.agent.sent_prompt import Fact
 from automation.agent.sibling_links import RelatedMergeRequest, aensure_related_links
 from automation.agent.synthetic import PUBLISH_FAILURES_KIND, synthetic_ai_message
 from automation.agent.utils import final_assistant_text, streamed_assistant_message
@@ -63,16 +64,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger("daiv.tools")
 
 
-GIT_SYSTEM_PROMPT = SystemMessagePromptTemplate.from_template(
-    """\
-## Git context
-
-- Git platform: {{git_platform}}
-- Repository ID: {{repository}}
-- Current branch: {{current_branch}}
-- Default branch: {{default_branch}}
-- Git status: nothing to commit, working tree clean (This is the git status at the start of the conversation. Note that this status is a snapshot in time, and will not update during the conversation.)
-
+_PUBLISHING_TEMPLATE = """\
 {{^merge_request_from_fork}}
 **Committing and pushing is automatic.** The harness commits and pushes any file changes you make when your turn ends.
 
@@ -91,6 +83,9 @@ GIT_SYSTEM_PROMPT = SystemMessagePromptTemplate.from_template(
 - The checked-out branch is the merge request's target, not its changes. Its changes are at `{{merge_request_head_ref}}`: read them with `git diff HEAD...{{merge_request_head_ref}}` and `git show {{merge_request_head_ref}}:<path>`. If that ref is missing, fetch it with `git fetch origin {{merge_request_head_ref}}:{{merge_request_head_ref}}`.
 - Nothing is committed or pushed in this session's submodules or other repositories either.
 {{/merge_request_from_fork}}
+"""  # noqa: E501
+
+_WORK_ITEM_TEMPLATE = """\
 {{#issue_iid}}
 
 You're currently working on issue #{{issue_iid}}.
@@ -103,6 +98,9 @@ You're currently working on merge request #{{merge_request_iid}}.
 
 The user will interact with you through the merge request comments that will be automatically provided to you as messages. You should respond to the user's comments with the appropriate actions and tools.
 {{/merge_request_iid}}
+"""  # noqa: E501
+
+_OTHER_REPOSITORIES_TEMPLATE = """\
 {{#has_other_repositories}}
 
 ## Other repositories in this session
@@ -119,12 +117,33 @@ The repository above is the main one, checked out at `/workspace/repo`. This ses
 {{/merge_request_from_fork}}
 - A repository's own agent instructions, if any, are in `<path>/.agents/AGENTS.md` or `<path>/AGENTS.md`: read them before changing that repository.
 {{/has_other_repositories}}
+"""  # noqa: E501
+
+GIT_SYSTEM_PROMPT = SystemMessagePromptTemplate.from_template(
+    """\
+## Git context
+
+- Git platform: {{git_platform}}
+- Repository ID: {{repository}}
+- Current branch: {{current_branch}}
+- Default branch: {{default_branch}}
+- Git status: nothing to commit, working tree clean (This is the git status at the start of the conversation. Note that this status is a snapshot in time, and will not update during the conversation.)
+
+"""  # noqa: E501
+    + _PUBLISHING_TEMPLATE
+    + _WORK_ITEM_TEMPLATE
+    + _OTHER_REPOSITORIES_TEMPLATE
+    + """\
 {{#has_checkout_sections}}
 
 {{&checkout_sections}}
-{{/has_checkout_sections}}""",  # noqa: E501
+{{/has_checkout_sections}}""",
     "mustache",
 )
+
+
+def _render(template: str, context: dict[str, Any]) -> str:
+    return PromptTemplate.from_template(template, template_format="mustache").format(**context).strip()
 
 
 class GitState(AgentState):
@@ -701,6 +720,38 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         """
         Update the system prompt with the git system prompt.
         """
+        system_prompt = ""
+        if request.system_prompt:
+            system_prompt = request.system_prompt + "\n\n"
+
+        system_prompt += cast("str", GIT_SYSTEM_PROMPT.format(**self._prompt_context(request)).content)
+
+        return await handler(request.override(system_prompt=system_prompt))
+
+    async def prompt_facts(self, request: ModelRequest[RuntimeCtx]) -> list[Fact]:
+        context = self._prompt_context(request)
+        branch, default_branch = context["current_branch"], context["default_branch"]
+        sections = {
+            "publishing": _render(_PUBLISHING_TEMPLATE, context),
+            "work_item": _render(_WORK_ITEM_TEMPLATE, context)
+            or "You're not working on an issue, and the current branch has no open merge request.",
+            "repositories": _render(_OTHER_REPOSITORIES_TEMPLATE, context)
+            or "This session has no repository besides the main one.",
+            "checkout": context.get("checkout_sections") or "No submodules or LFS files are checked out in this run.",
+        }
+        return [
+            Fact(
+                key="branch",
+                value=f"{branch}\n{default_branch}",
+                statement=(
+                    f"The current branch is `{branch}`, and the default branch is `{default_branch}`. Links to the "
+                    f"repository's code use `{branch}`."
+                ),
+            ),
+            *(Fact(key=key, value=section, statement=section) for key, section in sections.items()),
+        ]
+
+    def _prompt_context(self, request: ModelRequest[RuntimeCtx]) -> dict[str, Any]:
         # Prefer the MR resolved by ``abefore_agent`` (in state) — for chat triggers
         # ``context.merge_request`` is unset even when the current branch has an open
         # MR. Without this fallback the agent re-discovers via
@@ -724,7 +775,7 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
             for handle in runtime_ctx.extra_repos
         ]
 
-        context = {
+        context: dict[str, Any] = {
             "git_platform": request.runtime.context.git_platform.value,
             "repository": request.runtime.context.repository.slug,
             "current_branch": current_ref,
@@ -740,14 +791,7 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         }
         if sections := [section for handle in runtime_ctx.repos if (section := checkout_section(handle))]:
             context |= {"has_checkout_sections": True, "checkout_sections": "\n\n".join(sections)}
-
-        system_prompt = ""
-        if request.system_prompt:
-            system_prompt = request.system_prompt + "\n\n"
-
-        system_prompt += cast("str", GIT_SYSTEM_PROMPT.format(**context).content)
-
-        return await handler(request.override(system_prompt=system_prompt))
+        return context
 
     @staticmethod
     def _record_issue_mr(merge_request: MergeRequest, runtime: Runtime[RuntimeCtx]) -> None:

@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import shlex
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, NotRequired, override
+from typing import TYPE_CHECKING, Annotated, Any, NotRequired, override
 
 from deepagents.middleware.skills import SkillMetadata, SkillsState, SkillsStateUpdate
 from deepagents.middleware.skills import SkillsMiddleware as DeepAgentsSkillsMiddleware
@@ -27,13 +27,14 @@ from automation.agent.context import RuntimeCtx  # noqa: TC001
 from automation.agent.middlewares.file_system import WRITE_TOOL_NAMES
 from automation.agent.middlewares.summarization import COMPACTION_WINDOW_FRACTION
 from automation.agent.plugin_skills import PluginSkills
+from automation.agent.sent_prompt import Fact, LinesFact, Mention
 from automation.agent.synthetic import is_person_message
 from automation.agent.usage_tracking import chat_model_name, resolve_context_window
 from automation.agent.utils import extract_body_from_frontmatter
 from core.model_choice import EMPTY_CHOICE, parse_model_choice
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Sequence
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
 
     from langchain.agents.middleware import ModelRequest, ModelResponse
     from langchain.agents.middleware.types import ModelCallResult, ToolCallRequest
@@ -41,6 +42,7 @@ if TYPE_CHECKING:
     from langchain_core.runnables import RunnableConfig
     from langchain_core.tools import BaseTool
 
+    from automation.agent.middlewares.stable_prompt import StablePromptMiddleware
     from core.model_choice import ModelChoice
 
 
@@ -224,6 +226,8 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
 
     ``plugin_skills`` are added to the loaded skills wherever these are read, over one of the same name, and stay out of
     the state.
+
+    Once the skills are loaded, ``stable_prompt`` forgets what the session's kept prompt says and this run may not see.
     """
 
     state_schema = DAIVSkillsState
@@ -238,6 +242,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         provisioning_errors: Sequence[str] = (),
         configured_models: ConfiguredModels | None = None,
         plugin_skills: PluginSkills | None = None,
+        stable_prompt: StablePromptMiddleware | None = None,
         **kwargs,
     ) -> None:
         super().__init__(*args, **kwargs)
@@ -247,6 +252,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         self.tools = [self._skill_tool_generator()]
         self._copies_global_skills = copy_global_skills
         self._provisioning_errors = tuple(provisioning_errors)
+        self._stable_prompt = stable_prompt
 
     async def abefore_agent(
         self, state: DAIVSkillsState, runtime: Runtime[RuntimeCtx], config: RunnableConfig
@@ -287,9 +293,13 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
                 skills_update = {**(skills_update or {}), "skills_load_errors": merged}
 
         if clear_skill_state:
-            return {**(skills_update or {}), **dict.fromkeys(ACTIVE_SKILL_KEYS)}
+            skills_update = {**(skills_update or {}), **dict.fromkeys(ACTIVE_SKILL_KEYS)}
 
-        return skills_update
+        if self._stable_prompt is None:
+            return skills_update
+        loaded = {**state, **(skills_update or {})}
+        withdrawal = self._stable_prompt.withdrawal(loaded, runtime.context.acting_user_id)
+        return {**(skills_update or {}), **withdrawal} or None
 
     async def _copy_global_skills(self) -> list[str]:
         """
@@ -349,6 +359,26 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
             return f"(No skills available yet. You can create skills in {' or '.join(paths)})"
 
         return AVAILABLE_SKILLS_TEMPLATE.format(skills_list=skills)
+
+    def _skill_lines(self, state: Mapping[str, Any]) -> list[str]:
+        skills = self._plugin_skills.listed_with(state.get("skills_metadata") or [])
+        return [f"{skill['name']}: {' '.join(skill['description'].split())}" for skill in skills]
+
+    def prompt_mentions(self, state: Mapping[str, Any]) -> list[Mention]:
+        warnings = [*self._plugin_skills.warnings, *(state.get("skills_load_errors") or [])]
+        return [Mention.of(line) for line in (*self._skill_lines(state), *warnings)]
+
+    async def prompt_facts(self, request: ModelRequest) -> list[Fact]:
+        lines = "\n".join(self._skill_lines(request.state))
+        plugins = PLUGIN_SKILLS_LOCATION if self._plugin_skills else ""
+        if self._plugin_skills.has_unlisted:
+            plugins = f"{plugins}\n\n{UNLISTED_SKILLS_NOTE}"
+        warnings = self._format_skills_load_warnings(request.state.get("skills_load_errors") or []).strip()
+        return [
+            LinesFact(key="skills", value=lines, statement="The list of available skills"),
+            Fact(key="plugin_skills", value=plugins, statement=plugins or "This run has no plugin skills."),
+            Fact(key="skill_warnings", value=warnings, statement=warnings or "Every skill loaded without a warning."),
+        ]
 
     @override
     async def awrap_tool_call(

@@ -123,7 +123,7 @@ def _openai_block(tool: BaseTool) -> dict:
 def _inline_model(model_spec: str) -> tuple[BaseChatModel, Callable[[BaseTool], dict]]:
     """The model for ``model_spec`` set up for inline definitions, and the block builder for its provider."""
     model = get_model(model=model_spec)
-    if type(model) is ChatAnthropic:
+    if isinstance(model, ChatAnthropic):
         if not _supports_mid_conversation_system_messages(model):
             pytest.skip(f"langchain-anthropic hoists mid-conversation system messages for {model.model!r}")
         return model, _anthropic_block

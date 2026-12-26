@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from django.utils import timezone
 
 from automation.agent.git_state import checkpointed_merge_request
+from automation.agent.synthetic import CHANGED_FACTS_KIND, synthetic_kind
 from sessions.models import Session, SessionArchive
 
 if TYPE_CHECKING:
@@ -35,7 +36,15 @@ logger = logging.getLogger("daiv.sessions")
 
 # Never session_id (its container is reaped) or memory_contents/skills_metadata (AGENTS.md and the skills would stop
 # reloading); a channel left out resets on restore.
-ARCHIVED_CHANNELS = ("messages", "merge_request", "diff_stats", "todos", "loaded_tool_names", "_summarization_event")
+ARCHIVED_CHANNELS = (
+    "messages",
+    "merge_request",
+    "diff_stats",
+    "todos",
+    "loaded_tool_names",
+    "_summarization_event",
+    "sent_prompt",
+)
 
 
 class ArchiveRestoreError(Exception):
@@ -120,11 +129,20 @@ async def amerge_into_context(context: ArchivedContext, messages: list[Any]) -> 
     return merge_messages(archived, messages)
 
 
+async def _alost_only_reminders(context: ArchivedContext, messages: Sequence[Any]) -> bool:
+    """Whether every message of ``context`` that ``messages`` lacks is a reminder about changed facts, which
+    ``StablePromptMiddleware`` deletes when it writes a session's prompt again."""
+    ids = {message.id for message in messages}
+    archived = (await aload_archived_values(context.pk)).get("messages") or []
+    return all(message.id in ids or synthetic_kind(message) == CHANGED_FACTS_KIND for message in archived)
+
+
 async def aarchive_thread(checkpointer: BaseCheckpointSaver, thread_id: str, *, reset: bool = False) -> bool:
     """Copy the thread's latest state into its session's archive; ``True`` when a row was written.
 
     ``reset`` marks a run that cleared its thread (``/clear``): once the thread no longer holds the latest context's
-    first message, that context is closed. A context that would shrink is kept, and an error logged.
+    first message, that context is closed. A context that would lose messages of the conversation is kept, and an
+    error logged.
     """
     from core.checkpointer import aread_thread_values
 
@@ -146,7 +164,7 @@ async def aarchive_thread(checkpointer: BaseCheckpointSaver, thread_id: str, *, 
     else:
         epoch = latest.epoch
         messages = values["messages"] = await amerge_into_context(latest, messages)
-        if len(messages) < latest.message_count:
+        if len(messages) < latest.message_count and not await _alost_only_reminders(latest, messages):
             logger.error(
                 "Thread %s holds %d messages, fewer than its archived %d; keeping the archive",
                 thread_id,

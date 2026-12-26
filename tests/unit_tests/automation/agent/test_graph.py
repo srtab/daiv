@@ -20,7 +20,7 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 
 from automation.agent.artifacts import FETCH_ARTIFACT_TOOL_NAME, PUBLISH_ARTIFACT_TOOL_NAME
 from automation.agent.constants import BROWSER_TOOL_NAMES
-from automation.agent.graph import ALWAYS_LOADED_TOOLS, create_daiv_agent, dynamic_daiv_system_prompt
+from automation.agent.graph import ALWAYS_LOADED_TOOLS, DAIVSystemPromptMiddleware, create_daiv_agent
 from automation.agent.middlewares.artifacts import ArtifactsMiddleware
 from automation.agent.middlewares.ask_user_question import AskUserQuestionMiddleware
 from automation.agent.middlewares.browser import BrowserMiddleware
@@ -254,14 +254,16 @@ def test_the_memory_slot_appends_to_the_system_prompt_after_daivs_own_middleware
     backend = StateBackend()
     memory = AgentsMemoryMiddleware(backend, "/repo", "AGENTS.md", AGENTS_MEMORY_SYSTEM_PROMPT)
 
+    daiv_prompt = DAIVSystemPromptMiddleware()
+
     stack = _final_stack(
         model=ChatAnthropic(model="claude-sonnet-5-5", api_key="sk-ant-not-used"),
         backend=backend,
         memory=memory.sources,
-        middleware=[memory, dynamic_daiv_system_prompt],
+        middleware=[memory, daiv_prompt],
     )
 
-    assert stack.index(dynamic_daiv_system_prompt) < stack.index(memory)
+    assert stack.index(daiv_prompt) < stack.index(memory)
 
 
 def test_ask_user_question_is_always_loaded():
@@ -324,16 +326,12 @@ async def test_a_detector_pinned_to_the_runs_model_falls_back_past_it():
         assert [m.model for m in fallback.models] == ["fallback"]
 
 
-async def test_ask_user_is_enabled_by_default():
-    built = await _build(_disk_workspace())
+@pytest.mark.parametrize(("arguments", "enabled"), [({}, True), ({"ask_user_enabled": False}, False)])
+async def test_the_run_says_whether_the_agent_may_ask(arguments: dict, enabled: bool):
+    built = await _build(_disk_workspace(), **arguments)
 
-    assert any(isinstance(m, AskUserQuestionMiddleware) for m in _middleware(built))
-
-
-async def test_ask_user_can_be_disabled_for_the_run():
-    built = await _build(_disk_workspace(), ask_user_enabled=False)
-
-    assert not any(isinstance(m, AskUserQuestionMiddleware) for m in _middleware(built))
+    [ask] = [m for m in _middleware(built) if isinstance(m, AskUserQuestionMiddleware)]
+    assert ask._enabled is enabled
 
 
 async def _rendered_daiv_system_prompt(tools: list) -> str:
@@ -357,7 +355,7 @@ async def _rendered_daiv_system_prompt(tools: list) -> str:
         seen.append(req.system_prompt or "")
         return ModelResponse(result=[])
 
-    await dynamic_daiv_system_prompt.awrap_model_call(request, handler)
+    await DAIVSystemPromptMiddleware().awrap_model_call(request, handler)
     return seen[0]
 
 
@@ -456,7 +454,7 @@ async def _first_request(workspace) -> ModelRequest:
     async def defer(req: ModelRequest) -> ModelResponse:
         return await deferred.awrap_model_call(req, send)
 
-    await dynamic_daiv_system_prompt.awrap_model_call(request, defer)
+    await DAIVSystemPromptMiddleware().awrap_model_call(request, defer)
     return seen[0]
 
 

@@ -1,16 +1,12 @@
+from __future__ import annotations
+
 import logging
 from typing import TYPE_CHECKING, Any, cast
 
 from django.utils import timezone
 
 from deepagents import create_deep_agent
-from langchain.agents.middleware import (
-    AgentMiddleware,
-    InterruptOnConfig,
-    ModelRequest,
-    TodoListMiddleware,
-    dynamic_prompt,
-)
+from langchain.agents.middleware import AgentMiddleware, InterruptOnConfig, ModelRequest, TodoListMiddleware
 from skills.constants import CODE_REVIEW_SKILL, SKILLS_PATH
 from skills.services import adeclared_skill_choice
 
@@ -52,6 +48,7 @@ from automation.agent.middlewares.prompt_cache import AnthropicPromptCachingMidd
 from automation.agent.middlewares.sandbox import BASH_TOOL_NAME, SandboxMiddleware
 from automation.agent.middlewares.skills import SkillModelMiddleware, SkillsMiddleware
 from automation.agent.middlewares.slash_commands import SlashCommandMiddleware
+from automation.agent.middlewares.stable_prompt import StablePromptMiddleware
 from automation.agent.middlewares.step_budget import StepBudgetMiddleware
 from automation.agent.middlewares.summarization import build_summarization_middleware
 from automation.agent.middlewares.tool_args import ToolArgumentBoundsMiddleware
@@ -60,6 +57,7 @@ from automation.agent.middlewares.truncated_response import TruncatedResponseMid
 from automation.agent.middlewares.web_fetch import WebFetchMiddleware
 from automation.agent.middlewares.web_search import WebSearchMiddleware
 from automation.agent.plugin_skills import PluginSkills
+from automation.agent.profile import model_guidance
 from automation.agent.profile import register as _register_harness_profile
 from automation.agent.prompts import (
     AGENTS_MEMORY_SYSTEM_PROMPT,
@@ -68,6 +66,7 @@ from automation.agent.prompts import (
     WRITE_TODOS_SYSTEM_PROMPT,
 )
 from automation.agent.questions import ASK_USER_QUESTION_TOOL_NAME
+from automation.agent.sent_prompt import Fact
 from automation.agent.subagents import (
     EXPLORE_NAME,
     GENERAL_PURPOSE_NAME,
@@ -81,8 +80,9 @@ from core.constants import BOT_NAME
 from core.model_choice import EMPTY_CHOICE, ModelChoice
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Awaitable, Callable, Sequence
 
+    from langchain.agents.middleware import ModelResponse
     from langchain_core.tools import BaseTool
     from langgraph.checkpoint.base import BaseCheckpointSaver
     from langgraph.store.base import BaseStore
@@ -134,51 +134,57 @@ def _output_invariants_system_prompt(working_directory: str) -> str:
 </output_invariants>"""  # noqa: E501
 
 
-@dynamic_prompt
-async def dynamic_daiv_system_prompt(request: ModelRequest) -> str:
-    """
-    Dynamic prompt for the DAIV system.
+class DAIVSystemPromptMiddleware(AgentMiddleware):
+    """Opens the system prompt with DAIV's own instructions, ahead of what the middlewares outside it wrote."""
 
-    Args:
-        request (ModelRequest): The request to the model.
+    async def awrap_model_call(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
+    ) -> ModelResponse:
+        return await handler(request.override(system_prompt=await self._system_prompt(request)))
 
-    Returns:
-        str: The dynamic prompt for the DAIV system.
-    """
-    context = cast("RuntimeCtx", request.runtime.context)
-    # Unified across modes: repo files live under /workspace/repo regardless of sandbox.
-    working_directory = f"{REPO_PATH}/"
+    async def prompt_facts(self, request: ModelRequest) -> list[Fact]:
+        today = self._today()
+        return [Fact(key="date", value=today, statement=f"Today's date: {today}.")]
 
-    tool_names = {tool.name for tool in request.tools}
-    daiv_system_prompt = await DAIV_SYSTEM_PROMPT.aformat(
-        current_date=timezone.localdate().strftime("%d %B, %Y"),
-        bot_name=BOT_NAME,
-        bot_username=context.bot_username,
-        repository_url=context.repository.html_url,
-        gitlab_platform=context.git_platform == GitPlatform.GITLAB,
-        github_platform=context.git_platform == GitPlatform.GITHUB,
-        bash_tool_enabled=BASH_TOOL_NAME in tool_names,
-        ask_user_enabled=ASK_USER_QUESTION_TOOL_NAME in tool_names,
-        working_directory=working_directory,
-        current_branch=context.repo.current_ref,
-    )
+    @staticmethod
+    def _today() -> str:
+        return timezone.localdate().strftime("%d %B, %Y")
 
-    # The harness profile sets ``base_system_prompt=""`` to suppress upstream's
-    # BASE_AGENT_PROMPT, but model-level profiles (e.g. anthropic:claude-opus-4-7)
-    # still contribute a ``system_prompt_suffix`` we want to keep. Strip to drop
-    # leading whitespace introduced by an empty base + suffix concat.
-    inherited = (request.system_prompt or "").strip()
+    async def _system_prompt(self, request: ModelRequest) -> str:
+        context = cast("RuntimeCtx", request.runtime.context)
+        # Unified across modes: repo files live under /workspace/repo regardless of sandbox.
+        working_directory = f"{REPO_PATH}/"
 
-    return "\n\n".join(
-        filter(
-            None,
-            (
-                _output_invariants_system_prompt(working_directory),
-                cast("str", daiv_system_prompt.content).strip(),
-                inherited,
-            ),
+        tool_names = {tool.name for tool in request.tools}
+        daiv_system_prompt = await DAIV_SYSTEM_PROMPT.aformat(
+            current_date=self._today(),
+            bot_name=BOT_NAME,
+            bot_username=context.bot_username,
+            repository_url=context.repository.html_url,
+            gitlab_platform=context.git_platform == GitPlatform.GITLAB,
+            github_platform=context.git_platform == GitPlatform.GITHUB,
+            bash_tool_enabled=BASH_TOOL_NAME in tool_names,
+            ask_user_enabled=ASK_USER_QUESTION_TOOL_NAME in tool_names,
+            working_directory=working_directory,
+            current_branch=context.repo.current_ref,
         )
-    )
+
+        # The harness profile sets ``base_system_prompt=""`` to suppress upstream's
+        # BASE_AGENT_PROMPT, but model-level profiles (e.g. anthropic:claude-opus-4-7)
+        # still contribute a ``system_prompt_suffix`` we want to keep. Strip to drop
+        # leading whitespace introduced by an empty base + suffix concat.
+        inherited = (request.system_prompt or "").strip()
+
+        return "\n\n".join(
+            filter(
+                None,
+                (
+                    _output_invariants_system_prompt(working_directory),
+                    cast("str", daiv_system_prompt.content).strip(),
+                    inherited,
+                ),
+            )
+        )
 
 
 def _session_link_system_prompt(session_links: SessionLinks, settings: AgentSettings) -> str:
@@ -260,14 +266,16 @@ async def create_daiv_agent(
     backend = workspace.backend
 
     # The run's absolute repo root, shared with subagents so their filesystem path directives name
-    # the same root the main agent's prompt does (``dynamic_daiv_system_prompt`` derives the same value).
+    # the same root the main agent's prompt does (``DAIVSystemPromptMiddleware`` derives the same value).
     working_directory = f"{agent_root}/"
+    stable_prompt = StablePromptMiddleware(model_guidance=model_guidance(model), mcp_tools=mcp_tools)
     agents_memory = AgentsMemoryMiddleware(
         backend,
         agent_root,
         ctx.config.context_file_name,
         AGENTS_MEMORY_SYSTEM_PROMPT,
         session_prompt=_session_link_system_prompt(session_links, settings) if session_links else None,
+        stable_prompt=stable_prompt,
     )
 
     # Bound before subagents are built so the general-purpose and custom subagents inherit the
@@ -350,6 +358,7 @@ async def create_daiv_agent(
             provisioning_errors=workspace.skills_provisioning_errors,
             configured_models=skill_models,
             plugin_skills=PluginSkills.of(workspace.plugins),
+            stable_prompt=stable_prompt,
         ),
         *([WebSearchMiddleware()] if settings.web_search_enabled else []),
         *([WebFetchMiddleware()] if settings.web_fetch_enabled else []),
@@ -365,7 +374,7 @@ async def create_daiv_agent(
         # Web search/fetch, git-platform, and MCP tools are all deferred behind tool_search; only the
         # file/bash/todo core in ALWAYS_LOADED_TOOLS is eagerly bound.
         *deferred_tools,
-        *([AskUserQuestionMiddleware()] if ask_user_enabled else []),
+        AskUserQuestionMiddleware(enabled=ask_user_enabled, stable_prompt=stable_prompt),
         # Before the caching middleware so the cache-control placement sees the final
         # message list, including any injected budget reminder.
         # finalize (not raise) on the parent: a raise would skip after_agent (publish/patch capture)
@@ -388,11 +397,14 @@ async def create_daiv_agent(
             fork_branch=fork_branch,
         ),
         GitPlatformMiddleware(git_platform=ctx.git_platform, backend=backend),
-        dynamic_daiv_system_prompt,
+        DAIVSystemPromptMiddleware(),
         RepositoryMemoryMiddleware(enabled=settings.features.memory),
         *(middleware or []),
+        # Its reminder joins the messages, so it goes before the inline definitions.
+        stable_prompt,
         *inline_tool_definitions_middleware(deferred_tools),
     ]
+    stable_prompt.bind(user_middleware)
 
     initial_tools = direct_mcp_tools(mcp_tools)
 

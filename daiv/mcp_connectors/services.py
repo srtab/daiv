@@ -110,6 +110,7 @@ def build_runtime_servers(user_id: int | None = None, overrides: dict | None = N
                 headers=headers or None,
                 tool_filter=tool_filter,
                 public_only=row.is_user_scoped,
+                personal=row.is_user_scoped,
             )
         except DecryptionError:
             logger.exception("MCP server '%s' (pk=%s) header decryption failed; skipping", row.name, row.pk)
