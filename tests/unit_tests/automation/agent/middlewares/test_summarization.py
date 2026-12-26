@@ -13,6 +13,7 @@ from automation.agent.middlewares.summarization import (
     COMPACTION_WINDOW_FRACTION,
     MAX_IMAGES_BEFORE_COMPACTION,
     build_summarization_middleware,
+    event_without,
 )
 from automation.agent.usage_tracking import ResolvedWindow
 
@@ -184,3 +185,23 @@ async def test_screenshots_below_the_budget_reach_the_model_unchanged():
     await _profiled_middleware(1_000_000).awrap_model_call(request, handler)
 
     assert sent == messages
+
+
+@pytest.mark.parametrize(
+    ("cut_at", "seen"), [("h2", ["h2", "a2", "h3"]), ("r2", ["a2", "h3"])], ids=["at-a-kept-one", "at-a-deleted-one"]
+)
+@pytest.mark.parametrize("by_id", [True, False], ids=["by-id", "by-index"])
+def test_an_event_still_cuts_at_the_same_place_once_messages_are_deleted(cut_at, seen, by_id):
+    order = ["h1", "r1", "a1", "h2", "r2", "a2", "h3"] if cut_at == "h2" else ["h1", "r1", "h2", "r2", "a2", "h3"]
+    messages = [HumanMessage(name, id=name) for name in order]
+    summary = HumanMessage("summary")
+    event = {"cutoff_index": order.index(cut_at), "summary_message": summary, "file_path": None}
+    event |= {"created_at_index": order.index("a2")} | ({"cutoff_message_id": cut_at} if by_id else {})
+    left = [message for message in messages if message.id not in {"r1", "r2"}]
+
+    moved = event_without(event, messages, {"r1", "r2"})
+
+    assert [message.id for message in left[moved["cutoff_index"] :]] == seen
+    assert moved["cutoff_message_id"] == seen[0]
+    assert left[moved["created_at_index"]].id == "a2"
+    assert moved["summary_message"] is summary

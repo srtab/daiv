@@ -1,12 +1,14 @@
+from unittest.mock import Mock
+
 import pytest
 from langchain.agents.middleware import AgentMiddleware, ModelRequest
 from langchain.agents.middleware.types import ExtendedModelResponse, ModelResponse
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-from automation.agent.middlewares.stable_prompt import CHANGED_FACTS_KIND, StablePromptMiddleware
+from automation.agent.middlewares.stable_prompt import StablePromptMiddleware
 from automation.agent.sent_prompt import SENT_PROMPT_KEY, Fact
-from automation.agent.synthetic import synthetic_kind
+from automation.agent.synthetic import CHANGED_FACTS_KIND, synthetic_kind
 
 
 class _Date(AgentMiddleware):
@@ -31,6 +33,7 @@ def _request(*messages, sent: str | None = None, system: str = "Monday's prompt"
         system_message=SystemMessage(content=system),
         tools=[],
         state={SENT_PROMPT_KEY: sent} if sent else {},
+        runtime=Mock(context=Mock(acting_user_id=1)),
     )
 
 

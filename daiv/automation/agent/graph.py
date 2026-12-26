@@ -268,7 +268,7 @@ async def create_daiv_agent(
     # The run's absolute repo root, shared with subagents so their filesystem path directives name
     # the same root the main agent's prompt does (``DAIVSystemPromptMiddleware`` derives the same value).
     working_directory = f"{agent_root}/"
-    stable_prompt = StablePromptMiddleware(model_guidance=model_guidance(model))
+    stable_prompt = StablePromptMiddleware(model_guidance=model_guidance(model), mcp_tools=mcp_tools)
     agents_memory = AgentsMemoryMiddleware(
         backend,
         agent_root,
@@ -358,6 +358,7 @@ async def create_daiv_agent(
             provisioning_errors=workspace.skills_provisioning_errors,
             configured_models=skill_models,
             plugin_skills=PluginSkills.of(workspace.plugins),
+            stable_prompt=stable_prompt,
         ),
         *([WebSearchMiddleware()] if settings.web_search_enabled else []),
         *([WebFetchMiddleware()] if settings.web_fetch_enabled else []),

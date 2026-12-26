@@ -19,7 +19,7 @@ from langchain_core.tools import BaseTool
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Container, Iterable, Mapping
 
     from langchain.agents.middleware import ModelRequest
 
@@ -89,6 +89,26 @@ class LinesFact(Fact):
         return "\n".join([f"{self.statement} is no longer what you were given at the start.", *parts])
 
 
+class Mention(NamedTuple):
+    """A skill, a skill warning or a tool of a person's own MCP server, as the prompt or a reminder names it.
+
+    ``line`` is a digest of the whole line, since two people's can share a name. ``owner`` is the person whose server
+    the tool comes from, ``None`` for a skill or a warning.
+    """
+
+    line: str
+    owner: int | None = None
+
+    @classmethod
+    def of(cls, line: str, *, owner: int | None = None) -> Mention:
+        return cls(_digest(line), owner)
+
+    def may_stay(self, lines: Container[str], person: int | None) -> bool:
+        """Whether a run that acts for ``person`` and has ``lines`` may still be shown it: a run that lost one of its
+        person's own tools is told so instead."""
+        return self.line in lines or (self.owner is not None and self.owner == person)
+
+
 class SentTool(NamedTuple):
     name: str
     description: str
@@ -118,32 +138,43 @@ class SentPrompt:
     tools: tuple[SentTool, ...]
     facts: Mapping[str, str]
     model_guidance: str
+    mentions: frozenset[Mention]
 
     @classmethod
-    def of(cls, request: ModelRequest, facts: Iterable[Fact], *, model_guidance: str) -> SentPrompt:
+    def of(
+        cls, request: ModelRequest, facts: Iterable[Fact], *, model_guidance: str, mentions: frozenset[Mention]
+    ) -> SentPrompt:
         blocks = request.system_message.content_blocks if request.system_message else []
         return cls(
             system=tuple({key: value for key, value in block.items() if key != "cache_control"} for block in blocks),
             tools=tuple(session_tools(request)),
             facts={fact.key: fact.record for fact in facts},
             model_guidance=model_guidance,
+            mentions=mentions,
         )
 
     @classmethod
     def for_request(cls, request: ModelRequest, *, model_guidance: str) -> SentPrompt | None:
         """The thread's sent prompt, or ``None`` when it has none or it no longer fits: the prompt explains the tools
         and holds the guidance for the run's model, so it can't outlive either."""
-        if not (state := request.state.get(SENT_PROMPT_KEY)):
+        if (sent := cls.of_state(request.state)) is None:
             return None
-        kept = json.loads(zlib.decompress(base64.b64decode(state)))
-        sent = cls(
+        same_tools = sent._signature(sent.tools) == sent._signature(session_tools(request))
+        return sent if same_tools and sent.model_guidance == model_guidance else None
+
+    @classmethod
+    def of_state(cls, state: Mapping[str, Any]) -> SentPrompt | None:
+        """The prompt the thread keeps, whether or not it still fits."""
+        if not (dumped := state.get(SENT_PROMPT_KEY)):
+            return None
+        kept = json.loads(zlib.decompress(base64.b64decode(dumped)))
+        return cls(
             system=tuple(kept["system"]),
             tools=tuple(SentTool(*tool) for tool in kept["tools"]),
             facts=kept["facts"],
             model_guidance=kept["model_guidance"],
+            mentions=frozenset(Mention(*mention) for mention in kept["mentions"]),
         )
-        same_tools = sent._signature(sent.tools) == sent._signature(session_tools(request))
-        return sent if same_tools and sent.model_guidance == model_guidance else None
 
     @staticmethod
     def _signature(tools: Iterable[SentTool]) -> set[tuple[str, str]]:
@@ -157,7 +188,13 @@ class SentPrompt:
     def dump(self) -> str:
         """The value of the ``sent_prompt`` channel. Every checkpoint holds it whole, hence the compression."""
         # The facts repeat parts of the prompt: next to it, they fall inside zlib's 32 KB window.
-        kept = {"tools": self.tools, "system": self.system, "facts": self.facts, "model_guidance": self.model_guidance}
+        kept = {
+            "tools": self.tools,
+            "system": self.system,
+            "facts": self.facts,
+            "model_guidance": self.model_guidance,
+            "mentions": list(self.mentions),
+        }
         return base64.b64encode(zlib.compress(json.dumps(kept).encode(), level=9)).decode()
 
     def replay(self, request: ModelRequest) -> ModelRequest:

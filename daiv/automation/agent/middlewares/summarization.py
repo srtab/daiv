@@ -4,14 +4,22 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from deepagents.middleware import SummarizationMiddleware
-from deepagents.middleware.summarization import compute_summarization_defaults
+from deepagents.middleware.summarization import (
+    _cutoff_message_id,
+    _resolve_cutoff_index,
+    compute_summarization_defaults,
+)
 from langchain_core.messages.utils import count_tokens_approximately
 
 from automation.agent.usage_tracking import chat_model_name, resolve_window_by_name
 
 if TYPE_CHECKING:
+    from collections.abc import Collection, Sequence
+
     from deepagents.backends import BackendProtocol
+    from deepagents.middleware.summarization import SummarizationEvent
     from langchain.chat_models import BaseChatModel
+    from langchain_core.messages import AnyMessage
 
 COMPACTION_WINDOW_FRACTION = 0.85
 MAX_IMAGES_BEFORE_COMPACTION = 90
@@ -72,3 +80,22 @@ def _window_by_name(model: BaseChatModel) -> int | None:
         return None
     resolved = resolve_window_by_name(name)
     return resolved.tokens if resolved else None
+
+
+def event_without(
+    event: SummarizationEvent, messages: Sequence[AnyMessage], removed: Collection[str | None]
+) -> SummarizationEvent:
+    """The compaction ``event`` of a thread of ``messages`` once those with an id in ``removed`` are deleted. Its
+    positions would otherwise count them, and hide as many messages from the model when it cut at one of them."""
+    cutoff = _resolve_cutoff_index(list(messages), event)
+    left = [message for message in messages if message.id not in removed]
+
+    def moved(index: int) -> int:
+        return index - sum(message.id in removed for message in messages[:index])
+
+    cut = event.copy()
+    cut["cutoff_index"] = moved(cutoff)
+    cut["cutoff_message_id"] = _cutoff_message_id(left, cut["cutoff_index"])
+    if "created_at_index" in event:
+        cut["created_at_index"] = moved(event["created_at_index"])
+    return cut

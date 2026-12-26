@@ -9,6 +9,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+PERSONAL_SERVER_KEY = "mcp_personal_server"
+"""The metadata key that says whether a tool comes from an MCP server of the person the run acts for."""
+
 
 class ToolFilter(BaseModel):
     """Tool filtering configuration for MCP servers."""
@@ -43,7 +46,8 @@ class UserMcpServer(BaseModel):
     the one-shot 0002 import migration. That format shares only the ``mcpServers`` top-level
     key with Claude Code's ``.mcp.json`` — it has no stdio ``command``/``args`` support (``type`` is HTTP/SSE only).
 
-    ``public_only`` lets the client connect only to public addresses; only global servers turn it off."""
+    ``public_only`` lets the client connect only to public addresses; only global servers turn it off. ``personal``
+    marks a server that loads only in its owner's runs."""
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -52,6 +56,7 @@ class UserMcpServer(BaseModel):
     headers: dict[str, str] | None = None
     tool_filter: ToolFilter | None = Field(None, alias="toolFilter")
     public_only: bool = True
+    personal: bool = False
 
 
 class UserMcpServersConfig(BaseModel):

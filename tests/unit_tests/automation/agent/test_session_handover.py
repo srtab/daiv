@@ -1,0 +1,160 @@
+"""What one person's plugins and MCP servers leave in a session that someone else continues."""
+
+from unittest.mock import MagicMock, patch
+
+import pytest
+from langchain_core.messages import AIMessage
+from plugins.runs import RunPlugin
+from sessions.archive import archivable_values
+
+from automation.agent.sent_prompt import SENT_PROMPT_KEY
+from tests.unit_tests.automation.agent.agent_session import AgentSession, ModelCall
+from tests.unit_tests.plugins.helpers import plugin_json, read, skill
+
+ZELDA, QUINCY = 1, 2
+
+
+def _plugin(name: str, description: str = "Says hello") -> RunPlugin:
+    files = {"skills/hello/SKILL.md": skill(description=description)}
+    return RunPlugin(name, "a" * 96, read(plugin_json(name=name) | files))
+
+
+ZELDAS = {
+    "person": ZELDA,
+    "plugins": [_plugin("zelda-notes")],
+    "own_mcp": {"zelda_search": "Searches Zelda mail."},
+    "unplaced_plugins": [_plugin("zelda-broken")],
+}
+QUINCYS = {
+    "person": QUINCY,
+    "plugins": [_plugin("quincy-notes")],
+    "own_mcp": {"quincy_search": "Searches Quincy mail."},
+}
+
+
+@pytest.fixture
+def session(tmp_path) -> AgentSession:
+    session = AgentSession(tmp_path)
+    session.write_instructions("# Rules\n")
+    return session
+
+
+def _assert_same_prompt(before: ModelCall, after: ModelCall) -> None:
+    assert after.system == before.system
+    assert after.tools == before.tools
+
+
+@pytest.mark.parametrize("deferred", [True, False], ids=["deferred", "bound"])
+async def test_nothing_of_one_persons_reaches_the_next(session, deferred):
+    [zeldas] = await session.run(**ZELDAS, deferred=deferred)
+    [quincys] = await session.run(**QUINCYS, deferred=deferred)
+
+    for name in ("zelda-notes:hello", "zelda-broken", "zelda_search", "Searches Zelda mail."):
+        assert name in zeldas.sent
+    assert "zelda" not in quincys.sent.lower()
+    for name in ("quincy-notes:hello", "quincy_search", "Searches Quincy mail."):
+        assert name in quincys.sent
+    assert quincys.reminders == []
+
+    [again] = await session.run(**QUINCYS, deferred=deferred)
+
+    _assert_same_prompt(quincys, again)
+
+
+@pytest.mark.parametrize("deferred", [True, False], ids=["deferred", "bound"])
+@pytest.mark.parametrize("person", [QUINCY, None], ids=["someone-else", "nobody"])
+async def test_a_reminder_that_names_one_persons_is_deleted_for_the_next(session, person, deferred):
+    kept = {}
+
+    async def keep(agent) -> None:
+        kept.update(archivable_values((await agent.aget_state(session.config)).values))
+
+    await session.run(person=ZELDA, deferred=deferred)
+    [told] = await session.run(**ZELDAS, deferred=deferred)
+    [next_person] = await session.run(person=person, deferred=deferred)
+    await session.run(person=person, deferred=deferred, before=keep)
+
+    assert "zelda" in told.sent.lower()
+    assert "zelda" not in next_person.sent.lower()
+    assert "zelda" not in "".join(message.text for message in kept["messages"]).lower()
+    assert kept[SENT_PROMPT_KEY]
+
+
+async def test_compaction_in_the_next_persons_run_does_not_read_the_reminder(session, tmp_path):
+    await session.run(person=ZELDA)
+    await session.run(**ZELDAS)
+    eager = {"trigger": ("messages", 4), "keep": ("messages", 1), "truncate_args_settings": None}
+    with patch(
+        "automation.agent.middlewares.summarization.compute_summarization_defaults", MagicMock(return_value=eager)
+    ):
+        summary, reply = await session.run(
+            person=QUINCY, replies=[AIMessage(content="A summary."), AIMessage(content="ok")]
+        )
+
+    [history] = (tmp_path / "conversation_history").iterdir()
+    assert "A summary." in reply.sent
+    assert "zelda" not in f"{summary.sent}{reply.sent}{history.read_text()}".lower()
+
+
+async def test_two_peoples_skills_and_tools_of_one_name_are_told_apart(session):
+    await session.run(
+        person=ZELDA, plugins=[_plugin("notes", "Reads zelda notes")], own_mcp={"mail_search": "Searches zelda mail."}
+    )
+    [quincys] = await session.run(
+        person=QUINCY,
+        plugins=[_plugin("notes", "Reads quincy notes")],
+        own_mcp={"mail_search": "Searches quincy mail."},
+    )
+
+    assert "zelda" not in quincys.sent
+    assert "Reads quincy notes" in quincys.system
+    assert "Searches quincy mail." in quincys.system
+
+
+async def test_what_the_next_person_only_adds_is_announced(session):
+    [first] = await session.run(person=ZELDA)
+    [quincys] = await session.run(**QUINCYS)
+
+    _assert_same_prompt(first, quincys)
+    [reminder] = quincys.reminders
+    assert "quincy-notes:hello" in reminder.text
+    assert "quincy_search" in reminder.text
+
+
+async def test_the_same_persons_follow_up_keeps_the_prompt(session):
+    [first] = await session.run(**ZELDAS)
+    [second] = await session.run(**ZELDAS)
+
+    _assert_same_prompt(first, second)
+    assert second.reminders == []
+
+
+async def test_a_persons_own_server_that_is_down_is_announced_to_them(session):
+    [first] = await session.run(**ZELDAS)
+    [second] = await session.run(**ZELDAS | {"own_mcp": {}})
+
+    _assert_same_prompt(first, second)
+    [reminder] = second.reminders
+    assert "Removed:\nzelda_search: Searches Zelda mail." in reminder.text
+
+    [quincys] = await session.run(person=QUINCY)
+
+    assert "zelda" not in quincys.sent.lower()
+
+
+async def test_a_shared_server_that_is_down_is_announced_to_everyone(session):
+    [first] = await session.run(person=ZELDA)
+    [second] = await session.run(person=QUINCY, mcp=())
+
+    _assert_same_prompt(first, second)
+    [reminder] = second.reminders
+    assert "Removed:\nmcp_a: What mcp_a does." in reminder.text
+
+
+async def test_a_skill_the_same_person_lost_writes_the_prompt_again(session):
+    await session.run(**ZELDAS)
+    [without] = await session.run(person=ZELDA)
+    [after] = await session.run(person=ZELDA)
+
+    assert "zelda-notes" not in without.sent
+    _assert_same_prompt(without, after)

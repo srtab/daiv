@@ -31,14 +31,16 @@ def _request(system: list[dict], tools: list, **state) -> ModelRequest:
 
 def _sent(tools: list, *system: str) -> str:
     request = _request([{"type": "text", "text": text} for text in system or ("old",)], tools)
-    return SentPrompt.of(request, [], model_guidance="").dump()
+    return SentPrompt.of(request, [], model_guidance="", mentions=frozenset()).dump()
 
 
 def test_a_replay_sends_the_kept_text_and_keeps_the_requests_cache_breakpoints():
     first = _request([{"type": "text", "text": "a", "cache_control": CACHED}, {"type": "text", "text": "old"}], [])
     later = [{"type": "text", "text": "a"}, {"type": "text", "text": "new", "cache_control": CACHED}]
 
-    request = _request(later, [], **{SENT_PROMPT_KEY: SentPrompt.of(first, [], model_guidance="").dump()})
+    request = _request(
+        later, [], **{SENT_PROMPT_KEY: SentPrompt.of(first, [], model_guidance="", mentions=frozenset()).dump()}
+    )
     replayed = SentPrompt.for_request(request, model_guidance="").replay(request)
 
     assert replayed.system_message.content == [
