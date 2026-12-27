@@ -30,11 +30,12 @@ import httpx
 import pytest
 from allauth.mfa.models import Authenticator
 from bs4 import BeautifulSoup
+from dashboard.landing import PROJECT_HOST
 from deepagents.backends.composite import CompositeBackend
 from deepagents.backends.protocol import BackendProtocol
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, ToolMessage
-from pydantic import SecretStr
+from pydantic import HttpUrl, SecretStr
 from sandbox_envs.spec import SandboxSpec
 from webhooks.conf import settings as webhooks_settings
 
@@ -50,6 +51,7 @@ from codebase.base import GitPlatform, MergeRequest, Repository, User
 from codebase.clients import RepoClient
 from codebase.conf import settings as codebase_settings
 from codebase.repo_config import RepositoryConfig
+from core.conf import settings as core_settings
 from core.models import (
     PROVIDERS_CACHE_KEY,
     SITE_CONFIGURATION_CACHE_KEY,
@@ -58,7 +60,7 @@ from core.models import (
     ProviderType,
     WebFetchAuthHeader,
 )
-from core.sandbox.capabilities import CAPABILITIES_CACHE_KEY
+from core.sandbox.capabilities import CAPABILITIES_CACHE_KEY, UNREACHABLE
 from core.sandbox.schemas import (
     BrowserStartRequest,
     BrowserStartResponse,
@@ -77,6 +79,7 @@ from core.sandbox.schemas import (
 from core.site_settings import SiteSnapshot, site_settings
 from core.ssrf import parse_network
 from tests.unit_tests.fake_network import FakeDNS, FakeNetwork
+from tests.unit_tests.page_crawl import FIRST_PK, LONG, PageObjects
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -1169,3 +1172,32 @@ def fake_redis():
     fake = FakeAsyncRedis()
     with patch("sessions.live.relay.get_redis", return_value=fake):
         yield fake
+
+
+@pytest.fixture
+def page_visitors(db) -> dict[str, Client]:
+    """A client for each kind of visitor: nobody, a member and an admin, both with an id past 1000."""
+    clients = {"anonymous": Client(raise_request_exception=False)}
+    for number, role in enumerate((Role.MEMBER, Role.ADMIN)):
+        user = AccountUser.objects.create_user(
+            username=role.value, email=f"{role.value}@example.com", role=role, pk=FIRST_PK + number
+        )
+        clients[role.value] = Client(raise_request_exception=False)
+        clients[role.value].force_login(user)
+    return clients
+
+
+@pytest.fixture
+def page_objects(page_visitors, mock_repo_client, monkeypatch):
+    """One of each object a page is about, the member's, with the services that pages read from standing in."""
+    # daivagent.com serves every page there is; another install has no privacy notice.
+    monkeypatch.setattr(core_settings, "EXTERNAL_URL", HttpUrl(f"https://{PROJECT_HOST}"))
+    mock_repo_client.list_branches.return_value = [LONG]
+    cache.set(CAPABILITIES_CACHE_KEY, UNREACHABLE)
+    with patch("sessions.hydration.open_checkpointer") as checkpointer:
+        checkpointer.return_value.__aenter__.return_value.aget_tuple = AsyncMock(return_value=None)
+        yield PageObjects(
+            owner=AccountUser.objects.get(pk=FIRST_PK),
+            service_account=AccountUser.objects.create_service_account("Crawler"),
+        )
+    cache.clear()

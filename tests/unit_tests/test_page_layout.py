@@ -1,0 +1,79 @@
+"""Every page fits a small phone, and so does each menu it opens, shown by a real Chrome with DAIV's stylesheet.
+
+``make test-layout`` builds the stylesheet and runs this; ``make test`` leaves it out.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+
+import pytest
+
+from tests.unit_tests.page_browser import measure
+from tests.unit_tests.page_crawl import pages
+
+pytestmark = [
+    pytest.mark.django_db,
+    pytest.mark.skipif("DAIV_LAYOUT_TESTS" not in os.environ, reason="run by make test-layout"),
+]
+
+PHONE_WIDTH = 320
+
+
+def test_every_page_fits_a_phone(page_visitors, page_objects):
+    shown, scripts = {}, {}
+    for page in pages(page_objects):
+        for visitor in ("anonymous", "admin"):
+            response = page_visitors[visitor].get(page.url)
+            if response.status_code == 200 and not response.streaming and b"<html" in response.content[:2000]:
+                shown[f"{page.url} as {visitor}"] = response.content
+                for path in set(re.findall(r'<script[^>]* src="(/(?!static/)[^"?]+)', response.content.decode())):
+                    scripts[path] = scripts.get(path) or page_visitors[visitor].get(path).content
+
+    found = measure(shown, scripts, width=PHONE_WIDTH)
+
+    assert found.keys() == shown.keys()
+    problems = [f"{page} {problem}" for page, page_problems in found.items() for problem in page_problems]
+    assert not problems, "\n".join(problems)
+
+
+PAGE = "<!doctype html><html><head></head><script>window.Alpine = {}</script><body style='margin: 0'>%s</body></html>"
+OPENS = "onclick='document.querySelector(\"#menu\").hidden = false' aria-expanded='false'"
+MENU = "<div id='menu' hidden style='position: absolute; %s; width: 160px; height: 40px'></div>"
+COVER = "<div id='cover' style='position: absolute; z-index: 1; left: 0; top: 0; width: 300px; height: 300px'></div>"
+MAIN = "<main style='height: 300px; overflow-y: auto'>"
+
+
+def test_the_measurement_tells_what_fits_from_what_does_not():
+    found = measure(
+        {
+            "fits": (PAGE % "<main><p>Short</p></main>").encode(),
+            "wide": (PAGE % "<main><p id='long' style='width: 400px'>Long</p></main>").encode(),
+            "scrolls inside": (PAGE % "<div style='overflow: auto'><p style='width: 400px'>Table</p></div>").encode(),
+            "menu fits": (PAGE % f"<button {OPENS}>Menu</button>{MENU % 'left: 10px'}").encode(),
+            "menu off screen": (PAGE % f"<button {OPENS}>Menu</button>{MENU % 'left: -112px'}").encode(),
+            "menu underneath": (
+                PAGE % f"<button {OPENS}>Menu</button>{MENU % 'left: 10px; top: 40px'}{COVER}"
+            ).encode(),
+            "main scrolls": (PAGE % f"{MAIN}<p style='height: 2000px'>Long</p></main>").encode(),
+            "document scrolls": (PAGE % f"{MAIN}</main><p style='height: 2000px'>Long</p>").encode(),
+            "script error": (PAGE % "<script>missing()</script>").encode(),
+            "no scripts": b"<!doctype html><html><body></body></html>",
+        },
+        width=PHONE_WIDTH,
+    )
+
+    assert found == {
+        "fits": [],
+        "wide": ["is wider than 320px: p#long"],
+        "scrolls inside": [],
+        "menu fits": [],
+        "menu off screen": ["button opens div#menu at -112–48px"],
+        "menu underneath": ["button opens div#menu under div#cover"],
+        "main scrolls": [],
+        "document scrolls": [found["document scrolls"][0]],
+        "script error": ["raises Uncaught ReferenceError: missing is not defined"],
+        "no scripts": ["did not load Alpine"],
+    }
+    assert "scrolls the document behind main" in found["document scrolls"][0]

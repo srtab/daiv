@@ -1,0 +1,125 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Layout harness</title>
+<script>
+const { pages, width, height, frames } = __WORK__;
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
+const describe = (element) => {
+  const name = element.tagName.toLowerCase() + (element.id ? `#${element.id}` : "");
+  const classes = [...element.classList].slice(0, 4).join(".");
+  return `${name}${classes ? `.${classes}` : ""}`;
+};
+
+const shown = (view, element) => {
+  const box = element.getBoundingClientRect();
+  return box.width > 1 && box.height > 1 && view.getComputedStyle(element).visibility === "visible";
+};
+
+const clipped = (view, element) => {
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    if (parent.tagName === "BODY" || parent.tagName === "MAIN") return false;
+    if (view.getComputedStyle(parent).overflowX !== "visible") return true;
+  }
+  return false;
+};
+
+const covered = (view, element, box) => {
+  if (view.getComputedStyle(element).pointerEvents === "none") return null;
+  const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+  if (y < 0 || y > view.innerHeight) return null;
+  const top = view.document.elementFromPoint(x, y);
+  return top && !element.contains(top) && !top.contains(element) ? top : null;
+};
+
+function scrollingShell(view) {
+  const { documentElement: root } = view.document;
+  const main = view.document.querySelector("main");
+  if (!main || !["auto", "scroll"].includes(view.getComputedStyle(main).overflowY)) return [];
+  return root.scrollHeight > view.innerHeight + 1 ? [`scrolls the document behind main, ${root.scrollHeight}px high`] : [];
+}
+
+function overflowing(view) {
+  const { document } = view;
+  const scrollers = [document.documentElement, ...document.querySelectorAll("main")];
+  if (scrollers.every((scroller) => scroller.scrollWidth <= scroller.clientWidth + 1)) return [];
+  const wide = [...document.body.querySelectorAll("*")].filter(
+    (element) =>
+      element.getBoundingClientRect().right > view.innerWidth + 1 && shown(view, element) && !clipped(view, element)
+  );
+  const widest = wide.filter((element) => !wide.some((other) => other !== element && element.contains(other)));
+  return [`is wider than ${view.innerWidth}px: ${widest.slice(0, 3).map(describe).join(", ") || "an invisible element"}`];
+}
+
+const openers = (view) => [...view.document.querySelectorAll("button[aria-haspopup], button[aria-expanded]")];
+
+const load = (frame, path) =>
+  new Promise((done) => {
+    frame.onload = () => setTimeout(done, 200);
+    frame.src = path;
+  });
+
+async function popovers(frame, path) {
+  const found = [];
+  const count = openers(frame.contentWindow).length;
+  for (let index = 0; index < count; index++) {
+    const view = frame.contentWindow;
+    const { document } = view;
+    const button = openers(view)[index];
+    if (!button || !shown(view, button) || button.disabled || clipped(view, button)) continue;
+    const before = new Set([...document.body.querySelectorAll("*")].filter((element) => shown(view, element)));
+    button.scrollIntoView({ block: "center" });
+    button.focus();
+    button.click();
+    await wait(350);
+    const opened = [...document.body.querySelectorAll("*")].filter(
+      (element) =>
+        !before.has(element) &&
+        ["absolute", "fixed"].includes(view.getComputedStyle(element).position) &&
+        shown(view, element)
+    );
+    for (const element of opened) {
+      const box = element.getBoundingClientRect();
+      if (box.left < -1 || box.right > view.innerWidth + 1) {
+        found.push(`${describe(button)} opens ${describe(element)} at ${Math.round(box.left)}–${Math.round(box.right)}px`);
+      } else if (covered(view, element, box) && !opened.some((other) => other.contains(covered(view, element, box)))) {
+        found.push(`${describe(button)} opens ${describe(element)} under ${describe(covered(view, element, box))}`);
+      }
+    }
+    if (opened.length) await load(frame, path);
+  }
+  return found;
+}
+
+async function check(path) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  frame.height = height;
+  document.body.append(frame);
+  await load(frame, path);
+  const view = frame.contentWindow;
+  try {
+    if (!view.Alpine) return ["did not load Alpine"];
+    const errors = [...new Set(view.scriptErrors)].slice(0, 3).map((message) => `raises ${message}`);
+    return [...errors, ...overflowing(view), ...scrollingShell(view), ...(await popovers(frame, path))];
+  } catch (error) {
+    return [`could not be checked: ${error}`];
+  } finally {
+    frame.remove();
+  }
+}
+
+addEventListener("load", async () => {
+  const results = {};
+  const queue = [...pages];
+  const worker = async () => {
+    while (queue.length) {
+      const path = queue.shift();
+      results[path] = await check(path);
+    }
+  };
+  await Promise.all(Array.from({ length: frames }, worker));
+  await fetch("/results", { method: "POST", body: JSON.stringify(results) });
+});
+</script>
+<body></body>
