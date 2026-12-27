@@ -199,6 +199,7 @@ class SandboxSession:
             raise RuntimeError(f"Sandbox session {self._session_id} is already acquired")
         self._checkpointed = False
         self._skills_seed_errors = []
+        wants_docker = self._spec.docker
         await self._resolve_docker(prior_fingerprint)
         egress = await self._provision_egress()
         acquisition = SandboxAcquisition.NEW
@@ -220,6 +221,8 @@ class SandboxSession:
         archives = await seed()
         async with self._progress.step(SetupStep.START):
             session_id = await self._start(egress)
+            if wants_docker and not self._spec.docker:
+                await self._progress.finish(SetupStep.START, StepState.GAP)
         async with self._progress.step(SetupStep.COPY):
             await self._seed(session_id, archives)
         self._session_id, self._egress, self._acquisition = session_id, egress, acquisition

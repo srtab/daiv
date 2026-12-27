@@ -729,6 +729,7 @@ def _setup(listing, *, turns=None, in_flight=False):
             "couldn't connect to sentry, jira",
         ),
         (setup_step("start", env="Python 3.14"), "Start the sandbox", "Python 3.14"),
+        (setup_step("start", "gap", env="Python 3.14"), "Start the sandbox", "without Docker"),
         (setup_step("copy"), "Copy the code in", ""),
         (setup_step("update", ref="main", result="advanced"), "Update main", ""),
         (setup_step("update", ref="main", result="diverged"), "Update main", "kept unpublished changes"),
@@ -776,6 +777,12 @@ def test_a_setup_step_names_its_state_and_how_long_it_took(step, name, time):
             "Ready in 9s",
             "without 2 MCP servers · main not updated",
             "Ready in 9 seconds, without 2 MCP servers · main not updated",
+        ),
+        (
+            setup_listing(setup_step("start", "gap", env="Python 3.14")),
+            "Ready in 9s",
+            "without Docker",
+            "Ready in 9 seconds, without Docker",
         ),
         (
             setup_listing(setup_step("start", "failed", env=""), outcome="failed"),

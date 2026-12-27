@@ -163,7 +163,10 @@
       detail: missing.length ? T.t("setup_connect_missing", { names: missing.join(", ") }) : "",
       gap: missing.length === 1 ? T.t("setup_without_one", { name: missing[0] }) : T.tn("setup_without", missing.length),
     }),
-    start: ({ env }, T) => ({ label: T.t("setup_start"), detail: env }),
+    start: ({ env, state }, T) => {
+      const gap = T.t("setup_without_docker");
+      return { label: T.t("setup_start"), detail: state === "gap" ? gap : env, gap };
+    },
     copy: (_step, T) => ({ label: T.t("setup_copy") }),
     update: ({ ref, result }, T) => ({
       label: ref ? T.t("setup_update", { branch: ref }) : T.t("setup_update_blank"),

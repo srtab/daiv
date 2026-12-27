@@ -117,6 +117,7 @@
     setup_connect_missing: gettext("couldn't connect to %(names)s"),
     setup_without_one: gettext("without %(name)s"),
     setup_without: (n) => ngettext("without %(count)s MCP server", "without %(count)s MCP servers", n),
+    setup_without_docker: gettext("without Docker"),
     setup_not_updated: gettext("%(branch)s not updated"),
     setup_state_pending: pgettext("setup step state", "to come"),
     setup_state_running: pgettext("setup step state", "running"),

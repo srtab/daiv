@@ -987,6 +987,27 @@ class TestSetupSteps:
         assert _steps(progress) == [("wake", "skipped"), ("clone", "done"), ("start", "done"), ("copy", "done")]
         assert progress.as_dict()["steps"][0]["reason"] == reason
 
+    @pytest.mark.parametrize(
+        ("reported", "granted", "state"),
+        [
+            pytest.param(True, True, "done", id="with-docker"),
+            pytest.param(False, False, "gap", id="unsupported"),
+            pytest.param(True, False, "gap", id="refused-at-the-start"),
+        ],
+    )
+    async def test_a_sandbox_that_starts_without_the_docker_it_asked_for_is_a_gap(
+        self, tmp_path, reported, granted, state
+    ):
+        client = FakeSandboxClient.opened()
+        client.capabilities = SandboxCapabilities(docker=granted)
+        progress = SetupProgress()
+        session = SandboxSession(client, sandbox_spec(docker=True), progress=progress)
+
+        with patch.object(SandboxCapabilityProbe, "aget", AsyncMock(return_value=SandboxStatus(docker=reported))):
+            await acquire_sandbox(session, _ctx(gitrepo=Mock(working_dir=str(tmp_path))), {})
+
+        assert _steps(progress) == [("clone", "done"), ("start", state), ("copy", "done")]
+
     async def test_a_container_that_does_not_start_fails_that_step_alone(self, tmp_path):
         client = FakeSandboxClient.opened()
         client.start_session = AsyncMock(side_effect=RuntimeError("no image"))

@@ -184,7 +184,7 @@ Docker needs two things besides the field:
 - **A sandbox service that supports it.** An operator registers a gVisor runtime for the engines and names it in `DAIV_SANDBOX_ENGINE_RUNTIME` on the sandbox service, as daiv-sandbox's [Docker in a session](https://github.com/srtab/daiv-sandbox#docker-in-a-session) describes. For admins, the page's **Settings** view shows whether the service supports Docker, under [**Docker in sandboxes**](sandbox.md#sandbox-service-status).
 - **A base image with the `docker` CLI**, and with its Compose plugin if you use Compose.
 
-When the service does not support Docker, the environment's runs start without it, and the environment form shows `The sandbox service does not support Docker, so this has no effect yet.` under **On**. A new sandbox also starts without Docker when the service does not answer whether it supports it, or cannot start the engine. DAIV logs the cause at ERROR each time. A session's sandbox is replaced on its next turn when the service gains Docker, which gives it an engine, and when the service loses it.
+When the service does not support Docker, the environment's runs start without it, and the environment form shows `The sandbox service does not support Docker, so this has no effect yet.` under **On**. A new sandbox also starts without Docker when the service does not answer whether it supports it, or cannot start the engine. The run that starts such a sandbox shows **without Docker** in its [**Setup** line](sessions.md#chat-workspace), and DAIV logs the cause at ERROR each time. A session's sandbox is replaced on its next turn when the service gains Docker, which gives it an engine, and when the service loses it.
 
 What containers can reach and how long they last:
 
