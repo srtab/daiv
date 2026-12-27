@@ -31,6 +31,7 @@ from tests.unit_tests.conftest import (
     SAMPLE_QUESTION_PAYLOAD,
     FakeSandboxClient,
     ask_user_question_messages,
+    progress_update_messages,
     sandbox_spec,
 )
 from tests.unit_tests.sessions.conftest import active_holder
@@ -223,6 +224,16 @@ class TestIssueAfterRunMatrix:
         run.recover.assert_not_awaited()
         [reply] = captured_client.create_issue_comment.call_args_list
         assert reply.args[2] == "done"
+
+    async def test_the_progress_updates_stay_out_of_the_comment(self, captured_client):
+        messages = [HumanMessage(content="fix it"), *progress_update_messages(), AIMessage(content="Fixed the parser.")]
+        agent = addressor_agent(return_value={"messages": messages})
+
+        with addressor_run(agent, ctx=_ctx()):
+            await _address()
+
+        [reply] = captured_client.create_issue_comment.call_args_list
+        assert reply.args[2] == "Fixed the parser."
 
     async def test_a_question_is_posted_under_the_mention_with_the_reply_footer(self, captured_client):
         with addressor_run(_question_agent(), ctx=_ctx()):

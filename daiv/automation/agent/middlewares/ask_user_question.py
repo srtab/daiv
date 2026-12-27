@@ -6,7 +6,12 @@ from langchain.agents.middleware import AgentMiddleware
 from langchain.tools import ToolRuntime, tool  # noqa: TC002
 from langchain_core.messages import AIMessage, ToolMessage
 
-from automation.agent.prompts import ASK_USER_QUESTION_SYSTEM_PROMPT, NOBODY_CAN_ANSWER
+from automation.agent.prompts import (
+    ASK_USER_QUESTION_SYSTEM_PROMPT,
+    NOBODY_CAN_ANSWER,
+    OUTPUT_PROMPT_WITH_UPDATES,
+    OUTPUT_PROMPT_WITHOUT_UPDATES,
+)
 from automation.agent.questions import (
     ASK_USER_QUESTION_TOOL_NAME,
     NOT_ALONE_ERROR,
@@ -95,10 +100,11 @@ class AskUserQuestionMiddleware(AgentMiddleware):
         if self._enabled:
             statement = (
                 f"The user can answer questions in this run. Ask with `{ASK_USER_QUESTION_TOOL_NAME}` when you need to."
+                f"\n\n{OUTPUT_PROMPT_WITH_UPDATES}"
             )
         else:
             statement = (
                 f"{NOBODY_CAN_ANSWER} Don't call `{ASK_USER_QUESTION_TOOL_NAME}`. When in doubt about a risky action, "
-                "leave it undone and say so in your reply."
+                f"leave it undone and say so in your reply.\n\n{OUTPUT_PROMPT_WITHOUT_UPDATES}"
             )
         return [Fact(key="can_ask", value=str(self._enabled), statement=statement)]

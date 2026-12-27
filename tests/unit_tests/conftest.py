@@ -1039,6 +1039,16 @@ def ask_user_question_messages(payload: dict | None = None) -> list:
     ]
 
 
+def progress_update_messages() -> list:
+    """Two steps the agent wrote an update with, each on the message that calls its tool."""
+    return [
+        AIMessage(content="I'll run the tests first.", tool_calls=[{"id": "c1", "name": "bash", "args": {}}]),
+        ToolMessage(content="output", tool_call_id="c1", name="bash"),
+        AIMessage(content="The parser is at fault.", tool_calls=[{"id": "c2", "name": "bash", "args": {}}]),
+        ToolMessage(content="output", tool_call_id="c2", name="bash"),
+    ]
+
+
 OPENROUTER_CACHE_SETTINGS = {"extra_body": {"cache_control": {"type": "ephemeral", "ttl": "5m"}}}
 
 

@@ -440,7 +440,7 @@
         if (shots.length) cards.push({ kind: "screenshots", key: claim(`m-${key}`), items: shots });
       }
 
-      const lastText = entries.findLast((e) => e.kind === "text");
+      const lastText = entries.slice(folded ? foldEnd : 0).findLast((e) => e.kind === "text");
       return {
         key,
         anchor: run.anchor,
@@ -458,7 +458,7 @@
         statuses: run.statuses,
         lastTurn: run.turns.findLast(({ turn }) => turn.role === "assistant")?.turn ?? null,
         publish: run.turns.findLast(({ turn }) => turn.publish)?.turn.publish ?? NO_PUBLISH,
-        // A run's answer is copyable once nothing in it streams; a later tool-only turn does not hide it.
+        // Copies only text the page shows: in a folded run, what follows its last step.
         copyTurn: !streaming && lastText ? lastText.turn : null,
         activity: live ? activityOf(entries, servers, serversId, latest) : "",
         ...setupFor(run, streaming, entries.length > 0 || run.turns.some(({ turn }) => turn.ready)),

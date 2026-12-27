@@ -24,7 +24,12 @@ from codebase.exceptions import CloneCredentialUnavailableError, CloneRefNotFoun
 from core.constants import BOT_NAME
 from core.provider_failures import ProviderFailure
 from core.site_settings import site_settings
-from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD, ask_user_question_messages, site_snapshot
+from tests.unit_tests.conftest import (
+    SAMPLE_QUESTION_PAYLOAD,
+    ask_user_question_messages,
+    progress_update_messages,
+    site_snapshot,
+)
 from tests.unit_tests.sessions.conftest import active_holder
 from tests.unit_tests.sessions.executor.conftest import cancelling_invoke
 from tests.unit_tests.sessions.merge_request_runs.conftest import (
@@ -184,8 +189,18 @@ class TestReviewAfterRunMatrix:
         assert reply.args[2].startswith("Updated daiv/x.py.")
         assert "/workspace/repo/" not in reply.args[2]
 
+    async def test_the_progress_updates_stay_out_of_the_comment(self, mention):
+        messages = [HumanMessage(content="fix it"), *progress_update_messages(), AIMessage(content="Fixed the parser.")]
+        agent = addressor_agent(return_value={"messages": messages})
+
+        with addressor_run(agent, ctx=addressor_ctx()):
+            await _address()
+
+        [reply] = mention.create_merge_request_comment.call_args_list
+        assert reply.args[2] == "Fixed the parser."
+
     async def test_a_question_is_posted_under_the_mention_with_the_reply_footer(self, mention):
-        messages = [HumanMessage(content="migrate"), *ask_user_question_messages()]
+        messages = [HumanMessage(content="migrate"), *progress_update_messages(), *ask_user_question_messages()]
         agent = addressor_agent(return_value={"messages": messages}, state_values={"messages": messages})
 
         with addressor_run(agent, ctx=addressor_ctx()):
