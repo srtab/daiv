@@ -446,9 +446,14 @@ class SandboxFileBackend(BackendProtocol):
             resp = await client.fs_glob(session_id, FsGlobRequest(pattern=pattern, path=self._abs(path)))
         except httpx.HTTPError as exc:
             return GlobResult(error=f"Glob '{pattern}': {_fs_transport_failure_text(exc, 'glob', pattern)}")
-        if resp.error is not None:
+        matches = [FileInfo(path=self._rel(e.path), is_dir=e.is_dir) for e in resp.matches]
+        if resp.error is None:
+            return GlobResult(matches=matches)
+        if not matches:
             return GlobResult(error=f"Glob '{pattern}': {_fs_error_text(resp.error)}")
-        return GlobResult(matches=[FileInfo(path=self._rel(e.path), is_dir=e.is_dir) for e in resp.matches])
+        logger.warning("glob results incomplete for pattern %r under %s: %s", pattern, path, resp.error.message)
+        # Unlike for grep, deepagents drops a glob's matches when ``error`` is set.
+        return GlobResult(matches=matches, truncated=True, truncation_reason="unreadable")
 
     async def awrite(self, file_path: str, content: str) -> WriteResult:
         client, session_id = self._require_bound()
