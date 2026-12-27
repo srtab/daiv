@@ -14,6 +14,7 @@ from langchain_community.utilities.duckduckgo_search import DuckDuckGoSearchAPIW
 from langchain_community.utilities.tavily_search import TavilySearchAPIWrapper
 from langchain_core.tools import tool
 
+from automation.agent.sent_prompt import Fact
 from core.models import WebSearchEngineChoices
 from core.site_settings import site_settings
 from core.validators import validate_searxng_url
@@ -365,3 +366,7 @@ class WebSearchMiddleware(AgentMiddleware):
         web_search_prompt = WEB_SEARCH_SYSTEM_PROMPT.format(current_year=current_year, previous_year=current_year - 1)
         request = request.override(system_prompt=request.system_prompt + "\n\n" + web_search_prompt)
         return await handler(request)
+
+    async def prompt_facts(self, request: ModelRequest) -> list[Fact]:
+        year = str(timezone.localdate().year)
+        return [Fact(key="search_year", value=year, statement=f"The current year for web search queries is {year}.")]

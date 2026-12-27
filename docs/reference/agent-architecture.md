@@ -23,7 +23,7 @@ DAIV binds these tools to the model at the start of every run.
 
 ## Tools loaded on demand
 
-The agent loads these tools through `tool_search`, a tool that finds a tool by what it does and loads its definition. This keeps the list of tools the model sees short. A tool the agent loads stays available for the rest of the session. Setting `DEFERRED_TOOLS_ENABLED` to `false` binds every tool up front instead; [Deferred tools](env-variables.md#deferred-tools) describes it and its related settings.
+The agent loads these tools through `tool_search`, a tool that finds a tool by what it does and loads its definition. This keeps the list of tools the model sees short. A tool the agent loads stays available for the rest of the session. If its description or parameters change between two runs, for example because its MCP server was upgraded, DAIV tells the agent to load it again, and refuses a call made with outdated parameters until it does. Setting `DEFERRED_TOOLS_ENABLED` to `false` binds every tool up front instead; [Deferred tools](env-variables.md#deferred-tools) describes it and its related settings.
 
 | Tool | What it does | When the agent has it |
 |------|--------------|-----------------------|

@@ -132,8 +132,9 @@ def _set_adaptive_thinking(kw: dict, **config: str) -> None:
     """Turn on adaptive thinking, and let the API drop replayed thinking whose history changed.
 
     From 5.5 on, Claude ties each thinking block to the system prompt, tools and messages before it, and 5.6 rejects one
-    that no longer matches. DAIV renders the prompt and tools anew for each run, so a resumed session can replay such
-    blocks: the call goes on without their reasoning instead of failing.
+    that no longer matches. ``StablePromptMiddleware`` keeps the prompt and tools of a session as first sent, but
+    compaction and a change of tools still leave such blocks behind: the call goes on without their reasoning instead of
+    failing, and ``ChatClaude`` logs it.
     """
     kw["thinking"] = {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}, **config}
     kw["betas"].append(ANTHROPIC_THINKING_BINDING_BETA)
@@ -360,6 +361,11 @@ def get_model(
             # base-URL default). init_chat_model can't return a subclass, so instantiate
             # directly.
             return ChatOpenRouter(**model_kwargs)
+        if resolved.row.provider_type == ProviderType.ANTHROPIC:
+            from automation.agent.claude_model import ChatClaude
+
+            model_kwargs.pop("model_provider")
+            return ChatClaude(**model_kwargs)
         if resolved.row.provider_type != ProviderType.OPENAI:
             return init_chat_model(**model_kwargs)
         if limit := resolved.row.max_concurrent_calls:

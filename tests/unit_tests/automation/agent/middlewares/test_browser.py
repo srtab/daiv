@@ -389,7 +389,4 @@ def test_the_deferred_index_builds_every_schema_with_its_refs_inlined(tools):
     index = DeferredToolsIndex(tools.values())
     for name in tools:
         entry = index.get(name)
-        assert entry.openai_schema is not None
-        assert entry.anthropic_definition is not None
-        assert "$ref" not in json.dumps(entry.openai_schema)
-        assert "$ref" not in json.dumps(entry.anthropic_definition)
+        assert "$ref" not in entry.definition.text

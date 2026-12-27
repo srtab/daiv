@@ -379,6 +379,39 @@ async def test_resolve_messages_folds_seed_plus_writes():
     assert result[1].content == "final"  # id-dedup replaced the partial in place
 
 
+async def test_resolve_messages_skips_the_deletion_of_a_message_whose_write_expired():
+    """Each write has its own TTL, so a deletion can still be stored once the message it deletes is not."""
+    from langchain_core.messages import RemoveMessage
+
+    from core.checkpointer import aresolve_thread_messages
+
+    writes = [
+        ("task-0", "messages", [HumanMessage(content="old", id="h1"), HumanMessage(content="q", id="h2")]),
+        ("task-1", "messages", [RemoveMessage(id="expired"), RemoveMessage(id="h1")]),
+        ("task-2", "messages", RemoveMessage(id="expired")),
+    ]
+    saver = _history_saver({"messages": {"writes": writes}})
+
+    result = await aresolve_thread_messages(saver, {"configurable": {"thread_id": "t"}}, {})
+
+    assert [m.id for m in result] == ["h2"]
+
+
+async def test_resolve_messages_still_clears_the_thread():
+    from langchain_core.messages import RemoveMessage
+    from langgraph.graph.message import REMOVE_ALL_MESSAGES
+
+    from core.checkpointer import aresolve_thread_messages
+
+    cleared = [RemoveMessage(id=REMOVE_ALL_MESSAGES), HumanMessage(content="new", id="h2")]
+    writes = [("task-0", "messages", [HumanMessage(content="q", id="h1")]), ("task-1", "messages", cleared)]
+    saver = _history_saver({"messages": {"writes": writes}})
+
+    result = await aresolve_thread_messages(saver, {"configurable": {"thread_id": "t"}}, {})
+
+    assert [m.id for m in result] == ["h2"]
+
+
 async def test_resolve_messages_empty_history_returns_empty_list():
     """No seed and no writes (nothing recoverable) -> empty list, so callers still flag the
     genuinely-empty case rather than crashing."""
