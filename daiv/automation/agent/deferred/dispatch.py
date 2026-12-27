@@ -27,7 +27,7 @@ from langchain_core.messages import AIMessage, ToolCall, ToolMessage
 from langchain_core.tools import StructuredTool, ToolException
 
 from automation.agent.deferred.call_tool import CALL_TOOL_NAME, called_tool, tool_name
-from automation.agent.deferred.inline import LOADED_TOOLS_ARTIFACT_KEY
+from automation.agent.deferred.definitions import LOADED_TOOLS_ARTIFACT_KEY
 from automation.agent.deferred.search_tool import DIRECT_CALL_HINT
 
 if TYPE_CHECKING:
