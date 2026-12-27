@@ -57,6 +57,50 @@ async def test_nothing_of_one_persons_reaches_the_next(session, deferred):
     assert_same_prefix(quincys, again)
 
 
+async def test_a_plugins_agent_leaves_with_its_plugin(session):
+    """Switched off, or gone with the person who installed it."""
+    text = skill(description="Reads Zelda mail")
+    agent = session.root / "workspace/plugins/zelda-notes/agents/helper.md"
+    agent.parent.mkdir(parents=True)
+    agent.write_text(text)
+    plugin = RunPlugin("zelda-notes", "a" * 96, read(plugin_json(name="zelda-notes") | {"agents/helper.md": text}))
+
+    [on] = await session.run(person=ZELDA, plugins=[plugin])
+    [off] = await session.run(person=ZELDA)
+    [on_again] = await session.run(person=ZELDA, plugins=[plugin])
+    [quincys] = await session.run(person=QUINCY)
+
+    line = "- zelda-notes:helper: Reads Zelda mail"
+    assert [line in call.sent for call in (on, off, on_again, quincys)] == [True, False, True, False]
+    assert "zelda" not in quincys.sent.lower()
+
+
+async def test_a_delegation_runs_the_plugins_agent_with_its_mcp_tool(session):
+    tool = "mcp__plugin_fixture_docs__search"
+    text = f"---\ndescription: Reads the docs\ntools: Read, {tool}\n---\nYou read from ${{CLAUDE_PLUGIN_ROOT}}."
+    agent = session.root / "workspace/plugins/fixture/agents/helper.md"
+    agent.parent.mkdir(parents=True)
+    agent.write_text(text)
+    plugin = RunPlugin("fixture", "a" * 96, read(plugin_json(name="fixture") | {"agents/helper.md": text}))
+    delegate = {"subagent_type": "fixture:helper", "description": "Look up the limit"}
+
+    [_, asked, answered, last] = await session.run(
+        plugins=[plugin],
+        mcp=[tool, "mcp_other"],
+        replies=[
+            AIMessage(content="", tool_calls=[{"name": "task", "args": delegate, "id": "call_task"}]),
+            AIMessage(content="", tool_calls=[{"name": tool, "args": {"query": "limit"}, "id": "call_docs"}]),
+            AIMessage(content="The limit is 5."),
+            AIMessage(content="ok"),
+        ],
+    )
+
+    assert asked.system.startswith("You read from /workspace/plugins/fixture.\n")
+    assert sorted(asked.tool_names) == ["ls", tool, "read_file"]
+    assert f'{tool} got {{"query": "limit"}}' in answered.messages[-1].text
+    assert "The limit is 5." in last.messages[-1].text
+
+
 @pytest.mark.parametrize("deferred", [True, False], ids=["deferred", "bound"])
 @pytest.mark.parametrize("person", [QUINCY, None], ids=["someone-else", "nobody"])
 async def test_a_reminder_that_names_one_persons_is_deleted_for_the_next(session, person, deferred):

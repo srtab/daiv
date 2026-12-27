@@ -1,0 +1,25 @@
+{% load i18n %}
+<p class="plugin-agent">
+    {% if part.model and part.asked_model %}
+    {% blocktranslate trimmed with model=part.model asked=part.asked_model %}Runs on <span class="plugin-agent__model">{{ model }}</span> (asks for <span class="font-mono">{{ asked }}</span>){% endblocktranslate %}
+    {% elif part.model %}
+    {% blocktranslate trimmed with model=part.model %}Runs on <span class="plugin-agent__model">{{ model }}</span>{% endblocktranslate %}
+    {% elif part.asked_model %}
+    {% blocktranslate trimmed with asked=part.asked_model %}Runs on the run’s model (asks for <span class="font-mono">{{ asked }}</span>){% endblocktranslate %}
+    {% else %}
+    {% translate "Runs on the run’s model" %}
+    {% endif %}
+    ·
+    {% if part.tools.is_limited and part.tools.named %}
+    {% blocktranslate trimmed with tools=part.tools.named|join:", " %}Tools: <span class="plugin-agent__tools">{{ tools }}</span>{% endblocktranslate %}
+    {% elif part.tools.is_limited %}
+    {% translate "No tools" %}
+    {% elif part.tools.withheld %}
+    {% blocktranslate trimmed with tools=part.tools.withheld|join:", " %}The general-purpose subagent’s tools except <span class="plugin-agent__tools">{{ tools }}</span>{% endblocktranslate %}
+    {% else %}
+    {% translate "The general-purpose subagent’s tools" %}
+    {% endif %}
+    {% if part.tools.unmapped %}
+    · {% for name in part.tools.unmapped %}<s class="font-mono">{{ name }}</s>{% if not forloop.last %}, {% endif %}{% endfor %} {% translate "Not in DAIV" %}
+    {% endif %}
+</p>

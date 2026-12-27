@@ -118,7 +118,7 @@ class PluginSkills:
             if part.kind in (PartKind.SKILL, PartKind.COMMAND)
         }
         self.warnings = [
-            f"The plugin '{plugin.name}' could not be loaded; its skills and commands are missing from this run"
+            f"The plugin '{plugin.name}' could not be loaded; its skills, commands and agents are missing from this run"
             for plugin in unplaced
         ]
 

@@ -32,7 +32,12 @@ class PartGroup:
     kind: PartKind
     parts: list[Part]
 
-    TITLES = {PartKind.SKILL: _("Skills"), PartKind.COMMAND: _("Commands"), PartKind.MCP_SERVER: _("MCP servers")}
+    TITLES = {
+        PartKind.SKILL: _("Skills"),
+        PartKind.COMMAND: _("Commands"),
+        PartKind.AGENT: _("Agents"),
+        PartKind.MCP_SERVER: _("MCP servers"),
+    }
 
     @property
     def title(self) -> str:
@@ -46,6 +51,8 @@ class PartGroup:
                 label = ngettext("%(count)d skill", "%(count)d skills", count)
             case PartKind.COMMAND:
                 label = ngettext("%(count)d command", "%(count)d commands", count)
+            case PartKind.AGENT:
+                label = ngettext("%(count)d agent", "%(count)d agents", count)
             case _:
                 label = ngettext("%(count)d MCP server", "%(count)d MCP servers", count)
         return label % {"count": count}

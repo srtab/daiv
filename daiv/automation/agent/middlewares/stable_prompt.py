@@ -78,19 +78,22 @@ class StablePromptMiddleware(AgentMiddleware):
     announced when it differs from the last reminder about it still in the conversation, or else from the sent
     prompt, so one that compaction summarized away is announced again.
 
-    What a run may not be shown is not announced as removed: when the sent prompt or a reminder names a skill this run
-    lacks, or a tool of another person's own MCP server, ``withdrawal`` forgets the prompt and every reminder, and the
-    run writes the prompt anew. ``AgentsMemoryMiddleware`` asks for it before the run's first model call, because
-    compaction, which sits outside this middleware, reads the history first. It has no hook of its own here: deepagents
-    runs the skills' one after it, and a restored thread has no skills until then.
+    What a run may not be shown is not announced as removed: when the sent prompt or a reminder names a skill or a
+    plugin's subagent this run lacks, or a tool of another person's own MCP server, ``withdrawal`` forgets the prompt
+    and every reminder, and the run writes the prompt anew. ``AgentsMemoryMiddleware`` asks for it before the run's
+    first model call, because compaction, which sits outside this middleware, reads the history first. It has no hook
+    of its own here: deepagents runs the skills' one after it, and a restored thread has no skills until then.
     """
 
     state_schema = StablePromptState
 
-    def __init__(self, *, model_guidance: str, mcp_tools: Iterable[BaseTool] = ()) -> None:
+    def __init__(
+        self, *, model_guidance: str, mcp_tools: Iterable[BaseTool] = (), plugin_subagents: Iterable[str] = ()
+    ) -> None:
         super().__init__()
         self._model_guidance = model_guidance
         self._own_tools = [f"{tool.name}: {tool.description}" for tool in mcp_tools if UserMcpServer.is_personal(tool)]
+        self._plugin_subagents = list(plugin_subagents)
         self._sources: list[StatesFacts] = []
         self._naming: list[MentionsSkills] = []
 
@@ -125,6 +128,7 @@ class StablePromptMiddleware(AgentMiddleware):
         return frozenset({
             *(mention for middleware in self._naming for mention in middleware.prompt_mentions(state)),
             *(Mention.of(tool, owner=person) for tool in self._own_tools),
+            *(Mention.of(line) for line in self._plugin_subagents),
         })
 
     def kept(self, request: ModelRequest) -> SentPrompt | None:

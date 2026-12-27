@@ -7276,6 +7276,9 @@ html {
   .plugin-part__head { @apply flex flex-wrap items-center gap-2; }
   .plugin-part__name { @apply min-w-0 font-mono text-[13px] break-all text-text-strong; }
   .plugin-part__desc { @apply mt-0.5 line-clamp-2 text-[13px] break-words text-text-muted; }
+  .plugin-agent { @apply mt-1 text-[13px] break-words text-text-muted; }
+  .plugin-agent__model { @apply text-text; }
+  .plugin-agent__tools { @apply font-mono text-text; }
   .plugin-server { @apply flex flex-wrap items-center justify-between gap-x-4 gap-y-2; }
   .plugin-server__status { @apply w-36 shrink-0; }
   .plugin-server__state { @apply inline-flex shrink-0 items-center gap-2 text-[13px] text-text-muted; }

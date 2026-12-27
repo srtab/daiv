@@ -14,6 +14,7 @@ from bs4 import BeautifulSoup
 from mcp_connectors.models import MCPServer
 
 from accounts.models import Role
+from core.models import Provider, ProviderType
 from tests.unit_tests.conftest import choose_language
 from tests.unit_tests.htmltree import ElementStack
 from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json
@@ -3155,6 +3156,44 @@ class TestPluginPage:
             (" ".join(row.select_one("div").get_text(" ").split()), row.select_one("select"))
             for row in page.select(".plugin-server")
         ]
+
+    @staticmethod
+    def agents(client, user, frontmatters):
+        files = {
+            f"agents/a{number}.md": f"---\ndescription: Helps\n{frontmatter}\n---\nBody"
+            for number, frontmatter in enumerate(frontmatters)
+        }
+        plugin = install(user, plugin_json(name="devkit") | files)
+        url = f"{reverse('plugins:detail', args=[plugin.pk])}?parts=agent"
+        page = BeautifulSoup(client.get(url).content, "html.parser")
+        assert page.select_one("p.field-help.mt-3").get_text() == "In a run, an agent gets only the tools that run has."
+        return [" ".join(line.get_text(" ").split()) for line in page.select(".plugin-parts .plugin-agent")]
+
+    def test_shows_what_each_agent_runs_on_and_its_tools(self, member_client, member_user, monkeypatch):
+        monkeypatch.setenv("DAIV_AGENT_MODEL_NAME", "openrouter:acme/default-1")
+        monkeypatch.setenv("DAIV_AGENT_SUBAGENT_MODELS", '{"devkit:a1": "openrouter:acme/entry-1"}')
+        Provider.objects.filter(slug="openrouter").delete()
+        Provider.objects.create(
+            slug="openrouter", provider_type=ProviderType.OPENROUTER, api_key="sk-test", is_enabled=True
+        )
+
+        lines = self.agents(
+            member_client,
+            member_user,
+            ["model: sonnet\ntools: Read, LSP, Agent", "model: opus\ndisallowedTools: Bash", "tools: LSP", "name: d"],
+        )
+
+        assert lines == [
+            "Runs on default-1 (asks for sonnet ) · Tools: read_file, ls · LSP , Agent Not in DAIV",
+            "Runs on entry-1 (asks for opus ) · The general-purpose subagent’s tools except bash",
+            "Runs on the run’s model · No tools · LSP Not in DAIV",
+            "Runs on the run’s model · The general-purpose subagent’s tools",
+        ]
+
+    def test_an_agent_whose_model_cannot_serve_runs_on_the_runs(self, member_client, member_user, monkeypatch):
+        monkeypatch.setenv("DAIV_AGENT_MODEL_NAME", "nosuch:model")
+        [line] = self.agents(member_client, member_user, ["model: sonnet"])
+        assert line.startswith("Runs on the run’s model (asks for sonnet )")
 
     def test_its_owner_sees_each_server_with_its_status(self, member_client, member_user):
         plugin = install(member_user, PLUGIN_FILES, option_values=PLUGIN_VALUES)

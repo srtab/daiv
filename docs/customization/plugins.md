@@ -1,10 +1,10 @@
 ---
-description: Install a Claude Code plugin from a private or public git repository or an https archive, for yourself or, as an admin, for everyone, review what it adds first, use its skills, commands and MCP servers in runs, and keep it up to date.
+description: Install a Claude Code plugin from a private or public git repository or an https archive, for yourself or, as an admin, for everyone, review what it adds first, use its skills, commands, agents and MCP servers in runs, and keep it up to date.
 ---
 
 # Plugins
 
-A Claude Code plugin packages skills, commands, MCP servers and other parts in one directory of a git repository or an archive. DAIV reads the same format as Claude Code, so a plugin needs no file written for DAIV. Before a plugin installs, DAIV shows you what it adds, what DAIV skips, and about how many tokens its skills add to a request.
+A Claude Code plugin packages skills, commands, agents, MCP servers and other parts in one directory of a git repository or an archive. DAIV reads the same format as Claude Code, so a plugin needs no file written for DAIV. Before a plugin installs, DAIV shows you what it adds, what DAIV skips, and about how many tokens its skills add to a request.
 
 A plugin is personal or global:
 
@@ -90,10 +90,10 @@ An admin can open a member's plugin and read what it adds and where it comes fro
 The review reads the plugin at one commit, or one archive, and stores nothing until you select **Install**:
 
 - **Source** holds the repository URL, the branch, tag or commit you entered, the commit it named, the subdirectory, and the platform repository when DAIV used its own access. For an archive, it holds the URL without its query, and the SHA-256.
-- **What it adds** lists each skill and command with its full name, such as `/hookify:list`. **Hidden from the model** marks one that sets `disable-model-invocation: true`, and **Not in the / list** marks one that sets `user-invocable: false`.
+- **What it adds** lists each skill, command and agent with its full name, such as `/hookify:list`. **Hidden from the model** marks one that sets `disable-model-invocation: true`, and **Not in the / list** marks one that sets `user-invocable: false`.
 - **MCP servers** names each server, and the host it connects to or the option that holds the host. When the option has a default, it also names the host that default leads to, which is where DAIV connects if you leave the option empty. It warns about a host that resolves to an address DAIV can't connect to now. You can install the plugin anyway, and the server loads once that changes.
 - **Options** has a field for each value the plugin asks for.
-- The token line estimates what the names and descriptions of its skills and commands add to a request, at four characters per token. Parts hidden from the model do not count, and neither do the tools of its MCP servers.
+- The token line estimates what the names and descriptions of its skills and commands add to a request, at four characters per token. Parts hidden from the model do not count, and neither do its agents or the tools of its MCP servers.
 - **Skipped** lists each part DAIV does not load, with its path and the reason.
 
 **Install** fetches the reviewed commit or archive again and installs it only when its files are the ones the review showed, even when the branch has moved since. A review is valid for one hour by default.
@@ -214,7 +214,7 @@ How DAIV treats a value depends on whether the plugin marks the option `sensitiv
 
 | | Sensitive option | Any other option |
 |---|---|---|
-| In the plugin's skills and commands | A placeholder that names the option | The value |
+| In the plugin's skills, commands and agents | A placeholder that names the option | The value |
 | In a request to the plugin's MCP servers | The value | The value |
 | On the plugin's page | **keep existing**, never the value | The value, for the plugin's owner only |
 
@@ -248,6 +248,51 @@ The agent reads the plugin's files at `/workspace/plugins/<plugin>/`, scripts an
 
 The sandbox image needs `tar`, `gzip`, `find` and `head`. When DAIV can't put a plugin in a run, the run goes on without it, the agent is told which plugin is missing, and DAIV logs the reason at ERROR.
 
+## Use a plugin's agents
+
+A plugin's agents are [subagents](../features/subagents.md) that the main agent can hand work to, in the runs that load the plugin. Each has its plugin's name in front, such as `hookify:checker`. An agent in a subdirectory has the directory too: `agents/review/style.md` in the plugin `acme` is `acme:review:style`. The [`/agents`](../features/slash-commands.md#agents) command lists them with the other subagents.
+
+The main agent picks one from its description. To have a certain one do the work, name it in your message, such as "Use `hookify:checker` to check the rules".
+
+DAIV fills [the same variables](#use-a-plugins-skills-and-commands) in an agent's text as in a skill's. From its frontmatter, DAIV uses `name`, `description`, `model`, `tools` and `disallowedTools`, and ignores every other field, such as `skills`, `effort`, `maxTurns`, `memory`, `background` and `isolation`.
+
+To see what each agent runs on and which tools it can use, open the plugin's page, then its **Agents** tab. The tab goes by the site's settings, so a repository that sets its own models can differ.
+
+### The model an agent runs on
+
+| `model` in the agent's file | The model in DAIV |
+|-----------------------------|-------------------|
+| `sonnet` | The model `daiv` runs on: the repository's `models.agent` model, else the site's |
+| `opus` or `fable` | The site's `daiv-max` model |
+| `haiku` | The [explore subagent's](../features/subagents.md#explore) model |
+| `inherit`, a full model id, or no `model` | The run's model |
+
+An operator can choose another model for one agent, by its full name: see [Subagent model precedence](../features/subagents.md#subagent-model-precedence). When DAIV can't use the model, the agent runs on the run's model and DAIV logs the reason at ERROR.
+
+### The tools an agent gets
+
+An agent whose file lists `tools` gets only the DAIV tools those names stand for. Without `tools`, or with `*` in it, the agent gets the tools of the [general-purpose subagent](../features/subagents.md#general-purpose). DAIV then takes away what `disallowedTools` names, even when `tools` names it too.
+
+| Claude Code tool | DAIV tools |
+|------------------|------------|
+| `Read` | `read_file` and `ls` |
+| `Write` | `write_file` |
+| `Edit`, `MultiEdit` | `edit_file` |
+| `Glob` | `glob` |
+| `Grep` | `grep` |
+| `Bash` | `bash` |
+| `WebSearch` | `web_search` |
+| `WebFetch` | `web_fetch` |
+| `TodoWrite` | `write_todos` |
+| `mcp__plugin_<plugin>_<server>__<tool>` | That tool of a plugin's MCP server |
+| `mcp__plugin_<plugin>_<server>__*` | Every tool of that server |
+
+Any other name in `tools` stands for no tool, such as `Agent`, `Task`, `Skill`, `LSP` or a rule like `Bash(git *)`, and the agent runs without it. The **Agents** tab strikes it through and marks it **Not in DAIV**.
+
+In `disallowedTools`, a rule like `Bash(rm *)` takes away the whole tool, because DAIV does not check single commands. `mcp__plugin_<plugin>_<server>` takes away every tool of that server, and `mcp__*` every MCP tool. A name that stands for no DAIV tool takes nothing away, and the **Agents** tab marks it the same way.
+
+An agent never gets a tool the run does not have: no `bash` without a [sandbox](../features/sandbox.md), and no tool of an MCP server that is off.
+
 ## Use a plugin's MCP servers
 
 DAIV loads the plugin's MCP servers of the types `http`, `streamable-http` and `sse`, in the runs that load the plugin. DAIV's worker opens the connections, not the sandbox. The agent sees each tool under the name Claude Code gives it, `mcp__plugin_<plugin>_<server>__<tool>`, such as `mcp__plugin_devkit_docs__search`. DAIV leaves out a tool whose full name is longer than 64 characters and logs it at WARNING.
@@ -270,7 +315,6 @@ The servers also appear on the [**MCP servers** page](mcp-tools.md#plugin-server
 
 DAIV lists these parts under **Skipped** and installs the rest of the plugin:
 
-- Agents
 - Hooks
 - MCP servers of any type but `http`, `streamable-http` and `sse`, such as the ones that run a command
 - An MCP server that sets `headersHelper`, that uses a variable other than `${CLAUDE_PLUGIN_ROOT}` and the plugin's own options, or whose URL names `localhost` or an address that is neither public nor in an allowed internal network
@@ -279,6 +323,7 @@ DAIV lists these parts under **Skipped** and installs the rest of the plugin:
 - Monitors and channels
 - The `bin/` directory
 - A skill, command or agent whose frontmatter is not valid or is larger than 64 KB, or whose name Claude Code does not allow
+- An agent with no `description`, or whose `tools` or `disallowedTools` is neither text nor a list of names
 - A command with the same name as a skill, and the second of two parts of one kind that share a name
 
 ## Why DAIV refuses a plugin
@@ -313,7 +358,7 @@ An operator sets the limits on size, files, time and number of plugins with the 
 1. In **Settings → Plugins**, open the plugin's menu and select **Remove**. The plugin's page has the same menu.
 2. In the dialog, select **Remove**.
 
-Its option values are deleted with it. Its skills and commands are gone from the `/` list of any page opened next, and, with its MCP servers, from the next run that would load it. A run that is already going keeps it. You can then install a plugin of the same name.
+Its option values are deleted with it. Its skills and commands are gone from the `/` list of any page opened next, and, with its agents and MCP servers, from the next run that would load it. A run that is already going keeps it. You can then install a plugin of the same name.
 
 ## See also
 

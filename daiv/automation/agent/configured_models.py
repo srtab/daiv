@@ -13,7 +13,7 @@ from core.models import THINKING_OFF
 from core.models import ThinkingLevelChoices as ThinkingLevel
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
 
     from langchain.chat_models import BaseChatModel
 
@@ -122,6 +122,19 @@ class ConfiguredModels:
                 logger.warning("Subagent %s: its own model '%s' cannot be used", name, declared.model, exc_info=True)
         if inherited.model and (built := self.build(inherited.model, level, name)) is not None:
             return built
+        return self._run_model(level, name, run_model)
+
+    def for_plugin_subagent(self, name: str, specs: Iterable[str], run_model: BaseChatModel) -> BaseChatModel:
+        """Plugin subagent ``name``'s model: its entry, else the first of ``specs`` that can be built, else the run's.
+        The level is the entry's, else the run's."""
+        entry = self.entries.get(name, EMPTY_CHOICE)
+        for spec in (entry.model, *specs):
+            if spec and (built := self.build(spec, entry.thinking_level, name)) is not None:
+                return built
+        return self._run_model(entry.thinking_level, name, run_model)
+
+    def _run_model(self, level: str, name: str, run_model: BaseChatModel) -> BaseChatModel:
+        """The run's model, at ``level`` when there is one."""
         if not level or not self.run_spec:
             return run_model
         return self.build(self.run_spec, level, name) or run_model
