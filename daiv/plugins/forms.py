@@ -125,6 +125,7 @@ class PluginOptionsForm(forms.Form):
 
     use_required_attribute = False
 
+    PREFIX = "option"
     NO_VALUE = _("Enter a value.")
     NOT_A_NUMBER = _("Enter a number.")
     NOT_ONE_LINE = _("Enter it on one line.")
@@ -134,7 +135,7 @@ class PluginOptionsForm(forms.Form):
     def __init__(
         self, *args: Any, config: UserConfig, form_id: str = "", needs_values: bool = False, **kwargs: Any
     ) -> None:
-        super().__init__(*args, prefix="option", **kwargs)
+        super().__init__(*args, prefix=self.PREFIX, **kwargs)
         self.config = config
         self.needs_values = needs_values
         for key, option in config.options.items():
@@ -217,16 +218,32 @@ class PluginOptionsForm(forms.Form):
         return [OptionRow(self[key], self.config, key) for key in self.config.options]
 
 
-class OptionRow:
-    """One option as the review and the plugin page show it."""
+class HeldOptionsForm(PluginOptionsForm):
+    """The values a held update misses, on the same page as the active version's options."""
 
-    def __init__(self, field: BoundField, config: UserConfig, key: str) -> None:
+    PREFIX = "held"
+
+    def rows(self) -> list[OptionRow]:
+        return [OptionRow(self[key], self.config, key, says_missing=False) for key in self.config.options]
+
+
+class OptionRow:
+    """One option as the review and the plugin page show it.
+
+    Args:
+        field: Its form field.
+        config: The options with the owner's values.
+        key: The option.
+        says_missing: Whether a missing value reads as an error before anyone tried to save.
+    """
+
+    def __init__(self, field: BoundField, config: UserConfig, key: str, *, says_missing: bool = True) -> None:
         option = config.options[key]
         self.field = field
         self.is_required = bool(option.get("required"))
         self.is_sensitive = config.is_sensitive(key)
         self.is_kept = self.is_sensitive and key in config.values
-        self.needs_value = key in config.missing
+        self.needs_value = says_missing and key in config.missing
 
     @property
     def error(self) -> str:

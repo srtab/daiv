@@ -1,5 +1,5 @@
 ---
-description: Install a Claude Code plugin from a private or public git repository or an https archive, for yourself or, as an admin, for everyone, review what it adds first, and use its skills, commands and MCP servers in runs.
+description: Install a Claude Code plugin from a private or public git repository or an https archive, for yourself or, as an admin, for everyone, review what it adds first, use its skills, commands and MCP servers in runs, and keep it up to date.
 ---
 
 # Plugins
@@ -13,7 +13,7 @@ A plugin is personal or global:
 | Who installs it | Anyone, for themselves | An admin, for everyone |
 | Which runs can load it | The runs that act for its owner | Every run |
 | Who sees it | Its owner and the admins | Everyone |
-| Who can set its status and remove it | Its owner | Any admin |
+| Who can set its status, refresh it, approve its updates and remove it | Its owner | Any admin |
 
 ## Install a plugin
 
@@ -22,7 +22,7 @@ You need the URL of a git repository, or of [an https archive](#install-from-an-
 1. In **Settings → Plugins**, select **Install plugin**. The form opens on **Git repository**.
 2. If you are an admin, under **Who it’s for**, select the first card to install it for yourself, or [**Everyone**](#install-a-plugin-for-everyone). A member's plugin is always their own, so the form does not ask.
 3. In **Repository URL**, enter the repository's https URL, such as `https://git.example.com/team/plugins`. For a repository on the GitLab or GitHub instance DAIV is connected to, its ssh URL works too, such as `git@gitlab.example.com:team/plugins.git`.
-4. If you want another version than the default branch's, enter it in **Branch, tag or commit**. A commit is its full 40-character SHA.
+4. If you want another version than the default branch's, enter it in **Branch, tag or commit**. A commit is its full 40-character SHA. The plugin [updates](#how-a-plugin-updates) with a branch or a tag, and stays as it is at a commit.
 5. If the plugin is not at the repository's root, enter its directory in **Subdirectory**, such as `plugins/hookify`.
 6. Select **Fetch plugin**. DAIV fetches the repository in the background and opens the review. **Cancel** stops the fetch. DAIV fetches one plugin at a time for each person.
 7. Check what the plugin adds and skips. Under **When it loads**, keep **Active** or pick another [status](#choose-when-a-plugin-loads).
@@ -71,7 +71,7 @@ An admin who selects **Everyone** installs a global plugin. While it is **Active
 
 Every member can open a global plugin's page. The page shows its full source, the path of a private repository included.
 
-The admins hold global plugins together. Two global plugins can't have the same name, whichever admins install them, and any admin can set the status of one or remove it. A global plugin stays when the account of the admin who installed it is deleted.
+The admins hold global plugins together. Two global plugins can't have the same name, whichever admins install them, and any admin can set the status of one, refresh it, approve its updates or remove it. A global plugin stays when the account of the admin who installed it is deleted.
 
 ### When a global and a personal plugin share a name
 
@@ -83,7 +83,7 @@ The review says so before you install either one.
 
 For an admin, **Settings → Plugins** lists every member's personal plugins beside the global ones, with each plugin's owner. The owner filter above the list narrows it to one person's plugins.
 
-An admin can open a member's plugin and read what it adds and where it comes from. The page shows them none of the option values the member entered. Only its owner can change the plugin's settings or remove it.
+An admin can open a member's plugin and read what it adds and where it comes from. The page shows them none of the option values the member entered. Only its owner can change the plugin's settings, refresh it, approve its updates or remove it. The list and the page show an admin the plugin's status, not that an update waits or that a refresh failed.
 
 ## What the review shows
 
@@ -139,6 +139,65 @@ A plugin's MCP servers sit under it in the **Tools** menu, each with its own swi
 A server loads only while its plugin is on. Switching the plugin off folds its servers, and switching it on again brings their switches back as they were. A server's switch lasts as long as its plugin's: in a chat until you change it, in a hand-off for every session it starts, and in a schedule for every run.
 
 A server that can't load has no switch, and an amber dot marks its plugin. **Fix** opens the plugin's page, for the plugin's owner only.
+
+## How a plugin updates
+
+DAIV checks the source of every installed plugin on a schedule, every 30 minutes by default, and fetches it once however many people installed from it. When the branch or tag you installed from leads to another commit, the plugin moves to that commit's version without you doing anything, unless the update [waits for you](#approve-an-update). Each run that starts afterwards uses the new version, in a session you already have open too. A run that is already going keeps the version it started with.
+
+Your option values, the plugin's status and your switches stay as they are, and so does the status of each MCP server the plugin keeps. The value of an option that the new version no longer declares is deleted.
+
+A plugin installed from an archive or from a 40-character commit is pinned: DAIV never checks it. To move it to another version, remove it and install it again.
+
+On the plugin's page, **Source** says when DAIV last checked and how often it does, or **Pinned · doesn't update**. An operator sets the schedule with [`PLUGINS_REFRESH_CRON`](../reference/env-variables.md#plugins).
+
+DAIV fetches an update with the same access as the install: with a short-lived token for the repository it used one for, and without credentials for any other. A personal plugin from a private repository updates only while you can read that repository.
+
+### Refresh a plugin now
+
+1. In **Settings → Plugins**, open the plugin.
+2. Select **Refresh**. The button reads **Checking…** until the check ends, and a message then says whether the plugin is up to date, has moved to another version, has an update that waits for you, or could not be checked.
+
+The plugin's menu in the list has **Refresh** too. A pinned plugin has none, and the button on the page is off while the page has unsaved changes.
+
+### Approve an update
+
+An update waits for the plugin's owner when it would send data to another place or can't run without a value:
+
+- It adds an HTTP or SSE MCP server.
+- It changes the scheme, host or port that one of the plugin's MCP servers connects to. This includes a change to the default of an option that is part of that address, when you entered no value of your own.
+- It no longer marks as `sensitive` an option that was, so the agent could read its value.
+- It has a required option with no default, and you have not entered a value for it.
+
+Until then, runs keep the version you have. To let the update in:
+
+1. In **Settings → Plugins**, open the plugin that reads **Update waiting** or **Needs a value**.
+2. In the banner at the top, check each change the update makes.
+3. If the banner has fields, enter their values.
+4. Select **Approve update**, **Save and update** or **Save and approve update**. The plugin moves to the new version, unless a value is still missing.
+
+When the source moves to another commit while an update waits, the banner shows that version instead, and DAIV checks its changes again. An approval or a value you gave for the version it replaces does not carry over.
+
+### When a plugin can't update
+
+The plugin keeps the version it has, and its page tells its owner why:
+
+| The list reads | What happened | What to do |
+|----------------|---------------|------------|
+| **Refresh failed** | DAIV could not check the source: nothing is at its address, the plugin is too large or not valid, or the update gives the plugin another name. The banner has the reason and the time of the next check. | Wait for the next check, or select **Refresh**. If the plugin has another name, remove it and install it again. |
+| **Not updating**, and the page says you no longer have access | You can no longer read the private repository the plugin comes from. For a global plugin, DAIV can no longer read it. It also reads so when the repository was deleted. | Get access back, and DAIV updates the plugin at its next check. If the repository is gone, remove the plugin. |
+| **Not updating**, and the page says the source leads to a different repository | Another repository is now at the address the plugin comes from. DAIV does not check the plugin again. | Remove the plugin, then install it from the right URL. |
+
+### What the list shows
+
+In **Settings → Plugins**, a plugin that needs its owner shows that in place of its status, and counts under **need attention** at the top. When several apply, the list shows the first of these:
+
+1. **Shadowed by global** and the plugin's name: [a global plugin has the same name](#when-a-global-and-a-personal-plugin-share-a-name). This one counts under the plugin's status.
+2. **Needs a value**: the plugin, or an update that waits, has a required option without a value.
+3. **Update waiting**: an update waits for approval.
+4. **Refresh failed**: the last check failed.
+5. **Not updating**: DAIV stopped updating the plugin.
+
+Everyone else who sees the plugin sees its status only.
 
 ## Enter a plugin's options
 

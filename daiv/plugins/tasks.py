@@ -1,11 +1,18 @@
 from __future__ import annotations
 
+from dataclasses import asdict
+
 from django.tasks import task
+
+from crontask import cron
 
 from accounts.models import User
 from core.constants import TASK_QUEUE_INTERACTIVE
 from core.models import LoadStatus
+from core.utils import locked_task
+from plugins.conf import settings
 from plugins.services import Fetch, PluginService, ReviewedVersion
+from plugins.updates import SourceKey, SourceRefresh, VersionCleanup
 
 
 @task(queue_name=TASK_QUEUE_INTERACTIVE)
@@ -26,3 +33,25 @@ def install_plugin_task(user_id: int, fetch_id: str) -> None:
     status = LoadStatus(state.get("load_status", LoadStatus.ACTIVE))
     service = PluginService(User.objects.get(pk=user_id))
     service.run_install(fetch, ReviewedVersion.from_dict(state["reviewed"]), status, Fetch.option_values(state))
+
+
+@cron(settings.REFRESH_CRON)
+@task
+@locked_task()
+def refresh_plugins_cron_task() -> None:
+    """Queue a refresh of each source that installed plugins follow, and delete the versions out of use."""
+    for key in SourceKey.all():
+        refresh_source_task.enqueue(**asdict(key))
+    VersionCleanup().run()
+
+
+@task(dedup=True, dedup_successful=False)
+@locked_task(
+    key="{url} {ref} {subdirectory} {repository_platform} {repository_id}",
+    blocking=True,
+    timeout=settings.FETCH_TIMEOUT_SECONDS + 300,
+)
+def refresh_source_task(url: str, ref: str, subdirectory: str, repository_platform: str, repository_id: str) -> None:
+    """Bring the plugins that follow one source to its latest commit. A second refresh of the source waits for the
+    first."""
+    SourceRefresh(SourceKey(url, ref, subdirectory, repository_platform, repository_id)).run()

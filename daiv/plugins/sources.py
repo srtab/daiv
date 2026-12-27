@@ -53,7 +53,6 @@ _NUMERIC_LABEL = re.compile(r"(0x[0-9a-f]*|[0-9]+)")
 _CONTROL = re.compile(r"[\x00-\x20\x7f]")
 # What ``git check-ref-format`` refuses in a ref, plus the refspec characters ``+`` (leading) and ``:``.
 _REF_REFUSED = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]|\.\.|@\{|//|^[+/]|[/.]$|\.lock$")
-_COMMIT = re.compile(r"[0-9a-f]{40}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _ARCHIVE_SUFFIX = re.compile(r"\.(tar(\.[a-z0-9]+)?|tgz|tbz2?|txz|tzst|zip)$", re.IGNORECASE)
 
@@ -140,6 +139,8 @@ class GitSource(PluginSource):
     ref: str = ""
     subdirectory: str = ""
 
+    COMMIT: ClassVar[re.Pattern[str]] = re.compile(r"[0-9a-f]{40}")
+
     @staticmethod
     def is_url(text: str) -> bool:
         return bool(_URL_SCHEME.fullmatch(text) or _SCP_URL.fullmatch(text))
@@ -179,13 +180,13 @@ class GitSource(PluginSource):
             return url
         return cls._rebuild(platform.web.url(repo_id))
 
-    @staticmethod
-    def _parse_ref(ref: str) -> str:
+    @classmethod
+    def _parse_ref(cls, ref: str) -> str:
         if ref.startswith("-"):
             raise PluginRefusedError(Code.UNSUPPORTED_SOURCE)
         if _REF_REFUSED.search(ref):
             raise PluginRefusedError(Code.NOT_FOUND)
-        return ref.lower() if _COMMIT.fullmatch(ref.lower()) else ref
+        return ref.lower() if cls.COMMIT.fullmatch(ref.lower()) else ref
 
     @staticmethod
     def _parse_subdirectory(path: str) -> str:
@@ -214,6 +215,11 @@ class GitSource(PluginSource):
         host."""
         path = urlsplit(self.url).path
         return f"{self.url}.git" if path and not path.endswith(".git") else ""
+
+    @property
+    def is_pinned(self) -> bool:
+        """Whether it always gives the same files, so there is no update to look for."""
+        return bool(self.COMMIT.fullmatch(self.ref))
 
     def at(self, commit: str) -> GitSource:
         return replace(self, ref=commit)
@@ -259,6 +265,10 @@ class ArchiveSource(PluginSource):
     def folder_name(self) -> str:
         """The plugin's name when the archive has no single folder at its root to name it."""
         return _ARCHIVE_SUFFIX.sub("", posixpath.basename(self.label)) or self.host
+
+    @property
+    def is_pinned(self) -> bool:
+        return True
 
     def at(self, commit: str) -> ArchiveSource:
         """The archive itself: its SHA-256 already pins it."""
@@ -472,6 +482,10 @@ class FetchWatch:
             self._next_cancel_check = now + self.CANCEL_POLL_SECONDS
 
 
+class SourceUnchangedError(Exception):
+    """The source is still at the commit the caller knows, so none of its files were fetched."""
+
+
 class SourceFetcher[S: PluginSource](ABC):
     """Fetches one plugin from its source. Its time runs from its creation.
 
@@ -646,6 +660,7 @@ class PluginFetcher(SourceFetcher[GitSource]):
         source: What to fetch.
         platform: The installer's access to the connected platform; without it, every host is another host.
         cancelled: Whether the person cancelled the fetch, asked while it runs.
+        known_commit: The commit the caller has already, whose files it doesn't need again.
     """
 
     # Trees, indexes and git's own files, on top of the plugin's.
@@ -660,14 +675,17 @@ class PluginFetcher(SourceFetcher[GitSource]):
         *,
         platform: PlatformAccess | None = None,
         cancelled: Callable[[], bool] = lambda: False,
+        known_commit: str = "",
     ) -> None:
         super().__init__(source, cancelled=cancelled)
         self._platform = platform
+        self._known_commit = known_commit
 
     def fetch(self) -> FetchedPlugin:
         """The source's commit and files. Leaves nothing on the worker's disk.
 
-        Raises :class:`PluginRefusedError` when the source is refused or the fetch is stopped.
+        Raises :class:`PluginRefusedError` when the source is refused or the fetch is stopped, and
+        :class:`SourceUnchangedError` when it is at the known commit.
         """
         try:
             repo_id = self._platform.addresses.repo_id(self.source.url) if self._platform else None
@@ -749,6 +767,8 @@ class PluginFetcher(SourceFetcher[GitSource]):
         git.run("init", "--quiet", "--bare", "--template=")
         remote = self._fetch_commit(git, remote)
         commit = self._object_id(git, "FETCH_HEAD^{commit}")
+        if commit == self._known_commit:
+            raise SourceUnchangedError(commit)
         tree = FileTree.of_listing(self._listing(git, commit))
         oids = sorted({entry.oid for entry in tree.entries.values()})
         if oids:

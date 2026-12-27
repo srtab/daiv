@@ -751,7 +751,7 @@ class TestOptions:
         page = BeautifulSoup(response.content, "html.parser")
         assert [text(error) for error in page.select("#options .field-error")] == ["Enter a number.", "Enter it again."]
         assert page.select_one("input[name=option-port]")["value"] == "eighty"
-        assert "dirty: true" in page.select_one(".schedule-page")["x-data"]
+        assert "dirty: true" in page.select_one("[x-data^=pluginPage]")["x-data"]
         assert Plugin.objects.get().option_values == {"port": "80"}
 
     def test_who_does_not_own_it_changes_nothing(self, member_client, admin_client, member_user, admin_user):

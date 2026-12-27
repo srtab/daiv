@@ -28,6 +28,9 @@ class PluginsSettings(BaseSettings):
     REVIEW_TTL: int = Field(
         default=3600, gt=0, description="Time, in seconds, that an install review stays valid after its fetch."
     )
+    REFRESH_CRON: str = Field(
+        default="*/30 * * * *", description="Cron expression for the periodic refresh of installed plugins"
+    )
 
 
 settings = PluginsSettings()

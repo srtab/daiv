@@ -1,0 +1,408 @@
+"""What the plugin's page and the list say about updates, and what their owner can do about them."""
+
+from __future__ import annotations
+
+from django.contrib.messages import get_messages
+from django.core.cache import cache
+from django.urls import reverse
+from django.utils import timezone
+
+import pytest
+from bs4 import BeautifulSoup
+from plugins.models import Plugin, PluginVersion, RefreshState
+from plugins.reasons import Code, Reason
+
+from core.models import LoadStatus
+from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json, read, skill
+
+pytestmark = pytest.mark.django_db
+
+UPDATE = "[data-testid=plugin-update-banner]"
+FAILURE = "[data-testid=plugin-refresh-banner]"
+CHECKS = "[data-testid=plugin-checks]"
+REGION = {"type": "string", "title": "Region", "description": "d", "required": True}
+COUNT = {"type": "number", "title": "Count", "description": "d", "required": True}
+SERVERS = {"docs": {"type": "http", "url": "https://docs.test/mcp"}}
+NOT_FOUND = Reason.of(Code.NOT_FOUND).as_dict()
+
+
+def files(**manifest) -> dict[str, str]:
+    return plugin_json(**manifest) | {"skills/a/SKILL.md": skill()}
+
+
+def hold(plugin: Plugin, **manifest) -> Plugin:
+    """``plugin`` with an update held that declares ``manifest``."""
+    held = read(files(name=plugin.name, **manifest))
+    plugin.held_version = PluginVersion.objects.create(
+        plugin=plugin,
+        commit="b" * 40,
+        archive_digest="b" * 96,
+        manifest_digest=held.digest,
+        manifest_data=held.as_dict(),
+    )
+    plugin.save()
+    return plugin
+
+
+def page_of(client, plugin: Plugin) -> BeautifulSoup:
+    return BeautifulSoup(client.get(url(plugin)).content, "html.parser")
+
+
+def url(plugin: Plugin, name: str = "detail") -> str:
+    return reverse(f"plugins:{name}", args=[plugin.pk])
+
+
+def text(element) -> str:
+    return " ".join(element.get_text(" ").split())
+
+
+def toasts(response) -> list[tuple[str, str]]:
+    return [(message.level_tag, str(message)) for message in get_messages(response.wsgi_request)]
+
+
+@pytest.fixture
+def repository(git_server):
+    return git_server.repository("owner/repo")
+
+
+@pytest.fixture
+def followed(member_user, repository, git_server):
+    """A member's plugin, 1.0.0, up to date with the repository it follows."""
+    commit = repository.commit(files(version="1.0.0"))
+    plugin = install(member_user, files(version="1.0.0"), url=git_server.url("owner/repo"))
+    PluginVersion.objects.update(commit=commit)
+    return Plugin.objects.get(pk=plugin.pk)
+
+
+class TestBanner:
+    def test_lists_what_waits_for_approval(self, member_client, member_user):
+        plugin = hold(install(member_user, files(version="1.0.0")), version="1.1.0", mcpServers=SERVERS)
+
+        banner = page_of(member_client, plugin).select_one(UPDATE)
+
+        assert text(banner.select_one(".notice__title")) == (
+            "1.1.0 is waiting for your approval. hookify keeps running 1.0.0 until you approve."
+        )
+        assert [text(line) for line in banner.select("li")] == ["Adds the MCP server docs, which connects to docs.test"]
+        assert text(banner.select_one("button")) == "Approve update"
+        assert banner["role"] == "status"
+
+    def test_asks_for_each_missing_value(self, member_client, member_user):
+        plugin = hold(
+            install(member_user, files(version="1.0.0")), version="1.1.0", userConfig={"r": REGION, "c": COUNT}
+        )
+
+        banner = page_of(member_client, plugin).select_one(UPDATE)
+
+        assert text(banner.select_one(".notice__title")) == (
+            "1.1.0 needs a value for Region, Count before it runs. hookify keeps running 1.0.0."
+        )
+        assert [field["name"] for field in banner.select("input[type=text]")] == ["held-r", "held-c"]
+        assert [text(error) for error in banner.select(".field-error")] == ["", ""]
+        assert text(banner.select_one("button")) == "Save and update"
+
+    def test_is_one_for_both(self, member_client, member_user):
+        plugin = hold(
+            install(member_user, files(version="1.0.0")), version="1.1.0", mcpServers=SERVERS, userConfig={"r": REGION}
+        )
+
+        [banner] = page_of(member_client, plugin).select(UPDATE)
+
+        assert text(banner.select_one(".notice__title")) == (
+            "1.1.0 is waiting for your approval and a value for Region. hookify keeps running 1.0.0."
+        )
+        assert text(banner.select_one("button")) == "Save and approve update"
+
+    def test_tells_two_versions_of_one_label_apart(self, member_client, member_user):
+        plugin = hold(install(member_user, files(version="1.0.0")), version="1.0.0", mcpServers=SERVERS)
+
+        title = text(page_of(member_client, plugin).select_one(f"{UPDATE} .notice__title"))
+
+        assert title.startswith("1.0.0 (bbbbbbbbbbbb) is waiting for your approval.")
+
+    @pytest.mark.parametrize(
+        ("state", "title"),
+        [
+            (RefreshState.FAILED, "Couldn’t check for updates: not found."),
+            (RefreshState.ACCESS_LOST, "You no longer have access to group/repo, so hookify stopped updating."),
+            (
+                RefreshState.REPOSITORY_CHANGED,
+                "The source now leads to a different repository, so hookify stopped updating.",
+            ),
+        ],
+    )
+    def test_says_why_no_update_comes(self, member_client, member_user, state, title):
+        reason = NOT_FOUND if state == RefreshState.FAILED else None
+        plugin = install(member_user, files(), repository_path="group/repo", refresh_state=state, refresh_reason=reason)
+
+        banner = page_of(member_client, plugin).select_one(FAILURE)
+
+        assert text(banner.select_one(".notice__title")) == title
+        assert ("DAIV tries again at" in text(banner)) == (state == RefreshState.FAILED)
+
+    def test_says_daiv_lost_access_to_a_global_plugins_repository(self, admin_client, admin_user):
+        plugin = install_for_everyone(
+            admin_user, files(), repository_path="group/repo", refresh_state=RefreshState.ACCESS_LOST
+        )
+
+        assert text(page_of(admin_client, plugin).select_one(f"{FAILURE} .notice__title")) == (
+            "DAIV can no longer read group/repo, so hookify stopped updating."
+        )
+
+    def test_nobody_else_sees_one_nor_refresh(self, member_client, admin_client, member_user, admin_user):
+        failed = {"refresh_state": RefreshState.FAILED, "refresh_reason": NOT_FOUND}
+        everyones = hold(install_for_everyone(admin_user, files(name="shared"), **failed), mcpServers=SERVERS)
+        personal = hold(install(member_user, files(), **failed), mcpServers=SERVERS)
+
+        for client, plugin in ((member_client, everyones), (admin_client, personal)):
+            page = page_of(client, plugin)
+            assert page.select(f"{UPDATE}, {FAILURE}, form[action$='/refresh/']") == []
+
+
+class TestRail:
+    def test_says_when_it_checks(self, member_client, member_user):
+        plugin = install(member_user, files(), checked_at=timezone.now() - timezone.timedelta(minutes=12))
+        page = page_of(member_client, plugin)
+
+        assert text(page.select_one(CHECKS)).replace("\xa0", " ") == "Checked 12 minutes ago · Checks every 30 minutes"
+        assert page.select_one("form[action$='/refresh/']")
+
+    @pytest.mark.parametrize("pin", [{"ref": "a" * 40}, {"sha256": "ab" * 32}])
+    def test_a_pinned_source_has_no_refresh(self, member_client, member_user, pin):
+        plugin = install(member_user, files(), **pin)
+        page = page_of(member_client, plugin)
+
+        assert text(page.select_one(CHECKS)) == "Pinned · doesn’t update"
+        assert "/refresh/" not in str(page)
+        assert "/refresh/" not in member_client.get(reverse("plugins:list")).content.decode()
+        assert member_client.post(url(plugin, "refresh")).status_code == 400
+
+
+class TestRefresh:
+    def _refresh(self, client, plugin) -> list[tuple[str, str]]:
+        response = client.post(url(plugin, "refresh"))
+        assert response.url == url(plugin, "refreshed")
+        landed = client.get(response.url)
+        assert landed.url == url(plugin)
+        return toasts(landed)
+
+    def test_says_it_updated(self, member_client, followed, repository):
+        repository.commit(files(version="1.1.0"))
+
+        assert self._refresh(member_client, followed) == [
+            ("success", "Updated hookify to 1.1.0. Runs that start from now on use it.")
+        ]
+
+    def test_says_it_is_up_to_date(self, member_client, followed):
+        assert self._refresh(member_client, followed) == [("success", "hookify is up to date.")]
+
+    @pytest.mark.parametrize(
+        ("update", "expected"),
+        [
+            ({"mcpServers": SERVERS}, "hookify 1.1.0 is waiting for your approval."),
+            ({"userConfig": {"r": REGION}}, "hookify 1.1.0 needs a value for Region."),
+        ],
+    )
+    def test_says_the_update_waits(self, member_client, followed, repository, update, expected):
+        repository.commit(files(version="1.1.0", **update))
+
+        assert self._refresh(member_client, followed) == [("warning", expected)]
+
+    def test_says_it_failed(self, member_client, followed, repository):
+        repository.bare.rename(repository.bare.with_name("moved.git"))
+
+        assert self._refresh(member_client, followed) == [("error", "Couldn’t refresh hookify: not found.")]
+
+    def test_a_changed_repository_is_not_fetched(self, member_client, followed, git_server):
+        Plugin.objects.update(refresh_state=RefreshState.REPOSITORY_CHANGED)
+
+        assert self._refresh(member_client, followed) == [
+            ("error", "Couldn’t refresh hookify: the source now leads to a different repository.")
+        ]
+        assert git_server.requests == []
+
+    @pytest.mark.usefixtures("database_task_backend")
+    def test_the_page_follows_one_still_going(self, member_client, followed):
+        member_client.post(url(followed, "refresh"))
+        assert toasts(member_client.get(url(followed, "refreshed"))) == []
+
+        page = page_of(member_client, followed)
+        button = page.select_one("form[action$='/refresh/'] button")
+        assert (text(button), button.has_attr("disabled")) == ("Checking…", True)
+        assert url(followed, "refresh") in page.select_one("[x-data^=pluginPage]")["x-data"].replace("\\u002D", "-")
+        assert member_client.get(url(followed, "refresh")).json() == {"status": "running"}
+
+        Plugin.objects.update(checked_at=timezone.now())
+
+        assert member_client.get(url(followed, "refresh")).json() == {
+            "status": "done",
+            "url": url(followed, "refreshed"),
+            "level": "success",
+            "message": "hookify is up to date.",
+        }
+        assert not page_of(member_client, followed).select_one("form[action$='/refresh/'] button").has_attr("disabled")
+
+    @pytest.mark.usefixtures("database_task_backend")
+    def test_a_second_click_queues_nothing_more(self, member_client, followed):
+        from django_tasks_db.models import DBTaskResult
+
+        member_client.post(url(followed, "refresh"))
+        member_client.post(url(followed, "refresh"))
+
+        [queued] = DBTaskResult.objects.all()
+        assert queued.queue_name == "interactive"
+
+    @pytest.mark.usefixtures("database_task_backend")
+    def test_a_person_holds_one_interactive_worker(self, member_client, member_user, followed, git_server):
+        from django_tasks_db.models import DBTaskResult
+
+        others = [
+            install(member_user, files(name=name), url=git_server.url(f"owner/{name}")) for name in ("two", "three")
+        ]
+        member_client.post(url(followed, "refresh"))
+        member_client.post(url(others[0], "refresh"))
+        Plugin.objects.filter(pk=followed.pk).update(checked_at=timezone.now())
+        member_client.post(url(others[1], "refresh"))
+
+        queues = DBTaskResult.objects.order_by("enqueued_at").values_list("queue_name", flat=True)
+        assert list(queues) == ["interactive", "default", "interactive"]
+
+    @pytest.mark.usefixtures("database_task_backend")
+    def test_one_no_worker_finished_reads_as_failed(self, member_client, followed):
+        member_client.post(url(followed, "refresh"))
+        cache.delete(f"plugins:refresh:{followed.pk}")
+
+        assert toasts(member_client.get(url(followed, "refreshed"))) == [
+            ("error", "Couldn’t refresh hookify: DAIV couldn’t finish the check.")
+        ]
+
+
+class TestRelease:
+    def _post(self, client, plugin, **fields):
+        return client.post(url(plugin), {"held": plugin.held_version_id, **fields})
+
+    def test_approving_activates_it(self, member_client, member_user):
+        plugin = hold(install(member_user, files()), version="1.1.0", mcpServers=SERVERS)
+
+        response = self._post(member_client, plugin, approve="1")
+
+        assert toasts(response) == [("success", "Updated hookify to 1.1.0. Runs that start from now on use it.")]
+        plugin.refresh_from_db()
+        assert plugin.active_version.manifest.version == "1.1.0"
+        assert not page_of(member_client, plugin).select(UPDATE)
+
+    def test_approving_then_saving_the_value(self, member_client, member_user):
+        plugin = hold(install(member_user, files()), version="1.1.0", mcpServers=SERVERS, userConfig={"r": REGION})
+
+        response = self._post(member_client, plugin, approve="1", **{"held-r": ""})
+
+        assert toasts(response) == [("warning", "Approved. 1.1.0 still waits for a value for Region.")]
+        banner = page_of(member_client, plugin).select_one(UPDATE)
+        assert banner.select("li") == []
+        assert text(banner.select_one("button")) == "Save and update"
+
+        response = self._post(member_client, plugin, **{"held-r": "eu"})
+
+        assert toasts(response) == [("success", "Updated hookify to 1.1.0. Runs that start from now on use it.")]
+        plugin.refresh_from_db()
+        assert (plugin.active_version.manifest.version, plugin.option_values) == ("1.1.0", {"r": "eu"})
+
+    @pytest.mark.parametrize(("value", "error"), [("", "Enter a value."), ("many", "Enter a number.")])
+    def test_a_value_it_cannot_take_saves_nothing(self, member_client, member_user, value, error):
+        plugin = hold(install(member_user, files()), userConfig={"c": COUNT})
+
+        response = self._post(member_client, plugin, **{"held-c": value})
+
+        assert response.status_code == 400
+        banner = BeautifulSoup(response.content, "html.parser").select_one(UPDATE)
+        assert text(banner.select_one(".field-error")) == error
+        plugin.refresh_from_db()
+        assert plugin.held_option_values is None
+
+    def test_one_a_newer_update_replaced_is_not_approved(self, member_client, member_user):
+        plugin = hold(install(member_user, files()), mcpServers=SERVERS)
+
+        response = member_client.post(url(plugin), {"held": plugin.held_version_id + 1, "approve": "1"})
+
+        assert toasts(response) == [("warning", "The update you were shown is no longer the one that waits.")]
+        plugin.refresh_from_db()
+        assert not plugin.held_is_approved
+
+    def test_a_value_saved_with_the_options_can_release_it(self, member_client, member_user):
+        plugin = install(member_user, files(userConfig={"r": REGION | {"required": False}}))
+        hold(plugin, version="1.1.0", userConfig={"r": REGION})
+
+        response = member_client.post(url(plugin), {"status": LoadStatus.ACTIVE, "option-r": "eu"})
+
+        assert ("success", "Updated hookify to 1.1.0. Runs that start from now on use it.") in toasts(response)
+        plugin.refresh_from_db()
+        assert (plugin.held_version, plugin.option_values) == (None, {"r": "eu"})
+
+
+class TestWhoMay:
+    @pytest.mark.parametrize("ask", ["refresh", "refreshed", "release"])
+    def test_who_sees_it_without_owning_it_is_refused(self, member_client, admin_client, member_user, admin_user, ask):
+        everyones = hold(install_for_everyone(admin_user, files(name="shared")), mcpServers=SERVERS)
+        personal = hold(install(member_user, files()), mcpServers=SERVERS)
+
+        for client, plugin in ((member_client, everyones), (admin_client, personal)):
+            assert self._ask(client, plugin, ask).status_code == 403
+            plugin.refresh_from_db()
+            assert (plugin.checked_at, plugin.held_is_approved) == (None, False)
+
+    @pytest.mark.parametrize("ask", ["refresh", "refreshed", "release"])
+    def test_who_does_not_see_it_finds_nothing(self, member_client, admin_user, ask):
+        plugin = hold(install(admin_user, files()), mcpServers=SERVERS)
+
+        assert self._ask(member_client, plugin, ask).status_code == 404
+        plugin.refresh_from_db()
+        assert (plugin.checked_at, plugin.held_is_approved) == (None, False)
+
+    @staticmethod
+    def _ask(client, plugin, ask):
+        if ask == "release":
+            return client.post(url(plugin), {"held": plugin.held_version_id, "approve": "1"})
+        return client.post(url(plugin, "refresh")) if ask == "refresh" else client.get(url(plugin, "refreshed"))
+
+
+class TestListStates:
+    @pytest.fixture
+    def states(self, member_user, admin_user):
+        """A plugin in each state, by name, and a shadowed one whose last refresh failed."""
+        failed = {"refresh_state": RefreshState.FAILED, "refresh_reason": NOT_FOUND}
+        for name, fields in {"fine": {}, "failed": failed, "stopped": {"refresh_state": "access_lost"}}.items():
+            install(member_user, files(name=name), **fields)
+        hold(install(member_user, files(name="waiting"), **failed), mcpServers=SERVERS)
+        hold(install(member_user, files(name="value")), mcpServers=SERVERS, userConfig={"r": REGION})
+        install(member_user, files(name="shared"), status=LoadStatus.ON_DEMAND, **failed)
+        install_for_everyone(admin_user, files(name="shared"), **failed)
+
+    @staticmethod
+    def _labels(client) -> tuple[list[tuple[str, str]], str]:
+        page = BeautifulSoup(client.get(reverse("plugins:list")).content, "html.parser")
+        rows = [
+            (text(row.select_one(".schedule-row__name")), text(row.select_one(".mcp-row__state")))
+            for row in page.select(".schedule-row")
+        ]
+        return sorted(rows), text(page.select_one(".list-summary"))
+
+    def test_its_owner_reads_what_each_needs(self, states, member_client):
+        labels, summary = self._labels(member_client)
+
+        assert labels == [
+            ("failed", "Refresh failed"),
+            ("fine", "Active"),
+            ("shared", "Active"),
+            ("shared", "Shadowed by global shared"),
+            ("stopped", "Not updating"),
+            ("value", "Needs a value"),
+            ("waiting", "Update waiting"),
+        ]
+        assert "2 active" in summary
+        assert "1 on-demand" in summary
+        assert "4 need attention" in summary
+
+    def test_others_read_the_status_only(self, states, admin_client):
+        labels, _ = self._labels(admin_client)
+
+        assert {label for name, label in labels if name != "shared"} == {"Active"}

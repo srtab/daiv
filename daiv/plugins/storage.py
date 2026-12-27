@@ -26,6 +26,8 @@ class PluginArchive:
     It is uncompressed, since a compressed one would change with the zlib that wrote it.
     """
 
+    FOLDER = "plugins"
+
     def __init__(self, content: bytes) -> None:
         self.content = content
         self.digest = hashlib.sha384(content).hexdigest()
@@ -66,9 +68,9 @@ class PluginArchive:
         with tarfile.open(fileobj=io.BytesIO(self.content)) as tar:
             tar.extractall(directory, filter="data")
 
-    @staticmethod
-    def key(digest: str) -> str:
-        return f"plugins/{digest}"
+    @classmethod
+    def key(cls, digest: str) -> str:
+        return f"{cls.FOLDER}/{digest}"
 
     @staticmethod
     def _lock(digest: str) -> None:

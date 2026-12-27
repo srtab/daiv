@@ -10,6 +10,7 @@
 {% block alpine_plugins %}
 {% if owned %}
 <script defer src="{% static 'core/js/unsaved-edits.js' %}"></script>
+<script defer src="{% static 'plugins/js/follow.js' %}"></script>
 <script defer src="{% static 'plugins/js/plugin-page.js' %}"></script>
 {% endif %}
 {% endblock alpine_plugins %}
@@ -20,6 +21,8 @@
 
 {% block app_content %}
 {% with manifest=page.manifest %}
+{% if is_checking %}{% url "plugins:refresh" plugin.pk as refresh_url %}{% endif %}
+<div{% if owned %} x-data="pluginPage({ dirty: {{ has_edits|yesno:'true,false' }}, refreshUrl: '{{ refresh_url }}' })"{% endif %}>
 <div class="page-header schedule-head" x-data="{ open: false }">
     <div class="page-header__title">
         <div class="schedule-head__identity">
@@ -35,6 +38,17 @@
     </div>
     {% if owned %}
     <div class="page-header__actions">
+        {% if not plugin.source.is_pinned %}
+        {% translate "Checking…" as checking_label %}
+        {% translate "Refresh" as refresh_label %}
+        <form method="post" action="{% url 'plugins:refresh' plugin.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="btn-secondary schedule-head__run" :disabled="dirty || heldEdited || checking"{% if is_checking %} disabled{% endif %}>
+                {% icon "arrow-path" "h-4 w-4" %}
+                <span aria-live="polite" x-text="checking ? '{{ checking_label|escapejs }}' : '{{ refresh_label|escapejs }}'">{% if is_checking %}{{ checking_label }}{% else %}{{ refresh_label }}{% endif %}</span>
+            </button>
+        </form>
+        {% endif %}
         <div class="relative">
             <button type="button"
                     @click="open = !open"
@@ -56,7 +70,9 @@
     {% endif %}
 </div>
 
-<div class="schedule-page"{% if owned %} x-data="pluginPage({ dirty: {{ has_edits|yesno:'true,false' }} })"{% endif %}>
+{% if owned %}{% include "plugins/_plugin_updates.html" %}{% endif %}
+
+<div class="schedule-page">
     <div class="schedule-page__form">
         <div class="schedule-page__fields">
             {% if owned and plugin.is_shadowed %}
@@ -115,7 +131,7 @@
     <div class="schedule-page__rail">
         <section class="panel schedule-about" aria-labelledby="plugin-source-title">
             <h2 id="plugin-source-title" class="label-caps text-text-faint">{% translate "Source" %}</h2>
-            {% include "plugins/_plugin_source.html" %}
+            {% include "plugins/_plugin_source.html" with last_check=plugin.last_check %}
         </section>
         <section class="panel schedule-about" aria-labelledby="plugin-about-title">
             <h2 id="plugin-about-title" class="label-caps text-text-faint">{% translate "About" %}</h2>
@@ -170,6 +186,7 @@
             </ul>
         </section>
     </div>
+</div>
 </div>
 {% endwith %}
 {% endblock app_content %}

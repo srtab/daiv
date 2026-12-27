@@ -19,6 +19,7 @@ from codebase.authorization import can_view, catalogued_repo_id
 from codebase.clients import RepoClient
 from codebase.clients.addresses import PlatformAddresses
 from codebase.clients.base import PLATFORM_ERRORS, is_not_found
+from codebase.conf import settings as codebase_settings
 from codebase.models import PlatformType
 from codebase.utils import is_git_auth_error_text
 from plugins.reasons import Code, PluginRefusedError
@@ -85,14 +86,21 @@ class PlatformAccess:
         slug = catalogued_repo_id(repo_id)
         if slug is None or not can_view(self._user, slug):
             return None
+        repository = self._look_up(slug)
+        # The platform follows a rename, and the view was checked for the old path only.
+        return repository if repository is not None and repository.slug == slug else None
+
+    def _look_up(self, slug: str) -> Repository | None:
+        """What the platform has at ``slug`` for DAIV, following a rename.
+
+        Raises :class:`PluginRefusedError` when the platform does not answer.
+        """
         try:
-            repository = RepoClient.create_instance().get_repository(slug)
+            return RepoClient.create_instance().get_repository(slug)
         except PLATFORM_ERRORS as err:
             if is_not_found(err):
                 return None
             raise self._no_access(slug, err) from err
-        # The platform follows a rename, and the view was checked for the old path only.
-        return repository if repository.slug == slug else None
 
     def with_token[T](self, repository: Repository, operation: Callable[[GitAuthEnv | None], T]) -> T:
         """Run ``operation`` with a token for ``repository`` alone.
@@ -120,3 +128,48 @@ class PlatformAccess:
     def _no_access(self, slug: str, err: Exception) -> PluginRefusedError:
         logger.error("Could not fetch a plugin from %s with DAIV's access to the platform", slug, exc_info=err)
         return PluginRefusedError(Code.PLATFORM_ACCESS, host=self.addresses.web.netloc)
+
+
+class RefreshAccess(PlatformAccess):
+    """What a refresh may fetch an installed source with: a token for the repository recorded at the install, and
+    nothing else, whoever the plugin is for.
+
+    Args:
+        url: The source's URL.
+        recorded: The repository its installs recorded; ``None`` when they used no credentials.
+    """
+
+    def __init__(self, url: str, recorded: RecordedRepository | None) -> None:
+        self._url = url
+        self._recorded = recorded
+
+    def repository(self, repo_id: str) -> Repository | None:
+        return self.found if self._recorded else None
+
+    @cached_property
+    def found(self) -> Repository | None:
+        """The repository the source leads to now, or ``None`` when DAIV can't read it.
+
+        Raises :class:`PluginRefusedError` when the platform does not answer.
+        """
+        if self._recorded is None or self._recorded.platform != codebase_settings.CLIENT.value:
+            return None
+        if (repo_id := self.addresses.repo_id(self._url)) is None:
+            return None
+        try:
+            return self._look_up(repo_id)
+        except PluginRefusedError:
+            if catalogued_repo_id(repo_id) is None:
+                return None
+            raise
+
+    @property
+    def is_recorded(self) -> bool:
+        """Whether the source still leads to the recorded repository, renamed or not."""
+        return self.found is not None and self._recorded is not None and str(self.found.pk) == self._recorded.id
+
+    @staticmethod
+    def is_viewable(slug: str, user: User | None) -> bool:
+        """Whether ``user`` can view the repository ``slug``, or DAIV itself for ``None``."""
+        catalogued = catalogued_repo_id(slug)
+        return catalogued is not None and (user is None or can_view(user, catalogued))

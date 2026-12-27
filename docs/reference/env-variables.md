@@ -387,7 +387,7 @@ MCP (Model Context Protocol) tools give the agent access to external services. D
 
 ### Plugins
 
-These variables limit the Claude Code plugins that people install. See [Plugins](../customization/plugins.md).
+These variables limit the Claude Code plugins that people install, and set how often DAIV updates them. See [Plugins](../customization/plugins.md).
 
 | Variable                        | Description                                                    | Default        | Example |
 |---------------------------------|----------------------------------------------------------------|:--------------:|---------|
@@ -396,6 +396,7 @@ These variables limit the Claude Code plugins that people install. See [Plugins]
 | `PLUGINS_FETCH_TIMEOUT_SECONDS` | Maximum time, in seconds, that fetching one plugin may take    | `120`          | `300` |
 | `PLUGINS_MAX_PER_PERSON`        | Maximum number of personal plugins one person may hold, and of global plugins on the site | `50`           | `10` |
 | `PLUGINS_REVIEW_TTL`            | Time, in seconds, that an install review stays valid after its fetch | `3600` (1 hour) | `7200` |
+| `PLUGINS_REFRESH_CRON`          | Cron expression for the periodic refresh of installed plugins  | `*/30 * * * *` | `0 * * * *` |
 
 ### Deferred tools
 

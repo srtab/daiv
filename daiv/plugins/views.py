@@ -19,13 +19,14 @@ from core.mixins import Breadcrumb, BreadcrumbMixin
 from core.models import LoadStatus
 from core.utils import safe_next
 from plugins.filters import PluginFilter
-from plugins.forms import PluginOptionsForm, PluginSourceForm
+from plugins.forms import HeldOptionsForm, PluginOptionsForm, PluginSourceForm
 from plugins.manifest import Manifest
 from plugins.models import Plugin
-from plugins.pages import VersionPage
+from plugins.pages import HeldBanner, UpdateNews, VersionPage
 from plugins.platform import RecordedRepository
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.services import Fetch, FetchStatus, PluginService
+from plugins.updates import HeldUpdate, RefreshRequest, RefreshSchedule
 from plugins.user_config import UserConfig
 
 if TYPE_CHECKING:
@@ -78,7 +79,7 @@ class PluginListView(PersonMixin, FilterView):
     PERSONAL_LABEL = ngettext_lazy("%(count)d personal plugin", "%(count)d personal plugins", "count")
 
     def get_queryset(self) -> PluginQuerySet:
-        return Plugin.objects.with_namesakes().select_related("user", "active_version")
+        return Plugin.objects.with_namesakes().select_related("user", "active_version", "held_version")
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
@@ -252,11 +253,12 @@ class PluginInstalledView(PersonMixin, View):
 
 class PluginDetailView(BreadcrumbMixin, PersonMixin, TemplateView):
     """A plugin's page. A POST saves what its owner set on it: the plugin's status, its options, and the status of each
-    MCP server the page showed, in a field named after the server."""
+    MCP server the page showed, in a field named after the server. One with ``held`` releases that held update."""
 
     http_method_names = ["get", "post"]
     template_name = "plugins/detail.html"
     FORM_ID = "plugin-form"
+    HELD_FORM_ID = "plugin-update-form"
     SERVER_PREFIX = "server-"
 
     def get_breadcrumbs(self) -> list[Breadcrumb]:
@@ -274,12 +276,16 @@ class PluginDetailView(BreadcrumbMixin, PersonMixin, TemplateView):
             "option_rows": self._options_form(self.plugin).rows() if owned else [],
             "server_statuses": {},
             "has_edits": False,
+            "held": self._held_banner(self._held_form(self.plugin)) if owned and self.plugin.held_version else None,
         }
         return super().get_context_data(
             plugin=self.plugin,
             page=page,
             owned=owned,
             form_id=self.FORM_ID,
+            held_form_id=self.HELD_FORM_ID,
+            is_checking=owned and RefreshRequest(self.plugin).is_running,
+            schedule=RefreshSchedule(),
             server_prefix=self.SERVER_PREFIX,
             statuses=LoadStatus,
             current_group=page.group(self.request.GET.get("parts", "")),
@@ -288,6 +294,8 @@ class PluginDetailView(BreadcrumbMixin, PersonMixin, TemplateView):
 
     def post(self, request: HttpRequest, pk: int) -> HttpResponse:
         plugin = Plugin.objects.owned_get(self.person, pk)
+        if "held" in request.POST:
+            return self._release(plugin)
         status = request.POST.get("status")
         server_statuses = {
             name.removeprefix(self.SERVER_PREFIX): value
@@ -303,14 +311,92 @@ class PluginDetailView(BreadcrumbMixin, PersonMixin, TemplateView):
             )
             return self.render_to_response(context, status=400)
         chosen = {name: LoadStatus(value) for name, value in server_statuses.items()}
-        PluginService.save_settings(plugin, LoadStatus(status), options.values(), chosen)
+        has_updated = PluginService.save_settings(plugin, LoadStatus(status), options.values(), chosen)
         messages.success(
             request, gettext("Saved %(name)s. Runs that start from now on use your changes.") % {"name": plugin.name}
         )
-        return redirect(reverse("plugins:detail", args=[plugin.pk], query=request.GET))
+        if has_updated:
+            messages.success(request, UpdateNews(plugin).updated)
+        return self._reloaded()
+
+    def _reloaded(self) -> HttpResponse:
+        return redirect(reverse("plugins:detail", args=[self.kwargs["pk"]], query=self.request.GET))
 
     def _options_form(self, plugin: Plugin, data: Mapping[str, Any] | None = None) -> PluginOptionsForm:
         return PluginOptionsForm(data, config=plugin.user_config, form_id=self.FORM_ID)
+
+    def _held_form(self, plugin: Plugin, data: Mapping[str, Any] | None = None) -> HeldOptionsForm:
+        """The values the held update misses. Its owner may approve the update first and enter them later."""
+        options = plugin.held_config.options
+        return HeldOptionsForm(
+            data,
+            config=UserConfig({key: options[key] for key in plugin.holds.missing}),
+            form_id=self.HELD_FORM_ID,
+            needs_values=not plugin.holds.needs_approval,
+        )
+
+    def _held_banner(self, form: HeldOptionsForm) -> HeldBanner:
+        return HeldBanner(self.plugin, form.rows())
+
+    def _release(self, plugin: Plugin) -> HttpResponse:
+        """Take the owner's approval and values for the held update they were shown."""
+        self.plugin = plugin
+        released = None
+        held = plugin.held_version
+        if held is not None and str(held.pk) == self.request.POST["held"]:
+            form = self._held_form(plugin, self.request.POST)
+            if not form.is_valid():
+                return self.render_to_response(self.get_context_data(held=self._held_banner(form)), status=400)
+            update = HeldUpdate(plugin.pk, held.pk)
+            released = update.release(form.values(), approve="approve" in self.request.POST)
+        if released is None:
+            messages.warning(self.request, gettext("The update you were shown is no longer the one that waits."))
+        elif released.held_version is None:
+            messages.success(self.request, UpdateNews(released).updated)
+        elif released.holds.needs_approval:
+            messages.warning(self.request, UpdateNews(released).held)
+        else:
+            messages.warning(self.request, UpdateNews(released).approved)
+        return self._reloaded()
+
+
+class PluginRefreshView(PersonMixin, View):
+    """Checks a plugin's source for an update, for its owner. A GET says how that is going."""
+
+    http_method_names = ["get", "post"]
+
+    def get(self, request: HttpRequest, pk: int) -> JsonResponse:
+        plugin = Plugin.objects.owned_get(self.person, pk)
+        refresh = RefreshRequest(plugin)
+        if refresh.is_running:
+            return JsonResponse({"status": "running"})
+        level, message = UpdateNews(plugin).refreshed(refresh)
+        return JsonResponse({
+            "status": "done",
+            "url": reverse("plugins:refreshed", args=[pk]),
+            "level": messages.DEFAULT_TAGS[level],
+            "message": message,
+        })
+
+    def post(self, request: HttpRequest, pk: int) -> HttpResponse:
+        plugin = Plugin.objects.owned_get(self.person, pk)
+        if plugin.source.is_pinned:
+            return HttpResponseBadRequest("a pinned source has no updates")
+        RefreshRequest(plugin).start(self.person)
+        return redirect("plugins:refreshed", pk=pk)
+
+
+class PluginRefreshedView(PersonMixin, View):
+    """Where **Refresh** lands: says once how it ended, and opens the plugin's page, which follows one still going."""
+
+    http_method_names = ["get"]
+
+    def get(self, request: HttpRequest, pk: int) -> HttpResponse:
+        plugin = Plugin.objects.owned_get(self.person, pk)
+        refresh = RefreshRequest(plugin)
+        if not refresh.is_running:
+            messages.add_message(request, *UpdateNews(plugin).refreshed(refresh))
+        return redirect("plugins:detail", pk=pk)
 
 
 class PluginStatusView(PersonMixin, View):

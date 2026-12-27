@@ -61,6 +61,7 @@ class Code(StrEnum):
     OPTION_KEY = "option_key"
     BAD_NAME = "bad_name"
     NAME_LENGTH = "name_length"
+    NAME_CHANGED = "name_changed"
     FRONTMATTER_YAML = "frontmatter_yaml"
     FRONTMATTER_TYPE = "frontmatter_type"
     FRONTMATTER_SIZE = "frontmatter_size"
@@ -146,6 +147,7 @@ _TEXTS = {
     Code.NAME_LENGTH: ngettext_lazy(
         "the name is longer than %(max)d character", "the name is longer than %(max)d characters", "max"
     ),
+    Code.NAME_CHANGED: _("the plugin’s name changed from %(old)s to %(new)s"),
     Code.FRONTMATTER_YAML: _("Its frontmatter isn’t valid YAML"),
     Code.FRONTMATTER_TYPE: _("Its frontmatter isn’t a list of fields"),
     Code.FRONTMATTER_SIZE: _("Its frontmatter is larger than %(size)s"),
@@ -165,6 +167,18 @@ _TEXTS = {
     Code.WORKFLOWS: _("DAIV doesn’t support workflows"),
     Code.CHANNELS: _("DAIV doesn’t support channels"),
     Code.BIN: _("DAIV doesn’t support bin/"),
+}
+
+# Why a refresh failed, inside a sentence.
+_FAILURES = {
+    Code.NOT_FOUND: _("not found"),
+    Code.PLATFORM_ACCESS: _("DAIV couldn’t fetch with its access to %(host)s"),
+    Code.TOO_LARGE: _("too large"),
+    Code.TIME_LIMIT: _("the fetch took too long"),
+    Code.UNSAFE_FILES: _("unsafe files"),
+    Code.INVALID_MANIFEST: _("invalid manifest, %(problem)s"),
+    Code.UNSUPPORTED_SOURCE: _("unsupported source"),
+    Code.INTERRUPTED: _("DAIV couldn’t finish the check"),
 }
 
 
@@ -187,7 +201,15 @@ class Reason:
     def as_dict(self) -> dict[str, Any]:
         return {"code": self.code.value, "params": dict(self.params)}
 
+    @property
+    def failure(self) -> str:
+        """The reason as the end of a sentence about a refresh that failed."""
+        return self._fill(_FAILURES.get(self.code, _FAILURES[Code.INTERRUPTED]))
+
     def __str__(self) -> str:
+        return self._fill(_TEXTS[self.code])
+
+    def _fill(self, text: Any) -> str:
         params = self.params
         match self.code:
             case Code.TOO_LARGE:
@@ -199,7 +221,7 @@ class Reason:
                 params = {"size": filesizeformat(params["size"])}
             case Code.INVALID_MANIFEST:
                 params = {"problem": str(Reason.from_dict(params["problem"]))}
-        return _TEXTS[self.code] % params
+        return text % params
 
 
 class PluginRefusedError(Exception):

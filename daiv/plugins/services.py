@@ -33,6 +33,7 @@ from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.signals import plugin_changed
 from plugins.sources import ArchiveSource, GitSource, PluginFetcher, PluginSource, SourceFetcher
 from plugins.storage import PluginArchive
+from plugins.updates import PluginUpdate
 from plugins.user_config import UserConfig
 
 if TYPE_CHECKING:
@@ -298,9 +299,13 @@ class PluginService:
     @staticmethod
     def save_settings(
         plugin: Plugin, status: LoadStatus, values: OptionValues, server_statuses: Mapping[str, LoadStatus]
-    ) -> None:
-        """Keep what ``plugin``'s owner set on its page, for the runs that start from now on."""
+    ) -> bool:
+        """Keep what ``plugin``'s owner set on its page, for the runs that start from now on. Returns whether that
+        activated its held update, which may have waited for one of the values."""
         with transaction.atomic():
+            # A refresh may have moved it to another version since the page read it.
+            plugin.refresh_from_db(from_queryset=Plugin.objects.select_for_update())
+            values = {key: value for key, value in values.items() if key in plugin.active_version.manifest.options}
             plugin.status = status
             # Values that can't be decrypted read as none, so an untouched form must not write over them.
             if values != plugin.user_config.values:
@@ -309,6 +314,7 @@ class PluginService:
             plugin_changed.send(
                 sender=Plugin, plugin=plugin, new_server_status=LoadStatus.DISABLED, server_statuses=server_statuses
             )
+            return plugin.held_version is not None and PluginUpdate(plugin).settle()
 
     def run_review(self, fetch: Fetch) -> None:
         """The review's fetch: leaves its outcome in ``fetch`` and stores nothing else."""

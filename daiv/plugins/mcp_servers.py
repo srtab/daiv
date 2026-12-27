@@ -130,6 +130,15 @@ class PluginMcpServer:
             raise PartSkippedError(Code.MCP_ADDRESS)
 
     @property
+    def origin(self) -> str:
+        """The scheme, host and port as the plugin writes them: the URL up to its path, or the option that starts it."""
+        if match := self._AUTHORITY.match(self.url):
+            return match[0]
+        option = VARIABLE.match(self.url)
+        port = self._AFTER_URL_OPTION.fullmatch(self.url[option.end() :]) if option else None
+        return f"{option[0]}{port[1] or ''}" if option and port else self.url
+
+    @property
     def _authority(self) -> str:
         match = self._AUTHORITY.match(self.url)
         return match[1] if match else ""
