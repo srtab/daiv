@@ -8,7 +8,6 @@ from langchain.agents.middleware.types import OmitFromOutput
 from langchain.tools import ToolRuntime, tool
 from langgraph.types import Command  # noqa: TC002
 
-from automation.agent.context import RuntimeCtx  # noqa: TC001
 from automation.agent.middlewares.git_platform.github import GITHUB_TOOL_NAME, run_github_subcommand
 from automation.agent.middlewares.git_platform.gitlab import GITLAB_TOOL_NAME, run_gitlab_subcommand
 from automation.agent.middlewares.git_platform.prompts import (
@@ -87,7 +86,7 @@ class GitPlatformMiddleware(AgentMiddleware):
                 "managed by the tool. Wrap arguments containing spaces in double quotes. "
                 "Examples: 'project-issue get --iid 42', 'project-merge-request list --state opened'.",
             ],
-            runtime: ToolRuntime[RuntimeCtx],
+            runtime: ToolRuntime,
             output_mode: Annotated[
                 Literal["detailed", "simplified"],
                 "Controls the detail level of the returned output. "
@@ -123,7 +122,7 @@ class GitPlatformMiddleware(AgentMiddleware):
                 "Wrap arguments containing spaces in double quotes. "
                 "Examples: 'issue view 42', 'pr list --state open'.",
             ],
-            runtime: ToolRuntime[RuntimeCtx],
+            runtime: ToolRuntime,
             output_to_file: Annotated[
                 bool,
                 "Set true to write the FULL stdout to a file for bash/jq/grep instead of returning it "

@@ -390,7 +390,7 @@ class SandboxMiddleware(AgentMiddleware):
         @tool(BASH_TOOL_NAME, description=_bash_tool_description(default_timeout, max_timeout))
         async def bash_tool(
             command: Annotated[str, "The command to execute."],
-            runtime: ToolRuntime[RuntimeCtx],
+            runtime: ToolRuntime,
             timeout: Annotated[
                 int | None, "Seconds to let the command run; 0 means the maximum. Omit to use the default."
             ] = None,
