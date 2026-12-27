@@ -15,9 +15,20 @@ from tests.unit_tests.plugins.helpers import plugin_json, read, skill
 ZELDA, QUINCY = 1, 2
 
 
-def _plugin(name: str, description: str = "Says hello") -> RunPlugin:
-    files = {"skills/hello/SKILL.md": skill(description=description)}
+def _plugin_of(name: str, files: dict[str, str]) -> RunPlugin:
     return RunPlugin(name, "a" * 96, read(plugin_json(name=name) | files))
+
+
+def _plugin(name: str, description: str = "Says hello") -> RunPlugin:
+    return _plugin_of(name, {"skills/hello/SKILL.md": skill(description=description)})
+
+
+def _plugin_with_agent(session: AgentSession, name: str, text: str) -> RunPlugin:
+    """The plugin ``name`` whose agent ``helper`` is ``text``, placed in the session's workspace."""
+    agent = session.root / f"workspace/plugins/{name}/agents/helper.md"
+    agent.parent.mkdir(parents=True)
+    agent.write_text(text)
+    return _plugin_of(name, {"agents/helper.md": text})
 
 
 ZELDAS = {
@@ -59,11 +70,7 @@ async def test_nothing_of_one_persons_reaches_the_next(session, deferred):
 
 async def test_a_plugins_agent_leaves_with_its_plugin(session):
     """Switched off, or gone with the person who installed it."""
-    text = skill(description="Reads Zelda mail")
-    agent = session.root / "workspace/plugins/zelda-notes/agents/helper.md"
-    agent.parent.mkdir(parents=True)
-    agent.write_text(text)
-    plugin = RunPlugin("zelda-notes", "a" * 96, read(plugin_json(name="zelda-notes") | {"agents/helper.md": text}))
+    plugin = _plugin_with_agent(session, "zelda-notes", skill(description="Reads Zelda mail"))
 
     [on] = await session.run(person=ZELDA, plugins=[plugin])
     [off] = await session.run(person=ZELDA)
@@ -78,10 +85,7 @@ async def test_a_plugins_agent_leaves_with_its_plugin(session):
 async def test_a_delegation_runs_the_plugins_agent_with_its_mcp_tool(session):
     tool = "mcp__plugin_fixture_docs__search"
     text = f"---\ndescription: Reads the docs\ntools: Read, {tool}\n---\nYou read from ${{CLAUDE_PLUGIN_ROOT}}."
-    agent = session.root / "workspace/plugins/fixture/agents/helper.md"
-    agent.parent.mkdir(parents=True)
-    agent.write_text(text)
-    plugin = RunPlugin("fixture", "a" * 96, read(plugin_json(name="fixture") | {"agents/helper.md": text}))
+    plugin = _plugin_with_agent(session, "fixture", text)
     delegate = {"subagent_type": "fixture:helper", "description": "Look up the limit"}
 
     [_, asked, answered, last] = await session.run(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import cache
 from typing import TYPE_CHECKING, Self
 
 from plugins.agents import PluginAgent
@@ -11,13 +12,14 @@ from automation.agent.plugin_agents import AgentTools
 from automation.agent.validators import is_usable_default
 from automation.picker.display import display_model_name
 from codebase.repo_config import RepositoryConfig
-from core.model_choice import EMPTY_CHOICE
 from core.site_settings import site_settings
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
     from plugins.manifest import Part
+
+    from automation.agent.plugin_agents import AgentModels
 
 
 class AgentRow:
@@ -25,29 +27,21 @@ class AgentRow:
 
     Args:
         part: The agent.
-        specs: The models a run would try for it, in order; it runs on the run's when none can be used.
+        models: What the agents run on; this one runs on the run's model when it can use none of its own.
+        is_usable: Whether a run could use a model.
     """
 
-    def __init__(self, part: Part, specs: Iterable[str]) -> None:
+    def __init__(self, part: Part, models: AgentModels, is_usable: Callable[[str], bool]) -> None:
         agent = part.agent or PluginAgent()
         self.kind = part.kind
         self.name = part.name
         self.description = part.description
         self.asked_model = agent.model
-        self.model = display_model_name(next((spec for spec in specs if spec and is_usable_default(spec)), ""))
+        self.model = display_model_name(next(filter(is_usable, models.specs(part.name, agent.model)), ""))
         self.tools = AgentTools(agent)
 
     @classmethod
     def all_of(cls, parts: Iterable[Part]) -> list[Self]:
-        site = site_settings.snapshot()
-        models = resolve_plugin_agent_models(site=site, repo=RepositoryConfig())
-        return [
-            cls(
-                part,
-                [
-                    site.agent_subagent_models.get(part.name, EMPTY_CHOICE).model,
-                    *(models.specs(part.agent.model) if part.agent else ()),
-                ],
-            )
-            for part in parts
-        ]
+        models = resolve_plugin_agent_models(site=site_settings.snapshot(), repo=RepositoryConfig())
+        is_usable = cache(is_usable_default)
+        return [cls(part, models, is_usable) for part in parts]

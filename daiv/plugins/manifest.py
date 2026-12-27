@@ -614,8 +614,7 @@ class ManifestReader:
         return path
 
     def _named_parts(self, plugin: str) -> list[Part]:
-        parts: dict[str, Part] = {}
-        agents: dict[str, Part] = {}
+        parts: dict[tuple[bool, str], Part] = {}
         found = [*self._skill_files(plugin), *self._command_files(), *self._agent_files()]
         if len(found) > settings.MAX_FILES:
             raise PluginRefusedError.too_large()
@@ -628,13 +627,13 @@ class ManifestReader:
             try:
                 part = self._part(plugin, item)
                 name = part.name.removeprefix(f"{plugin}:")
-                named = agents if item.kind == PartKind.AGENT else parts
-                if part.name in named:
+                key = (item.kind == PartKind.AGENT, part.name)
+                if key in parts:
                     raise PartSkippedError(Code.NAME_CLASH, name=part.name)
-                named[part.name] = part
+                parts[key] = part
             except PartSkippedError as problem:
                 self._skip(item.kind, item.path or MANIFEST_PATH, problem.reason, name)
-        return [*parts.values(), *agents.values()]
+        return list(parts.values())
 
     def _skill_files(self, plugin: str) -> Iterator[_Found]:
         declared = self._paths("skills")

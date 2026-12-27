@@ -593,13 +593,14 @@ def _compiled_on_first_use(build: Callable[[], Runnable]) -> Runnable:
     tens of milliseconds, and a run's plugins can bring hundreds of agents."""
     compiled = cache(build)
 
-    def get(_state: dict) -> Runnable:
-        return compiled()
+    # Neither takes the ``config``: passed on, the parent run's step limit would win over the subagent's own.
+    def invoke(state: dict) -> dict:
+        return compiled().invoke(state)
 
-    async def aget(_state: dict) -> Runnable:
-        return compiled()
+    async def ainvoke(state: dict) -> dict:
+        return await compiled().ainvoke(state)
 
-    return RunnableLambda(get, afunc=aget)
+    return RunnableLambda(invoke, afunc=ainvoke)
 
 
 async def load_plugin_subagents(
@@ -625,7 +626,8 @@ async def load_plugin_subagents(
     def compile_one(subagent: PluginSubagent, prompt: str) -> Runnable:
         tools = AgentTools(subagent.agent)
         subagent_mcp_tools = tools.only_mcp(mcp_tools or ())
-        subagent_model = configured_models.for_plugin_subagent(subagent.name, models.specs(subagent.agent.model), model)
+        specs = models.specs(subagent.name, subagent.agent.model)
+        subagent_model = configured_models.for_plugin_subagent(subagent.name, specs, model)
         middleware = _build_general_purpose_middleware(
             subagent_model,
             workspace,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Self
 
-from plugins.manifest import Manifest  # noqa: TC001
+from plugins.manifest import Manifest, ManifestReader
 from plugins.models import Plugin
 from plugins.user_config import VARIABLE, UserConfig
 
@@ -40,6 +40,10 @@ class RunPlugin:
     @property
     def root(self) -> str:
         return f"{PLUGINS_PATH}/{self.name}"
+
+    def body(self, text: str) -> str:
+        """The body of a part's file, whose content is ``text``, filled as :meth:`fill` does."""
+        return self.fill(ManifestReader.body(text).strip())
 
     def fill(self, text: str) -> str:
         """``text`` with ``${CLAUDE_PLUGIN_ROOT}`` and the plugin's ``${user_config.*}`` filled, in one pass, so what a

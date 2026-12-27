@@ -125,13 +125,13 @@ class ConfiguredModels:
         return self._run_model(level, name, run_model)
 
     def for_plugin_subagent(self, name: str, specs: Iterable[str], run_model: BaseChatModel) -> BaseChatModel:
-        """Plugin subagent ``name``'s model: its entry, else the first of ``specs`` that can be built, else the run's.
-        The level is the entry's, else the run's."""
-        entry = self.entries.get(name, EMPTY_CHOICE)
-        for spec in (entry.model, *specs):
-            if spec and (built := self.build(spec, entry.thinking_level, name)) is not None:
+        """Plugin subagent ``name``'s model: the first of ``specs`` that can be built, else the run's. The level is its
+        entry's, else the run's."""
+        level = self.entries.get(name, EMPTY_CHOICE).thinking_level
+        for spec in specs:
+            if (built := self.build(spec, level, name)) is not None:
                 return built
-        return self._run_model(entry.thinking_level, name, run_model)
+        return self._run_model(level, name, run_model)
 
     def _run_model(self, level: str, name: str, run_model: BaseChatModel) -> BaseChatModel:
         """The run's model, at ``level`` when there is one."""

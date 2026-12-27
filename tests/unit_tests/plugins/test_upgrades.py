@@ -23,27 +23,36 @@ FILES = plugin_json(
 ) | {"skills/review/SKILL.md": skill()}
 
 
-def stored_before(user, *, archived: bool = True) -> Plugin:
-    """The plugin of ``FILES`` as the release before plugin MCP servers stored it."""
-    data = read(FILES).as_dict()
-    data["parts"] = [part for part in data["parts"] if "server" not in part]
+def _skipping(user, files, kind: PartKind, code: Code, *names: str, archived: bool = True) -> PluginVersion:
+    """A version of ``user``'s plugin of ``files``, as a release that skipped every ``kind`` of part stored it."""
+    data = read(files).as_dict()
+    data["parts"] = [part for part in data["parts"] if part["kind"] != kind]
     data["skipped"] = [
-        {"kind": "mcp_server", "path": "p", "name": name, "reason": {"code": Code.MCP_SERVERS.value, "params": {}}}
-        for name in ("docs", "home")
+        {"kind": kind.value, "path": "p", "name": name, "reason": {"code": code.value, "params": {}}} for name in names
     ]
-    archive = archive_of(FILES)
+    archive = archive_of(files)
     if archived:
         archive.store()
-    plugin = Plugin.objects.create(user=user, name="hookify", url="https://example.com/p.git")
-    plugin.active_version = PluginVersion.objects.create(
+    plugin, _created = Plugin.objects.get_or_create(user=user, name="hookify", url="https://example.com/p.git")
+    return PluginVersion.objects.create(
         plugin=plugin,
         commit=COMMIT,
         archive_digest=archive.digest,
         manifest_digest=Manifest.from_dict(data).digest,
         manifest_data=data,
     )
+
+
+def _installed(active: PluginVersion, held: PluginVersion | None = None) -> Plugin:
+    plugin = active.plugin
+    plugin.active_version, plugin.held_version = active, held
     plugin.save()
     return plugin
+
+
+def stored_before(user, *, archived: bool = True) -> Plugin:
+    """The plugin of ``FILES`` as the release before plugin MCP servers stored it."""
+    return _installed(_skipping(user, FILES, PartKind.MCP_SERVER, Code.MCP_SERVERS, "docs", "home", archived=archived))
 
 
 def test_an_earlier_plugins_servers_join_switched_off_once(member_user):
@@ -72,53 +81,27 @@ def test_an_earlier_plugins_servers_join_switched_off_once(member_user):
 def _with_skipped_agents(user, version: str, *, archived: bool = True) -> PluginVersion:
     """A version of ``user``'s plugin with an agent, as the releases before plugin agents stored it."""
     files = FILES | plugin_json(version=version) | {"agents/checker.md": skill("Checks", tools="Read")}
-    data = read(files).as_dict()
-    data["parts"] = [part for part in data["parts"] if part["kind"] != "agent"]
-    data["skipped"] = [
-        {
-            "kind": "agent",
-            "path": "agents/checker.md",
-            "name": "checker",
-            "reason": {"code": Code.AGENTS.value, "params": {}},
-        }
-    ]
-    archive = archive_of(files)
-    if archived:
-        archive.store()
-    plugin, _created = Plugin.objects.get_or_create(user=user, name="hookify", url="https://example.com/p.git")
-    return PluginVersion.objects.create(
-        plugin=plugin,
-        commit=COMMIT,
-        archive_digest=archive.digest,
-        manifest_digest=Manifest.from_dict(data).digest,
-        manifest_data=data,
-    )
+    return _skipping(user, files, PartKind.AGENT, Code.AGENTS, "checker", archived=archived)
 
 
 def test_an_earlier_plugins_agents_become_parts_once(held_plugin):
-    plugin = held_plugin
-
     SkippedPartsUpgrade().run()
 
-    plugin.refresh_from_db()
-    for version, label in ((plugin.active_version, "1"), (plugin.held_version, "2")):
+    held_plugin.refresh_from_db()
+    for version, label in ((held_plugin.active_version, "1"), (held_plugin.held_version, "2")):
         assert version.manifest.version == label
         assert [part.name for part in version.manifest.of_kind(PartKind.AGENT)] == ["hookify:checker"]
         assert version.manifest.skipped == ()
 
     SkippedPartsUpgrade().run()
 
-    assert PluginVersion.objects.filter(plugin=plugin).count() == 4
-    assert Plugin.objects.get(pk=plugin.pk).modified == plugin.modified
+    assert PluginVersion.objects.filter(plugin=held_plugin).count() == 4
+    assert Plugin.objects.get(pk=held_plugin.pk).modified == held_plugin.modified
 
 
 @pytest.fixture
 def held_plugin(member_user) -> Plugin:
-    active, held = _with_skipped_agents(member_user, "1"), _with_skipped_agents(member_user, "2")
-    plugin = active.plugin
-    plugin.active_version, plugin.held_version = active, held
-    plugin.save()
-    return plugin
+    return _installed(_with_skipped_agents(member_user, "1"), _with_skipped_agents(member_user, "2"))
 
 
 def _run_after_listing(monkeypatch, other_writer) -> None:
@@ -158,10 +141,8 @@ def test_an_update_during_the_upgrade_stands(held_plugin, monkeypatch):
 
 
 def test_a_lost_held_archive_does_not_hold_back_the_active_version(member_user):
-    active, held = _with_skipped_agents(member_user, "1"), _with_skipped_agents(member_user, "2", archived=False)
-    plugin = active.plugin
-    plugin.active_version, plugin.held_version = active, held
-    plugin.save()
+    held = _with_skipped_agents(member_user, "2", archived=False)
+    plugin = _installed(_with_skipped_agents(member_user, "1"), held)
 
     SkippedPartsUpgrade().run()
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -9,10 +10,12 @@ from plugins.agents import PluginAgent
 from plugins.runs import RunPlugin
 from plugins.user_config import UserConfig
 
+from automation.agent.constants import EXPLORE_MODEL_NAME
 from automation.agent.plugin_agents import AgentModels, AgentTools, PluginSubagents
+from core.model_choice import ModelChoice
 from tests.unit_tests.plugins.helpers import plugin_json, read, skill
 
-MODELS = AgentModels(default="fake:default", max="fake:max", explore=("", "fake:explore"))
+ENTRY = {"fixture:helper": ModelChoice(model="fake:entry")}
 
 
 @pytest.mark.parametrize(
@@ -22,18 +25,25 @@ MODELS = AgentModels(default="fake:default", max="fake:max", explore=("", "fake:
         ("Sonnet", ("fake:default",)),
         ("opus", ("fake:max",)),
         ("fable", ("fake:max",)),
-        ("haiku", ("fake:explore",)),
+        ("haiku", (EXPLORE_MODEL_NAME,)),
         ("inherit", ()),
         ("", ()),
         ("claude-sonnet-5-5", ()),
     ],
 )
 def test_an_alias_stands_for_a_configured_model_and_anything_else_for_the_runs(asked, specs):
-    assert MODELS.specs(asked) == specs
+    models = AgentModels(default="fake:default", max="fake:max")
+    assert models.specs("fixture:helper", asked) == specs
+    assert replace(models, entries=ENTRY).specs("fixture:helper", asked) == ("fake:entry", *specs)
+
+
+def test_haiku_stands_for_the_explore_subagents_model():
+    models = AgentModels(entries={"explore": ModelChoice(model="fake:explore")})
+    assert models.specs("fixture:helper", "haiku") == ("fake:explore", EXPLORE_MODEL_NAME)
 
 
 def test_an_alias_whose_model_is_not_set_stands_for_the_runs():
-    assert AgentModels().specs("sonnet") == ()
+    assert AgentModels().specs("fixture:helper", "sonnet") == ()
 
 
 DOCS = "mcp__plugin_fixture_docs__"

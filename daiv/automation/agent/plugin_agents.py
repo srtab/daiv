@@ -6,14 +6,18 @@ A plugin's page reads the names too, so this module stays free of the LangChain 
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, NamedTuple
 
 from plugins.agents import PluginAgent
-from plugins.manifest import ManifestReader, PartKind
+from plugins.manifest import PartKind
+from plugins.mcp_servers import PluginMcpServer
+
+from automation.agent.constants import EXPLORE_MODEL_NAME, EXPLORE_NAME
+from core.model_choice import EMPTY_CHOICE, ModelChoice
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     from deepagents.backends.protocol import BackendProtocol
     from langchain_core.tools import BaseTool
@@ -27,31 +31,34 @@ logger = logging.getLogger("daiv.agent")
 
 @dataclass(frozen=True)
 class AgentModels:
-    """The models Claude Code's aliases stand for.
+    """The models a plugin's agents run on, and what Claude Code's aliases stand for.
 
     Args:
         default: The model ``daiv`` runs on.
         max: The site's max model.
-        explore: The explore subagent's models, the first to try first.
+        entries: The subagents' configured models, by name.
     """
 
     default: str = ""
     max: str = ""
-    explore: tuple[str, ...] = ()
+    entries: Mapping[str, ModelChoice] = field(default_factory=dict)
 
-    def specs(self, asked: str) -> tuple[str, ...]:
-        """The models to try, in order, for an agent whose ``model`` is ``asked``. None for one that runs on the run's
-        model, as ``inherit``, a full model id and no ``model`` do."""
+    def specs(self, name: str, asked: str) -> tuple[str, ...]:
+        """The models to try, in order, for the agent ``name`` whose ``model`` is ``asked``: its entry's, then the
+        alias's. ``inherit``, a full model id and no ``model`` add none, so the agent runs on the run's."""
         match asked.lower():
             case "sonnet":
-                specs: tuple[str, ...] = (self.default,)
+                alias: tuple[str, ...] = (self.default,)
             case "opus" | "fable":
-                specs = (self.max,)
+                alias = (self.max,)
             case "haiku":
-                specs = self.explore
+                alias = (self._entry(EXPLORE_NAME), EXPLORE_MODEL_NAME)
             case _:
-                specs = ()
-        return tuple(spec for spec in specs if spec)
+                alias = ()
+        return tuple(spec for spec in (self._entry(name), *alias) if spec)
+
+    def _entry(self, name: str) -> str:
+        return self.entries.get(name, EMPTY_CHOICE).model
 
 
 class AgentTools:
@@ -76,7 +83,7 @@ class AgentTools:
     EVERY_TOOL = "*"
     EVERY_MCP_TOOL = "mcp__*"
     MCP = "mcp__"
-    PLUGIN_MCP = "mcp__plugin_"
+    PLUGIN_MCP = PluginMcpServer.TOOL_PREFIX
 
     def __init__(self, agent: PluginAgent) -> None:
         named = agent.tools
@@ -90,7 +97,7 @@ class AgentTools:
             dict.fromkeys([*unknown, *(entry for entry, name in disallowed.items() if not self._mapped([name]))])
         )
         """The entries of either field that name no tool DAIV has."""
-        mapped = self._mapped(name for name in named or () if name not in unknown)
+        mapped = self._mapped(filter(self._names_a_tool, named or ()))
         self.named = [name for name in mapped if not self._withholds(name.removesuffix("*"))]
         """The DAIV tools and the MCP entries that ``tools`` names, but for those withheld."""
 
@@ -160,8 +167,7 @@ class PluginSubagent(NamedTuple):
 
     def prompt(self, content: bytes) -> str:
         """The system prompt in its file's ``content``, with the plugin's variables filled."""
-        text = content.decode("utf-8-sig", errors="replace")
-        return self.plugin.fill(ManifestReader.body(text).strip())
+        return self.plugin.body(content.decode("utf-8-sig", errors="replace"))
 
 
 class PluginSubagents:

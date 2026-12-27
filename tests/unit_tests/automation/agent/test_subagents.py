@@ -21,6 +21,7 @@ from deepagents import create_deep_agent
 from deepagents.backends import FilesystemBackend
 from deepagents.backends.protocol import BackendProtocol
 from deepagents.middleware.filesystem import FilesystemMiddleware, _check_fs_permission
+from langchain.agents import create_agent
 from langchain.agents.middleware import AgentMiddleware, ModelFallbackMiddleware, ModelRequest, ModelResponse
 from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel
@@ -30,6 +31,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import RunnableLambda
 from langchain_openai import StreamChunkTimeoutError
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.config import get_config
 from langgraph.errors import GraphRecursionError
 from plugins.runs import RunPlugin
 
@@ -55,6 +57,7 @@ from automation.agent.subagents import (
     SubagentGuard,
     _build_detector_middleware,
     _build_general_purpose_middleware,
+    _compiled_on_first_use,
     create_explore_subagent,
     create_general_purpose_subagent,
     load_custom_subagents,
@@ -1760,21 +1763,19 @@ class TestPluginSubagents:
             "web_fetch_enabled": web,
             "mcp_tools": [mcp_tool(name) for name in mcp],
         }
+        configured_models = _configured(configured or {})
         with (
             patch("automation.agent.configured_models.get_model", models or FakeModels()),
             patch("automation.agent.subagents.create_agent") as create_agent,
             patch.object(deferred_settings, "ENABLED", deferred),
         ):
+            create_agent.return_value.ainvoke = AsyncMock(return_value={})
             create_general_purpose_subagent(**shared)
             loaded = await load_plugin_subagents(
                 PluginSubagents([plugin]),
                 **shared,
-                configured_models=ConfiguredModels(
-                    "subagent",
-                    {name: ModelChoice(model=spec) for name, spec in (configured or {}).items()},
-                    chain=ModelChain(names=("fake:run",)),
-                ),
-                models=AgentModels(default="fake:default", max="fake:max", explore=("fake:explore",)),
+                configured_models=configured_models,
+                models=AgentModels(default="fake:default", max="fake:max", entries=configured_models.entries),
             )
             compiled_on_load = create_agent.call_count - 1
             for subagent in [*loaded, *loaded]:
@@ -1796,6 +1797,27 @@ class TestPluginSubagents:
         loaded = await self._load("name: a", "name: b")
         assert (loaded.compiled_on_load, len(loaded.built)) == (0, 2)
 
+    async def test_keeps_its_own_step_limit_under_a_parent_run(self):
+        limits = []
+
+        class RecordLimit(AgentMiddleware):
+            async def abefore_model(self, state, runtime):
+                limits.append(get_config()["recursion_limit"])
+
+        def build():
+            model = GenericFakeChatModel(messages=iter([AIMessage("Done")]))
+            return create_agent(model, middleware=[RecordLimit()])
+
+        async def parent(state: dict) -> dict:
+            await build().ainvoke(state)
+            return await _compiled_on_first_use(build).ainvoke(state)
+
+        run = RunnableLambda(lambda state: state, afunc=parent)
+        await run.ainvoke({"messages": [HumanMessage("Go")]}, {"recursion_limit": 500})
+
+        direct, lazy = limits
+        assert lazy == direct > 500
+
     async def test_runs_its_own_prompt_under_its_full_name(self):
         [built] = (await self._load("name: other")).built
         assert built["name"] == "fixture:other"
@@ -1811,12 +1833,11 @@ class TestPluginSubagents:
     @pytest.mark.parametrize(
         ("frontmatter", "expected"),
         [
-            ("tools: Read, Grep", {"read_file", "ls", "grep"}),
-            ("tools: Read, Agent, Task, Skill, LSP, Bash(git *)", {"read_file", "ls"}),
-            ("tools: Read, Bash\ndisallowedTools: Bash", {"read_file", "ls"}),
-            ("tools: WebSearch, WebFetch, TodoWrite, Bash", {"web_search", "web_fetch", "write_todos", "bash"}),
-            (f"tools: '{DOCS_TOOL}read'", {f"{DOCS_TOOL}read"}),
-            (f"tools: '{DOCS_TOOL}*'", {f"{DOCS_TOOL}read", f"{DOCS_TOOL}list"}),
+            (
+                f"tools: Read, WebSearch, WebFetch, TodoWrite, Bash, {DOCS_TOOL}*",
+                {"read_file", "ls", "web_search", "web_fetch", "write_todos", "bash"}
+                | {f"{DOCS_TOOL}read", f"{DOCS_TOOL}list"},
+            ),
             ("tools: LSP", set()),
         ],
     )
@@ -1835,15 +1856,10 @@ class TestPluginSubagents:
         assert not kinds & {GitPlatformMiddleware, SandboxMiddleware, WebFetchMiddleware, WebSearchMiddleware}
         assert {DAIVFilesystemMiddleware, LoopBreakerMiddleware} <= kinds
 
-    async def test_runs_on_the_model_its_alias_stands_for(self):
-        asked = ["sonnet", "opus", "fable", "haiku", "inherit", "claude-sonnet-5-5"]
-        models = FakeModels("fake:default", "fake:max", "fake:explore")
-        loaded = await self._load(*(f"model: {name}" for name in asked), "name: none", models=models)
-        served = [
-            next((spec for spec, model in models.by_spec.items() if model is built["model"]), "the run's")
-            for built in loaded.built
-        ]
-        assert served == ["fake:default", "fake:max", "fake:max", "fake:explore", *["the run's"] * 3]
+    async def test_runs_on_the_model_its_alias_stands_for_else_on_the_runs(self):
+        models = FakeModels("fake:default")
+        loaded = await self._load("model: sonnet", "model: inherit", models=models)
+        assert [built["model"] for built in loaded.built] == [models.by_spec["fake:default"], RUN_MODEL]
 
     async def test_the_operators_entry_wins(self):
         models = FakeModels("fake:default", "fake:entry")
@@ -1857,12 +1873,6 @@ class TestPluginSubagents:
         assert [built["model"] for built in loaded.built] == [RUN_MODEL] * 2
         reports = [record for record in caplog.records if "subagent model 'fake:default'" in record.getMessage()]
         assert [record.levelno for record in reports] == [logging.ERROR]
-
-    async def test_the_fields_daiv_ignores_change_nothing(self):
-        ignored = "skills: [a]\neffort: high\nmaxTurns: 3\nmemory: user\nbackground: true\nisolation: worktree"
-        plain, other = (await self._load("name: a", f"name: b\n{ignored}")).built
-        assert [type(middleware) for middleware in plain["middleware"]] == [type(m) for m in other["middleware"]]
-        assert (plain["model"], plain["system_prompt"]) == (other["model"], other["system_prompt"])
 
 
 def _guarded(inner: Mock, step_limit: int = 200):

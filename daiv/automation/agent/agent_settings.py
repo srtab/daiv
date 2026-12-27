@@ -38,9 +38,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from automation.agent.constants import EXPLORE_MODEL_NAME, EXPLORE_NAME
 from automation.agent.plugin_agents import AgentModels
-from core.model_choice import EMPTY_CHOICE, merge_model_choices
+from core.model_choice import merge_model_choices
 from core.models import ThinkingLevelChoices as ThinkingLevel
 
 if TYPE_CHECKING:
@@ -133,11 +132,10 @@ def resolve_features(*, site: SiteSnapshot, repo: RepositoryConfig) -> Features:
 
 def resolve_plugin_agent_models(*, site: SiteSnapshot, repo: RepositoryConfig) -> AgentModels:
     """Row 14."""
-    explore = merge_model_choices(repo.models.subagents, site.agent_subagent_models).get(EXPLORE_NAME, EMPTY_CHOICE)
     return AgentModels(
         default=_repo_agent_chain(site, repo.models.agent)[0],
         max=site.agent_max_model_name,
-        explore=(explore.model, EXPLORE_MODEL_NAME),
+        entries=merge_model_choices(repo.models.subagents, site.agent_subagent_models),
     )
 
 

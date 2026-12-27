@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import tarfile
+from itertools import product
 from typing import TYPE_CHECKING
 
 from django.db import DatabaseError, OperationalError, ProgrammingError, transaction
@@ -37,7 +38,7 @@ class SkippedPartsUpgrade:
                 "The plugin tables are not ready; skipping the upgrade of installed plugins (run migrations)."
             )
             return
-        for plugin, field in ((plugin, field) for plugin in outdated for field in self.VERSIONS):
+        for plugin, field in product(outdated, self.VERSIONS):
             try:
                 with transaction.atomic():
                     self._read_again(plugin.pk, field)

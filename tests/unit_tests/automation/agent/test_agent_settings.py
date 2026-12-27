@@ -12,7 +12,6 @@ from automation.agent.agent_settings import (
     resolve_pipeline_watch_enabled,
     resolve_pipeline_watch_max_attempts,
 )
-from automation.agent.constants import EXPLORE_MODEL_NAME
 from automation.agent.plugin_agents import AgentModels
 from automation.agent.validators import AgentConfigurationError
 from codebase.repo_config import RepositoryConfig
@@ -201,12 +200,12 @@ def test_a_plugins_agents_ask_for_the_models_the_run_resolves():
     assert agent_settings(site=site).plugin_agent_models == AgentModels(
         default="openrouter:site/default",
         max="openrouter:site/max",
-        explore=("openrouter:site/explore", EXPLORE_MODEL_NAME),
+        entries={"explore": ModelChoice(model="openrouter:site/explore")},
     )
     assert agent_settings(site=site, repo=repo).plugin_agent_models == AgentModels(
         default="openrouter:repo/default",
         max="openrouter:site/max",
-        explore=("openrouter:repo/explore", EXPLORE_MODEL_NAME),
+        entries={"explore": ModelChoice(model="openrouter:repo/explore")},
     )
 
 
