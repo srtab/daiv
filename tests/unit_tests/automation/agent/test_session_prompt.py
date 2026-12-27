@@ -11,6 +11,7 @@ from sessions.archive import archivable_values, archive_row, decode_values
 
 from automation.agent.deferred.inline import ANTHROPIC_FORMAT, OPENAI_FORMAT
 from automation.agent.middlewares.stable_prompt import FACTS_KWARG
+from automation.agent.prompts import OUTPUT_PROMPT_WITH_UPDATES, OUTPUT_PROMPT_WITHOUT_UPDATES
 from automation.agent.questions import ASK_USER_QUESTION_TOOL_NAME
 from codebase.base import GitPlatform, Issue, Scope, User
 from tests.unit_tests.automation.agent.agent_session import AgentSession, ModelCall, assert_same_prefix, mcp_tool
@@ -126,6 +127,7 @@ async def test_a_run_nobody_can_answer_keeps_the_question_tool_and_the_tool_refu
     assert_same_prefix(first, second)
     [reminder] = second.reminders
     assert "Nobody can answer a question during this run" in reminder.text
+    assert OUTPUT_PROMPT_WITHOUT_UPDATES in reminder.text
     refusal = third.messages[-1]
     assert isinstance(refusal, ToolMessage)
     assert refusal.status == "error"
@@ -135,21 +137,7 @@ async def test_a_run_nobody_can_answer_keeps_the_question_tool_and_the_tool_refu
 
     assert_same_prefix(third, answered)
     assert "The user can answer questions in this run" in answered.reminders[-1].text
-
-
-async def test_a_session_that_keeps_its_prompt_is_told_whether_to_write_progress_updates(session):
-    [attended] = await session.run()
-    [unattended] = await session.run(ask=False)
-    [attended_again] = await session.run()
-
-    updates, quiet = "While you work, tell the user what you are doing.", "Focus text output on:"
-    assert updates in attended.system
-    assert quiet not in attended.system
-    assert_same_prefix(attended, unattended)
-    assert quiet in unattended.reminders[-1].text
-    assert updates not in unattended.reminders[-1].text
-    assert updates in attended_again.reminders[-1].text
-    assert quiet not in attended_again.reminders[-1].text
+    assert OUTPUT_PROMPT_WITH_UPDATES in answered.reminders[-1].text
 
 
 async def test_a_session_nobody_could_answer_gets_the_question_tool_when_a_person_writes(session):

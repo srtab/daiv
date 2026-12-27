@@ -441,7 +441,7 @@
       }
 
       const lastText = entries.findLast((e) => e.kind === "text");
-      const onlyAsks = folded && !endingText.length && endingTail.some((item) => item.kind === "question");
+      const onlyAsks = !endingText.length && endingTail.some((item) => item.kind === "question");
       return {
         key,
         anchor: run.anchor,

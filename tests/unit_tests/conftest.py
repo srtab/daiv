@@ -1023,14 +1023,11 @@ def ask_user_question_messages(payload: dict | None = None) -> list:
 
 def progress_update_messages() -> list:
     """Two steps the agent wrote an update with, each on the message that calls its tool."""
-    updates = {"c1": "I'll run the tests first.", "c2": "The parser is at fault, not the tests."}
     return [
-        message
-        for call_id, text in updates.items()
-        for message in (
-            AIMessage(content=text, tool_calls=[{"id": call_id, "name": "bash", "args": {}}]),
-            ToolMessage(content="output", tool_call_id=call_id, name="bash"),
-        )
+        AIMessage(content="I'll run the tests first.", tool_calls=[{"id": "c1", "name": "bash", "args": {}}]),
+        ToolMessage(content="output", tool_call_id="c1", name="bash"),
+        AIMessage(content="The parser is at fault.", tool_calls=[{"id": "c2", "name": "bash", "args": {}}]),
+        ToolMessage(content="output", tool_call_id="c2", name="bash"),
     ]
 
 

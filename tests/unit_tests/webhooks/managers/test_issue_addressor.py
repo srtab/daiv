@@ -227,7 +227,7 @@ class TestIssueAfterRunMatrix:
 
     async def test_the_progress_updates_stay_out_of_the_comment(self, captured_client):
         messages = [HumanMessage(content="fix it"), *progress_update_messages(), AIMessage(content="Fixed the parser.")]
-        agent = addressor_agent(return_value={"messages": messages}, state_values={"messages": messages})
+        agent = addressor_agent(return_value={"messages": messages})
 
         with addressor_run(agent, ctx=_ctx()):
             await _address()
