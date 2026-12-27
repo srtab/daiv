@@ -493,7 +493,7 @@ x-app-defaults: &x_app_default
     EMAIL_USE_TLS: true
     # Sandbox settings
     DAIV_SANDBOX_API_KEY: daiv-sandbox-api-key # (12)!
-    # Optional: Git platform sign-in (OAuth). Setting these locks the fields at /dashboard/configuration/
+    # Optional: Git platform sign-in (OAuth). Setting these locks the fields at /accounts/users/sign-in/
     # ALLAUTH_CLIENT_ID: oauth-client-id
     # ALLAUTH_CLIENT_SECRET: oauth-client-secret
 

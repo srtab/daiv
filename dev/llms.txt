@@ -47,7 +47,7 @@ DAIV runs on your own servers with Docker Compose or Docker Swarm. You choose th
 ## Reference
 
 - [Environment variables](https://docs.daivagent.com/dev/reference/env-variables/index.md): Reference for every environment variable that configures DAIV, including which ones are sensitive and should be provided as Docker secrets.
-- [Site configuration](https://docs.daivagent.com/dev/reference/site-configuration/index.md): The admin-only DAIV Site Configuration UI: tune agent models, tools, LLM providers and OAuth login at runtime, with environment variables taking precedence.
+- [Site configuration](https://docs.daivagent.com/dev/reference/site-configuration/index.md): The admin-only DAIV Site Configuration UI: tune agent models, tools and LLM providers at runtime, with environment variables taking precedence.
 - [Agent tools](https://docs.daivagent.com/dev/reference/agent-architecture/index.md): The tools the DAIV agent has, when each is available, and how it loads the ones it uses less often.
 - [Monitoring](https://docs.daivagent.com/dev/reference/monitoring/index.md): Trace DAIV agent runs with LangSmith, read the trace tags and metadata, build the dashboard, check token usage and cost, export session archives and read the log events.
 - [Management commands](https://docs.daivagent.com/dev/reference/management-commands/index.md): Reference for every django-admin management command DAIV ships: what each one does, whether and when it runs on its own, its options and an example run inside the container.

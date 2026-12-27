@@ -783,7 +783,7 @@ x-app-defaults: &x_app_default
     EMAIL_USE_TLS: true
     # Sandbox settings
     DAIV_SANDBOX_API_KEY: daiv-sandbox-api-key # (12)!
-    # Optional: Git platform sign-in (OAuth). Setting these locks the fields at /dashboard/configuration/
+    # Optional: Git platform sign-in (OAuth). Setting these locks the fields at /accounts/users/sign-in/
     # ALLAUTH_CLIENT_ID: oauth-client-id
     # ALLAUTH_CLIENT_SECRET: oauth-client-secret
 
@@ -6920,7 +6920,7 @@ To create the egress CA and store it as secrets, see [Deployment](https://docs.d
 
 # Site configuration
 
-Site Configuration is the admin-only page where you change DAIV's runtime behavior without redeploying. It groups settings by area and stores them in the database. You pick agent models, turn agent tools on or off, register LLM providers and switch OAuth login on or off, unless an environment variable or Docker secret overrides the field.
+Site Configuration is the admin-only page where you change DAIV's runtime behavior without redeploying. It groups settings by area and stores them in the database. You pick agent models, turn agent tools on or off and register LLM providers, unless an environment variable or Docker secret overrides the field.
 
 ## Open the configuration page
 
