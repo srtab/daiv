@@ -98,6 +98,7 @@ def _render_loaded(entries: list[ToolEntry]) -> str:
 
 def make_tool_search(get_index: Callable[[], DeferredToolsIndex], *, top_k_default: int, top_k_max: int) -> BaseTool:
     async def tool_search(
+        # Not `ToolRuntime[RuntimeCtx]`: pydantic would walk all of `RuntimeCtx` on every agent build.
         runtime: ToolRuntime[Any],
         select: Annotated[
             list[str] | None,

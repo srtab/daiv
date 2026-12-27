@@ -147,6 +147,7 @@ class ArtifactsMiddleware(AgentMiddleware):
         @tool(PUBLISH_ARTIFACT_TOOL_NAME, description=description)
         async def publish_artifact_tool(
             path: Annotated[str, "Absolute path of the file to publish, under /workspace."],
+            # Not `ToolRuntime[RuntimeCtx]`: pydantic would walk all of `RuntimeCtx` on every agent build.
             runtime: ToolRuntime[Any],
             title: Annotated[str, "Short human-readable title shown in DAIV; defaults to the file name."] = "",
             artifact_id: Annotated[
@@ -167,6 +168,7 @@ class ArtifactsMiddleware(AgentMiddleware):
         @tool(FETCH_ARTIFACT_TOOL_NAME, description=FETCH_ARTIFACT_DESCRIPTION)
         async def fetch_artifact_tool(
             artifact_id: Annotated[str, "The `id` of an artifact this session published."],
+            # Not `ToolRuntime[RuntimeCtx]`: pydantic would walk all of `RuntimeCtx` on every agent build.
             runtime: ToolRuntime[Any],
             path: Annotated[str, f"Where to write it, under {TMP_PATH}; defaults to {TMP_PATH}/<its file name>."] = "",
         ) -> str:

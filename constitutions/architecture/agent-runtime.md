@@ -47,3 +47,10 @@ code belongs to, and the `Workspace`, are [layering](layering.md)'s.
    instruction that is no longer true, an MCP server given arguments meant for an older version
    of its tool, and one person's plugins or MCP servers shown to the next person in the
    session.
+6. **A tool never types its injected runtime with `RuntimeCtx`.** Every agent build makes
+   pydantic build each tool's argument schema, and `ToolRuntime[RuntimeCtx]` has it walk the
+   whole context for a parameter the model never sees. A function that becomes a tool takes a
+   bare `ToolRuntime`, or `ToolRuntime[Any]` where `ty` rejects the bare form; the helpers it
+   calls keep `ToolRuntime[RuntimeCtx]`, which pydantic never reads. _Prevents_: every run
+   starting slower, and a chat turn's build holding up the web process's other requests and
+   streams.

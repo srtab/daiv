@@ -202,7 +202,12 @@ class DelegateJobsMiddleware(AgentMiddleware):
 
     def _build_delegate_tool(self) -> BaseTool:
         @tool(DELEGATE_JOBS_TOOL_NAME, description=DELEGATE_JOBS_DESCRIPTION)
-        async def delegate_jobs_tool(goal: str, targets: list[DelegateTarget], runtime: ToolRuntime[Any]) -> str:
+        async def delegate_jobs_tool(
+            goal: str,
+            targets: list[DelegateTarget],
+            # Not `ToolRuntime[RuntimeCtx]`: pydantic would walk all of `RuntimeCtx` on every agent build.
+            runtime: ToolRuntime[Any],
+        ) -> str:
             """Start one independent job per target and return the batch it made."""
             return await _guarded(DELEGATE_JOBS_TOOL_NAME, self._adelegate(goal, targets, runtime))
 
