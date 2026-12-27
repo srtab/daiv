@@ -734,7 +734,10 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         sections = {
             "publishing": _render(_PUBLISHING_TEMPLATE, context),
             "work_item": _render(_WORK_ITEM_TEMPLATE, context)
-            or "You're not working on an issue, and the current branch has no open merge request.",
+            or (
+                "No issue comment started this run, and the current branch has no open merge request. If you were "
+                "working on an issue earlier in this conversation, you still are."
+            ),
             "repositories": _render(_OTHER_REPOSITORIES_TEMPLATE, context)
             or "This session has no repository besides the main one.",
             "checkout": context.get("checkout_sections") or "No submodules or LFS files are checked out in this run.",

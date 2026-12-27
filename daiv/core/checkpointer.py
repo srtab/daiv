@@ -9,13 +9,13 @@ from typing import TYPE_CHECKING, Any
 from django.conf import settings
 
 import orjson
-from langchain_core.messages import AnyMessage  # noqa: TC002
+from langchain_core.messages import AnyMessage, RemoveMessage
 from langgraph.checkpoint.base import DeltaChannelHistory, get_checkpoint_id, writes_sort_key
 from langgraph.checkpoint.redis.aio import AsyncRedisSaver
 from langgraph.checkpoint.redis.base import BaseRedisSaver
 from langgraph.checkpoint.redis.jsonplus_redis import JsonPlusRedisSerializer
 from langgraph.checkpoint.redis.util import from_storage_safe_id, to_storage_safe_id, to_storage_safe_str
-from langgraph.graph.message import add_messages
+from langgraph.graph.message import REMOVE_ALL_MESSAGES, add_messages
 from pydantic import BaseModel
 from redis.exceptions import RedisError
 from redisvl.exceptions import RedisVLError
@@ -379,8 +379,10 @@ async def aresolve_thread_messages(
     The replay folds writes through the public ``add_messages`` reducer. deepagents' own
     ``_messages_delta_reducer`` is ``add_messages`` semantics (id-dedup, ``RemoveMessage``
     tombstones, ``REMOVE_ALL_MESSAGES`` reset) minus per-chunk coercion — and only full
-    messages are ever checkpointed — so the reconstruction is identical without importing
-    that internal symbol. Returns ``[]`` when nothing is recoverable.
+    messages are ever checkpointed. It also ignores the deletion of a message it does not hold,
+    where ``add_messages`` raises, so ``_applicable`` drops those first: each write expires on its
+    own, and a deletion can outlive the message it deletes. Returns ``[]`` when nothing is
+    recoverable.
     """
     raw = _unwrap_delta_snapshot(channel_values.get("messages"))
     if isinstance(raw, list):
@@ -394,8 +396,20 @@ async def aresolve_thread_messages(
     messages: list[AnyMessage] = list(seed) if isinstance(seed, list) else []
     # PendingWrite is ``(task_id, channel, value)``; fold each channel write oldest-to-newest.
     for write in entry.get("writes") or []:
-        messages = add_messages(messages, write[2])
+        messages = add_messages(messages, _applicable(write[2], messages))
     return messages
+
+
+def _applicable(write: AnyMessage | list[AnyMessage], messages: list[AnyMessage]) -> list[AnyMessage]:
+    """The messages of ``write`` without the deletions of messages that neither ``messages`` nor ``write`` holds yet."""
+    held = {REMOVE_ALL_MESSAGES, *(message.id for message in messages)}
+    kept = []
+    for message in write if isinstance(write, list) else [write]:
+        if isinstance(message, RemoveMessage) and message.id not in held:
+            continue
+        held.add(message.id)
+        kept.append(message)
+    return kept
 
 
 async def aread_thread_values(cp: BaseCheckpointSaver, thread_id: str) -> dict[str, Any] | None:

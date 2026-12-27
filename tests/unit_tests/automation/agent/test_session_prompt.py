@@ -8,7 +8,7 @@ from sessions.archive import archivable_values
 
 from automation.agent.middlewares.stable_prompt import FACTS_KWARG
 from automation.agent.questions import ASK_USER_QUESTION_TOOL_NAME
-from codebase.base import GitPlatform
+from codebase.base import GitPlatform, Issue, User
 from tests.unit_tests.automation.agent.agent_session import AgentSession, ModelCall
 from tests.unit_tests.automation.agent.conftest import make_merge_request
 from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD
@@ -72,6 +72,15 @@ async def test_a_run_with_nothing_new_is_told_nothing(session):
 
     _assert_same_prefix(first, second)
     assert second.reminders == []
+
+
+async def test_a_chat_run_on_an_issue_session_still_works_on_the_issue(session):
+    [first] = await session.run(issue=Issue(iid=12, title="Fix it", author=User(id=1, username="ana")))
+    [second] = await session.run()
+
+    assert "You're currently working on issue #12." in first.system
+    [reminder] = second.reminders
+    assert "If you were working on an issue earlier in this conversation, you still are." in reminder.text
 
 
 async def test_a_day_that_ends_during_a_run_is_announced_once(session):

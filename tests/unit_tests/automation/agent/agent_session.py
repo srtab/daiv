@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from langgraph.pregel import Pregel
     from plugins.runs import RunPlugin
 
-    from codebase.base import MergeRequest
+    from codebase.base import Issue, MergeRequest
 
 LINK = "https://daiv.example.com/s/1"
 
@@ -119,6 +119,7 @@ class AgentSession:
         replies: Sequence[AIMessage | Callable[[], AIMessage]] = (AIMessage(content="ok"),),
         branch: str = "main",
         merge_request: MergeRequest | None = None,
+        issue: Issue | None = None,
         memory: str | None = "- fact one",
         ask: bool = True,
         mcp: Sequence[str] = ("mcp_a",),
@@ -134,6 +135,7 @@ class AgentSession:
     ) -> list[ModelCall]:
         """Run one turn, on the direct Anthropic model ``claude`` if given, and return its model calls.
 
+        A comment on ``issue`` starts it, or else the chat.
         ``person`` is whom it acts for, with the tools of their own MCP servers in ``own_mcp``, by description, and
         ``plugins``.
         """
@@ -145,7 +147,8 @@ class AgentSession:
             bot_username="daiv",
             repos=(handle, make_repo_handle("group/lib")) if extra_repository else (handle,),
             sandbox=MagicMock(egress=MagicMock() if networked else None),
-            scope=Scope.GLOBAL,
+            scope=Scope.ISSUE if issue else Scope.GLOBAL,
+            issue=issue,
             acting_user_id=person,
         )
         workspace = FakeWorkspace(
