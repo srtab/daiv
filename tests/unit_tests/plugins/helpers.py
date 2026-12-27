@@ -32,6 +32,10 @@ def refused_code(call, *args: Any, **kwargs: Any) -> Code:
     return refusal(call, *args, **kwargs).code
 
 
+def text(element) -> str:
+    return " ".join(element.get_text(" ").split())
+
+
 def skill(description: str = "Does it", **frontmatter: str) -> str:
     fields = {"description": description} | {key.replace("_", "-"): value for key, value in frontmatter.items()}
     lines = "\n".join(f"{key}: {value}" for key, value in fields.items())

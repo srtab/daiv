@@ -9,7 +9,8 @@ from tests.unit_tests.test_template_comments import DAIV_DIR
 
 pytestmark = requires_node
 
-PLUGIN_INSTALL_JS = DAIV_DIR / "plugins" / "static" / "plugins" / "js" / "plugin-install.js"
+PLUGIN_JS = DAIV_DIR / "plugins" / "static" / "plugins" / "js"
+SOURCES = [str(PLUGIN_JS / name) for name in ("follow.js", "plugin-install.js")]
 STARTED = {"source": "example.com/p", "status_url": "/fetches/1/", "cancel_url": "/fetches/1/cancel/"}
 RUNNING = {"status": "running"}
 
@@ -19,7 +20,7 @@ HARNESS = """
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const { source, component, args, answers, steps } = JSON.parse(readFileSync(0, "utf8"));
+const { sources, component, args, answers, steps } = JSON.parse(readFileSync(0, "utf8"));
 const requests = [], focused = [], announced = [], delays = [];
 const ticks = [];
 let visited = "";
@@ -57,7 +58,7 @@ const sandbox = {
   },
 };
 vm.createContext(sandbox);
-vm.runInContext(readFileSync(source, "utf8"), sandbox);
+for (const source of sources) vm.runInContext(readFileSync(source, "utf8"), sandbox);
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const raw = Object.defineProperties({}, Object.getOwnPropertyDescriptors(components[component](...args)));
@@ -87,8 +88,7 @@ def drive(
     steps: list[str], answers: list[Any], *, component: str = "pluginSource", args: tuple[str, ...] = ("git",)
 ) -> dict:
     return run_node(
-        HARNESS,
-        {"source": str(PLUGIN_INSTALL_JS), "component": component, "args": args, "answers": answers, "steps": steps},
+        HARNESS, {"sources": SOURCES, "component": component, "args": args, "answers": answers, "steps": steps}
     )
 
 

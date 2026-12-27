@@ -7,6 +7,7 @@ connect, and stay out of the row, the pages and the logs.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
@@ -16,7 +17,7 @@ from django.db import transaction
 from django.utils.translation import gettext as _
 
 from plugins.runs import RunPlugin
-from plugins.user_config import VARIABLE, UnsetOptionError
+from plugins.user_config import UnsetOptionError
 
 from automation.agent.mcp.hidden_values import HiddenValues
 from automation.agent.mcp.schemas import UserMcpServer
@@ -112,9 +113,9 @@ class PluginServer:
     def _hidden_values(self) -> HiddenValues:
         """The option values the row uses, each with the reference the plugin writes for it."""
         config = self.plugin.config
-        texts = [self.row.url, *(entry["value"] for entry in self.row.headers or [])]
+        headers = {entry["name"]: entry["value"] for entry in self.row.headers or []}
         secret, plain = {}, {}
-        for key in {match[2] for text in texts for match in VARIABLE.finditer(text) if match[2]}:
+        for key in replace(self.row.plugin_connection, headers=headers).options:
             if value := config.connection_text(key):
                 (secret if config.is_sensitive(key) else plain)[value] = f"${{user_config.{key}}}"
         return HiddenValues(self.row.url, secret, plain)

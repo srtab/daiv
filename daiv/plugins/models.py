@@ -7,6 +7,7 @@ from django.core.exceptions import PermissionDenied
 from django.db import models
 from django.db.models import Count, Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from django.utils.functional import cached_property
 from django.utils.translation import gettext_lazy as _
 
@@ -15,13 +16,18 @@ from django_extensions.db.models import CreationDateTimeField, TimeStampedModel
 from codebase.models import PlatformType
 from core.encryption import DecryptionError
 from core.models import EncryptedJSONFieldDescriptor, LoadStatus
+from plugins.holds import UpdateHolds
 from plugins.manifest import PLUGIN_NAME_MAX_LENGTH, Manifest
 from plugins.platform import RecordedRepository
+from plugins.reasons import Reason
 from plugins.sources import ArchiveSource, GitSource
 from plugins.user_config import UserConfig
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from accounts.models import User
+    from plugins.user_config import OptionValues
 
 
 class PluginScope(models.TextChoices):
@@ -29,6 +35,28 @@ class PluginScope(models.TextChoices):
 
     GLOBAL = "global", _("Global")
     USER = "user", _("Personal")
+
+
+class RefreshState(models.TextChoices):
+    """How a plugin's last refresh ended, when its source gave nothing to follow."""
+
+    FAILED = "failed", _("Failed")
+    ACCESS_LOST = "access_lost", _("Access lost")
+    REPOSITORY_CHANGED = "repository_changed", _("Repository changed")
+
+
+class Attention(models.TextChoices):
+    """What a plugin's owner reads in the list instead of its status, the most pressing first."""
+
+    NEEDS_VALUE = "needs_value", _("Needs a value")
+    UPDATE_WAITING = "update_waiting", _("Update waiting")
+    REFRESH_FAILED = "refresh_failed", _("Refresh failed")
+    NOT_UPDATING = "not_updating", _("Not updating")
+
+    @property
+    def tone(self) -> str:
+        """The ``_row_state.html`` tone it shows in."""
+        return "waiting" if self in (self.NEEDS_VALUE, self.UPDATE_WAITING) else "failed"
 
 
 class PluginQuerySet(models.QuerySet["Plugin"]):
@@ -69,22 +97,22 @@ class PluginQuerySet(models.QuerySet["Plugin"]):
         return self.aggregate(total=Count("pk"), **by_status)
 
     def summary_for(self, user: User) -> dict[str, int]:
-        """:meth:`status_counts` as ``user`` reads the list: a plugin of theirs that needs a value counts under
+        """:meth:`status_counts` as ``user`` reads the list: a plugin of theirs that needs them counts under
         ``attention``, not its status."""
         counts = self.status_counts() | {"attention": 0}
         owned = self.of_owner(user, PluginScope.USER)
         if user.is_admin:
             owned |= self.of_owner(user, PluginScope.GLOBAL)
         for plugin in owned.with_namesakes().select_related("active_version"):
-            if plugin.needs_value and not plugin.is_shadowed:
+            if plugin.needs_attention and not plugin.is_shadowed:
                 counts[LoadStatus(plugin.status).name.lower()] -= 1
                 counts["attention"] += 1
         return counts
 
     def visible_get(self, user: User, pk: int) -> Plugin:
         """Plugin ``pk`` for reading. One ``user`` may not see answers as not found, so nobody can probe for it."""
-        plugins = self.visible_to(user).with_namesakes().select_related("user", "installed_by", "active_version")
-        return get_object_or_404(plugins, pk=pk)
+        related = ("user", "installed_by", "active_version", "held_version")
+        return get_object_or_404(self.visible_to(user).with_namesakes().select_related(*related), pk=pk)
 
     def owned_get(self, user: User, pk: int) -> Plugin:
         """Plugin ``pk`` for an owner's action. One ``user`` sees without owning it is refused, not hidden."""
@@ -92,6 +120,16 @@ class PluginQuerySet(models.QuerySet["Plugin"]):
         if not plugin.is_owned_by(user):
             raise PermissionDenied("Only the plugin's owner can change it")
         return plugin
+
+    def refreshable(self) -> Self:
+        """The plugins whose source a refresh follows: not one that always gives the same files, nor one that stopped
+        for good because its source leads to another repository."""
+        return (
+            self
+            .filter(sha256="", active_version__isnull=False)
+            .exclude(ref__regex=f"^{GitSource.COMMIT.pattern}$")
+            .exclude(refresh_state=RefreshState.REPOSITORY_CHANGED)
+        )
 
     def install(
         self,
@@ -143,6 +181,20 @@ class Plugin(TimeStampedModel):
     _option_values_encrypted = models.TextField(blank=True, null=True, editable=False)  # noqa: DJ001
     option_values = EncryptedJSONFieldDescriptor("option_values")
 
+    held_version = models.ForeignKey(
+        "plugins.PluginVersion", on_delete=models.RESTRICT, null=True, blank=True, related_name="+"
+    )
+    held_is_approved = models.BooleanField(_("held update approved"), default=False)
+    _held_option_values_encrypted = models.TextField(blank=True, null=True, editable=False)  # noqa: DJ001
+    held_option_values = EncryptedJSONFieldDescriptor("held_option_values")
+
+    checked_at = models.DateTimeField(_("last check"), null=True, blank=True)
+    checked_commit = models.CharField(_("commit of the last check"), max_length=64, blank=True, default="")
+    refresh_state = models.CharField(
+        _("refresh state"), max_length=20, choices=RefreshState.choices, blank=True, default=""
+    )
+    refresh_reason = models.JSONField(_("refresh failure"), null=True, blank=True)
+
     objects: ClassVar[PluginManager] = PluginManager()
 
     class Meta:
@@ -160,6 +212,9 @@ class Plugin(TimeStampedModel):
                 name="plugin_scope_user_shape",
             ),
             models.CheckConstraint(condition=Q(status__in=LoadStatus.values), name="plugin_status_valid"),
+            models.CheckConstraint(
+                condition=Q(refresh_state__in=["", *RefreshState.values]), name="plugin_refresh_state_valid"
+            ),
         ]
         indexes = [models.Index(fields=["name", "scope"], name="plugin_name_scope_idx")]
 
@@ -207,16 +262,83 @@ class Plugin(TimeStampedModel):
         Values that can't be decrypted leave every option unset, its default too: the owner is asked for them again,
         and no MCP server is reached with a default they had replaced.
         """
-        options = self.active_version.manifest.options
+        return self._config_of(self.active_version)
+
+    @property
+    def held_config(self) -> UserConfig:
+        """The held version's options with the values they would have, those entered for it included.
+
+        The update only asks for what the plugin has no value for, so a value the plugin has by now is the newer one.
+        """
+        return self._config_of(self.held_version, held=True)
+
+    def _config_of(self, version: PluginVersion, *, held: bool = False) -> UserConfig:
+        options = version.manifest.options
+        entered: OptionValues = {}
         try:
-            return UserConfig(options, self.option_values)
+            entered = (self.held_option_values or {}) if held else {}
+            return UserConfig(options, {**entered, **(self.option_values or {})})
         except DecryptionError:
-            return UserConfig({key: {**option, "default": None} for key, option in options.items()})
+            return UserConfig({key: {**option, "default": None} for key, option in options.items()}, entered)
+
+    def keep_values(self, values: OptionValues) -> None:
+        """Make ``values`` the owner's, without saving the plugin."""
+        # Values that can't be decrypted read as none, so an untouched form must not write over them.
+        if values != self.user_config.values:
+            self.option_values = values or None
+
+    @property
+    def holds(self) -> UpdateHolds:
+        """What its held update waits for. Only a plugin with a ``held_version`` has any."""
+        return UpdateHolds(
+            self.active_version.manifest,
+            self.user_config,
+            self.held_version.manifest,
+            self.held_config,
+            is_approved=self.held_is_approved,
+        )
 
     @property
     def needs_value(self) -> bool:
         """Whether a required option has no value, so its owner has something to do."""
         return self.active_version is not None and bool(self.user_config.missing)
+
+    @property
+    def attention(self) -> Attention | None:
+        """What it needs its owner for; ``None`` when nothing does."""
+        holds = self.holds if self.held_version else None
+        if self.needs_value or (holds and holds.missing):
+            return Attention.NEEDS_VALUE
+        if holds:
+            return Attention.UPDATE_WAITING
+        if self.refresh_state == RefreshState.FAILED:
+            return Attention.REFRESH_FAILED
+        return Attention.NOT_UPDATING if self.refresh_state else None
+
+    @property
+    def needs_attention(self) -> bool:
+        """Whether it has any :attr:`attention`, told without reading the held version."""
+        return bool(self.held_version_id or self.refresh_state) or self.needs_value
+
+    @property
+    def is_followed(self) -> bool:
+        """Whether a refresh may still bring it an update."""
+        return not self.source.is_pinned and self.refresh_state != RefreshState.REPOSITORY_CHANGED
+
+    @property
+    def last_check(self) -> datetime:
+        """When DAIV last looked at its source: installing it was the first time."""
+        return self.checked_at or self.created
+
+    @property
+    def known_commit(self) -> str:
+        """The commit it is up to date with."""
+        return self.checked_commit or self.active_version.commit
+
+    @property
+    def refresh_failure(self) -> str:
+        """Why its last refresh failed, as the end of a sentence."""
+        return Reason.from_dict(self.refresh_reason).failure if self.refresh_reason else ""
 
     @property
     def source(self) -> GitSource | ArchiveSource:
@@ -232,6 +354,38 @@ class Plugin(TimeStampedModel):
         return RecordedRepository(self.repository_platform, self.repository_id, self.repository_path)
 
 
+class PluginVersionQuerySet(models.QuerySet["PluginVersion"]):
+    def record(self, plugin: Plugin, commit: str, archive_digest: str, manifest: Manifest) -> PluginVersion:
+        """The version of ``plugin`` with this content, stored if it is new."""
+        version, _created = self.get_or_create(
+            plugin=plugin,
+            archive_digest=archive_digest,
+            manifest_digest=manifest.digest,
+            defaults={"commit": commit, "manifest_data": manifest.as_dict()},
+        )
+        return version
+
+    @staticmethod
+    def _is_used() -> Exists:
+        return Exists(Plugin.objects.filter(Q(active_version=OuterRef("pk")) | Q(held_version=OuterRef("pk"))))
+
+    def in_use(self) -> Self:
+        """The versions that are a plugin's active or held one."""
+        return self.filter(self._is_used())
+
+    def unused(self) -> Self:
+        return self.filter(~self._is_used())
+
+    def mark_retired(self) -> None:
+        """Record since when each version is no longer in use, and forget it for one that is again."""
+        self.filter(retired_at=None).unused().update(retired_at=timezone.now())
+        self.exclude(retired_at=None).in_use().update(retired_at=None)
+
+
+class PluginVersionManager(models.Manager.from_queryset(PluginVersionQuerySet)):  # ty: ignore[unsupported-base]
+    pass
+
+
 class PluginVersion(models.Model):
     """One version of a plugin's content, identified by the digests of its archive and of its manifest."""
 
@@ -241,6 +395,9 @@ class PluginVersion(models.Model):
     manifest_digest = models.CharField(_("manifest SHA-384"), max_length=96)
     manifest_data = models.JSONField(_("manifest"))
     created = CreationDateTimeField(_("created"))
+    retired_at = models.DateTimeField(_("no longer in use since"), null=True, blank=True)
+
+    objects: ClassVar[PluginVersionManager] = PluginVersionManager()
 
     class Meta:
         verbose_name = _("plugin version")

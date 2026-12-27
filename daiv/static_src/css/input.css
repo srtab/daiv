@@ -7290,6 +7290,7 @@ html {
   .plugin-option__input:has(.plugin-option__lock) > input:placeholder-shown { @apply pl-9; }
   .plugin-option__input > input:not(:placeholder-shown) ~ .plugin-option__lock { @apply hidden; }
   .plugin-option__secrecy { @apply flex items-center gap-1.5; }
+  .plugin-update__changes { @apply mt-1 list-disc space-y-0.5 break-words pl-4 text-text-muted; }
   .plugin-loads { @apply mt-3 flex items-baseline gap-2 text-[13px] text-text-muted; }
   .plugin-loads__status { @apply font-medium text-text-strong; }
   .plugin-tokens { @apply mt-4 flex items-center gap-2 text-[13px] text-text-muted; }

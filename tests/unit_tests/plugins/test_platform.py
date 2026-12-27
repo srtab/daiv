@@ -9,7 +9,7 @@ from django.urls import reverse
 import pytest
 from gitlab.exceptions import GitlabGetError
 from plugins.models import Plugin
-from plugins.platform import PlatformAccess, RecordedRepository
+from plugins.platform import InstallerAccess, RecordedRepository
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.services import FetchStatus, PluginService, ReviewToken
 from plugins.sources import GitSource, _Git
@@ -150,7 +150,7 @@ class TestRefusedAccess:
 
     def test_a_platform_that_does_not_answer_is_not_a_missing_repository(self, member_user, git_platform, private):
         git_platform.lookup_error = GitlabGetError("bad gateway", response_code=502)
-        assert refused_code(PlatformAccess(member_user).repository, SLUG) == Code.PLATFORM_ACCESS
+        assert refused_code(InstallerAccess(member_user).repository, SLUG) == Code.PLATFORM_ACCESS
 
 
 class TestWithoutCredentials:
@@ -182,7 +182,7 @@ class TestWithoutCredentials:
     def test_a_renamed_repository_is_not_fetched_with_the_old_paths_access(self, member_user, git_platform, private):
         git_platform.private_repository("secret/new", catalogued=False)
         git_platform.renamed[SLUG] = "secret/new"
-        assert PlatformAccess(member_user).repository(SLUG) is None
+        assert InstallerAccess(member_user).repository(SLUG) is None
 
     def test_another_port_is_another_host(self, member_user, private, git_platform):
         url = f"https://{PLATFORM_HOST}:1/{SLUG}.git"

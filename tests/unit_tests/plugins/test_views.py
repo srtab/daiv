@@ -20,6 +20,7 @@ from tests.unit_tests.plugins.helpers import (
     plugin_json,
     read,
     skill,
+    text,
 )
 
 pytestmark = pytest.mark.django_db
@@ -38,10 +39,6 @@ REPOSITORY = "[data-testid=plugin-repository]"
 def soup(response) -> BeautifulSoup:
     assert response.status_code == 200
     return BeautifulSoup(response.content, "html.parser")
-
-
-def text(element) -> str:
-    return " ".join(element.get_text(" ").split())
 
 
 def filled_in(page) -> dict[str, str]:
@@ -751,7 +748,7 @@ class TestOptions:
         page = BeautifulSoup(response.content, "html.parser")
         assert [text(error) for error in page.select("#options .field-error")] == ["Enter a number.", "Enter it again."]
         assert page.select_one("input[name=option-port]")["value"] == "eighty"
-        assert "dirty: true" in page.select_one(".schedule-page")["x-data"]
+        assert "dirty: true" in page.select_one("[x-data^=pluginPage]")["x-data"]
         assert Plugin.objects.get().option_values == {"port": "80"}
 
     def test_who_does_not_own_it_changes_nothing(self, member_client, admin_client, member_user, admin_user):

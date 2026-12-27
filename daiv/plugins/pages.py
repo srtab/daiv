@@ -4,20 +4,27 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self
 from urllib.parse import urlsplit
 
+from django.contrib import messages
 from django.utils.formats import number_format
+from django.utils.functional import cached_property
 from django.utils.translation import gettext, ngettext
 from django.utils.translation import gettext_lazy as _
 
 from plugins.manifest import Manifest, Part, PartKind
+from plugins.models import RefreshState
+from plugins.reasons import Code, Reason
 from plugins.user_config import VARIABLE, UserConfig
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable
 
+    from plugins.forms import OptionRow
+    from plugins.holds import UpdateHolds
     from plugins.mcp_servers import PluginMcpServer
     from plugins.models import Plugin
     from plugins.platform import RecordedRepository
     from plugins.sources import ArchiveSource, GitSource
+    from plugins.updates import RefreshRequest
 
 
 @dataclass(frozen=True)
@@ -166,3 +173,123 @@ class VersionPage:
     def group(self, kind: str) -> PartGroup | None:
         """The group a tab names, or the first."""
         return next((group for group in self.groups if group.kind == kind), self.groups[0] if self.groups else None)
+
+
+class HeldBanner:
+    """What the plugin's page tells its owner about the update that waits for them.
+
+    Args:
+        plugin: A plugin with a held version.
+        holds: What that version waits for.
+        rows: The fields of the values the update misses.
+    """
+
+    def __init__(self, plugin: Plugin, holds: UpdateHolds, rows: list[OptionRow]) -> None:
+        self.id = plugin.held_version_id
+        self.changes = holds.changes
+        self.needs_approval = holds.needs_approval
+        self.rows = rows
+        self._missing = holds.missing_titles
+        self._names = {
+            "version": self.version_label(plugin),
+            "plugin": plugin.name,
+            "current": str(plugin.active_version),
+            "option": self._missing,
+        }
+
+    @staticmethod
+    def version_label(plugin: Plugin) -> str:
+        """The held version's label, with its commit when the active version has the same one."""
+        label = str(plugin.held_version)
+        return f"{label} ({plugin.held_version.commit[:12]})" if label == str(plugin.active_version) else label
+
+    @property
+    def title(self) -> str:
+        if not self.needs_approval:
+            title = gettext(
+                "%(version)s needs a value for %(option)s before it runs. %(plugin)s keeps running %(current)s."
+            )
+        elif self._missing:
+            title = gettext(
+                "%(version)s is waiting for your approval and a value for %(option)s. "
+                "%(plugin)s keeps running %(current)s."
+            )
+        else:
+            title = gettext(
+                "%(version)s is waiting for your approval. %(plugin)s keeps running %(current)s until you approve."
+            )
+        return title % self._names
+
+    @property
+    def button(self) -> str:
+        if not self.needs_approval:
+            return gettext("Save and update")
+        return gettext("Save and approve update") if self._missing else gettext("Approve update")
+
+
+class UpdateNews:
+    """What a toast says about a plugin's update, to its owner.
+
+    Args:
+        plugin: The plugin as it is now.
+    """
+
+    def __init__(self, plugin: Plugin) -> None:
+        self.plugin = plugin
+
+    @property
+    def updated(self) -> str:
+        return gettext("Updated %(plugin)s to %(version)s. Runs that start from now on use it.") % {
+            "plugin": self.plugin.name,
+            "version": str(self.plugin.active_version),
+        }
+
+    @property
+    def held(self) -> str:
+        if self._holds.needs_approval:
+            text = gettext("%(plugin)s %(version)s is waiting for your approval.")
+        else:
+            text = gettext("%(plugin)s %(version)s needs a value for %(option)s.")
+        return text % self._held_names
+
+    @property
+    def approved(self) -> str:
+        """The update was approved and still misses a value."""
+        return gettext("Approved. %(version)s still waits for a value for %(option)s.") % self._held_names
+
+    @cached_property
+    def _holds(self) -> UpdateHolds:
+        return self.plugin.holds
+
+    @property
+    def _held_names(self) -> dict[str, str]:
+        return {
+            "plugin": self.plugin.name,
+            "version": HeldBanner.version_label(self.plugin),
+            "option": self._holds.missing_titles,
+        }
+
+    def refreshed(self, request: RefreshRequest) -> tuple[int, str]:
+        """How the refresh the owner asked for ended: the message's level and its text."""
+        if not request.is_known and self.plugin.is_followed:
+            return self._failed(Reason.of(Code.INTERRUPTED).failure)
+        match self.plugin.refresh_state:
+            case RefreshState.FAILED:
+                return self._failed(self.plugin.refresh_failure)
+            case RefreshState.ACCESS_LOST:
+                if self.plugin.user:
+                    reason = gettext("you no longer have access to %(repository)s")
+                else:
+                    reason = gettext("DAIV can no longer read %(repository)s")
+                return self._failed(reason % {"repository": self.plugin.repository_path})
+            case RefreshState.REPOSITORY_CHANGED:
+                return self._failed(gettext("the source now leads to a different repository"))
+        if request.has_updated:
+            return messages.SUCCESS, self.updated
+        if self.plugin.held_version is not None:
+            return messages.WARNING, self.held
+        return messages.SUCCESS, gettext("%(plugin)s is up to date.") % {"plugin": self.plugin.name}
+
+    def _failed(self, reason: str) -> tuple[int, str]:
+        text = gettext("Couldn’t refresh %(plugin)s: %(reason)s.")
+        return messages.ERROR, text % {"plugin": self.plugin.name, "reason": reason}

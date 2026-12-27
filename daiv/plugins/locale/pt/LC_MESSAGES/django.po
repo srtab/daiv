@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-26 17:33+0000\n"
+"POT-Creation-Date: 2026-12-27 00:53+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -95,6 +95,30 @@ msgstr "Predefinição: %(value)s"
 msgid "Not set"
 msgstr "Não definido"
 
+#, python-format
+msgid "Moves the MCP server %(server)s from %(old)s to %(new)s"
+msgstr "Muda o servidor MCP %(server)s de %(old)s para %(new)s"
+
+#, python-format
+msgid "Changes the address that the MCP server %(server)s connects to"
+msgstr "Altera o endereço a que o servidor MCP %(server)s se liga"
+
+#, python-format
+msgid "Adds the MCP server %(server)s, which connects to %(host)s"
+msgstr "Adiciona o servidor MCP %(server)s, que se liga a %(host)s"
+
+#, python-format
+msgid "Sends the secret %(option)s to the MCP server %(server)s, which connects to %(host)s"
+msgstr "Envia o segredo %(option)s ao servidor MCP %(server)s, que se liga a %(host)s"
+
+#, python-format
+msgid "Stops treating %(option)s as secret, so its value can reach the agent"
+msgstr "Deixa de tratar %(option)s como secreto, pelo que o seu valor pode chegar ao agente"
+
+#, python-format
+msgid "the host you enter in %(option)s"
+msgstr "o anfitrião que indicar em %(option)s"
+
 msgid "Skill"
 msgstr "Competência"
 
@@ -141,6 +165,27 @@ msgstr "Global"
 msgid "Personal"
 msgstr "Pessoal"
 
+msgid "Failed"
+msgstr "Falhou"
+
+msgid "Access lost"
+msgstr "Acesso perdido"
+
+msgid "Repository changed"
+msgstr "Repositório alterado"
+
+msgid "Needs a value"
+msgstr "Precisa de um valor"
+
+msgid "Update waiting"
+msgstr "Atualização em espera"
+
+msgid "Refresh failed"
+msgstr "Verificação falhou"
+
+msgid "Not updating"
+msgstr "Sem atualizações"
+
 msgid "scope"
 msgstr "âmbito"
 
@@ -171,6 +216,21 @@ msgstr "repositório na plataforma"
 msgid "status"
 msgstr "estado"
 
+msgid "held update approved"
+msgstr "atualização retida aprovada"
+
+msgid "last check"
+msgstr "última verificação"
+
+msgid "commit of the last check"
+msgstr "commit da última verificação"
+
+msgid "refresh state"
+msgstr "estado da verificação"
+
+msgid "refresh failure"
+msgstr "falha da verificação"
+
 msgid "plugin"
 msgstr "plugin"
 
@@ -191,6 +251,9 @@ msgstr "manifesto"
 
 msgid "created"
 msgstr "criado"
+
+msgid "no longer in use since"
+msgstr "fora de uso desde"
 
 msgid "plugin version"
 msgstr "versão do plugin"
@@ -244,6 +307,62 @@ msgstr "As suas competências acrescentam menos de 100 tokens a cada pedido enqu
 
 msgid "Its skills add under 100 tokens to every request while on"
 msgstr "As suas competências acrescentam menos de 100 tokens a cada pedido enquanto estiver ativo"
+
+#, python-format
+msgid "%(version)s needs a value for %(option)s before it runs. %(plugin)s keeps running %(current)s."
+msgstr "%(version)s precisa de um valor para %(option)s antes de ser executada. %(plugin)s continua a usar %(current)s."
+
+#, python-format
+msgid "%(version)s is waiting for your approval and a value for %(option)s. %(plugin)s keeps running %(current)s."
+msgstr "%(version)s aguarda a sua aprovação e um valor para %(option)s. %(plugin)s continua a usar %(current)s."
+
+#, python-format
+msgid "%(version)s is waiting for your approval. %(plugin)s keeps running %(current)s until you approve."
+msgstr "%(version)s aguarda a sua aprovação. %(plugin)s continua a usar %(current)s até a aprovar."
+
+msgid "Save and update"
+msgstr "Guardar e atualizar"
+
+msgid "Save and approve update"
+msgstr "Guardar e aprovar atualização"
+
+msgid "Approve update"
+msgstr "Aprovar atualização"
+
+#, python-format
+msgid "Updated %(plugin)s to %(version)s. Runs that start from now on use it."
+msgstr "%(plugin)s atualizado para %(version)s. As execuções que começarem a partir de agora usam essa versão."
+
+#, python-format
+msgid "%(plugin)s %(version)s is waiting for your approval."
+msgstr "%(plugin)s %(version)s aguarda a sua aprovação."
+
+#, python-format
+msgid "%(plugin)s %(version)s needs a value for %(option)s."
+msgstr "%(plugin)s %(version)s precisa de um valor para %(option)s."
+
+#, python-format
+msgid "Approved. %(version)s still waits for a value for %(option)s."
+msgstr "Aprovada. %(version)s ainda aguarda um valor para %(option)s."
+
+#, python-format
+msgid "you no longer have access to %(repository)s"
+msgstr "já não tem acesso a %(repository)s"
+
+#, python-format
+msgid "DAIV can no longer read %(repository)s"
+msgstr "o DAIV já não consegue ler %(repository)s"
+
+msgid "the source now leads to a different repository"
+msgstr "a origem leva agora a outro repositório"
+
+#, python-format
+msgid "%(plugin)s is up to date."
+msgstr "%(plugin)s está atualizado."
+
+#, python-format
+msgid "Couldn’t refresh %(plugin)s: %(reason)s."
+msgstr "Não foi possível verificar %(plugin)s: %(reason)s."
 
 msgid "Remove the user name and password."
 msgstr "Remova o nome de utilizador e a palavra-passe."
@@ -425,6 +544,10 @@ msgid_plural "the name is longer than %(max)d characters"
 msgstr[0] "o nome tem mais de %(max)d carácter"
 msgstr[1] "o nome tem mais de %(max)d caracteres"
 
+#, python-format
+msgid "the plugin’s name changed from %(old)s to %(new)s"
+msgstr "o nome do plugin mudou de %(old)s para %(new)s"
+
 msgid "Its frontmatter isn’t valid YAML"
 msgstr "O seu frontmatter não é YAML válido"
 
@@ -485,6 +608,29 @@ msgstr "O DAIV não suporta canais"
 msgid "DAIV doesn’t support bin/"
 msgstr "O DAIV não suporta bin/"
 
+msgid "not found"
+msgstr "não encontrado"
+
+#, python-format
+msgid "DAIV couldn’t fetch with its access to %(host)s"
+msgstr "o DAIV não conseguiu obter o plugin com o seu acesso a %(host)s"
+
+msgid "too large"
+msgstr "demasiado grande"
+
+msgid "the fetch took too long"
+msgstr "a obtenção demorou demasiado"
+
+msgid "unsafe files"
+msgstr "ficheiros não seguros"
+
+#, python-format
+msgid "invalid manifest, %(problem)s"
+msgstr "manifesto inválido, %(problem)s"
+
+msgid "DAIV couldn’t finish the check"
+msgstr "o DAIV não conseguiu concluir a verificação"
+
 msgid "When it loads"
 msgstr "Quando é carregado"
 
@@ -500,9 +646,6 @@ msgstr "Todos"
 msgid "A global plugin, loaded in every member’s runs."
 msgstr "Um plugin global, carregado nas execuções de todos os membros."
 
-msgid "Options"
-msgstr "Opções"
-
 msgid "required"
 msgstr "obrigatório"
 
@@ -511,6 +654,9 @@ msgstr "Armazenado encriptado. O agente vê um marcador, nunca o valor."
 
 msgid "The agent can read this value."
 msgstr "O agente pode ler este valor."
+
+msgid "Options"
+msgstr "Opções"
 
 msgid "Hidden from the model"
 msgstr "Oculto do modelo"
@@ -531,15 +677,15 @@ msgctxt "plugin"
 msgid "Shadowed by global %(name)s"
 msgstr "Sobreposto pelo plugin global %(name)s"
 
-msgid "Needs a value"
-msgstr "Precisa de um valor"
-
 #, python-format
 msgid "More actions for %(name)s"
 msgstr "Mais ações para %(name)s"
 
 msgid "Set status"
 msgstr "Definir estado"
+
+msgid "Refresh"
+msgstr "Verificar"
 
 msgid "Remove"
 msgstr "Remover"
@@ -557,6 +703,49 @@ msgstr "Repositório: <span class=\"font-mono break-all\">%(path)s</span> no %(p
 
 msgid "Commit"
 msgstr "Commit"
+
+msgid "Pinned · doesn’t update"
+msgstr "Versão fixa · não é atualizado"
+
+#, python-format
+msgid "Checked %(ago)s ago"
+msgstr "Verificado há %(ago)s"
+
+#, python-format
+msgid "Checks every %(interval)s"
+msgstr "Verifica a cada %(interval)s"
+
+#, python-format
+msgid "Couldn’t check for updates: %(reason)s."
+msgstr "Não foi possível verificar se há atualizações: %(reason)s."
+
+#, python-format
+msgid "%(name)s keeps running %(current)s. DAIV tries again at %(next)s. Select Refresh to try now."
+msgstr "%(name)s continua a usar %(current)s. O DAIV tenta novamente em %(next)s. Selecione Verificar para tentar agora."
+
+#, python-format
+msgid "The source now leads to a different repository, so %(name)s stopped updating."
+msgstr "A origem leva agora a outro repositório, por isso %(name)s deixou de ser atualizado."
+
+#, python-format
+msgid "It keeps running %(current)s. To follow it, remove the plugin and install it from the new URL."
+msgstr "Continua a usar %(current)s. Para o seguir, remova o plugin e instale-o a partir do novo URL."
+
+#, python-format
+msgid "You no longer have access to %(repository)s, so %(name)s stopped updating."
+msgstr "Já não tem acesso a %(repository)s, por isso %(name)s deixou de ser atualizado."
+
+#, python-format
+msgid "It keeps running %(current)s. Updates resume once you can read the repository again."
+msgstr "Continua a usar %(current)s. As atualizações são retomadas quando voltar a conseguir ler o repositório."
+
+#, python-format
+msgid "DAIV can no longer read %(repository)s, so %(name)s stopped updating."
+msgstr "O DAIV já não consegue ler %(repository)s, por isso %(name)s deixou de ser atualizado."
+
+#, python-format
+msgid "It keeps running %(current)s."
+msgstr "Continua a usar %(current)s."
 
 #, python-format
 msgid "Remove %(name)s?"
@@ -614,6 +803,9 @@ msgstr "Só nas conversas que o ativem"
 
 msgid "Never loads; options are kept"
 msgstr "Nunca é carregado; as opções são mantidas"
+
+msgid "Checking…"
+msgstr "A verificar…"
 
 msgid "More actions"
 msgstr "Mais ações"
@@ -763,6 +955,9 @@ msgstr "%(name)s instalado. As execuções que começarem a partir de agora pode
 #, python-format
 msgid "Saved %(name)s. Runs that start from now on use your changes."
 msgstr "%(name)s guardado. As execuções que começarem a partir de agora usam as suas alterações."
+
+msgid "The update you were shown is no longer the one that waits."
+msgstr "A atualização que lhe foi mostrada já não é a que está em espera."
 
 #, python-format
 msgid "Set %(name)s to %(status)s."

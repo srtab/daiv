@@ -1,0 +1,50 @@
+{% load i18n icon_tags l10n %}
+{% comment %}What the plugin's owner has to know about its updates: the one that waits, and why none come.{% endcomment %}
+{% if held %}
+<form id="{{ held_form_id }}" method="post" action="{{ request.get_full_path }}" x-ref="held"
+      class="notice notice--attn notice--banner mt-6" role="status" data-testid="plugin-update-banner"
+      x-init="$nextTick(() => $el.querySelector('[aria-invalid=true]')?.focus())">
+    {% csrf_token %}
+    <input type="hidden" name="held" value="{{ held.id|unlocalize }}">
+    {% if held.needs_approval %}<input type="hidden" name="approve" value="1">{% endif %}
+    {% icon "arrow-path" "notice__icon" %}
+    <div class="min-w-0 grow">
+        <p class="notice__title break-words">{{ held.title }}</p>
+        {% if held.changes %}
+        <ul class="plugin-update__changes">
+            {% for change in held.changes %}
+            <li>{{ change }}</li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+        {% if held.rows %}
+        <div class="plugin-options">
+            {% include "plugins/_plugin_option_fields.html" with option_rows=held.rows %}
+        </div>
+        {% endif %}
+        <button type="submit" class="btn-accent btn-sm mt-3" :disabled="dirty">{{ held.button }}</button>
+    </div>
+</form>
+{% endif %}
+{% if plugin.refresh_state %}
+<div class="notice notice--fail notice--banner mt-6" role="status" data-testid="plugin-refresh-banner">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    {% with name=plugin.name current=page.label repository=plugin.repository_path reason=plugin.refresh_failure next=schedule.next_check|date:"SHORT_DATETIME_FORMAT" %}
+    <div class="min-w-0">
+        {% if plugin.refresh_state == "failed" %}
+        <p class="notice__title break-words">{% blocktranslate %}Couldn’t check for updates: {{ reason }}.{% endblocktranslate %}</p>
+        <p class="notice__body mt-1 break-words">{% blocktranslate %}{{ name }} keeps running {{ current }}. DAIV tries again at {{ next }}. Select Refresh to try now.{% endblocktranslate %}</p>
+        {% elif plugin.refresh_state == "repository_changed" %}
+        <p class="notice__title break-words">{% blocktranslate %}The source now leads to a different repository, so {{ name }} stopped updating.{% endblocktranslate %}</p>
+        <p class="notice__body mt-1 break-words">{% blocktranslate %}It keeps running {{ current }}. To follow it, remove the plugin and install it from the new URL.{% endblocktranslate %}</p>
+        {% elif plugin.user %}
+        <p class="notice__title break-words">{% blocktranslate %}You no longer have access to {{ repository }}, so {{ name }} stopped updating.{% endblocktranslate %}</p>
+        <p class="notice__body mt-1 break-words">{% blocktranslate %}It keeps running {{ current }}. Updates resume once you can read the repository again.{% endblocktranslate %}</p>
+        {% else %}
+        <p class="notice__title break-words">{% blocktranslate %}DAIV can no longer read {{ repository }}, so {{ name }} stopped updating.{% endblocktranslate %}</p>
+        <p class="notice__body mt-1 break-words">{% blocktranslate %}It keeps running {{ current }}.{% endblocktranslate %}</p>
+        {% endif %}
+    </div>
+    {% endwith %}
+</div>
+{% endif %}

@@ -23,9 +23,8 @@
         {% if owned and plugin.is_shadowed %}
         {% blocktranslate context "plugin" asvar shadowed with name=plugin.name %}Shadowed by global {{ name }}{% endblocktranslate %}
         {% include "core/_row_state.html" with tone="waiting" label=shadowed %}
-        {% elif owned and plugin.needs_value %}
-        {% translate "Needs a value" as needs_value %}
-        {% include "core/_row_state.html" with tone="waiting" label=needs_value %}
+        {% elif attention %}
+        {% include "core/_row_state.html" with tone=attention.tone label=attention.label %}
         {% else %}
         {% include "core/_row_state.html" with tone=plugin.tone label=plugin.get_status_display %}
         {% endif %}
@@ -55,6 +54,15 @@
                     {% endfor %}
                 </form>
                 <div class="mcp-row__menu-section">
+                    {% if not plugin.source.is_pinned %}
+                    <form method="post" action="{% url 'plugins:refresh' plugin.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" class="card__menu-item">
+                            {% icon "arrow-path" "h-4 w-4 shrink-0" %}
+                            {% translate "Refresh" %}
+                        </button>
+                    </form>
+                    {% endif %}
                     <button type="button" class="card__menu-item card__menu-item--danger"
                             @click="open = false; $refs.removeDialog.showModal()">
                         {% icon "trash" "h-4 w-4 shrink-0" %}

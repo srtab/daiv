@@ -55,12 +55,7 @@ class SkippedServersUpgrade:
     def _read_again(cls, plugin: Plugin) -> None:
         old = plugin.active_version
         manifest = cls._manifest(plugin, old)
-        plugin.active_version, _created = PluginVersion.objects.get_or_create(
-            plugin=plugin,
-            archive_digest=old.archive_digest,
-            manifest_digest=manifest.digest,
-            defaults={"commit": old.commit, "manifest_data": manifest.as_dict()},
-        )
+        plugin.active_version = PluginVersion.objects.record(plugin, old.commit, old.archive_digest, manifest)
         plugin.save(update_fields=["active_version", "modified"])
         plugin_changed.send(sender=Plugin, plugin=plugin, new_server_status=LoadStatus.DISABLED, server_statuses={})
 
