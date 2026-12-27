@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from langchain_core.messages import ToolMessage
 
-from automation.agent.sent_prompt import Fact
+from automation.agent.sent_prompt import Fact, canonical_json
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -46,11 +46,15 @@ class ToolDefinition:
 
     @cached_property
     def canonical(self) -> str:
-        """The definition as one text, whatever the order of its keys."""
-        return json.dumps(self.function, sort_keys=True)
+        """The definition as one text, whatever the order of its keys and required parameters."""
+        return canonical_json(self.function)
+
+    @cached_property
+    def parameters(self) -> str:
+        return canonical_json(self.function.get("parameters"))
 
     def same_as(self, other: ToolDefinition) -> bool:
-        """Whether both define the same tool: a server that only reorders a schema's keys has not changed it."""
+        """Whether both define the same tool: a server that only reorders a schema has not changed it."""
         return self == other or self.canonical == other.canonical
 
 
@@ -139,7 +143,7 @@ class LoadedTool(NamedTuple):
 
     @property
     def parameters_changed(self) -> bool:
-        return self.changed and self.read.function.get("parameters") != self.live.function.get("parameters")
+        return self.read.parameters != self.live.parameters
 
     @property
     def fact(self) -> Fact:

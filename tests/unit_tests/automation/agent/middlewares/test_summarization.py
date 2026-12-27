@@ -205,3 +205,15 @@ def test_an_event_still_cuts_at_the_same_place_once_messages_are_deleted(cut_at,
     assert moved["cutoff_message_id"] == seen[0]
     assert left[moved["created_at_index"]].id == "a2"
     assert moved["summary_message"] is summary
+
+
+def test_an_event_keeps_the_reasoning_after_the_summary_once_older_messages_expired():
+    messages = [HumanMessage(name, id=name) for name in ("h1", "r1", "kept", "last", "new")]
+    event = {"cutoff_index": 5, "cutoff_message_id": "kept", "created_at_index": 7}
+    event["summary_message"] = HumanMessage("summary")
+    left = [message for message in messages if message.id != "r1"]
+
+    moved = event_without(event, messages, {"r1"})
+
+    assert left[moved["cutoff_index"]].id == "kept"
+    assert left[moved["created_at_index"]].id == "new"

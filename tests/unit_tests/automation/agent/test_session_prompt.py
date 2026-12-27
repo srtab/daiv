@@ -104,6 +104,7 @@ async def test_a_chat_run_on_an_issue_session_still_works_on_the_issue(session):
 
     assert "You're currently working on issue #12." in first.system
     [reminder] = second.reminders
+    assert "DAIV found no open merge request for the current branch. The lookup can fail" in reminder.text
     assert "If you were working on an issue earlier in this conversation, you still are." in reminder.text
 
 

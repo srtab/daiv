@@ -75,6 +75,17 @@ def test_a_prompt_does_not_outlive_the_tools_it_was_sent_with(tools):
     assert SentPrompt.for_request(_request([], tools, **state), model_guidance="") is None
 
 
+def test_a_prompt_outlives_a_reordering_of_its_tools_required_parameters():
+    def tool(*required: str) -> StructuredTool:
+        schema = {"type": "object", "properties": {"a": {}, "b": {}}, "required": list(required)}
+        return StructuredTool(name="acme", description="v1", args_schema=schema, func=lambda **kwargs: "ok")
+
+    state = {SENT_PROMPT_KEY: _sent([tool("a", "b")])}
+
+    assert SentPrompt.for_request(_request([], [tool("b", "a")], **state), model_guidance="") is not None
+    assert SentPrompt.for_request(_request([], [tool("a")], **state), model_guidance="") is None
+
+
 def test_a_lines_fact_is_announced_as_the_lines_that_differ():
     fact = LinesFact(key="memory", value="# Facts\n\n- two\n- one\n- three", statement="The memory")
 

@@ -12,6 +12,11 @@ def _definition(*parameters: str, description: str = "Read a digest.") -> ToolDe
     return ToolDefinition.of({"type": "function", "function": function})
 
 
+def _requiring(*required: str, description: str = "Read a digest.") -> ToolDefinition:
+    parameters = {"properties": {"a": {}, "b": {}}, "required": list(required)}
+    return ToolDefinition.of({"function": {"name": "rt_digest", "description": description, "parameters": parameters}})
+
+
 def _result(loaded, *, status: str = "success") -> ToolMessage:
     return ToolMessage("Loaded.", tool_call_id="ts", status=status, artifact={LOADED_TOOLS_ARTIFACT_KEY: loaded})
 
@@ -67,6 +72,16 @@ class TestLoadedTool:
         [tool] = _loaded(_result({"rt_digest": _definition("a", "b").text}), live=_definition("b", "a"))
 
         assert not tool.changed
+
+    def test_reordered_required_parameters_are_not_a_change(self):
+        read = _result({"rt_digest": _requiring("a", "b").text})
+        [same] = _loaded(read, live=_requiring("b", "a"))
+        [described] = _loaded(read, live=_requiring("b", "a", description="Read it."))
+        [optional] = _loaded(read, live=_requiring("a"))
+
+        assert not same.changed
+        assert described.changed and not described.parameters_changed
+        assert optional.parameters_changed
 
     def test_a_removed_tool_is_left_out(self):
         assert not _loaded(_result({"rt_digest": _definition("ticket").text}), live=None)

@@ -32,6 +32,22 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
+def canonical_json(schema: Any) -> str:
+    """``schema`` as one text, whatever the order of its keys and of its ``required`` lists, which mean the same."""
+    return json.dumps(_with_sorted_required(schema), sort_keys=True)
+
+
+def _with_sorted_required(schema: Any) -> Any:
+    if isinstance(schema, list):
+        return [_with_sorted_required(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    return {
+        key: sorted(value, key=str) if key == "required" and isinstance(value, list) else _with_sorted_required(value)
+        for key, value in schema.items()
+    }
+
+
 def _lines(text: str) -> list[str]:
     return [line for line in text.splitlines() if line.strip()]
 
@@ -119,7 +135,7 @@ class SentTool(NamedTuple):
     @classmethod
     def of(cls, tool: BaseTool) -> SentTool:
         parameters = convert_to_openai_tool(tool)["function"].get("parameters")
-        return cls(tool.name, tool.description, _digest(json.dumps(parameters, sort_keys=True)))
+        return cls(tool.name, tool.description, _digest(canonical_json(parameters)))
 
     @property
     def fact(self) -> Fact:

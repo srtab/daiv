@@ -115,5 +115,6 @@ def event_without(
     cut["cutoff_index"] = moved(cutoff)
     cut["cutoff_message_id"] = _cutoff_message_id(left, cut["cutoff_index"])
     if "created_at_index" in event:
-        cut["created_at_index"] = moved(event["created_at_index"])
+        # The stored positions are off by as many messages as expired since, which the id lookup corrected.
+        cut["created_at_index"] = moved(event["created_at_index"] + cutoff - event["cutoff_index"])
     return cut

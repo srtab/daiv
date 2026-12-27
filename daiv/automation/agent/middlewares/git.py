@@ -735,8 +735,9 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
             "publishing": _render(_PUBLISHING_TEMPLATE, context),
             "work_item": _render(_WORK_ITEM_TEMPLATE, context)
             or (
-                "No issue comment started this run, and the current branch has no open merge request. If you were "
-                "working on an issue earlier in this conversation, you still are."
+                "No issue comment started this run, and DAIV found no open merge request for the current branch. The "
+                "lookup can fail, so check before you rely on there being none. If you were working on an issue "
+                "earlier in this conversation, you still are."
             ),
             "repositories": _render(_OTHER_REPOSITORIES_TEMPLATE, context)
             or "This session has no repository besides the main one.",
