@@ -7,7 +7,7 @@ options_url. The Alpine component around it spreads filterDropdown from sessions
 {% endcomment %}
 {% if options or current or options_url %}
 {% querystring request.GET key|query_param page=None scope=current_scope|default:None as clear_url %}
-<div class="relative" @click.outside="close('{{ key }}')" @keydown.escape="close('{{ key }}', $el)">
+<div class="filter-dropdown" @click.outside="close('{{ key }}')" @keydown.escape="close('{{ key }}', $el)">
     <div class="filter-control{% if current %} filter-control--active{% endif %}" :class="{ 'filter-control--active': !!{{ key }} }">
         <button type="button" class="filter-control__toggle" @click="toggle('{{ key }}')" data-testid="filter-{{ key }}"
                 aria-expanded="false" :aria-expanded="(open === '{{ key }}').toString()">

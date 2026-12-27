@@ -4,9 +4,9 @@
 from __future__ import annotations
 
 import re
-from typing import cast
+from typing import Annotated, cast
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
 
 from core.site_settings import site_settings
 
@@ -40,7 +40,7 @@ _SYSTEM_PROMPT = (
 )
 
 _GENERIC_REFS = frozenset({"main", "master", "dev", "develop", "trunk", "staging", "production", "prod"})
-_SHA_LIKE = re.compile(r"^[0-9a-fA-F]{7,40}$")
+_SHA_LIKE = re.compile(r"^[0-9a-fA-F]{7,40}\Z")
 
 
 def heuristic_title(prompt: str) -> str:
@@ -61,8 +61,12 @@ def _ref_is_informative(ref: str) -> bool:
     return _SHA_LIKE.fullmatch(ref) is None
 
 
+def _shorten(value: object) -> object:
+    return value[:MAX_TITLE_LENGTH] if isinstance(value, str) else value
+
+
 class GeneratedTitle(BaseModel):
-    title: str = Field(
+    title: Annotated[str, BeforeValidator(_shorten)] = Field(
         min_length=3,
         max_length=MAX_TITLE_LENGTH,
         description="2-12 words, sentence case, plain text: no quotes, markdown, or trailing punctuation.",

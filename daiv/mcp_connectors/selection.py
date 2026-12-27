@@ -42,7 +42,7 @@ def pool_from_rows(rows: Sequence[MCPServer]) -> list[PoolEntry]:
     the rows (the composer context, the runtime path) go through this instead of re-querying,
     so one read feeds both the catalog they render and the selection they resolve."""
     return [
-        PoolEntry(name=row.name, scope=row.scope, description=row.description, is_default=row.is_default)
+        PoolEntry(name=row.name, scope=row.scope, description=row.description, is_default=row.is_default)  # ty: ignore[invalid-argument-type]
         for row in rows
     ]
 
@@ -54,7 +54,7 @@ def build_selection_pool(user_id: int | None = None) -> list[PoolEntry]:
 
 
 MAX_SERVER_NAMES = 200
-MAX_SERVER_NAME_LENGTH = MCPServer._meta.get_field("name").max_length
+MAX_SERVER_NAME_LENGTH = MCPServer._meta.get_field("name").max_length  # ty: ignore[missing-union-attribute]
 
 McpServerSwitches = Annotated[
     dict[Annotated[str, StringConstraints(min_length=1, max_length=MAX_SERVER_NAME_LENGTH)], StrictBool],
@@ -72,14 +72,22 @@ def parse_server_switches(raw: object) -> dict[str, bool]:
     """Every MCP server a client's page listed and whether it is on, from its raw ``mcp_servers``. Raises
     ``ValueError``, as :func:`_parse_names` does."""
     return _parse_switches(
-        raw, field="mcp_servers", noun="server", max_names=MAX_SELECTED_SERVERS, max_length=MAX_SERVER_NAME_LENGTH
+        raw,
+        field="mcp_servers",
+        noun="server",
+        max_names=MAX_SELECTED_SERVERS,
+        max_length=MAX_SERVER_NAME_LENGTH,  # ty: ignore[invalid-argument-type]
     )
 
 
 def parse_server_names(raw: object) -> list[str]:
     """The MCP servers a client switched on, from its raw ``mcp_servers`` (:func:`_parse_names`)."""
     return _parse_names(
-        raw, field="mcp_servers", noun="server", max_names=MAX_SELECTED_SERVERS, max_length=MAX_SERVER_NAME_LENGTH
+        raw,
+        field="mcp_servers",
+        noun="server",
+        max_names=MAX_SELECTED_SERVERS,
+        max_length=MAX_SERVER_NAME_LENGTH,  # ty: ignore[invalid-argument-type]
     )
 
 

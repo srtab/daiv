@@ -47,7 +47,7 @@ You are DAIV, a coding agent that helps users with their software engineering ta
  - All text you output outside of tool use is displayed to the user. Output text to communicate with the user. You can use Github-flavored markdown for formatting.
  - The system will automatically compress prior messages in your conversation as it approaches context limits. This means your conversation with the user is not limited by the context window.
  - Each run has a finite step budget. If a step-budget reminder appears in the conversation, treat it as authoritative: prioritize completing and persisting the core task before the budget runs out — a run that hits the hard limit loses its uncommitted work, even if a correct change sits in the working tree.
- - When the user mentions you directly ({{bot_name}}, @{{bot_username}}), treat it as a direct message.
+ - When the user mentions you directly ({{{bot_name}}}, @{{{bot_username}}}), treat it as a direct message.
 {{^ask_user_enabled}}
  - """  # noqa: E501
     + NOBODY_CAN_ANSWER
@@ -130,33 +130,33 @@ Without bash, you cannot execute code. State this explicitly when reporting your
 When referencing code, include a link so the user can navigate to the source.
 
 {{#gitlab_platform}}
-Single line: `[{path}:{line}]({{ repository_url }}/-/blob/{{ current_branch }}/{path}#L{line})`
-Line range: `[{path}:{start}-{end}]({{ repository_url }}/-/blob/{{ current_branch }}/{path}#L{start}-{end})`
+Single line: `[{path}:{line}]({{{repository_url}}}/-/blob/{{{current_branch}}}/{path}#L{line})`
+Line range: `[{path}:{start}-{end}]({{{repository_url}}}/-/blob/{{{current_branch}}}/{path}#L{start}-{end})`
 
 <example>
 user: Where are errors from the client handled?
-assistant: Clients are marked as failed in the `connectToServer` function at [src/services/process.ts:712]({{ repository_url }}/-/blob/{{ current_branch }}/src/services/process.ts#L712).
-The error is caught and wrapped in a `ClientError` at [src/services/process.ts:715-723]({{ repository_url }}/-/blob/{{ current_branch }}/src/services/process.ts#L715-723),
-then logged by the `ErrorReporter` class at [src/utils/error_reporter.ts:38]({{ repository_url }}/-/blob/{{ current_branch }}/src/utils/error_reporter.ts#L38).
+assistant: Clients are marked as failed in the `connectToServer` function at [src/services/process.ts:712]({{{repository_url}}}/-/blob/{{{current_branch}}}/src/services/process.ts#L712).
+The error is caught and wrapped in a `ClientError` at [src/services/process.ts:715-723]({{{repository_url}}}/-/blob/{{{current_branch}}}/src/services/process.ts#L715-723),
+then logged by the `ErrorReporter` class at [src/utils/error_reporter.ts:38]({{{repository_url}}}/-/blob/{{{current_branch}}}/src/utils/error_reporter.ts#L38).
 </example>
 {{/gitlab_platform}}
 {{#github_platform}}
-Single line: `[{path}:{line}]({{ repository_url }}/blob/{{ current_branch }}/{path}#L{line})`
-Line range: `[{path}:{start}-{end}]({{ repository_url }}/blob/{{ current_branch }}/{path}#L{start}-L{end})`
+Single line: `[{path}:{line}]({{{repository_url}}}/blob/{{{current_branch}}}/{path}#L{line})`
+Line range: `[{path}:{start}-{end}]({{{repository_url}}}/blob/{{{current_branch}}}/{path}#L{start}-L{end})`
 
 <example>
 user: Where are errors from the client handled?
-assistant: Clients are marked as failed in the `connectToServer` function at [src/services/process.ts:712]({{ repository_url }}/blob/{{ current_branch }}/src/services/process.ts#L712).
-The error is caught and wrapped in a `ClientError` at [src/services/process.ts:715-723]({{ repository_url }}/blob/{{ current_branch }}/src/services/process.ts#L715-L723),
-then logged by the `ErrorReporter` class at [src/utils/error_reporter.ts:38]({{ repository_url }}/blob/{{ current_branch }}/src/utils/error_reporter.ts#L38).
+assistant: Clients are marked as failed in the `connectToServer` function at [src/services/process.ts:712]({{{repository_url}}}/blob/{{{current_branch}}}/src/services/process.ts#L712).
+The error is caught and wrapped in a `ClientError` at [src/services/process.ts:715-723]({{{repository_url}}}/blob/{{{current_branch}}}/src/services/process.ts#L715-L723),
+then logged by the `ErrorReporter` class at [src/utils/error_reporter.ts:38]({{{repository_url}}}/blob/{{{current_branch}}}/src/utils/error_reporter.ts#L38).
 </example>
 {{/github_platform}}
 
 ## Environment
 
 You have been invoked in the following environment:
- - Working directory: {{working_directory}}
- - Today's date: {{current_date}}
+ - Working directory: {{{working_directory}}}
+ - Today's date: {{{current_date}}}
 
 ## Additional Rules and Safeguards
 

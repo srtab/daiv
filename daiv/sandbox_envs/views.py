@@ -35,12 +35,12 @@ class EnvListView(LoginRequiredMixin, ListView):
     context_object_name = "user_envs"
 
     def get_queryset(self):
-        return SandboxEnvironment.objects.user_envs(self.request.user)
+        return SandboxEnvironment.objects.user_envs(self.request.user)  # ty: ignore[missing-attribute]
 
     def get_context_data(self, **kw):
         ctx = super().get_context_data(**kw)
-        ctx["global_envs"] = SandboxEnvironment.objects.global_envs()
-        ctx["is_admin"] = self.request.user.is_admin
+        ctx["global_envs"] = SandboxEnvironment.objects.global_envs()  # ty: ignore[missing-attribute]
+        ctx["is_admin"] = self.request.user.is_admin  # ty: ignore[missing-attribute]
         ctx["global_default_summary"] = humanise_global_default()
         return ctx
 
@@ -57,7 +57,7 @@ class EnvFormView(LoginRequiredMixin, View):
         pk = self.kwargs.get("pk")
         if pk is None:
             return None
-        return SandboxEnvironment.objects.scoped_get(self.request.user, pk)
+        return SandboxEnvironment.objects.scoped_get(self.request.user, pk)  # ty: ignore[missing-attribute]
 
     @staticmethod
     def _is_default_form(instance) -> bool:
@@ -66,7 +66,11 @@ class EnvFormView(LoginRequiredMixin, View):
     def _make_form(self, *, instance, data=None):
         # The drawer opens over other forms, such as a schedule's, that already hold `id_name`.
         return SandboxEnvironmentForm(
-            data, instance=instance, user=self.request.user, is_admin=self.request.user.is_admin, auto_id="id_env_%s"
+            data,
+            instance=instance,
+            user=self.request.user,
+            is_admin=self.request.user.is_admin,  # ty: ignore[missing-attribute]
+            auto_id="id_env_%s",
         )
 
     @cached_property
@@ -114,7 +118,7 @@ class EnvDeleteView(LoginRequiredMixin, View):
     http_method_names = ["get", "post"]
 
     def get_object(self):
-        return SandboxEnvironment.objects.scoped_get(self.request.user, self.kwargs["pk"])
+        return SandboxEnvironment.objects.scoped_get(self.request.user, self.kwargs["pk"])  # ty: ignore[missing-attribute]
 
     def get(self, request, **_kw):
         env = self.get_object()
@@ -141,7 +145,7 @@ class EnvSetDefaultView(AdminRequiredMixin, View):
     http_method_names = ["post"]
 
     def post(self, request, pk):
-        env = get_object_or_404(SandboxEnvironment.objects.global_envs(), pk=pk)
+        env = get_object_or_404(SandboxEnvironment.objects.global_envs(), pk=pk)  # ty: ignore[missing-attribute]
         try:
             env.promote_as_default()
         except ValidationError as err:
@@ -153,6 +157,6 @@ class EnvSetDefaultView(AdminRequiredMixin, View):
             return render(
                 request,
                 "sandbox_envs/_global_envs.html",
-                {"global_envs": SandboxEnvironment.objects.global_envs(), "is_admin": request.user.is_admin},
+                {"global_envs": SandboxEnvironment.objects.global_envs(), "is_admin": request.user.is_admin},  # ty: ignore[missing-attribute]
             )
         return redirect("sandbox_envs:list")
