@@ -39,7 +39,7 @@
             {% if page.source.is_pinned %}
             {% translate "Pinned · doesn’t update" %}
             {% else %}
-            {% blocktranslate with ago=last_check|timesince %}Checked {{ ago }} ago{% endblocktranslate %}{% if plugin.is_followed %} · {% blocktranslate with interval=schedule.interval %}Checks every {{ interval }}{% endblocktranslate %}{% endif %}
+            {% blocktranslate with ago=plugin.last_check|timesince %}Checked {{ ago }} ago{% endblocktranslate %}{% if plugin.is_followed %} · {% blocktranslate with interval=schedule.interval %}Checks every {{ interval }}{% endblocktranslate %}{% endif %}
             {% endif %}
         </span>
     </li>

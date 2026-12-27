@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Any, Self
 from urllib.parse import urlsplit
 
+from django.utils.functional import cached_property
 from django.utils.translation import gettext as _
 
 from plugins.sources import PluginSource
 from plugins.user_config import VARIABLE, UnsetOptionError
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from plugins.manifest import Manifest
     from plugins.mcp_servers import PluginMcpServer
     from plugins.user_config import UserConfig
@@ -69,7 +72,7 @@ class UpdateHolds:
         self._update_config = update_config
         self._is_approved = is_approved
 
-    @property
+    @cached_property
     def changes(self) -> list[str]:
         """The changes that still wait for the owner's approval, a sentence each."""
         return [] if self._is_approved else [*self._server_changes(), *self._exposed_options()]
@@ -78,10 +81,14 @@ class UpdateHolds:
     def needs_approval(self) -> bool:
         return bool(self.changes)
 
-    @property
+    @cached_property
     def missing(self) -> list[str]:
         """The update's required options that have no value."""
         return self._update_config.missing
+
+    @property
+    def missing_options(self) -> dict[str, Mapping[str, Any]]:
+        return {key: self._update_config.options[key] for key in self.missing}
 
     @property
     def missing_titles(self) -> str:

@@ -169,7 +169,6 @@ _TEXTS = {
     Code.BIN: _("DAIV doesn’t support bin/"),
 }
 
-# Why a refresh failed, inside a sentence.
 _FAILURES = {
     Code.NOT_FOUND: _("not found"),
     Code.PLATFORM_ACCESS: _("DAIV couldn’t fetch with its access to %(host)s"),
@@ -177,7 +176,6 @@ _FAILURES = {
     Code.TIME_LIMIT: _("the fetch took too long"),
     Code.UNSAFE_FILES: _("unsafe files"),
     Code.INVALID_MANIFEST: _("invalid manifest, %(problem)s"),
-    Code.UNSUPPORTED_SOURCE: _("unsupported source"),
     Code.INTERRUPTED: _("DAIV couldn’t finish the check"),
 }
 

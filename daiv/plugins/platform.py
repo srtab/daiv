@@ -8,6 +8,7 @@ missing one.
 from __future__ import annotations
 
 import logging
+from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING
 
@@ -63,32 +64,19 @@ class _OperationFailedError(Exception):
         self.error = error
 
 
-class PlatformAccess:
-    """One installer's access to the connected platform.
-
-    Args:
-        user: Who installs.
-    """
-
-    def __init__(self, user: User) -> None:
-        self._user = user
+class PlatformAccess(ABC):
+    """What one fetch may use of DAIV's access to the connected platform."""
 
     @cached_property
     def addresses(self) -> PlatformAddresses:
         return PlatformAddresses.connected()
 
+    @abstractmethod
     def repository(self, repo_id: str) -> Repository | None:
-        """The repository DAIV may fetch with a token for the installer, or ``None`` when it fetches without
-        credentials: it is outside the catalog, the installer cannot view it, or it is gone.
+        """The repository DAIV may fetch with a token, or ``None`` when it fetches without credentials.
 
         Raises :class:`PluginRefusedError` when the platform does not answer.
         """
-        slug = catalogued_repo_id(repo_id)
-        if slug is None or not can_view(self._user, slug):
-            return None
-        repository = self._look_up(slug)
-        # The platform follows a rename, and the view was checked for the old path only.
-        return repository if repository is not None and repository.slug == slug else None
 
     def _look_up(self, slug: str) -> Repository | None:
         """What the platform has at ``slug`` for DAIV, following a rename.
@@ -130,6 +118,25 @@ class PlatformAccess:
         return PluginRefusedError(Code.PLATFORM_ACCESS, host=self.addresses.web.netloc)
 
 
+class InstallerAccess(PlatformAccess):
+    """What an install may fetch: a token for a catalogued repository its installer can view.
+
+    Args:
+        user: Who installs.
+    """
+
+    def __init__(self, user: User) -> None:
+        self._user = user
+
+    def repository(self, repo_id: str) -> Repository | None:
+        slug = catalogued_repo_id(repo_id)
+        if slug is None or not can_view(self._user, slug):
+            return None
+        repository = self._look_up(slug)
+        # The platform follows a rename, and the view was checked for the old path only.
+        return repository if repository is not None and repository.slug == slug else None
+
+
 class RefreshAccess(PlatformAccess):
     """What a refresh may fetch an installed source with: a token for the repository recorded at the install, and
     nothing else, whoever the plugin is for.
@@ -144,7 +151,7 @@ class RefreshAccess(PlatformAccess):
         self._recorded = recorded
 
     def repository(self, repo_id: str) -> Repository | None:
-        return self.found if self._recorded else None
+        return self.found
 
     @cached_property
     def found(self) -> Repository | None:

@@ -20,6 +20,7 @@ from tests.unit_tests.plugins.helpers import (
     plugin_json,
     read,
     skill,
+    text,
 )
 
 pytestmark = pytest.mark.django_db
@@ -38,10 +39,6 @@ REPOSITORY = "[data-testid=plugin-repository]"
 def soup(response) -> BeautifulSoup:
     assert response.status_code == 200
     return BeautifulSoup(response.content, "html.parser")
-
-
-def text(element) -> str:
-    return " ".join(element.get_text(" ").split())
 
 
 def filled_in(page) -> dict[str, str]:

@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 
 from django.contrib import messages
 from django.utils.formats import number_format
+from django.utils.functional import cached_property
 from django.utils.translation import gettext, ngettext
 from django.utils.translation import gettext_lazy as _
 
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Iterable
 
     from plugins.forms import OptionRow
+    from plugins.holds import UpdateHolds
     from plugins.mcp_servers import PluginMcpServer
     from plugins.models import Plugin
     from plugins.platform import RecordedRepository
@@ -178,11 +180,11 @@ class HeldBanner:
 
     Args:
         plugin: A plugin with a held version.
+        holds: What that version waits for.
         rows: The fields of the values the update misses.
     """
 
-    def __init__(self, plugin: Plugin, rows: list[OptionRow]) -> None:
-        holds = plugin.holds
+    def __init__(self, plugin: Plugin, holds: UpdateHolds, rows: list[OptionRow]) -> None:
         self.id = plugin.held_version_id
         self.changes = holds.changes
         self.needs_approval = holds.needs_approval
@@ -191,16 +193,15 @@ class HeldBanner:
         self._names = {
             "version": self.version_label(plugin),
             "plugin": plugin.name,
-            "current": plugin.active_version.manifest.label(plugin.active_version.commit),
+            "current": str(plugin.active_version),
             "option": self._missing,
         }
 
     @staticmethod
     def version_label(plugin: Plugin) -> str:
         """The held version's label, with its commit when the active version has the same one."""
-        held, active = plugin.held_version, plugin.active_version
-        label = held.manifest.label(held.commit)
-        return f"{label} ({held.commit[:12]})" if label == active.manifest.label(active.commit) else label
+        label = str(plugin.held_version)
+        return f"{label} ({plugin.held_version.commit[:12]})" if label == str(plugin.active_version) else label
 
     @property
     def title(self) -> str:
@@ -238,16 +239,14 @@ class UpdateNews:
 
     @property
     def updated(self) -> str:
-        version = self.plugin.active_version
         return gettext("Updated %(plugin)s to %(version)s. Runs that start from now on use it.") % {
             "plugin": self.plugin.name,
-            "version": version.manifest.label(version.commit),
+            "version": str(self.plugin.active_version),
         }
 
     @property
     def held(self) -> str:
-        holds = self.plugin.holds
-        if holds.needs_approval:
+        if self._holds.needs_approval:
             text = gettext("%(plugin)s %(version)s is waiting for your approval.")
         else:
             text = gettext("%(plugin)s %(version)s needs a value for %(option)s.")
@@ -258,34 +257,39 @@ class UpdateNews:
         """The update was approved and still misses a value."""
         return gettext("Approved. %(version)s still waits for a value for %(option)s.") % self._held_names
 
+    @cached_property
+    def _holds(self) -> UpdateHolds:
+        return self.plugin.holds
+
     @property
     def _held_names(self) -> dict[str, str]:
         return {
             "plugin": self.plugin.name,
             "version": HeldBanner.version_label(self.plugin),
-            "option": self.plugin.holds.missing_titles,
+            "option": self._holds.missing_titles,
         }
 
     def refreshed(self, request: RefreshRequest) -> tuple[int, str]:
         """How the refresh the owner asked for ended: the message's level and its text."""
         if not request.is_known and self.plugin.is_followed:
-            return messages.ERROR, self._failed(Reason.of(Code.INTERRUPTED).failure)
+            return self._failed(Reason.of(Code.INTERRUPTED).failure)
         match self.plugin.refresh_state:
             case RefreshState.FAILED:
-                return messages.ERROR, self._failed(self.plugin.refresh_failure)
-            case RefreshState.ACCESS_LOST if self.plugin.user:
-                reason = gettext("you no longer have access to %(repository)s")
-                return messages.ERROR, self._failed(reason % {"repository": self.plugin.repository_path})
+                return self._failed(self.plugin.refresh_failure)
             case RefreshState.ACCESS_LOST:
-                reason = gettext("DAIV can no longer read %(repository)s")
-                return messages.ERROR, self._failed(reason % {"repository": self.plugin.repository_path})
+                if self.plugin.user:
+                    reason = gettext("you no longer have access to %(repository)s")
+                else:
+                    reason = gettext("DAIV can no longer read %(repository)s")
+                return self._failed(reason % {"repository": self.plugin.repository_path})
             case RefreshState.REPOSITORY_CHANGED:
-                return messages.ERROR, self._failed(gettext("the source now leads to a different repository"))
+                return self._failed(gettext("the source now leads to a different repository"))
         if request.has_updated:
             return messages.SUCCESS, self.updated
         if self.plugin.held_version is not None:
             return messages.WARNING, self.held
         return messages.SUCCESS, gettext("%(plugin)s is up to date.") % {"plugin": self.plugin.name}
 
-    def _failed(self, reason: str) -> str:
-        return gettext("Couldn’t refresh %(plugin)s: %(reason)s.") % {"plugin": self.plugin.name, "reason": reason}
+    def _failed(self, reason: str) -> tuple[int, str]:
+        text = gettext("Couldn’t refresh %(plugin)s: %(reason)s.")
+        return messages.ERROR, text % {"plugin": self.plugin.name, "reason": reason}

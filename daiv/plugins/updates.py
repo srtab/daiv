@@ -59,9 +59,9 @@ class PluginUpdate:
         """Make ``version`` the update: activate it, or hold it until its owner releases it. It replaces the update
         held before, with the approval and the values that one got."""
         plugin = self.plugin
-        if version == plugin.active_version:
+        if version.pk == plugin.active_version_id:
             self._drop_held()
-        elif version != plugin.held_version:
+        elif version.pk != plugin.held_version_id:
             self._drop_held()
             plugin.held_version = version
         self.settle()
@@ -97,15 +97,8 @@ class PluginUpdate:
     def _keep_values(self) -> None:
         """Keep the values the held version declares an option for. One left behind could reach the agent if a later
         version declared its option again, no longer as a secret."""
-        plugin = self.plugin
-        config = plugin.held_config
-        values = {key: value for key, value in config.values.items() if key in config.options}
-        try:
-            is_changed = values != (plugin.option_values or {})
-        except DecryptionError:
-            is_changed = bool(values)
-        if is_changed:
-            plugin.option_values = values or None
+        config = self.plugin.held_config
+        self.plugin.keep_values({key: value for key, value in config.values.items() if key in config.options})
 
 
 @dataclass(frozen=True)
@@ -161,8 +154,8 @@ class SourceRefresh:
         self._waiting: dict[int, Plugin] = {}
 
     def run(self) -> None:
-        plugins = self.key.plugins().select_related("user", "active_version").order_by("pk")
-        self._waiting = {plugin.pk: plugin for plugin in plugins}
+        plugins = self.key.plugins().select_related("user", "active_version").defer("active_version__manifest_data")
+        self._waiting = {plugin.pk: plugin for plugin in plugins.order_by("pk")}
         if not self._waiting:
             return
         try:
@@ -181,7 +174,7 @@ class SourceRefresh:
         if self.key.repository is not None:
             for plugin in list(self._waiting.values()):
                 if state := self._stopped(plugin):
-                    self._settle(plugin, state)
+                    self._stop(plugin, state)
             if self._waiting and self._access.found is None:
                 raise PluginRefusedError(Code.NOT_FOUND)
         if not self._waiting:
@@ -204,7 +197,7 @@ class SourceRefresh:
         """Why ``plugin`` may not follow its recorded repository. A person who can't view the repository the source
         leads to is told only that, not that it is another one."""
         found = self._access.found
-        owner = None if plugin.scope == PluginScope.GLOBAL else plugin.user
+        owner = plugin.user
         is_viewable = self._access.is_viewable(found.slug if found else plugin.repository_path, owner)
         if found is not None and not self._access.is_recorded and (is_viewable or owner is None):
             return RefreshState.REPOSITORY_CHANGED
@@ -220,13 +213,7 @@ class SourceRefresh:
                 locked = Plugin.objects.select_for_update().filter(pk=plugin.pk).first()
                 if locked is not None:
                     archive.store()
-                    version, _created = PluginVersion.objects.get_or_create(
-                        plugin=locked,
-                        archive_digest=archive.digest,
-                        manifest_digest=manifest.digest,
-                        defaults={"commit": commit, "manifest_data": manifest.as_dict()},
-                    )
-                    PluginUpdate(locked).offer(version)
+                    PluginUpdate(locked).offer(PluginVersion.objects.record(locked, commit, archive.digest, manifest))
         except PluginRefusedError as refused:
             self._fail(plugin, refused.reason)
         except Exception:
@@ -234,15 +221,17 @@ class SourceRefresh:
             logger.exception("Could not update the plugin %s from its source %s", plugin.pk, self.key.id)
             self._fail(plugin, Reason.of(Code.INTERRUPTED))
         else:
-            self._settle(plugin, commit=commit)
+            self._settle(plugin, checked_commit=commit)
 
-    def _settle(self, plugin: Plugin, state: RefreshState | None = None, **fields: Any) -> None:
-        """Record how the refresh ended for ``plugin``: well, or stopped for ``state``."""
-        if state is None and self._access.found is not None:
+    def _settle(self, plugin: Plugin, **fields: Any) -> None:
+        """Record that ``plugin`` is up to date with its source."""
+        if self._access.found is not None:
             fields["repository_path"] = self._access.found.slug
-        if "commit" in fields:
-            fields["checked_commit"] = fields.pop("commit")
-        if state and state != plugin.refresh_state:
+        self._record(plugin, "", None, **fields)
+
+    def _stop(self, plugin: Plugin, state: RefreshState) -> None:
+        """Record that ``plugin`` may not follow its source, for ``state``."""
+        if state != plugin.refresh_state:
             logger.log(
                 self._level(plugin),
                 "The plugin %s stopped following its source %s: %s",
@@ -250,7 +239,7 @@ class SourceRefresh:
                 self.key.id,
                 state.value,
             )
-        self._record(plugin, state or "", None, **fields)
+        self._record(plugin, state, None)
 
     def _fail_waiting(self, reason: Reason) -> None:
         for plugin in list(self._waiting.values()):
@@ -325,12 +314,13 @@ class RefreshRequest:
 
         if self.is_running or not self.plugin.is_followed:
             return
-        self._before = {"checked_at": self._checked_at, "version": self.plugin.active_version_id}
-        cache.set(self._key, self._before, settings.FETCH_TIMEOUT_SECONDS + self.MARGIN_SECONDS)
+        timeout = settings.FETCH_TIMEOUT_SECONDS + self.MARGIN_SECONDS
+        self._before = {"checked_at": self.plugin.checked_at, "version": self.plugin.active_version_id}
+        cache.set(self._key, self._before, timeout)
         slot = f"plugins:refreshing:{person.pk}"
         queue_name = TASK_QUEUE_DEFAULT if self._is_going(cache.get(slot)) else TASK_QUEUE_INTERACTIVE
         if queue_name == TASK_QUEUE_INTERACTIVE:
-            cache.set(slot, self.plugin.pk, settings.FETCH_TIMEOUT_SECONDS + self.MARGIN_SECONDS)
+            cache.set(slot, self.plugin.pk, timeout)
         # Not left to a scheduled one, which may wait behind long runs.
         task = replace(refresh_source_task, dedup=False, queue_name=queue_name)
         try:
@@ -346,7 +336,7 @@ class RefreshRequest:
 
     @property
     def is_running(self) -> bool:
-        return self._before is not None and self._before["checked_at"] == self._checked_at
+        return self._before is not None and self._before["checked_at"] == self.plugin.checked_at
 
     @property
     def is_known(self) -> bool:
@@ -356,10 +346,6 @@ class RefreshRequest:
     @property
     def has_updated(self) -> bool:
         return self._before is not None and self._before["version"] != self.plugin.active_version_id
-
-    @property
-    def _checked_at(self) -> str:
-        return self.plugin.checked_at.isoformat() if self.plugin.checked_at else ""
 
 
 class HeldUpdate:

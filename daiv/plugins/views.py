@@ -33,7 +33,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from accounts.models import User
-    from plugins.models import PluginQuerySet, PluginScope
+    from plugins.holds import UpdateHolds
+    from plugins.models import Attention, PluginQuerySet, PluginScope
     from plugins.sources import ArchiveSource, GitSource
 
 
@@ -83,11 +84,16 @@ class PluginListView(PersonMixin, FilterView):
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
-        rows = [(plugin, VersionPage.of(plugin), plugin.is_owned_by(self.person)) for plugin in context["object_list"]]
+        rows = [self._row(plugin) for plugin in context["object_list"]]
         owner = self.filterset.owner_user
         picker = OwnerPicker(self.person, owner, items="plugins", count_label=self.PERSONAL_LABEL)
         summary = self.object_list.summary_for(self.person)
         return context | {"rows": rows, "owner_picker": picker, "summary": summary, "statuses": LoadStatus}
+
+    def _row(self, plugin: Plugin) -> tuple[Plugin, VersionPage, bool, Attention | None]:
+        owned = plugin.is_owned_by(self.person)
+        attention = plugin.attention if owned and not plugin.is_shadowed else None
+        return plugin, VersionPage.of(plugin), owned, attention
 
 
 class PluginInstallView(BreadcrumbMixin, PersonMixin, TemplateView):
@@ -271,12 +277,13 @@ class PluginDetailView(BreadcrumbMixin, PersonMixin, TemplateView):
         self.plugin = Plugin.objects.visible_get(self.person, self.kwargs["pk"])
         page = VersionPage.of(self.plugin)
         owned = self.plugin.is_owned_by(self.person)
+        holds = self.plugin.holds if owned and self.plugin.held_version else None
         defaults = {
             "status": self.plugin.status,
             "option_rows": self._options_form(self.plugin).rows() if owned else [],
             "server_statuses": {},
             "has_edits": False,
-            "held": self._held_banner(self._held_form(self.plugin)) if owned and self.plugin.held_version else None,
+            "held": HeldBanner(self.plugin, holds, self._held_form(holds).rows()) if holds else None,
         }
         return super().get_context_data(
             plugin=self.plugin,
@@ -325,28 +332,25 @@ class PluginDetailView(BreadcrumbMixin, PersonMixin, TemplateView):
     def _options_form(self, plugin: Plugin, data: Mapping[str, Any] | None = None) -> PluginOptionsForm:
         return PluginOptionsForm(data, config=plugin.user_config, form_id=self.FORM_ID)
 
-    def _held_form(self, plugin: Plugin, data: Mapping[str, Any] | None = None) -> HeldOptionsForm:
+    def _held_form(self, holds: UpdateHolds, data: Mapping[str, Any] | None = None) -> HeldOptionsForm:
         """The values the held update misses. Its owner may approve the update first and enter them later."""
-        options = plugin.held_config.options
         return HeldOptionsForm(
             data,
-            config=UserConfig({key: options[key] for key in plugin.holds.missing}),
+            config=UserConfig(holds.missing_options),
             form_id=self.HELD_FORM_ID,
-            needs_values=not plugin.holds.needs_approval,
+            needs_values=not holds.needs_approval,
         )
-
-    def _held_banner(self, form: HeldOptionsForm) -> HeldBanner:
-        return HeldBanner(self.plugin, form.rows())
 
     def _release(self, plugin: Plugin) -> HttpResponse:
         """Take the owner's approval and values for the held update they were shown."""
-        self.plugin = plugin
         released = None
         held = plugin.held_version
         if held is not None and str(held.pk) == self.request.POST["held"]:
-            form = self._held_form(plugin, self.request.POST)
+            holds = plugin.holds
+            form = self._held_form(holds, self.request.POST)
             if not form.is_valid():
-                return self.render_to_response(self.get_context_data(held=self._held_banner(form)), status=400)
+                banner = HeldBanner(plugin, holds, form.rows())
+                return self.render_to_response(self.get_context_data(held=banner), status=400)
             update = HeldUpdate(plugin.pk, held.pk)
             released = update.release(form.values(), approve="approve" in self.request.POST)
         if released is None:
@@ -366,7 +370,9 @@ class PluginRefreshView(PersonMixin, View):
     http_method_names = ["get", "post"]
 
     def get(self, request: HttpRequest, pk: int) -> JsonResponse:
-        plugin = Plugin.objects.owned_get(self.person, pk)
+        # The page asks every second, and only the last answer may need a manifest.
+        plugins = Plugin.objects.defer("active_version__manifest_data", "held_version__manifest_data")
+        plugin = plugins.owned_get(self.person, pk)
         refresh = RefreshRequest(plugin)
         if refresh.is_running:
             return JsonResponse({"status": "running"})

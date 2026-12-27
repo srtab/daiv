@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 import pytest
+from gitlab.exceptions import GitlabGetError
 from mcp_connectors.models import MCPServer
 from notifications.models import Notification
 from notifications.needs_you import NeedsYou
@@ -47,11 +48,6 @@ def refresh() -> None:
 def text_of(plugin: Plugin) -> str:
     plugin.refresh_from_db()
     return plugin.active_version.manifest.parts[0].description
-
-
-@pytest.fixture
-def repository(git_server):
-    return git_server.repository("owner/repo")
 
 
 @pytest.fixture
@@ -332,7 +328,7 @@ class TestRecordedRepository:
     def test_a_platform_that_does_not_answer_is_a_failure(self, member_user, git_platform, recorded):
         git_platform.grant(member_user, SLUG)
         plugin = recorded(member_user)
-        git_platform.lookup_error = _platform_error(git_platform)
+        git_platform.lookup_error = GitlabGetError("down", response_code=502)
 
         refresh()
 
@@ -377,15 +373,6 @@ class TestRecordedRepository:
 
         assert (text_of(plugin), plugin.repository_path) == ("New", "group/renamed")
         assert git_platform.mints == [("group/renamed", True)]
-
-
-def _platform_error(git_platform) -> Exception:
-    from github import GithubException
-    from gitlab.exceptions import GitlabGetError
-
-    if git_platform.platform.value == "gitlab":
-        return GitlabGetError("down", response_code=502)
-    return GithubException(502, {"message": "down"})
 
 
 class TestHolds:

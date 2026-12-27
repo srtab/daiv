@@ -9,11 +9,12 @@ from django.utils import timezone
 
 import pytest
 from bs4 import BeautifulSoup
+from django_tasks_db.models import DBTaskResult
 from plugins.models import Plugin, PluginVersion, RefreshState
 from plugins.reasons import Code, Reason
 
 from core.models import LoadStatus
-from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json, read, skill
+from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json, read, skill, text
 
 pytestmark = pytest.mark.django_db
 
@@ -52,17 +53,8 @@ def url(plugin: Plugin, name: str = "detail") -> str:
     return reverse(f"plugins:{name}", args=[plugin.pk])
 
 
-def text(element) -> str:
-    return " ".join(element.get_text(" ").split())
-
-
 def toasts(response) -> list[tuple[str, str]]:
     return [(message.level_tag, str(message)) for message in get_messages(response.wsgi_request)]
-
-
-@pytest.fixture
-def repository(git_server):
-    return git_server.repository("owner/repo")
 
 
 @pytest.fixture
@@ -244,8 +236,6 @@ class TestRefresh:
 
     @pytest.mark.usefixtures("database_task_backend")
     def test_a_second_click_queues_nothing_more(self, member_client, followed):
-        from django_tasks_db.models import DBTaskResult
-
         member_client.post(url(followed, "refresh"))
         member_client.post(url(followed, "refresh"))
 
@@ -254,8 +244,6 @@ class TestRefresh:
 
     @pytest.mark.usefixtures("database_task_backend")
     def test_a_person_holds_one_interactive_worker(self, member_client, member_user, followed, git_server):
-        from django_tasks_db.models import DBTaskResult
-
         others = [
             install(member_user, files(name=name), url=git_server.url(f"owner/{name}")) for name in ("two", "three")
         ]

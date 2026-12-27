@@ -624,9 +624,6 @@ msgstr "ficheiros não seguros"
 msgid "invalid manifest, %(problem)s"
 msgstr "manifesto inválido, %(problem)s"
 
-msgid "unsupported source"
-msgstr "origem não suportada"
-
 msgid "DAIV couldn’t finish the check"
 msgstr "o DAIV não conseguiu concluir a verificação"
 

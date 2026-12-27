@@ -103,8 +103,8 @@ class PluginQuerySet(models.QuerySet["Plugin"]):
         owned = self.of_owner(user, PluginScope.USER)
         if user.is_admin:
             owned |= self.of_owner(user, PluginScope.GLOBAL)
-        for plugin in owned.with_namesakes().select_related("active_version", "held_version"):
-            if plugin.attention and not plugin.is_shadowed:
+        for plugin in owned.with_namesakes().select_related("active_version"):
+            if plugin.needs_attention and not plugin.is_shadowed:
                 counts[LoadStatus(plugin.status).name.lower()] -= 1
                 counts["attention"] += 1
         return counts
@@ -281,6 +281,12 @@ class Plugin(TimeStampedModel):
         except DecryptionError:
             return UserConfig({key: {**option, "default": None} for key, option in options.items()}, entered)
 
+    def keep_values(self, values: OptionValues) -> None:
+        """Make ``values`` the owner's, without saving the plugin."""
+        # Values that can't be decrypted read as none, so an untouched form must not write over them.
+        if values != self.user_config.values:
+            self.option_values = values or None
+
     @property
     def holds(self) -> UpdateHolds:
         """What its held update waits for. Only a plugin with a ``held_version`` has any."""
@@ -308,6 +314,11 @@ class Plugin(TimeStampedModel):
         if self.refresh_state == RefreshState.FAILED:
             return Attention.REFRESH_FAILED
         return Attention.NOT_UPDATING if self.refresh_state else None
+
+    @property
+    def needs_attention(self) -> bool:
+        """Whether it has any :attr:`attention`, told without reading the held version."""
+        return bool(self.held_version_id or self.refresh_state) or self.needs_value
 
     @property
     def is_followed(self) -> bool:
@@ -344,13 +355,26 @@ class Plugin(TimeStampedModel):
 
 
 class PluginVersionQuerySet(models.QuerySet["PluginVersion"]):
+    def record(self, plugin: Plugin, commit: str, archive_digest: str, manifest: Manifest) -> PluginVersion:
+        """The version of ``plugin`` with this content, stored if it is new."""
+        version, _created = self.get_or_create(
+            plugin=plugin,
+            archive_digest=archive_digest,
+            manifest_digest=manifest.digest,
+            defaults={"commit": commit, "manifest_data": manifest.as_dict()},
+        )
+        return version
+
+    @staticmethod
+    def _is_used() -> Exists:
+        return Exists(Plugin.objects.filter(Q(active_version=OuterRef("pk")) | Q(held_version=OuterRef("pk"))))
+
     def in_use(self) -> Self:
         """The versions that are a plugin's active or held one."""
-        used = Plugin.objects.filter(Q(active_version=OuterRef("pk")) | Q(held_version=OuterRef("pk")))
-        return self.filter(Exists(used))
+        return self.filter(self._is_used())
 
     def unused(self) -> Self:
-        return self.exclude(pk__in=PluginVersion.objects.in_use().values("pk"))
+        return self.filter(~self._is_used())
 
     def mark_retired(self) -> None:
         """Record since when each version is no longer in use, and forget it for one that is again."""

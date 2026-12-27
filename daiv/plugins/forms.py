@@ -126,6 +126,7 @@ class PluginOptionsForm(forms.Form):
     use_required_attribute = False
 
     PREFIX = "option"
+    SAYS_MISSING = True
     NO_VALUE = _("Enter a value.")
     NOT_A_NUMBER = _("Enter a number.")
     NOT_ONE_LINE = _("Enter it on one line.")
@@ -215,16 +216,14 @@ class PluginOptionsForm(forms.Form):
         return {self.add_prefix(name): str(self.errors[name][0]) for name in self.fields if name in self.errors}
 
     def rows(self) -> list[OptionRow]:
-        return [OptionRow(self[key], self.config, key) for key in self.config.options]
+        return [OptionRow(self[key], self.config, key, says_missing=self.SAYS_MISSING) for key in self.config.options]
 
 
 class HeldOptionsForm(PluginOptionsForm):
     """The values a held update misses, on the same page as the active version's options."""
 
     PREFIX = "held"
-
-    def rows(self) -> list[OptionRow]:
-        return [OptionRow(self[key], self.config, key, says_missing=False) for key in self.config.options]
+    SAYS_MISSING = False
 
 
 class OptionRow:

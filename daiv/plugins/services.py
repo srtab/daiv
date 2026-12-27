@@ -28,7 +28,7 @@ from plugins.archives import ArchiveFetcher
 from plugins.conf import settings
 from plugins.manifest import Manifest, ManifestReader
 from plugins.models import Plugin, PluginScope, PluginVersion
-from plugins.platform import PlatformAccess, RecordedRepository
+from plugins.platform import InstallerAccess, RecordedRepository
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.signals import plugin_changed
 from plugins.sources import ArchiveSource, GitSource, PluginFetcher, PluginSource, SourceFetcher
@@ -307,9 +307,7 @@ class PluginService:
             plugin.refresh_from_db(from_queryset=Plugin.objects.select_for_update())
             values = {key: value for key, value in values.items() if key in plugin.active_version.manifest.options}
             plugin.status = status
-            # Values that can't be decrypted read as none, so an untouched form must not write over them.
-            if values != plugin.user_config.values:
-                plugin.option_values = values or None
+            plugin.keep_values(values)
             plugin.save(update_fields=["status", "_option_values_encrypted", "modified"])
             plugin_changed.send(
                 sender=Plugin, plugin=plugin, new_server_status=LoadStatus.DISABLED, server_statuses=server_statuses
@@ -383,13 +381,7 @@ class PluginService:
             plugin = Plugin.objects.install(
                 self.user, scope, manifest.name, reviewed.source, reviewed.repository, status
             )
-            plugin.active_version = PluginVersion.objects.create(
-                plugin=plugin,
-                commit=fetched.commit,
-                archive_digest=archive.digest,
-                manifest_digest=manifest.digest,
-                manifest_data=manifest.as_dict(),
-            )
+            plugin.active_version = PluginVersion.objects.record(plugin, fetched.commit, archive.digest, manifest)
             plugin.option_values = values or None
             plugin.save(update_fields=["active_version", "_option_values_encrypted"])
             plugin_changed.send(sender=Plugin, plugin=plugin, new_server_status=LoadStatus.ACTIVE, server_statuses={})
@@ -415,7 +407,7 @@ class PluginService:
         if isinstance(source, ArchiveSource):
             fetcher = ArchiveFetcher(source, cancelled=cancelled)
         else:
-            fetcher = PluginFetcher(source, platform=PlatformAccess(self.user), cancelled=cancelled)
+            fetcher = PluginFetcher(source, platform=InstallerAccess(self.user), cancelled=cancelled)
         fetched = fetcher.fetch()
         manifest = ManifestReader(
             fetched.files, folder_name=fetched.folder_name, subdirectory=source.subdirectory, check=fetcher.check

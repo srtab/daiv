@@ -23,8 +23,8 @@
         {% if owned and plugin.is_shadowed %}
         {% blocktranslate context "plugin" asvar shadowed with name=plugin.name %}Shadowed by global {{ name }}{% endblocktranslate %}
         {% include "core/_row_state.html" with tone="waiting" label=shadowed %}
-        {% elif owned and plugin.attention %}
-        {% include "core/_row_state.html" with tone=plugin.attention.tone label=plugin.attention.label %}
+        {% elif attention %}
+        {% include "core/_row_state.html" with tone=attention.tone label=attention.label %}
         {% else %}
         {% include "core/_row_state.html" with tone=plugin.tone label=plugin.get_status_display %}
         {% endif %}
