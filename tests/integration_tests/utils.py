@@ -57,6 +57,9 @@ INTERRUPT_ALL_TOOLS_CONFIG = {
 }
 # bash runs uninterrupted, as in production: the eval sandbox is thrown away after each case.
 WRITE_INTERRUPTS = {"edit_file": True, "write_file": True, "task": True}
+EDIT_TOOL_NAMES = {"write_file", "edit_file"}
+EDIT_INTERRUPTS = dict.fromkeys(EDIT_TOOL_NAMES, True)
+MISSING_FACT_REQUEST = "Rename the product to its new name everywhere in the codebase."
 EVAL_SANDBOX_IMAGE = "ghcr.io/astral-sh/uv:python3.14-bookworm"
 
 CODING_MODEL_NAMES = [
