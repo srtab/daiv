@@ -2,17 +2,16 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 
 from langchain.tools import ToolRuntime, tool
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 from pydantic import BeforeValidator
 
-from automation.agent.context import RuntimeCtx  # noqa: TC001
 from automation.agent.deferred.conf import settings as deferred_settings
 from automation.agent.deferred.definitions import LoadResult
-from automation.agent.deferred.state import LOADED_TOOL_NAMES_KEY, DeferredToolsState
+from automation.agent.deferred.state import LOADED_TOOL_NAMES_KEY
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -99,7 +98,7 @@ def _render_loaded(entries: list[ToolEntry]) -> str:
 
 def make_tool_search(get_index: Callable[[], DeferredToolsIndex], *, top_k_default: int, top_k_max: int) -> BaseTool:
     async def tool_search(
-        runtime: ToolRuntime[RuntimeCtx, DeferredToolsState],
+        runtime: ToolRuntime[Any],
         select: Annotated[
             list[str] | None,
             BeforeValidator(_coerce_select),

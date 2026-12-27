@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 
 from deepagents.backends.protocol import FILE_NOT_FOUND, IS_DIRECTORY, PERMISSION_DENIED
 from httpx import HTTPError
@@ -147,7 +147,7 @@ class ArtifactsMiddleware(AgentMiddleware):
         @tool(PUBLISH_ARTIFACT_TOOL_NAME, description=description)
         async def publish_artifact_tool(
             path: Annotated[str, "Absolute path of the file to publish, under /workspace."],
-            runtime: ToolRuntime[RuntimeCtx],
+            runtime: ToolRuntime[Any],
             title: Annotated[str, "Short human-readable title shown in DAIV; defaults to the file name."] = "",
             artifact_id: Annotated[
                 str, "The `id` of an artifact this session published, to replace its file; omit for a new artifact."
@@ -167,7 +167,7 @@ class ArtifactsMiddleware(AgentMiddleware):
         @tool(FETCH_ARTIFACT_TOOL_NAME, description=FETCH_ARTIFACT_DESCRIPTION)
         async def fetch_artifact_tool(
             artifact_id: Annotated[str, "The `id` of an artifact this session published."],
-            runtime: ToolRuntime[RuntimeCtx],
+            runtime: ToolRuntime[Any],
             path: Annotated[str, f"Where to write it, under {TMP_PATH}; defaults to {TMP_PATH}/<its file name>."] = "",
         ) -> str:
             """Copy a published artifact's file into the workspace."""
