@@ -441,6 +441,7 @@
       }
 
       const lastText = entries.findLast((e) => e.kind === "text");
+      const onlyAsks = folded && !endingText.length && endingTail.some((item) => item.kind === "question");
       return {
         key,
         anchor: run.anchor,
@@ -459,7 +460,7 @@
         lastTurn: run.turns.findLast(({ turn }) => turn.role === "assistant")?.turn ?? null,
         publish: run.turns.findLast(({ turn }) => turn.publish)?.turn.publish ?? NO_PUBLISH,
         // A run's answer is copyable once nothing in it streams; a later tool-only turn does not hide it.
-        copyTurn: !streaming && lastText ? lastText.turn : null,
+        copyTurn: !streaming && lastText && !onlyAsks ? lastText.turn : null,
         activity: live ? activityOf(entries, servers, serversId, latest) : "",
         ...setupFor(run, streaming, entries.length > 0 || run.turns.some(({ turn }) => turn.ready)),
       };

@@ -414,6 +414,16 @@ def test_the_copy_turn_is_the_last_with_text_even_when_a_tool_only_turn_follows(
     assert (b["lastTurn"]["id"], b["copyTurn"]["id"]) == ("a2", "a1")
 
 
+def test_a_run_that_ends_on_a_question_offers_no_copy_of_a_folded_update():
+    b = _blocks([user("u1"), asst("a1", text("I'll run the tests first."), bash("c1"), question("q1"))])[0]
+    assert b["copyTurn"] is None
+
+
+def test_a_run_that_ends_on_a_question_offers_a_copy_of_the_text_shown_with_it():
+    b = _blocks([user("u1"), asst("a1", bash("c1"), text("Both engines work."), question("q1"))])[0]
+    assert b["copyTurn"]["id"] == "a1"
+
+
 def test_a_streaming_run_offers_no_copy_turn():
     b = _blocks([user("u1"), asst("a1", text("Partial")), asst("a2", read("c1"), streaming=True)])[0]
     assert b["copyTurn"] is None
