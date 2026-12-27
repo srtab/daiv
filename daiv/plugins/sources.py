@@ -734,22 +734,23 @@ class PluginFetcher(SourceFetcher[GitSource]):
             "GIT_NO_LAZY_FETCH": "1",
         }
 
-    def _fetch_commit(self, git: _Git, remote: _Remote) -> tuple[_Remote, str]:
-        """Fetches the source's commit and trees, and returns the remote that gave them and the commit.
+    def _fetch_commit(self, git: _Git, remote: _Remote) -> _Remote:
+        """Fetches the source's commit and trees, and returns the remote that gave them.
 
         Raises :class:`SourceUnchangedError` when it is the known commit, asked for alone first: ``git ls-remote`` would
         list every ref of the repository, often more than its trees.
         """
-        if self._known_commit:
-            # A server may refuse this filter and take the other one.
-            with suppress(_GitError):
-                remote = self._fetch_ref(git, remote, "tree:0")
-                commit = self._new_commit(git)
-                # Fails unless the server ignored the filter, and so sent everything.
-                self._object_id(git, f"{commit}^{{tree}}")
-                return remote, commit
-        remote = self._fetch_ref(git, remote, "blob:none")
-        return remote, self._new_commit(git)
+        if not self._known_commit:
+            return self._fetch_ref(git, remote, "blob:none")
+        try:
+            remote = self._fetch_ref(git, remote, "tree:0")
+            self._new_commit(git)
+            # Fails unless the server ignored the filter, and so sent everything.
+            self._object_id(git, "FETCH_HEAD^{tree}")
+        except _GitError:
+            # Also a server that refuses that filter, which may take this one.
+            return self._fetch_ref(git, remote, "blob:none")
+        return remote
 
     def _new_commit(self, git: _Git) -> str:
         commit = self._object_id(git, "FETCH_HEAD^{commit}")
@@ -788,7 +789,8 @@ class PluginFetcher(SourceFetcher[GitSource]):
 
     def _fetch(self, git: _Git, remote: _Remote) -> FetchedPlugin:
         git.run("init", "--quiet", "--bare", "--template=")
-        remote, commit = self._fetch_commit(git, remote)
+        remote = self._fetch_commit(git, remote)
+        commit = self._new_commit(git)
         tree = FileTree.of_listing(self._listing(git, commit))
         oids = sorted({entry.oid for entry in tree.entries.values()})
         if oids:

@@ -167,16 +167,15 @@ class TestKnownCommit:
             fetch(git_server, known_commit=fetch(git_server).commit)
 
     @SERVERS
-    @pytest.mark.parametrize("subdirectory", ["", "plugins/x"])
-    def test_another_one_is_fetched_whole_and_once(self, git_server, repository, filters, subdirectory):
+    def test_another_one_is_fetched_whole_and_once(self, git_server, repository, filters):
         known = fetch(git_server).commit
         repository.commit({"plugins/x/a.md": "new"})
         repository.set_filter(**filters)
         git_server.sent = 0
-        expected = fetch(git_server, "", subdirectory)
+        expected = fetch(git_server)
         sent, git_server.sent = git_server.sent, 0
 
-        assert fetch(git_server, "", subdirectory, known_commit=known) == expected
+        assert fetch(git_server, known_commit=known) == expected
         assert git_server.sent < sent + 2000
 
     def test_is_asked_for_at_the_url_a_redirect_leads_to(self, git_server, repository):

@@ -101,23 +101,20 @@ class UpdateHolds:
     def _server_changes(self) -> list[str]:
         changes = []
         before = self._active.servers
-        received = {
-            (Origin.of(server, self._active_config), key) for server in before.values() for key in server.options
-        }
+        origins = {name: Origin.of(server, self._active_config) for name, server in before.items()}
+        received = {(origins[name], key) for name, server in before.items() for key in server.options}
         for name, server in self._update.servers.items():
+            origin = Origin.of(server, self._update_config)
             if name not in before:
                 changes.append(self._added(name, server))
-                continue
-            old = Origin.of(before[name], self._active_config)
-            new = Origin.of(server, self._update_config)
-            if old != new:
+            elif origin != origins[name]:
                 changes.append(self._moved(name, before[name], server))
-                continue
-            changes += [
-                self._sent(key, name, server)
-                for key in server.options
-                if key in self._active.options and self._update_config.is_sensitive(key) and (new, key) not in received
-            ]
+            else:
+                changes += [
+                    self._sent(key, name, server)
+                    for key in sorted(server.options & self._active.options.keys())
+                    if self._update_config.is_sensitive(key) and (origin, key) not in received
+                ]
         return changes
 
     def _moved(self, name: str, before: PluginMcpServer, after: PluginMcpServer) -> str:
