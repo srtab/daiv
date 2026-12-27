@@ -1,10 +1,10 @@
 ---
-description: "The admin-only DAIV Site Configuration UI: tune agent models, tools, LLM providers and OAuth login at runtime, with environment variables taking precedence."
+description: "The admin-only DAIV Site Configuration UI: tune agent models, tools and LLM providers at runtime, with environment variables taking precedence."
 ---
 
 # Site configuration
 
-Site Configuration is the admin-only page where you change DAIV's runtime behavior without redeploying. It groups settings by area and stores them in the database. You pick agent models, turn agent tools on or off, register LLM providers and switch OAuth login on or off, unless an environment variable or Docker secret overrides the field.
+Site Configuration is the admin-only page where you change DAIV's runtime behavior without redeploying. It groups settings by area and stores them in the database. You pick agent models, turn agent tools on or off and register LLM providers, unless an environment variable or Docker secret overrides the field.
 
 ## Open the configuration page
 
