@@ -77,6 +77,7 @@ class PluginServer:
             type=self.row.transport,  # ty: ignore[invalid-argument-type]
             url=url,
             headers=headers or None,
+            personal=self.row.is_user_scoped,
             tool_prefix=self.row.tool_prefix,
             hidden_values=self._hidden_values(),
         )

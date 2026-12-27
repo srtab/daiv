@@ -6,12 +6,14 @@ it: an Anthropic ``tool_addition`` block or an OpenAI Responses ``additional_too
 frozen shape and every earlier message keeps its bytes, so a load costs no cache miss, and the model calls a declared
 tool with provider-typed arguments instead of reading the schema out of the result text.
 
-The declarations live only in the request: every call rebuilds them from ``loaded_tool_names`` and the
-``loaded_tools`` artifact ``tool_search`` leaves on its result, so each lands at the same position with the same bytes.
-A loaded tool whose anchor is gone (compacted away, or loaded before anchors existed) is declared after the first
-human turn instead, a one-off shift that the compaction already paid for. A tool that can't be declared (no JSON
-schema, or a top-level ``oneOf``/``anyOf``/``allOf``, which Anthropic rejects) stays reachable the frozen way, through
-the schema in its ``tool_search`` result.
+The declarations live only in the request: every call rebuilds them from the definitions each ``tool_search`` result
+keeps (``automation.agent.deferred.definitions``), so each lands at the same position with the same bytes, whatever
+became of the live tool. Loading a tool again declares it again only if its definition changed. A tool whose result
+compaction hid is declared after the first human turn instead, a one-off shift that the compaction already paid for. A
+result that predates stored definitions falls back to the live tool, and so does one that loaded a tool from the MCP
+server of a person other than the run's. A tool that can't be declared (no JSON schema, or a top-level
+``oneOf``/``anyOf``/``allOf``, which Anthropic rejects) stays reachable the frozen way, through the schema in its
+``tool_search`` result, and so does one whose latest definition can't be: its earlier ones are left out too.
 
 Anthropic accepts a mid-conversation system turn only before an assistant turn or at the end, and langchain-anthropic
 raises on one followed by a user turn. The declarations therefore have to be inserted after every reminder or nudge a
@@ -22,25 +24,54 @@ unsupported-content slot) appends none.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from langchain_anthropic import ChatAnthropic
+from langchain_anthropic import convert_to_anthropic_tool
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 
 from automation.agent.chat_models import ChatOpenRouter
+from automation.agent.claude_model import ChatClaude
 from automation.agent.deferred.conf import settings as deferred_settings
+from automation.agent.deferred.definitions import LoadResult
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
     from langchain_core.messages import AnyMessage
 
-    from automation.agent.deferred.index import DeferredToolsIndex, ToolEntry
-
-LOADED_TOOLS_ARTIFACT_KEY = "loaded_tools"
+    from automation.agent.deferred.definitions import ToolDefinition
+    from automation.agent.deferred.index import DeferredToolsIndex
 
 _ANTHROPIC_ROOT_COMBINATORS = ("oneOf", "anyOf", "allOf")
+
+
+def _anthropic_block(definition: ToolDefinition) -> dict[str, Any] | None:
+    tool: dict[str, Any] = {**convert_to_anthropic_tool(definition.function)}
+    if any(key in tool["input_schema"] for key in _ANTHROPIC_ROOT_COMBINATORS):
+        return None
+    return {"type": "tool_addition", "tool": {"type": "tool_definition", "definition": tool}}
+
+
+def _openai_block(definition: ToolDefinition) -> dict[str, Any]:
+    return {"type": "additional_tools", "role": "developer", "tools": [{"type": "function", **definition.function}]}
+
+
+@dataclass(frozen=True)
+class InlineFormat:
+    """How a provider takes a tool definition mid-conversation."""
+
+    block: Callable[[ToolDefinition], dict[str, Any] | None]
+    """The content block that declares a tool, or ``None`` for one the provider would reject."""
+    redefines: bool
+    """Whether a later declaration may replace an earlier one of the same name. Without it only the latest is sent,
+    which changes the history once, when the agent loads the changed tool again."""
+
+
+ANTHROPIC_FORMAT = InlineFormat(block=_anthropic_block, redefines=True)
+# OpenAI doesn't document what a second ``additional_tools`` item with the same name does.
+OPENAI_FORMAT = InlineFormat(block=_openai_block, redefines=False)
 
 
 def _supports_mid_conversation_system_messages(model: object) -> bool:
@@ -54,7 +85,7 @@ def _supports_mid_conversation_system_messages(model: object) -> bool:
     return bool((getattr(model, "profile", {}) or {}).get("mid_conversation_system_messages"))
 
 
-def inline_block_builder(model: object) -> Callable[[ToolEntry], dict[str, Any] | None] | None:
+def inline_format(model: object) -> InlineFormat | None:
     """How ``model`` takes a tool definition mid-conversation, or ``None`` when it doesn't.
 
     Also ``None`` when ``EMBED_SCHEMAS_IN_RESULTS`` is off: that valve sends every model back to the array append.
@@ -63,18 +94,18 @@ def inline_block_builder(model: object) -> Callable[[ToolEntry], dict[str, Any] 
         return None
     prefixes = tuple(deferred_settings.INLINE_TOOLS_MODELS)
     if (
-        type(model) is ChatAnthropic
+        isinstance(model, ChatClaude)
         and model.model.startswith(prefixes)
         and _supports_mid_conversation_system_messages(model)
     ):
-        return _anthropic_block
+        return ANTHROPIC_FORMAT
     if (
         isinstance(model, ChatOpenAI)
         and not isinstance(model, ChatOpenRouter)
         and model.model_name.startswith(prefixes)
         and _routes_to_responses_api(model)
     ):
-        return _openai_block
+        return OPENAI_FORMAT
     return None
 
 
@@ -82,32 +113,6 @@ def _routes_to_responses_api(model: ChatOpenAI) -> bool:
     # langchain-openai's own routing, for a request with function tools bound (``tool_search`` at least): GPT 6
     # goes over the Responses API then even with ``use_responses_api`` unset.
     return model._use_responses_api({**model._default_params, "tools": [{"type": "function"}]})
-
-
-def _anthropic_block(entry: ToolEntry) -> dict[str, Any] | None:
-    definition = entry.anthropic_definition
-    if definition is None or any(key in definition["input_schema"] for key in _ANTHROPIC_ROOT_COMBINATORS):
-        return None
-    return {"type": "tool_addition", "tool": {"type": "tool_definition", "definition": definition}}
-
-
-def _openai_block(entry: ToolEntry) -> dict[str, Any] | None:
-    if entry.openai_schema is None:
-        return None
-    function = {"type": "function", **entry.openai_schema["function"]}
-    return {"type": "additional_tools", "role": "developer", "tools": [function]}
-
-
-def _anchors(messages: Sequence[AnyMessage], loaded: Iterable[str]) -> dict[str, int]:
-    """Each loaded tool's anchor: the first successful result that loaded it, else the first human turn."""
-    loaded_at: dict[str, int] = {}
-    for position, message in enumerate(messages):
-        if isinstance(message, ToolMessage) and message.status != "error" and isinstance(message.artifact, dict):
-            for name in message.artifact.get(LOADED_TOOLS_ARTIFACT_KEY) or ():
-                loaded_at.setdefault(name, position)
-    first_human = next((i for i, message in enumerate(messages) if isinstance(message, HumanMessage)), None)
-    anchors = {name: loaded_at.get(name, first_human) for name in loaded}
-    return {name: anchor for name, anchor in anchors.items() if anchor is not None}
 
 
 def _insertion_point(messages: Sequence[AnyMessage], anchor: int) -> int:
@@ -124,19 +129,53 @@ def _insertion_point(messages: Sequence[AnyMessage], anchor: int) -> int:
     return position
 
 
+def _load_results(
+    messages: Sequence[AnyMessage], history: Sequence[AnyMessage], loaded: Iterable[str], person: int | None
+) -> list[LoadResult]:
+    """The results that loaded tools in ``messages``, after one at the first human turn for the tools they don't name
+    and those whose result compaction hid, all as a run that acts for ``person`` may see them."""
+    shown, every = ([result.shown_to(person) for result in LoadResult.all_in(part)] for part in (messages, history))
+    first_human = next((i for i, message in enumerate(messages) if isinstance(message, HumanMessage)), None)
+    if first_human is None:
+        return shown
+    # Compaction hides the start of the history, so the results it hid come before the shown ones.
+    hidden = LoadResult.latest(every[: len(every) - len(shown)])
+    unnamed = set(loaded) - LoadResult.latest(shown).keys()
+    return [LoadResult(first_human, dict.fromkeys(unnamed) | hidden), *shown]
+
+
 def with_inline_definitions(
     messages: Sequence[AnyMessage],
     index: DeferredToolsIndex,
     loaded: Iterable[str],
-    build: Callable[[ToolEntry], dict[str, Any] | None],
+    inline: InlineFormat,
+    history: Sequence[AnyMessage] = (),
+    *,
+    person: int | None = None,
 ) -> list[AnyMessage]:
-    """``messages`` with each loaded tool ``build`` can declare, in one ``SystemMessage`` per insertion point."""
+    """``messages`` with each loaded tool ``inline`` can declare, in one ``SystemMessage`` per insertion point.
+
+    ``history`` is the whole conversation, with the ``tool_search`` results compaction hid from ``messages``. ``person``
+    is whom the run acts for: a tool from another person's own MCP server is not declared.
+    """
+    versions: dict[str, list[tuple[int, ToolDefinition]]] = {}
+    for anchor, definitions, _ in _load_results(messages, history, loaded, person):
+        for name, stored in definitions.items():
+            definition = stored or (entry.definition if (entry := index.get(name)) is not None else None)
+            if definition is None:
+                continue
+            earlier = versions.setdefault(name, [])
+            if not earlier or not earlier[-1][1].same_as(definition):
+                earlier.append((anchor, definition))
+
     blocks_at: dict[int, list[str | dict]] = {}
-    for name, anchor in sorted(_anchors(messages, loaded).items()):
-        entry = index.get(name)
-        block = build(entry) if entry is not None else None
-        if block is not None:
-            blocks_at.setdefault(_insertion_point(messages, anchor), []).append(block)
+    for name in sorted(versions):
+        blocks = [(anchor, inline.block(definition)) for anchor, definition in versions[name]]
+        if blocks[-1][1] is None:
+            continue
+        for anchor, block in blocks if inline.redefines else blocks[-1:]:
+            if block is not None:
+                blocks_at.setdefault(_insertion_point(messages, anchor), []).append(block)
 
     result = list(messages)
     for position in sorted(blocks_at, reverse=True):

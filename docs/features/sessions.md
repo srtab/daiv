@@ -39,6 +39,8 @@ A session is the conversation. It has a repository, a ref, an origin (how it was
 
 A run is one agent execution inside a session. Retries, chat turns and API submissions that continue the session each add a run to the same session.
 
+The agent gets its instructions once, in the session's first run: the system prompt, the repository's instruction files and [memory](memory.md), and the list of skills. When something in them changes before a later run, such as the branch, the merge request, the date or a line of the memory, DAIV tells the agent in a message and leaves the instructions as they were, so the model provider can reuse the prompt it cached. DAIV writes the instructions again after a [`/clear`](slash-commands.md#clear), when the tools the agent always has change, for example after an upgrade, and when a run uses a model that DAIV gives its own guidance. It also writes them again when a run lacks a skill they name, or tools from another person's [personal MCP server](../customization/mcp-tools.md#personal-servers), so they never show the next person in a session what only the last one had. The conversation itself stays as it was.
+
 A run starts as **Queued** (waiting for the session's current run to end) or **Pending**, then becomes **Running**, and ends as **Done**, **Needs input** or **Failed**.
 
 A run's record, with its token usage and cost, stays after DAIV deletes its full result: [Poll job status](jobs-api.md#poll-job-status) describes what a finished run's `result` holds by then.

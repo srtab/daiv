@@ -34,6 +34,10 @@ Deferred tools never join your tool list, even once loaded. Run a loaded tool wi
 </example>"""  # noqa: E501
 
 
+def deferred_tool_lines(index: DeferredToolsIndex) -> str:
+    return "\n".join(f"{entry.name}: {entry.summary}" for entry in index.deferred_entries())
+
+
 def build_deferred_tools_block(index: DeferredToolsIndex, *, dispatch: bool = False) -> str:
     """Render the deferred-tools advertisement appended to the system prompt.
 
@@ -44,10 +48,8 @@ def build_deferred_tools_block(index: DeferredToolsIndex, *, dispatch: bool = Fa
 
     ``dispatch`` adds how to run a loaded tool through ``call_tool``.
     """
-    lines = [f"{entry.name}: {entry.summary}" for entry in index.deferred_entries()]
-    if not lines:
+    if not (body := deferred_tool_lines(index)):
         return ""
 
-    body = "\n".join(lines)
     instructions = f"{_INSTRUCTIONS}\n\n{_DISPATCH_INSTRUCTIONS}" if dispatch else _INSTRUCTIONS
     return f"{instructions}\n\n<available-deferred-tools>\n{body}\n</available-deferred-tools>"

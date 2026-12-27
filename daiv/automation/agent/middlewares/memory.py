@@ -1,18 +1,26 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any
 
 from deepagents.middleware._utils import append_to_system_message
 from deepagents.middleware.memory import MemoryMiddleware
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
 
 from automation.agent.constants import AGENTS_MEMORY_PATH
+from automation.agent.sent_prompt import Fact, LinesFact
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from deepagents.backends import BackendProtocol
+    from deepagents.middleware.memory import MemoryState
+    from langchain.agents.middleware.types import ModelCallResult
+    from langchain_core.runnables import RunnableConfig
+    from langgraph.runtime import Runtime
+
+    from automation.agent.context import RuntimeCtx
+    from automation.agent.middlewares.stable_prompt import StablePromptMiddleware
 
 logger = logging.getLogger("daiv.agent")
 
@@ -27,7 +35,8 @@ class AgentsMemoryMiddleware(MemoryMiddleware):
 
     ``session_prompt`` is the text that differs in every session. Nothing appends to the system prompt after this
     slot, so all that sessions on a repository share stays ahead of it, and it sits past the cache breakpoint on the
-    instruction files.
+    instruction files. For the same reason ``stable_prompt``, when given, sends the request from here, and it withdraws
+    what the run may not be shown in this slot's ``abefore_agent``, which runs once the skills are loaded.
     """
 
     def __init__(
@@ -38,6 +47,7 @@ class AgentsMemoryMiddleware(MemoryMiddleware):
         system_prompt: str,
         *,
         session_prompt: str | None = None,
+        stable_prompt: StablePromptMiddleware | None = None,
     ) -> None:
         super().__init__(
             backend=backend,
@@ -46,6 +56,7 @@ class AgentsMemoryMiddleware(MemoryMiddleware):
             system_prompt=system_prompt,
         )
         self._session_prompt = session_prompt
+        self._stable_prompt = stable_prompt
 
     @property
     def name(self) -> str:
@@ -57,14 +68,38 @@ class AgentsMemoryMiddleware(MemoryMiddleware):
             return request
         return request.override(system_message=append_to_system_message(request.system_message, self._session_prompt))
 
+    async def abefore_agent(
+        self, state: MemoryState, runtime: Runtime[RuntimeCtx], config: RunnableConfig
+    ) -> dict[str, Any] | None:
+        update: dict[str, Any] = {**(await super().abefore_agent(state, runtime, config) or {})}
+        if self._stable_prompt is not None:
+            update |= self._stable_prompt.withdrawal(state, runtime.context.acting_user_id)
+        return update or None
 
-MEMORY_SECTION_HEADER = (
-    "# Learned repository memory (auto-generated from past runs; may be stale — verify before relying on it)"
-)
+    async def awrap_model_call(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
+    ) -> ModelCallResult:
+        if self._stable_prompt is None:
+            return await super().awrap_model_call(request, handler)
+        return await self._stable_prompt.send(self.modify_request(request), handler)
+
+    async def prompt_facts(self, request: ModelRequest) -> list[Fact]:
+        instructions = self._format_agent_memory(request.state.get("memory_contents") or {}, "{agent_memory}")
+        guarded = self.system_prompt.format(agent_memory=instructions)
+        facts = [
+            Fact(
+                key="instructions",
+                value=instructions,
+                statement=f"The repository's instruction files changed. They now read:\n\n{guarded}",
+            )
+        ]
+        if self._session_prompt is not None:
+            facts.append(Fact(key="session_link", value=self._session_prompt, statement=self._session_prompt))
+        return facts
 
 
-class _Unloaded:
-    """Sentinel: memory not fetched yet (distinguishes from '' = fetched, empty)."""
+_MEMORY_CAVEAT = "(auto-generated from past runs; may be stale — verify before relying on it)"
+MEMORY_SECTION_HEADER = f"# Learned repository memory {_MEMORY_CAVEAT}"
 
 
 class RepositoryMemoryMiddleware(AgentMiddleware):
@@ -78,26 +113,28 @@ class RepositoryMemoryMiddleware(AgentMiddleware):
     block or fail a run. ``enabled`` is the run's resolved memory switch (per-repo
     and site-wide), fixed for the run.
 
-    Registered after ``dynamic_daiv_system_prompt`` in ``create_daiv_agent`` so it
+    Registered after ``DAIVSystemPromptMiddleware`` in ``create_daiv_agent`` so it
     sees (and appends to) the fully composed system prompt.
     """
 
     def __init__(self, *, enabled: bool) -> None:
         super().__init__()
         self.enabled = enabled
-        self._content: str | type[_Unloaded] = _Unloaded
+        self._loaded = False
+        self._content: str | None = None
 
-    async def _load_content(self, repo_id: str) -> str:
+    async def _load_content(self, repo_id: str) -> str | None:
+        """The repository's memory, empty when it has none and ``None`` when the lookup failed."""
         from memory.models import RepositoryMemory
 
-        if self._content is _Unloaded:
+        if not self._loaded:
+            self._loaded = True
             try:
                 memory = await RepositoryMemory.objects.filter(repo_id=repo_id).afirst()
                 self._content = memory.content.strip() if memory else ""
             except Exception:
                 logger.exception("RepositoryMemoryMiddleware: failed to load memory for repo %s", repo_id)
-                self._content = ""
-        return cast("str", self._content)
+        return self._content
 
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
@@ -111,3 +148,10 @@ class RepositoryMemoryMiddleware(AgentMiddleware):
 
         request = request.override(system_prompt=f"{request.system_prompt}\n\n{MEMORY_SECTION_HEADER}\n{content}")
         return await handler(request)
+
+    async def prompt_facts(self, request: ModelRequest) -> list[Fact]:
+        content = await self._load_content(request.runtime.context.repository.slug) if self.enabled else ""
+        if content is None:
+            return []
+        statement = f"The learned repository memory {_MEMORY_CAVEAT}"
+        return [LinesFact(key="repository_memory", value=content, statement=statement)]

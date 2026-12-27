@@ -631,8 +631,9 @@ def test_build_runtime_servers_merges_user_and_global(member_user):
     names_anon = [n for n, _ in services.build_runtime_servers().servers]
     assert names_anon == ["glob"]  # no user → globals only
 
-    names_user = [n for n, _ in services.build_runtime_servers(user_id=member_user.id).servers]
-    assert names_user == ["glob", "mine"]  # globals first, then user rows, each name-sorted
+    servers = services.build_runtime_servers(user_id=member_user.id).servers
+    # globals first, then user rows, each name-sorted
+    assert [(name, server.personal) for name, server in servers] == [("glob", False), ("mine", True)]
 
 
 @pytest.mark.django_db

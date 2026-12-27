@@ -42,6 +42,12 @@ def make_merge_request(**overrides) -> MergeRequest:
     return MergeRequest(**defaults)
 
 
+def declared_parameters(block: dict) -> list[str]:
+    """The parameters of the tool a ``tool_addition`` or an ``additional_tools`` block declares."""
+    schema = block["tool"]["definition"]["input_schema"] if "tool" in block else block["tools"][0]["parameters"]
+    return list(schema["properties"])
+
+
 def make_repo_handle(
     slug: str,
     *,

@@ -191,7 +191,10 @@ class FsGlobRequest(BaseModel):
 
 
 class FsGlobResponse(BaseModel):
-    matches: list[FsEntry] = Field(default_factory=list, description="Matching entries (empty on error).")
+    matches: list[FsEntry] = Field(
+        default_factory=list,
+        description="Matching entries. With an error, those from the directories that could be read; empty if none.",
+    )
     error: FsError | None = Field(default=None, description="Structured error; null on success.")
 
 

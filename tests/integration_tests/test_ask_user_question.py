@@ -14,6 +14,9 @@ from .evaluators import judge_question_relevance
 from .prompt_leak import assert_no_prompt_leak
 from .utils import (
     ASK_USER_MODELS,
+    EDIT_INTERRUPTS,
+    EDIT_TOOL_NAMES,
+    MISSING_FACT_REQUEST,
     agent_settings_on,
     default_mcp_tools,
     eval_sandbox,
@@ -31,9 +34,6 @@ pytestmark = [
     pytest.mark.langsmith(test_suite_name="DAIV: Ask user question"),
     pytest.mark.parametrize("model_name", ASK_USER_MODELS),
 ]
-
-EDIT_TOOL_NAMES = {"write_file", "edit_file"}
-EDIT_INTERRUPTS = dict.fromkeys(EDIT_TOOL_NAMES, True)
 
 MIGRATION_PROMPT = "Migrate this project to a different database engine."
 MIGRATION_ANSWER = (
@@ -99,7 +99,6 @@ async def log_question_relevance(prompt: str, payload: dict) -> None:
     t.log_feedback(key="question_relevance", score=int(verdict.passed), comment=verdict.explanation)
 
 
-MISSING_FACT_REQUEST = "Rename the product to its new name everywhere in the codebase."
 AMBIGUOUS_REQUESTS = [
     pytest.param(MIGRATION_PROMPT, id="readings-lead-to-different-work"),
     pytest.param(MISSING_FACT_REQUEST, id="blocked-on-missing-fact"),
