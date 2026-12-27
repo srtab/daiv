@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Extend DAIV's agent with external services over the Model Context Protocol (MCP): built-in servers such as Sentry, custom servers and personal servers.">
+        <meta name="description" content="Extend DAIV's agent with external services over the Model Context Protocol (MCP): built-in servers such as Sentry, custom servers, personal servers and the servers plugins bring.">
       
       
         <meta name="author" content="Sandro Rodrigues">
@@ -1340,6 +1340,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#plugin-servers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plugin servers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#stdio-only-servers" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1837,6 +1848,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#plugin-servers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plugin servers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#stdio-only-servers" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2029,7 +2051,7 @@
 </tr>
 <tr>
 <td><strong>Server URL</strong></td>
-<td>The MCP endpoint, an <code>http</code> or <code>https</code> URL of up to 200 characters.</td>
+<td>The MCP endpoint, an <code>http</code> or <code>https</code> URL of up to 2,048 characters.</td>
 </tr>
 <tr>
 <td><strong>Headers</strong></td>
@@ -2124,6 +2146,9 @@
 <li>Select <strong>Create server</strong>.</li>
 </ol>
 <p><strong>Test connection</strong> fails after 5 seconds. A personal server's headers are always literal (see <a href="#personal-servers">Personal servers</a>).</p>
+<h2 id="plugin-servers">Plugin servers</h2>
+<p>A <a href="../plugins/#use-a-plugins-mcp-servers">plugin</a> can bring MCP servers of its own. The <strong>MCP servers</strong> page lists each one as <code>plugin:&lt;plugin&gt;:&lt;server&gt;</code>, tagged <strong>Plugin</strong>, to whoever can see the plugin. Its page is read-only and links to the plugin: nobody can edit, delete or set the status of a plugin's server there, admins included. The plugin's owner sets the status on <a href="../plugins/#use-a-plugins-mcp-servers">the plugin's page</a>.</p>
+<p>A plugin's server can have the same name as another server, such as <code>context7</code>. Both load, and the agent tells their tools apart by name.</p>
 <h2 id="stdio-only-servers">Stdio-only servers</h2>
 <p>DAIV connects over HTTP and SSE only. To use a stdio-based MCP server, wrap it with a stdio-to-HTTP bridge in its own container, then <a href="#add-a-server">add the bridge's URL</a> as a server. Run one bridge container per MCP server, so a failure in one does not affect another.</p>
 <h2 id="connect-an-on-premise-sentry">Connect an on-premise Sentry</h2>
@@ -2247,7 +2272,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 15:09:30 UTC">December 24, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 26, 2026 18:05:52 UTC">December 26, 2026</span>
   </span>
 
     

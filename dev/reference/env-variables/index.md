@@ -313,11 +313,11 @@ These variables configure the tools the agent calls.
 
 ### Internal networks
 
-`web_fetch` and personal MCP servers reach public addresses only, so that members and the agent cannot reach DAIV's own network through them. To let them reach intranet hosts, list those hosts' networks in the **Internal networks** group of [Site configuration](https://docs.daivagent.com/dev/reference/site-configuration/#setting-groups), one per line, or in this variable, which then locks that field.
+`web_fetch`, personal MCP servers and [plugins' MCP servers](https://docs.daivagent.com/dev/customization/plugins/#use-a-plugins-mcp-servers) reach public addresses only, so that members and the agent cannot reach DAIV's own network through them. To let them reach intranet hosts, list those hosts' networks in the **Internal networks** group of [Site configuration](https://docs.daivagent.com/dev/reference/site-configuration/#setting-groups), one per line, or in this variable, which then locks that field.
 
-| Variable                         | Description                                                                                                                                                           | Default  | Example                                 |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
-| `DAIV_ALLOWED_INTERNAL_NETWORKS` | JSON array of internal networks, in CIDR notation, that `web_fetch` and personal MCP servers may reach besides public addresses. A single address is a network of one | *(none)* | `'["10.20.0.0/16", "192.168.40.0/24"]'` |
+| Variable                         | Description                                                                                                                                                                             | Default  | Example                                 |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `DAIV_ALLOWED_INTERNAL_NETWORKS` | JSON array of internal networks, in CIDR notation, that `web_fetch` and the MCP servers of members and plugins may reach besides public addresses. A single address is a network of one | *(none)* | `'["10.20.0.0/16", "192.168.40.0/24"]'` |
 
 DAIV judges the addresses a host resolves to, not its name. Without a proxy it connects to the address it checked, so a DNS answer that changes later cannot move a connection outside the listed networks. Once a network is listed, names reserved for local use, such as `.internal` or `.local`, are looked up and judged by their addresses too. Loopback, link-local (the cloud metadata address `169.254.169.254` included), unspecified and multicast addresses stay refused even inside a listed network. An IPv4-mapped or NAT64 network, such as `::ffff:10.20.0.0/112`, counts as the IPv4 network it carries, `10.20.0.0/16`. An empty value allows no network. So does a value that is not a JSON array of networks, or that holds a network with host bits set, such as `10.0.0.1/8`, and DAIV logs it as an error; the configuration page refuses such an entry when you save it.
 
@@ -387,15 +387,16 @@ MCP (Model Context Protocol) tools give the agent access to external services. D
 
 ### Plugins
 
-These variables limit the Claude Code plugins that people install. See [Plugins](https://docs.daivagent.com/dev/customization/plugins/index.md).
+These variables limit the Claude Code plugins that people install, and set how often DAIV updates them. See [Plugins](https://docs.daivagent.com/dev/customization/plugins/index.md).
 
-| Variable                        | Description                                                                                              | Default             | Example    |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------- | ---------- |
-| `PLUGINS_MAX_BYTES`             | Maximum size, in bytes, of one plugin's unpacked files (at most 40 MiB, to fit the sandbox upload limit) | `20971520` (20 MiB) | `41943040` |
-| `PLUGINS_MAX_FILES`             | Maximum number of files one plugin may hold, and of parts it may declare                                 | `2000`              | `5000`     |
-| `PLUGINS_FETCH_TIMEOUT_SECONDS` | Maximum time, in seconds, that fetching one plugin may take                                              | `120`               | `300`      |
-| `PLUGINS_MAX_PER_PERSON`        | Maximum number of personal plugins one person may hold, and of global plugins on the site                | `50`                | `10`       |
-| `PLUGINS_REVIEW_TTL`            | Time, in seconds, that an install review stays valid after its fetch                                     | `3600` (1 hour)     | `7200`     |
+| Variable                        | Description                                                                                              | Default             | Example     |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------- | ----------- |
+| `PLUGINS_MAX_BYTES`             | Maximum size, in bytes, of one plugin's unpacked files (at most 40 MiB, to fit the sandbox upload limit) | `20971520` (20 MiB) | `41943040`  |
+| `PLUGINS_MAX_FILES`             | Maximum number of files one plugin may hold, and of parts it may declare                                 | `2000`              | `5000`      |
+| `PLUGINS_FETCH_TIMEOUT_SECONDS` | Maximum time, in seconds, that fetching one plugin may take                                              | `120`               | `300`       |
+| `PLUGINS_MAX_PER_PERSON`        | Maximum number of personal plugins one person may hold, and of global plugins on the site                | `50`                | `10`        |
+| `PLUGINS_REVIEW_TTL`            | Time, in seconds, that an install review stays valid after its fetch                                     | `3600` (1 hour)     | `7200`      |
+| `PLUGINS_REFRESH_CRON`          | Cron expression for the periodic refresh of installed plugins                                            | `*/30 * * * *`      | `0 * * * *` |
 
 ### Deferred tools
 

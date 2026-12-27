@@ -3607,7 +3607,7 @@
 <h2 id="agent-tools">Agent tools</h2>
 <p>These variables configure the tools the agent calls.</p>
 <h3 id="internal-networks">Internal networks</h3>
-<p><code>web_fetch</code> and personal MCP servers reach public addresses only, so that members and the agent cannot reach DAIV's own network through them. To let them reach intranet hosts, list those hosts' networks in the <strong>Internal networks</strong> group of <a href="../site-configuration/#setting-groups">Site configuration</a>, one per line, or in this variable, which then locks that field.</p>
+<p><code>web_fetch</code>, personal MCP servers and <a href="../../customization/plugins/#use-a-plugins-mcp-servers">plugins' MCP servers</a> reach public addresses only, so that members and the agent cannot reach DAIV's own network through them. To let them reach intranet hosts, list those hosts' networks in the <strong>Internal networks</strong> group of <a href="../site-configuration/#setting-groups">Site configuration</a>, one per line, or in this variable, which then locks that field.</p>
 <table>
 <thead>
 <tr>
@@ -3620,7 +3620,7 @@
 <tbody>
 <tr>
 <td><code>DAIV_ALLOWED_INTERNAL_NETWORKS</code></td>
-<td>JSON array of internal networks, in CIDR notation, that <code>web_fetch</code> and personal MCP servers may reach besides public addresses. A single address is a network of one</td>
+<td>JSON array of internal networks, in CIDR notation, that <code>web_fetch</code> and the MCP servers of members and plugins may reach besides public addresses. A single address is a network of one</td>
 <td style="text-align: center;"><em>(none)</em></td>
 <td><code>'["10.20.0.0/16", "192.168.40.0/24"]'</code></td>
 </tr>
@@ -3835,7 +3835,7 @@
 </tbody>
 </table>
 <h3 id="plugins">Plugins</h3>
-<p>These variables limit the Claude Code plugins that people install. See <a href="../../customization/plugins/">Plugins</a>.</p>
+<p>These variables limit the Claude Code plugins that people install, and set how often DAIV updates them. See <a href="../../customization/plugins/">Plugins</a>.</p>
 <table>
 <thead>
 <tr>
@@ -3875,6 +3875,12 @@
 <td>Time, in seconds, that an install review stays valid after its fetch</td>
 <td style="text-align: center;"><code>3600</code> (1 hour)</td>
 <td><code>7200</code></td>
+</tr>
+<tr>
+<td><code>PLUGINS_REFRESH_CRON</code></td>
+<td>Cron expression for the periodic refresh of installed plugins</td>
+<td style="text-align: center;"><code>*/30 * * * *</code></td>
+<td><code>0 * * * *</code></td>
 </tr>
 </tbody>
 </table>
@@ -4271,7 +4277,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 15:40:30 UTC">December 24, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 27, 2026 01:02:41 UTC">December 27, 2026</span>
   </span>
 
     

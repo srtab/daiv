@@ -280,6 +280,11 @@ Replace `<name>` with the name of a skill or subagent. For a given name, the mod
   1. the site's entry;
   1. `model` and `thinking_level` in its file;
   1. the run's model and thinking level.
+- **A plugin's agent**, by its full name, such as `hookify:checker`:
+  1. this repository's entry;
+  1. the site's entry;
+  1. [the model its `model` stands for](https://docs.daivagent.com/dev/customization/plugins/#the-model-an-agent-runs-on) (a model only);
+  1. the run's model and thinking level.
 
 A model picked for the run, `daiv-max`, or an exact model passed to the jobs API does not override a configured model. A thinking level set at any step beats the run's level, `daiv-max`'s included. The fallback models keep the site's fallback thinking level.
 
