@@ -229,8 +229,8 @@ async def run_gitlab_subcommand(
         args=[*output_flags, *args, project_flag, runtime.context.repository.slug],
         env={
             "GITLAB_TIMEOUT": str(GITLAB_REQUESTS_TIMEOUT),
-            "GITLAB_PRIVATE_TOKEN": settings.GITLAB_AUTH_TOKEN.get_secret_value(),
-            "GITLAB_URL": settings.GITLAB_URL.encoded_string(),
+            "GITLAB_PRIVATE_TOKEN": settings.GITLAB_AUTH_TOKEN.get_secret_value(),  # ty: ignore[missing-union-attribute]
+            "GITLAB_URL": settings.GITLAB_URL.encoded_string(),  # ty: ignore[missing-union-attribute]
             "GITLAB_PER_PAGE": GITLAB_PER_PAGE,
             "GITLAB_USER_AGENT": USER_AGENT,
         },

@@ -26,7 +26,7 @@ class AgentsSlashCommand(SlashCommand):
 
     async def execute_for_agent(
         self, *, args: str, available_subagents: Sequence[SubAgent | CompiledSubAgent], **kwargs
-    ) -> str:
+    ) -> str:  # ty: ignore[incompatible-method-override]
         """
         Execute agents command for agent middleware.
 

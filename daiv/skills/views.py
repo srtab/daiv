@@ -54,16 +54,16 @@ class SkillListView(AdminRequiredMixin, TemplateView):
         snapshot = site_settings.snapshot()
         custom_names = {skill.name for skill in custom_skills}
         for skill in custom_skills:
-            skill.invocations_count = counts.get((skill.name, SkillInvocation.Source.GLOBAL), 0)
-            skill.overrides_builtin = skill.name in BUILTIN_SKILL_NAMES
-            choice, skill.subagent_models = site_model_entries(skill.name, snapshot)
-            skill.model = _choice_label(choice)
+            skill.invocations_count = counts.get((skill.name, SkillInvocation.Source.GLOBAL), 0)  # ty: ignore[missing-attribute]
+            skill.overrides_builtin = skill.name in BUILTIN_SKILL_NAMES  # ty: ignore[missing-attribute]
+            choice, skill.subagent_models = site_model_entries(skill.name, snapshot)  # ty: ignore[missing-attribute]
+            skill.model = _choice_label(choice)  # ty: ignore[missing-attribute]
         # A custom upload shadows the built-in of the same name; drop the
         # shadowed entry so the list shows only the active skill.
         builtin_skills = [entry for entry in builtin_skills if entry["name"] not in custom_names]
         for entry in builtin_skills:
             entry["invocations_count"] = counts.get((entry["name"], SkillInvocation.Source.BUILTIN), 0)
-            choice, entry["subagent_models"] = site_model_entries(entry["name"], snapshot)
+            choice, entry["subagent_models"] = site_model_entries(entry["name"], snapshot)  # ty: ignore[invalid-assignment]
             entry["model"] = _choice_label(choice)
 
         ctx["custom_skills"] = custom_skills
