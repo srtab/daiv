@@ -13,6 +13,7 @@ from notifications.models import Notification
 from notifications.needs_you import NeedsYou
 from plugins.models import Attention, Plugin, PluginVersion, RefreshState
 from plugins.runs import RunPlugin
+from plugins.services import PluginService
 from plugins.sources import GitSource, PluginFetcher
 from plugins.storage import PluginArchive
 from plugins.tasks import refresh_plugins_cron_task
@@ -516,6 +517,18 @@ class TestHolds:
 
         assert text_of(plugin) == "New"
         assert plugin.option_values == {"tok": "rotated", "a": "1", "b": "2"}
+
+    def test_a_value_set_on_the_plugin_after_the_updates_own_wins(self, held):
+        required = PLAIN | {"required": True}
+        plugin = held({"userConfig": {"r": PLAIN}}, {"userConfig": {"r": required, "s": required}})
+        HeldUpdate(plugin.pk, plugin.held_version_id).release({"r": "eu"}, approve=False)
+        plugin.refresh_from_db()
+        PluginService.save_settings(plugin, LoadStatus.ACTIVE, {"r": "us"}, {})
+
+        HeldUpdate(plugin.pk, plugin.held_version_id).release({"s": "1"}, approve=False)
+
+        assert text_of(plugin) == "New"
+        assert plugin.option_values == {"r": "us", "s": "1"}
 
     def test_waits_for_a_value(self, held):
         plugin = held({}, {"userConfig": {"r": PLAIN | {"required": True}}})

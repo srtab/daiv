@@ -266,7 +266,10 @@ class Plugin(TimeStampedModel):
 
     @property
     def held_config(self) -> UserConfig:
-        """The held version's options with the values they would have, those entered for it included."""
+        """The held version's options with the values they would have, those entered for it included.
+
+        The update only asks for what the plugin has no value for, so a value the plugin has by now is the newer one.
+        """
         return self._config_of(self.held_version, held=True)
 
     def _config_of(self, version: PluginVersion, *, held: bool = False) -> UserConfig:
@@ -274,7 +277,7 @@ class Plugin(TimeStampedModel):
         entered: OptionValues = {}
         try:
             entered = (self.held_option_values or {}) if held else {}
-            return UserConfig(options, {**(self.option_values or {}), **entered})
+            return UserConfig(options, {**entered, **(self.option_values or {})})
         except DecryptionError:
             return UserConfig({key: {**option, "default": None} for key, option in options.items()}, entered)
 
