@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from deepagents.middleware._utils import append_to_system_message
 from deepagents.middleware.memory import MemoryMiddleware
@@ -14,8 +14,12 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from deepagents.backends import BackendProtocol
+    from deepagents.middleware.memory import MemoryState
     from langchain.agents.middleware.types import ModelCallResult
+    from langchain_core.runnables import RunnableConfig
+    from langgraph.runtime import Runtime
 
+    from automation.agent.context import RuntimeCtx
     from automation.agent.middlewares.stable_prompt import StablePromptMiddleware
 
 logger = logging.getLogger("daiv.agent")
@@ -31,7 +35,8 @@ class AgentsMemoryMiddleware(MemoryMiddleware):
 
     ``session_prompt`` is the text that differs in every session. Nothing appends to the system prompt after this
     slot, so all that sessions on a repository share stays ahead of it, and it sits past the cache breakpoint on the
-    instruction files. For the same reason ``stable_prompt``, when given, sends the request from here.
+    instruction files. For the same reason ``stable_prompt``, when given, sends the request from here, and it withdraws
+    what the run may not be shown in this slot's ``abefore_agent``, which runs once the skills are loaded.
     """
 
     def __init__(
@@ -63,6 +68,14 @@ class AgentsMemoryMiddleware(MemoryMiddleware):
             return request
         return request.override(system_message=append_to_system_message(request.system_message, self._session_prompt))
 
+    async def abefore_agent(
+        self, state: MemoryState, runtime: Runtime[RuntimeCtx], config: RunnableConfig
+    ) -> dict[str, Any] | None:
+        update: dict[str, Any] = {**(await super().abefore_agent(state, runtime, config) or {})}
+        if self._stable_prompt is not None:
+            update |= self._stable_prompt.withdrawal(state, runtime.context.acting_user_id)
+        return update or None
+
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
     ) -> ModelCallResult:
@@ -71,12 +84,12 @@ class AgentsMemoryMiddleware(MemoryMiddleware):
         return await self._stable_prompt.send(self.modify_request(request), handler)
 
     async def prompt_facts(self, request: ModelRequest) -> list[Fact]:
-        contents = request.state.get("memory_contents") or {}
-        guarded = self._format_agent_memory(contents, self.system_prompt)
+        instructions = self._format_agent_memory(request.state.get("memory_contents") or {}, "{agent_memory}")
+        guarded = self.system_prompt.format(agent_memory=instructions)
         facts = [
             Fact(
                 key="instructions",
-                value=self._format_agent_memory(contents, "{agent_memory}"),
+                value=instructions,
                 statement=f"The repository's instruction files changed. They now read:\n\n{guarded}",
             )
         ]

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cached_property, lru_cache
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -39,6 +39,12 @@ class ToolDefinition:
     @classmethod
     def of(cls, schema: Mapping[str, Any]) -> ToolDefinition:
         return cls(json.dumps(schema, separators=(",", ":")))
+
+    @classmethod
+    @lru_cache(maxsize=256)
+    def stored(cls, text: str) -> ToolDefinition:
+        """The definition a result keeps, cached because every model call reads the whole history's again."""
+        return cls(text)
 
     @cached_property
     def function(self) -> dict[str, Any]:
@@ -96,7 +102,7 @@ class LoadResult(NamedTuple):
         if not (loaded := message.artifact.get(LOADED_TOOLS_ARTIFACT_KEY)):
             return None
         texts = loaded if isinstance(loaded, dict) else dict.fromkeys(loaded)
-        definitions = {name: ToolDefinition(text) if text else None for name, text in texts.items()}
+        definitions = {name: ToolDefinition.stored(text) if text else None for name, text in texts.items()}
         return cls(position, definitions, message.artifact.get(TOOL_OWNERS_ARTIFACT_KEY) or {})
 
     def shown_to(self, person: int | None) -> LoadResult:

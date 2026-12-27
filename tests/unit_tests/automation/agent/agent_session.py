@@ -65,6 +65,13 @@ class ModelCall:
         return [message for message in self.messages if synthetic_kind(message) == CHANGED_FACTS_KIND]
 
 
+def assert_same_prefix(before: ModelCall, after: ModelCall) -> None:
+    """``after`` sends what ``before`` sent, byte for byte, and only adds messages."""
+    assert after.messages[0].content == before.messages[0].content
+    assert after.tools == before.tools
+    assert [m.content for m in after.messages[: len(before.messages)]] == [m.content for m in before.messages]
+
+
 class _RecordingModel(GenericFakeChatModel):
     record: Any
     model_name: str = ""
@@ -107,14 +114,13 @@ class AgentSession:
     root: Path
     platform: GitPlatform = GitPlatform.GITLAB
     saver: InMemorySaver = field(default_factory=InMemorySaver)
-    thread_id: str = "t"
     today: date = date(2026, 12, 24)
     inline: InlineFormat | None = None
     """How the model takes the definition of a loaded tool in the conversation, if it does."""
 
     @property
     def config(self) -> dict[str, Any]:
-        return {"configurable": {"thread_id": self.thread_id}}
+        return {"configurable": {"thread_id": "t"}}
 
     def write_instructions(self, text: str) -> None:
         path = self.root / "workspace/repo/AGENTS.md"

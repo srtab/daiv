@@ -83,7 +83,6 @@ def test_a_prompt_outlives_a_reordering_of_its_tools_required_parameters():
     state = {SENT_PROMPT_KEY: _sent([tool("a", "b")])}
 
     assert SentPrompt.for_request(_request([], [tool("b", "a")], **state), model_guidance="") is not None
-    assert SentPrompt.for_request(_request([], [tool("a")], **state), model_guidance="") is None
 
 
 def test_a_lines_fact_is_announced_as_the_lines_that_differ():

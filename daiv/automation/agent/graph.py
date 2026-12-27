@@ -169,10 +169,8 @@ class DAIVSystemPromptMiddleware(AgentMiddleware):
             current_branch=context.repo.current_ref,
         )
 
-        # The harness profile sets ``base_system_prompt=""`` to suppress upstream's
-        # BASE_AGENT_PROMPT, but model-level profiles (e.g. anthropic:claude-opus-4-7)
-        # still contribute a ``system_prompt_suffix`` we want to keep. Strip to drop
-        # leading whitespace introduced by an empty base + suffix concat.
+        # Upstream's own prompt is emptied by the harness profile, but a model's ``system_prompt_suffix`` still arrives
+        # here, after the blank lines that joined it to that empty prompt.
         inherited = (request.system_prompt or "").strip()
 
         return "\n\n".join(
@@ -358,7 +356,6 @@ async def create_daiv_agent(
             provisioning_errors=workspace.skills_provisioning_errors,
             configured_models=skill_models,
             plugin_skills=PluginSkills.of(workspace.plugins),
-            stable_prompt=stable_prompt,
         ),
         *([WebSearchMiddleware()] if settings.web_search_enabled else []),
         *([WebFetchMiddleware()] if settings.web_fetch_enabled else []),

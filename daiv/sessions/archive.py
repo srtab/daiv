@@ -121,20 +121,25 @@ def merge_messages(archived: Sequence[Any], live: Sequence[Any]) -> list[Any]:
     return [*archived[:start], *(message for message in live if message.id not in head_ids)]
 
 
+async def _aarchived_messages(context: ArchivedContext) -> list[Any]:
+    return (await aload_archived_values(context.pk)).get("messages") or []
+
+
 async def amerge_into_context(context: ArchivedContext, messages: list[Any]) -> list[Any]:
     """``messages`` merged into ``context`` (:func:`merge_messages`) unless they still start it."""
     if continues_context(context.first_message_id, messages):
         return messages
-    archived = (await aload_archived_values(context.pk)).get("messages") or []
-    return merge_messages(archived, messages)
+    return merge_messages(await _aarchived_messages(context), messages)
 
 
 async def _alost_only_reminders(context: ArchivedContext, messages: Sequence[Any]) -> bool:
     """Whether every message of ``context`` that ``messages`` lacks is a reminder about changed facts, which
     ``StablePromptMiddleware`` deletes when it writes a session's prompt again."""
     ids = {message.id for message in messages}
-    archived = (await aload_archived_values(context.pk)).get("messages") or []
-    return all(message.id in ids or synthetic_kind(message) == CHANGED_FACTS_KIND for message in archived)
+    return all(
+        message.id in ids or synthetic_kind(message) == CHANGED_FACTS_KIND
+        for message in await _aarchived_messages(context)
+    )
 
 
 async def aarchive_thread(checkpointer: BaseCheckpointSaver, thread_id: str, *, reset: bool = False) -> bool:

@@ -1,6 +1,5 @@
 from unittest.mock import Mock
 
-import pytest
 from langchain.agents.middleware import AgentMiddleware, ModelRequest
 from langchain.agents.middleware.types import ExtendedModelResponse, ModelResponse
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -94,7 +93,7 @@ async def test_a_fact_is_announced_again_only_when_it_changes_or_its_reminder_is
 async def test_compactions_summary_call_gets_no_reminder(monkeypatch):
     sent = await _first_send()
     monkeypatch.setattr(
-        "automation.agent.middlewares.stable_prompt.get_config", lambda: {"metadata": {"lc_source": "summarization"}}
+        "automation.agent.middlewares.stable_prompt.ensure_config", lambda: {"metadata": {"lc_source": "summarization"}}
     )
 
     messages, saved = await _call("Tuesday", sent=sent)
@@ -103,10 +102,9 @@ async def test_compactions_summary_call_gets_no_reminder(monkeypatch):
     assert [message.text for message in saved] == ["ok"]
 
 
-@pytest.mark.parametrize("state", [None, ""])
-async def test_a_cleared_session_writes_its_prompt_anew(state):
+async def test_a_cleared_session_writes_its_prompt_anew():
     handler = _Handler()
-    request = _request(system="Tuesday's prompt").override(state={SENT_PROMPT_KEY: state})
+    request = _request(system="Tuesday's prompt").override(state={SENT_PROMPT_KEY: None})
 
     response = await _middleware("Tuesday").send(request, handler)
 

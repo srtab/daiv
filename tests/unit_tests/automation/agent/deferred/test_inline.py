@@ -394,7 +394,7 @@ class TestOnTheWire:
         index = _index("rt_digest")
         sent = with_inline_definitions(_loaded_history(), index, {"rt_digest"}, inline_format(model))
 
-        payload = model._get_request_payload(sent, tools=[index.get("rt_digest").openai_schema])
+        payload = model._get_request_payload(sent, tools=[convert_to_openai_tool(index.get("rt_digest").tool)])
 
         assert payload["input"][-1]["type"] == "additional_tools"
         assert payload["input"][-1]["tools"][0]["name"] == "rt_digest"

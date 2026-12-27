@@ -3,13 +3,13 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from langchain.agents.middleware import ModelRequest, ModelResponse
-from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import StructuredTool
 from langchain_openai import ChatOpenAI
 from pydantic.errors import PydanticInvalidForJsonSchema
 
 from automation.agent.chat_models import ChatOpenRouter
+from automation.agent.claude_model import ChatClaude
 from automation.agent.deferred.definitions import LOADED_TOOLS_ARTIFACT_KEY, LoadResult
 from automation.agent.deferred.index import DeferredToolsIndex
 from automation.agent.middlewares.deferred_tools import DeferredToolsMiddleware, inline_tool_definitions_middleware
@@ -732,7 +732,7 @@ class TestInlineToolDefinitions:
         return captured["request"]
 
     async def test_inline_model_gets_a_frozen_array_and_an_in_place_declaration(self):
-        sent = await self._send(ChatAnthropic(model="claude-opus-5-5", api_key="sk-ant-x"), loaded={"gh_issue"})
+        sent = await self._send(ChatClaude(model="claude-opus-5-5", api_key="sk-ant-x"), loaded={"gh_issue"})
 
         assert [t.name for t in sent.tools] == ["tool_search"]
         assert sent.messages[:3] == self._history()
@@ -763,7 +763,7 @@ class TestInlineToolDefinitions:
         history[-1].artifact = LoadResult.artifact(old.deferred_entries())
 
         sent = await self._send(
-            ChatAnthropic(model="claude-opus-5-5", api_key="sk-ant-x"),
+            ChatClaude(model="claude-opus-5-5", api_key="sk-ant-x"),
             loaded={"gh_issue"},
             messages=[HumanMessage("summary")],
             history=history,
@@ -773,7 +773,7 @@ class TestInlineToolDefinitions:
         assert declared.content[0]["tool"]["definition"]["description"] == "Open an issue, as first loaded"
 
     async def test_nothing_loaded_sends_the_history_untouched(self):
-        sent = await self._send(ChatAnthropic(model="claude-opus-5-5", api_key="sk-ant-x"))
+        sent = await self._send(ChatClaude(model="claude-opus-5-5", api_key="sk-ant-x"))
 
         assert sent.messages == self._history()
 
@@ -835,7 +835,7 @@ class TestDispatchStrategy:
         "model",
         [
             pytest.param(ChatOpenRouter(model="z-ai/glm-5.2", api_key="sk-x"), id="dispatch-model"),
-            pytest.param(ChatAnthropic(model="claude-opus-5-5", api_key="sk-ant-x"), id="model-off-the-list"),
+            pytest.param(ChatClaude(model="claude-opus-5-5", api_key="sk-ant-x"), id="model-off-the-list"),
         ],
     )
     async def test_call_tool_reply_is_stored_as_the_real_call_without_a_nudge(self, model):

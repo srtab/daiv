@@ -12,7 +12,7 @@ from pydantic.errors import PydanticInvalidForJsonSchema
 from rank_bm25 import BM25Plus
 
 from automation.agent.deferred.definitions import ToolDefinition
-from automation.agent.mcp.schemas import PERSONAL_SERVER_KEY
+from automation.agent.mcp.schemas import UserMcpServer
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -41,27 +41,23 @@ class ToolEntry:
     @property
     def personal(self) -> bool:
         """Whether the tool comes from an MCP server of the person the run acts for."""
-        return bool((self.tool.metadata or {}).get(PERSONAL_SERVER_KEY))
+        return UserMcpServer.is_personal(self.tool)
 
     @cached_property
-    def openai_schema(self) -> dict | None:
-        """The tool's OpenAI-format schema as ``tool_search`` shows it to the model, or ``None`` when it can't
+    def definition(self) -> ToolDefinition | None:
+        """The tool's definition as ``tool_search`` shows it to the model, or ``None`` when it can't
         be built.
 
         Non-serializable arg types (e.g. ``git.Repo``) are a known degradation and warn, since on a frozen
         model that tool is then uncallable; any other conversion fault is unexpected and logs at error level.
         """
         try:
-            return convert_to_openai_tool(self.tool)
+            return ToolDefinition.of(convert_to_openai_tool(self.tool))
         except PydanticInvalidForJsonSchema:
             logger.warning("deferred-index: no JSON schema for %s; tool_search embeds its summary only", self.name)
         except Exception:
             logger.exception("deferred-index: unexpected schema-conversion failure for %s", self.name)
         return None
-
-    @cached_property
-    def definition(self) -> ToolDefinition | None:
-        return ToolDefinition.of(self.openai_schema) if self.openai_schema is not None else None
 
 
 class DeferredToolsIndex:

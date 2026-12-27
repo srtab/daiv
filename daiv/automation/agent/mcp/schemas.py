@@ -5,12 +5,17 @@ This module defines the schema for configuring MCP servers with support for
 different transport types (sse, streamable-http) and user-defined MCP servers.
 """
 
-from typing import Literal
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+if TYPE_CHECKING:
+    from langchain_core.tools import BaseTool
+
 PERSONAL_SERVER_KEY = "mcp_personal_server"
-"""The metadata key that says whether a tool comes from an MCP server of the person the run acts for."""
+"""The metadata key that :meth:`UserMcpServer.is_personal` reads."""
 
 
 class ToolFilter(BaseModel):
@@ -57,6 +62,11 @@ class UserMcpServer(BaseModel):
     tool_filter: ToolFilter | None = Field(None, alias="toolFilter")
     public_only: bool = True
     personal: bool = False
+
+    @staticmethod
+    def is_personal(tool: BaseTool) -> bool:
+        """Whether ``tool`` comes from an MCP server of the person the run acts for."""
+        return bool((tool.metadata or {}).get(PERSONAL_SERVER_KEY))
 
 
 class UserMcpServersConfig(BaseModel):

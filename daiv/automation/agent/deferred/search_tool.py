@@ -78,7 +78,7 @@ def _render_loaded(entries: list[ToolEntry]) -> str:
     With schema embedding on (default), each loaded tool's full OpenAI-format schema rides in a
     ``<functions>`` block so an allowlisted model can call it directly without the tool being in
     its bound array. Re-selecting an already-loaded name re-sends its schema, so a
-    summarization-evicted schema stays recoverable. A tool with no ``openai_schema`` degrades to a
+    summarization-evicted schema stays recoverable. A tool with no ``definition`` degrades to a
     summary-only ``<function-summary>`` entry without aborting the rest of the batch.
     With the valve off, falls back to name/summary lines only (pre-change behaviour).
     """

@@ -13,7 +13,7 @@ from automation.agent.deferred.inline import ANTHROPIC_FORMAT, OPENAI_FORMAT
 from automation.agent.middlewares.stable_prompt import FACTS_KWARG
 from automation.agent.questions import ASK_USER_QUESTION_TOOL_NAME
 from codebase.base import GitPlatform, Issue, Scope, User
-from tests.unit_tests.automation.agent.agent_session import AgentSession, ModelCall, mcp_tool
+from tests.unit_tests.automation.agent.agent_session import AgentSession, ModelCall, assert_same_prefix, mcp_tool
 from tests.unit_tests.automation.agent.conftest import declared_parameters, make_merge_request
 from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD
 
@@ -46,13 +46,6 @@ def _archive_and_restore(session: AgentSession) -> tuple[Callable[[Pregel], Any]
     return archive, restore
 
 
-def _assert_same_prefix(before: ModelCall, after: ModelCall) -> None:
-    """``after`` sends what ``before`` sent, byte for byte, and only adds messages."""
-    assert after.messages[0].content == before.messages[0].content
-    assert after.tools == before.tools
-    assert [m.content for m in after.messages[: len(before.messages)]] == [m.content for m in before.messages]
-
-
 @pytest.mark.parametrize("platform", [GitPlatform.GITLAB, GitPlatform.GITHUB])
 async def test_a_later_run_repeats_the_prompt_and_tools_and_is_told_what_changed(session, platform):
     session.platform = platform
@@ -68,7 +61,7 @@ async def test_a_later_run_repeats_the_prompt_and_tools_and_is_told_what_changed
     }
     [second] = await session.run(**changed)
 
-    _assert_same_prefix(first, second)
+    assert_same_prefix(first, second)
     [reminder] = second.reminders
     for news in (
         "Today's date: 01 January, 2027.",
@@ -85,7 +78,7 @@ async def test_a_later_run_repeats_the_prompt_and_tools_and_is_told_what_changed
 
     [third] = await session.run(**changed)
 
-    _assert_same_prefix(second, third)
+    assert_same_prefix(second, third)
     assert third.reminders == [reminder]
 
 
@@ -93,7 +86,7 @@ async def test_a_run_with_nothing_new_is_told_nothing(session):
     [first] = await session.run()
     [second] = await session.run()
 
-    _assert_same_prefix(first, second)
+    assert_same_prefix(first, second)
     assert second.reminders == []
 
 
@@ -116,8 +109,8 @@ async def test_a_day_that_ends_during_a_run_is_announced_once(session):
     again = AIMessage(content="", tool_calls=[{"id": "c2", "name": "ls", "args": {"path": "/workspace/repo"}}])
     first, second, third = await session.run(replies=[past_midnight, again, AIMessage(content="ok")])
 
-    _assert_same_prefix(first, second)
-    _assert_same_prefix(second, third)
+    assert_same_prefix(first, second)
+    assert_same_prefix(second, third)
     [reminder] = third.reminders
     assert set(reminder.additional_kwargs[FACTS_KWARG]) == {"date"}
     assert "Today's date: 25 December, 2026." in reminder.text
@@ -130,7 +123,7 @@ async def test_a_run_nobody_can_answer_keeps_the_question_tool_and_the_tool_refu
         ask=False, replies=[AIMessage(content="", tool_calls=[question]), AIMessage(content="I decided.")]
     )
 
-    _assert_same_prefix(first, second)
+    assert_same_prefix(first, second)
     [reminder] = second.reminders
     assert "Nobody can answer a question during this run" in reminder.text
     refusal = third.messages[-1]
@@ -140,7 +133,7 @@ async def test_a_run_nobody_can_answer_keeps_the_question_tool_and_the_tool_refu
 
     [answered] = await session.run()
 
-    _assert_same_prefix(third, answered)
+    assert_same_prefix(third, answered)
     assert "The user can answer questions in this run" in answered.reminders[-1].text
 
 
@@ -154,7 +147,7 @@ async def test_a_session_nobody_could_answer_gets_the_question_tool_when_a_perso
     assert ASK_USER_QUESTION_TOOL_NAME in attended.tool_names
     assert "## Asking the user" in attended.system
     assert attended.reminders == []
-    _assert_same_prefix(attended, unattended_again)
+    assert_same_prefix(attended, unattended_again)
 
 
 async def test_a_restored_session_repeats_its_prompt_and_is_told_the_new_instructions(session, tmp_path):
@@ -164,7 +157,7 @@ async def test_a_restored_session_repeats_its_prompt_and_is_told_the_new_instruc
     session.write_instructions("# Rules\n\nRun `make check`.\n")
     [resumed] = await AgentSession(tmp_path).run(before=restore)
 
-    _assert_same_prefix(first, resumed)
+    assert_same_prefix(first, resumed)
     [reminder] = resumed.reminders
     assert set(reminder.additional_kwargs[FACTS_KWARG]) == {"instructions"}
     assert "Run `make check`." in reminder.text
@@ -204,7 +197,7 @@ async def test_a_run_on_a_model_with_other_guidance_writes_the_prompt_again(sess
     [back] = await session.run(claude="claude-opus-5-6")
 
     assert "<use_parallel_tool_calls>" in guided.system
-    _assert_same_prefix(guided, guided_again)
+    assert_same_prefix(guided, guided_again)
     assert back.system == first.system
     assert guided.reminders == back.reminders == []
 
@@ -251,21 +244,21 @@ class TestLoadedTool:
         replies = [self._use("stale", query="q"), self.RELOAD, self._use("fresh", text="t"), self.DONE]
         told, refused, reloaded, used = await session.run(mcp=[self.CHANGED], replies=replies)
 
-        _assert_same_prefix(first, told)
+        assert_same_prefix(first, told)
         [reminder] = told.reminders
         assert set(reminder.additional_kwargs[FACTS_KWARG]) == {"loaded_tool:mcp_a"}
         assert "The parameters of the `mcp_a` tool changed after you loaded it" in reminder.text
-        _assert_same_prefix(told, refused)
+        assert_same_prefix(told, refused)
         assert refused.messages[-1].status == "error"
         assert "Call tool_search with select=['mcp_a'] first" in refused.messages[-1].text
         if session.inline.redefines:
-            _assert_same_prefix(refused, reloaded)
+            assert_same_prefix(refused, reloaded)
         assert self._declared(reloaded) == (["query", "text"] if session.inline.redefines else ["text"])
         assert used.messages[-1].text == 'mcp_a got {"text": "t"}'
 
         [later] = await session.run(mcp=[self.CHANGED])
 
-        _assert_same_prefix(used, later)
+        assert_same_prefix(used, later)
         assert later.reminders == [reminder]
 
     async def test_a_changed_description_is_announced_and_the_tool_still_runs(self, session):
@@ -273,7 +266,7 @@ class TestLoadedTool:
         reworded = mcp_tool("mcp_a", description="What mcp_a does.\n\nQuery in English.")
         told, used = await session.run(mcp=[reworded], replies=[self._use("again", query="q"), self.DONE])
 
-        _assert_same_prefix(first, told)
+        assert_same_prefix(first, told)
         assert "The description of the `mcp_a` tool changed after you loaded it" in told.reminders[0].text
         assert used.messages[-1].text == 'mcp_a got {"query": "q"}'
 
@@ -282,7 +275,7 @@ class TestLoadedTool:
         [told] = await session.run(mcp=[self.CHANGED])
         back, used = await session.run(replies=[self._use("again", query="q"), self.DONE])
 
-        _assert_same_prefix(told, back)
+        assert_same_prefix(told, back)
         [_, withdrawn] = back.reminders
         assert set(withdrawn.additional_kwargs[FACTS_KWARG]) == {"loaded_tool:mcp_a"}
         assert "The `mcp_a` tool is again as it was when you last loaded it" in withdrawn.text
@@ -290,21 +283,21 @@ class TestLoadedTool:
 
         [later] = await session.run()
 
-        _assert_same_prefix(used, later)
+        assert_same_prefix(used, later)
         assert later.reminders == back.reminders
 
     async def test_a_removed_tool_stays_in_the_history_and_a_call_to_it_fails(self, session):
         first = await self._first_run(session)
         told, refused = await session.run(mcp=[], replies=[self._use("gone", query="q"), self.DONE])
 
-        _assert_same_prefix(first, told)
+        assert_same_prefix(first, told)
         assert "Removed:\nmcp_a: What mcp_a does." in told.reminders[0].text
         assert refused.messages[-1].status == "error"
         assert "Tool 'mcp_a' is no longer available" in refused.messages[-1].text
 
         [back] = await session.run()
 
-        _assert_same_prefix(refused, back)
+        assert_same_prefix(refused, back)
 
     async def test_a_restored_session_keeps_the_definition(self, session, tmp_path):
         archive, restore = _archive_and_restore(session)

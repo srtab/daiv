@@ -8,10 +8,10 @@ from deepagents.middleware.summarization import SUMMARIZATION_EVENT_KEY
 from langchain.agents.middleware import AgentMiddleware, AgentState
 from langchain.agents.middleware.types import ExtendedModelResponse, PrivateStateAttr
 from langchain_core.messages import RemoveMessage
-from langgraph.config import get_config
+from langchain_core.runnables.config import ensure_config
 from langgraph.types import Command
 
-from automation.agent.mcp.schemas import PERSONAL_SERVER_KEY
+from automation.agent.mcp.schemas import UserMcpServer
 from automation.agent.middlewares.reminders import persist_reminder
 from automation.agent.middlewares.summarization import event_without
 from automation.agent.sent_prompt import SENT_PROMPT_KEY, Mention, SentPrompt, session_tools
@@ -80,9 +80,9 @@ class StablePromptMiddleware(AgentMiddleware):
 
     What a run may not be shown is not announced as removed: when the sent prompt or a reminder names a skill this run
     lacks, or a tool of another person's own MCP server, ``withdrawal`` forgets the prompt and every reminder, and the
-    run writes the prompt anew. ``SkillsMiddleware`` asks for it before the run's first model call, because compaction,
-    which sits outside this middleware, reads the history first. It has no hook of its own here: deepagents runs the
-    skills' one after it, and a restored thread has no skills until then.
+    run writes the prompt anew. ``AgentsMemoryMiddleware`` asks for it before the run's first model call, because
+    compaction, which sits outside this middleware, reads the history first. It has no hook of its own here: deepagents
+    runs the skills' one after it, and a restored thread has no skills until then.
     """
 
     state_schema = StablePromptState
@@ -90,9 +90,7 @@ class StablePromptMiddleware(AgentMiddleware):
     def __init__(self, *, model_guidance: str, mcp_tools: Iterable[BaseTool] = ()) -> None:
         super().__init__()
         self._model_guidance = model_guidance
-        self._own_tools = [
-            f"{tool.name}: {tool.description}" for tool in mcp_tools if (tool.metadata or {}).get(PERSONAL_SERVER_KEY)
-        ]
+        self._own_tools = [f"{tool.name}: {tool.description}" for tool in mcp_tools if UserMcpServer.is_personal(tool)]
         self._sources: list[StatesFacts] = []
         self._naming: list[MentionsSkills] = []
 
@@ -115,12 +113,10 @@ class StablePromptMiddleware(AgentMiddleware):
         if all(mention.may_stay(lines, person) for mention in named):
             return {}
         logger.info("[%s] The session's prompt names what this run lacks; writing it again", self.name)
-        update: dict[str, Any] = {
-            SENT_PROMPT_KEY: None,
-            "messages": [RemoveMessage(id=message.id) for message in reminders if message.id],
-        }
+        removed = [message.id for message in reminders if message.id]
+        update: dict[str, Any] = {SENT_PROMPT_KEY: None, "messages": [RemoveMessage(id=id_) for id_ in removed]}
         if event := state.get(SUMMARIZATION_EVENT_KEY):
-            update[SUMMARIZATION_EVENT_KEY] = event_without(event, messages, {message.id for message in reminders})
+            update[SUMMARIZATION_EVENT_KEY] = event_without(event, messages, removed)
         return update
 
     def _mentions(self, state: Mapping[str, Any], person: int | None) -> frozenset[Mention]:
@@ -177,11 +173,7 @@ class StablePromptMiddleware(AgentMiddleware):
     @staticmethod
     def _is_summary_call() -> bool:
         """Whether compaction makes this call, to summarize a history that no reminder would join."""
-        try:
-            config = get_config()
-        except RuntimeError:
-            return False
-        return (config.get("metadata") or {}).get("lc_source") == "summarization"
+        return ensure_config()["metadata"].get("lc_source") == "summarization"
 
     @staticmethod
     def _reminder(
@@ -190,7 +182,7 @@ class StablePromptMiddleware(AgentMiddleware):
         told: dict[str, str] = {}
         for message in messages:
             if synthetic_kind(message) == CHANGED_FACTS_KIND:
-                told |= message.additional_kwargs.get(FACTS_KWARG) or {}
+                told |= message.additional_kwargs[FACTS_KWARG]
         news = [
             fact
             for fact in facts

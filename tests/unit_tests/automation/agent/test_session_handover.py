@@ -9,7 +9,7 @@ from sessions.archive import archivable_values
 
 from automation.agent.deferred.inline import ANTHROPIC_FORMAT, OPENAI_FORMAT
 from automation.agent.sent_prompt import SENT_PROMPT_KEY
-from tests.unit_tests.automation.agent.agent_session import AgentSession, ModelCall
+from tests.unit_tests.automation.agent.agent_session import AgentSession, ModelCall, assert_same_prefix
 from tests.unit_tests.plugins.helpers import plugin_json, read, skill
 
 ZELDA, QUINCY = 1, 2
@@ -40,11 +40,6 @@ def session(tmp_path) -> AgentSession:
     return session
 
 
-def _assert_same_prompt(before: ModelCall, after: ModelCall) -> None:
-    assert after.system == before.system
-    assert after.tools == before.tools
-
-
 @pytest.mark.parametrize("deferred", [True, False], ids=["deferred", "bound"])
 async def test_nothing_of_one_persons_reaches_the_next(session, deferred):
     [zeldas] = await session.run(**ZELDAS, deferred=deferred)
@@ -59,7 +54,7 @@ async def test_nothing_of_one_persons_reaches_the_next(session, deferred):
 
     [again] = await session.run(**QUINCYS, deferred=deferred)
 
-    _assert_same_prompt(quincys, again)
+    assert_same_prefix(quincys, again)
 
 
 @pytest.mark.parametrize("deferred", [True, False], ids=["deferred", "bound"])
@@ -170,7 +165,7 @@ async def test_what_the_next_person_only_adds_is_announced(session):
     [first] = await session.run(person=ZELDA)
     [quincys] = await session.run(**QUINCYS)
 
-    _assert_same_prompt(first, quincys)
+    assert_same_prefix(first, quincys)
     [reminder] = quincys.reminders
     assert "quincy-notes:hello" in reminder.text
     assert "quincy_search" in reminder.text
@@ -180,7 +175,7 @@ async def test_the_same_persons_follow_up_keeps_the_prompt(session):
     [first] = await session.run(**ZELDAS)
     [second] = await session.run(**ZELDAS)
 
-    _assert_same_prompt(first, second)
+    assert_same_prefix(first, second)
     assert second.reminders == []
 
 
@@ -188,7 +183,7 @@ async def test_a_persons_own_server_that_is_down_is_announced_to_them(session):
     [first] = await session.run(**ZELDAS)
     [second] = await session.run(**ZELDAS | {"own_mcp": {}})
 
-    _assert_same_prompt(first, second)
+    assert_same_prefix(first, second)
     [reminder] = second.reminders
     assert "Removed:\nzelda_search: Searches Zelda mail." in reminder.text
 
@@ -201,7 +196,7 @@ async def test_a_shared_server_that_is_down_is_announced_to_everyone(session):
     [first] = await session.run(person=ZELDA)
     [second] = await session.run(person=QUINCY, mcp=())
 
-    _assert_same_prompt(first, second)
+    assert_same_prefix(first, second)
     [reminder] = second.reminders
     assert "Removed:\nmcp_a: What mcp_a does." in reminder.text
 
@@ -212,7 +207,7 @@ async def test_a_skill_the_same_person_lost_writes_the_prompt_again(session):
     [after] = await session.run(person=ZELDA)
 
     assert "zelda-notes" not in without.sent
-    _assert_same_prompt(without, after)
+    assert_same_prefix(without, after)
 
 
 class TestLoadedTool:

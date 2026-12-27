@@ -37,9 +37,9 @@ class ChatClaude(ChatAnthropic):
             for entry in getattr(message, "input_transformations", None) or ()
         )
         if dropped > self._dropped_thinking:
+            self._dropped_thinking = dropped
             logger.warning(
                 "'%s' answered without %d earlier thinking block(s): the prompt, tools or messages before them changed",
                 self.model,
                 dropped,
             )
-        self._dropped_thinking = max(dropped, self._dropped_thinking)

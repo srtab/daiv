@@ -12,6 +12,7 @@ import hashlib
 import json
 import zlib
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from langchain_core.messages import SystemMessage
@@ -183,8 +184,12 @@ class SentPrompt:
     @classmethod
     def of_state(cls, state: Mapping[str, Any]) -> SentPrompt | None:
         """The prompt the thread keeps, whether or not it still fits."""
-        if not (dumped := state.get(SENT_PROMPT_KEY)):
-            return None
+        return cls._load(dumped) if (dumped := state.get(SENT_PROMPT_KEY)) else None
+
+    @classmethod
+    @lru_cache(maxsize=32)
+    def _load(cls, dumped: str) -> SentPrompt:
+        """The prompt that :meth:`dump` gave, cached because every model call reads it more than once."""
         kept = json.loads(zlib.decompress(base64.b64decode(dumped)))
         return cls(
             system=tuple(kept["system"]),

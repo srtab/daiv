@@ -42,7 +42,6 @@ if TYPE_CHECKING:
     from langchain_core.runnables import RunnableConfig
     from langchain_core.tools import BaseTool
 
-    from automation.agent.middlewares.stable_prompt import StablePromptMiddleware
     from core.model_choice import ModelChoice
 
 
@@ -226,8 +225,6 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
 
     ``plugin_skills`` are added to the loaded skills wherever these are read, over one of the same name, and stay out of
     the state.
-
-    Once the skills are loaded, ``stable_prompt`` forgets what the session's kept prompt says and this run may not see.
     """
 
     state_schema = DAIVSkillsState
@@ -242,7 +239,6 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         provisioning_errors: Sequence[str] = (),
         configured_models: ConfiguredModels | None = None,
         plugin_skills: PluginSkills | None = None,
-        stable_prompt: StablePromptMiddleware | None = None,
         **kwargs,
     ) -> None:
         super().__init__(*args, **kwargs)
@@ -252,7 +248,6 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         self.tools = [self._skill_tool_generator()]
         self._copies_global_skills = copy_global_skills
         self._provisioning_errors = tuple(provisioning_errors)
-        self._stable_prompt = stable_prompt
 
     async def abefore_agent(
         self, state: DAIVSkillsState, runtime: Runtime[RuntimeCtx], config: RunnableConfig
@@ -295,11 +290,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         if clear_skill_state:
             skills_update = {**(skills_update or {}), **dict.fromkeys(ACTIVE_SKILL_KEYS)}
 
-        if self._stable_prompt is None:
-            return skills_update
-        loaded = {**state, **(skills_update or {})}
-        withdrawal = self._stable_prompt.withdrawal(loaded, runtime.context.acting_user_id)
-        return {**(skills_update or {}), **withdrawal} or None
+        return skills_update
 
     async def _copy_global_skills(self) -> list[str]:
         """

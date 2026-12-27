@@ -217,9 +217,9 @@ class DeferredToolsMiddleware(AgentMiddleware):
         args = request.tool_call["args"]
         entry = self._get_index().get(name)
         decoded: dict[str, Any] = {}
-        if entry is not None and entry.openai_schema is not None:
+        if entry is not None and entry.definition is not None:
             try:
-                decoded = decode_stringified_args(args, entry.openai_schema["function"]["parameters"])
+                decoded = decode_stringified_args(args, entry.definition.function["parameters"])
             except Exception:
                 logger.exception("deferred-tools: arg decoding failed for %s; args passed through as-is", name)
         if decoded:

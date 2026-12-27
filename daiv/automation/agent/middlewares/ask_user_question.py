@@ -61,7 +61,7 @@ class AskUserQuestionMiddleware(AgentMiddleware):
     stay as they were first sent.
     """
 
-    def __init__(self, *, enabled: bool = True, stable_prompt: StablePromptMiddleware | None = None) -> None:
+    def __init__(self, *, enabled: bool, stable_prompt: StablePromptMiddleware) -> None:
         super().__init__()
         self._enabled = enabled
         self._stable_prompt = stable_prompt
@@ -72,7 +72,7 @@ class AskUserQuestionMiddleware(AgentMiddleware):
     ) -> ModelCallResult:
         if (call := delivered_question_call(request.messages)) is not None:
             return AIMessage(content=render_questions(call["args"]))
-        if not self._enabled and (self._stable_prompt is None or self._stable_prompt.kept(request) is None):
+        if not self._enabled and self._stable_prompt.kept(request) is None:
             tools = [tool for tool in request.tools if getattr(tool, "name", None) != ASK_USER_QUESTION_TOOL_NAME]
             return await handler(request.override(tools=tools))
         section = ASK_USER_QUESTION_SYSTEM_PROMPT

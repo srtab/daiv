@@ -27,7 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from langchain_anthropic import ChatAnthropic, convert_to_anthropic_tool
+from langchain_anthropic import convert_to_anthropic_tool
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 
@@ -94,8 +94,7 @@ def inline_format(model: object) -> InlineFormat | None:
         return None
     prefixes = tuple(deferred_settings.INLINE_TOOLS_MODELS)
     if (
-        isinstance(model, ChatAnthropic)
-        and type(model) in (ChatAnthropic, ChatClaude)
+        isinstance(model, ChatClaude)
         and model.model.startswith(prefixes)
         and _supports_mid_conversation_system_messages(model)
     ):
