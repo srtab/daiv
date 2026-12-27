@@ -233,6 +233,18 @@ async def test_aglob_returns_paths_and_propagates_error(backend, client):
     assert bad.matches is None and bad.error is not None and "not a directory" in bad.error
 
 
+async def test_aglob_marks_matches_that_come_with_an_error_as_incomplete(backend, client):
+    client.fs_glob.return_value = FsGlobResponse(
+        matches=[FsEntry(path="/workspace/a.py", is_dir=False)],
+        error=_err(FsErrorCode.EXEC_FAILED, "skipped 1 directory that could not be read, such as /workspace/locked"),
+    )
+    result = await backend.aglob("**/*.py", path="/workspace")
+    assert [m["path"] for m in result.matches] == ["/workspace/a.py"]
+    assert result.error is None
+    assert result.truncated is True
+    assert result.truncation_reason == "unreadable"
+
+
 async def test_invalid_path_is_a_recoverable_tool_error_not_a_crash(backend, client):
     """Malformed / out-of-workspace paths now come back as HTTP 200 with ``invalid_path`` (they used to
     be HTTP 400 for ls/grep/glob). DAIV must surface them as a recoverable tool-result error (never

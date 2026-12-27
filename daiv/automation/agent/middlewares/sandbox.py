@@ -13,6 +13,7 @@ from langchain_core.tools import BaseTool, tool
 from langgraph.typing import StateT  # noqa: TC002
 
 from automation.agent.context import RuntimeCtx  # noqa: TC001
+from automation.agent.sent_prompt import Fact
 from automation.agent.workspace.bash_policy.command_parser import CommandParseError, parse_command
 from automation.agent.workspace.bash_policy.command_policy import (
     CommandPolicy,
@@ -149,10 +150,11 @@ def _explain_sandbox_timeout(result: RunCommandResult, timeout: int, max_timeout
     return result.model_copy(update={"output": f"{result.output}\n{advice}"})
 
 
-_NO_NETWORK_LINE = (
-    "- The sandbox has no general network access: package installs and downloads fail, so verify with what is "
-    "already installed.\n"
+_NO_NETWORK = (
+    "The sandbox has no general network access: package installs and downloads fail, so verify with what is "
+    "already installed."
 )
+_NO_DOCKER = "The sandbox has no Docker engine: Docker commands fail, so verify without containers."
 
 
 def _docker_section(*, networked: bool) -> str:
@@ -184,7 +186,7 @@ This sandbox has a Docker engine of its own. Use it through `{BASH_TOOL_NAME}` w
 def sandbox_system_prompt(*, networked: bool, docker: bool = False) -> str:
     """The bash, Docker and scratchpad sections of the system prompt; *networked* is the run's sandbox network setting,
     and *docker* whether its sandbox has a Docker engine."""
-    network = "" if networked else _NO_NETWORK_LINE
+    network = "" if networked else f"- {_NO_NETWORK}\n"
     docker_section = _docker_section(networked=networked) if docker else ""
     return f"""\
 ## Bash tool
@@ -478,6 +480,21 @@ class SandboxMiddleware(AgentMiddleware):
         Returns:
             The model response from the handler.
         """
-        spec = self._session.spec
-        prompt = sandbox_system_prompt(networked=spec.egress is not None, docker=spec.docker)
+        prompt = sandbox_system_prompt(networked=self._networked, docker=self._session.spec.docker)
         return await handler(request.override(system_prompt=request.system_prompt + "\n\n" + prompt))
+
+    async def prompt_facts(self, request: ModelRequest) -> list[Fact]:
+        network = (
+            "The sandbox has network access: package installs and downloads can work."
+            if self._networked
+            else _NO_NETWORK
+        )
+        docker = _docker_section(networked=self._networked).strip() if self._session.spec.docker else _NO_DOCKER
+        return [
+            Fact(key="sandbox_network", value=str(self._networked), statement=network),
+            Fact(key="sandbox_docker", value=docker, statement=docker),
+        ]
+
+    @property
+    def _networked(self) -> bool:
+        return self._session.spec.egress is not None

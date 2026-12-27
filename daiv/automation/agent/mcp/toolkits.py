@@ -8,6 +8,7 @@ from .client import build_client, list_tools
 from .conf import settings
 from .embedded_files import save_embedded_files
 from .errors import SOFT_FAILURES, FailureKind, classify
+from .schemas import PERSONAL_SERVER_KEY
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -54,7 +55,7 @@ async def _list_server_tools(name: str, server: UserMcpServer) -> list[BaseTool]
     for tool in tools:
         tool.name = f"{name}_{tool.name}"
         tool.tags = ["mcp_server"]
-        tool.metadata = {**(tool.metadata or {}), "mcp_server": name}
+        tool.metadata = {**(tool.metadata or {}), "mcp_server": name, PERSONAL_SERVER_KEY: server.personal}
     return tools
 
 

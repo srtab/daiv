@@ -8,7 +8,7 @@ import pytest
 from mcp.shared.exceptions import MCPError
 from mcp_types import CONNECTION_CLOSED
 
-from automation.agent.mcp.schemas import ToolFilter, UserMcpServer
+from automation.agent.mcp.schemas import PERSONAL_SERVER_KEY, ToolFilter, UserMcpServer
 from automation.agent.mcp.toolkits import _list_server_tools, bind_mcp_tools, list_mcp_tools
 from automation.agent.workspace.backends import DAIVFilesystemBackend
 from tests.unit_tests.automation.agent.mcp.helpers import APP_TOOLS, client_for, empty_event_stream, serve, status_error
@@ -51,6 +51,16 @@ class TestListMcpTools:
             assert tool.tags == ["mcp_server"]
             assert tool.metadata["mcp_server"] == "acme"
             assert "mcp" in tool.metadata
+
+    async def test_marks_the_tools_of_a_personal_server(self, gates):
+        async with serve() as gate:
+            gates["http://acme/mcp"] = gate
+            own = _dto("http://acme/mcp").model_copy(update={"personal": True})
+
+            tools, _ = await list_mcp_tools([("shared", _dto("http://acme/mcp")), ("own", own)])
+
+        personal = {tool.name for tool in tools if tool.metadata[PERSONAL_SERVER_KEY]}
+        assert personal == {f"own_{name}" for name in APP_TOOLS}
 
     async def test_renamed_tool_still_calls_the_original_mcp_tool(self, gates):
         async with serve() as gate:

@@ -27,7 +27,7 @@ from langchain_core.messages import AIMessage, ToolCall, ToolMessage
 from langchain_core.tools import StructuredTool, ToolException
 
 from automation.agent.deferred.call_tool import CALL_TOOL_NAME, called_tool, tool_name
-from automation.agent.deferred.inline import LOADED_TOOLS_ARTIFACT_KEY
+from automation.agent.deferred.definitions import LOADED_TOOLS_ARTIFACT_KEY
 from automation.agent.deferred.search_tool import DIRECT_CALL_HINT
 
 if TYPE_CHECKING:
@@ -104,9 +104,9 @@ def dispatch_problem(
         return f"No deferred tool named {name!r}. Use tool_search to find tools."
     if not isinstance(arguments, dict):
         return "`arguments` must be a JSON object of the tool's arguments."
-    if entry.openai_schema is None:
+    if entry.definition is None:
         return None
-    parameters = entry.openai_schema["function"].get("parameters") or {}
+    parameters = entry.definition.function.get("parameters") or {}
     if missing := [key for key in parameters.get("required", ()) if key not in arguments]:
         return (
             f"Missing required argument(s) for {name}: {', '.join(missing)}. "

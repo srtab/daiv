@@ -5,9 +5,17 @@ This module defines the schema for configuring MCP servers with support for
 different transport types (sse, streamable-http) and user-defined MCP servers.
 """
 
-from typing import Literal
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+if TYPE_CHECKING:
+    from langchain_core.tools import BaseTool
+
+PERSONAL_SERVER_KEY = "mcp_personal_server"
+"""The metadata key that :meth:`UserMcpServer.is_personal` reads."""
 
 
 class ToolFilter(BaseModel):
@@ -43,7 +51,8 @@ class UserMcpServer(BaseModel):
     the one-shot 0002 import migration. That format shares only the ``mcpServers`` top-level
     key with Claude Code's ``.mcp.json`` — it has no stdio ``command``/``args`` support (``type`` is HTTP/SSE only).
 
-    ``public_only`` lets the client connect only to public addresses; only global servers turn it off."""
+    ``public_only`` lets the client connect only to public addresses; only global servers turn it off. ``personal``
+    marks a server that loads only in its owner's runs."""
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -52,6 +61,12 @@ class UserMcpServer(BaseModel):
     headers: dict[str, str] | None = None
     tool_filter: ToolFilter | None = Field(None, alias="toolFilter")
     public_only: bool = True
+    personal: bool = False
+
+    @staticmethod
+    def is_personal(tool: BaseTool) -> bool:
+        """Whether ``tool`` comes from an MCP server of the person the run acts for."""
+        return bool((tool.metadata or {}).get(PERSONAL_SERVER_KEY))
 
 
 class UserMcpServersConfig(BaseModel):
