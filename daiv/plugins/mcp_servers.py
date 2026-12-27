@@ -43,6 +43,7 @@ class PluginMcpServer:
     _HOST = re.compile(r"[\w.-]+|[0-9a-f:.]+", re.ASCII)
     _AFTER_URL_OPTION = re.compile(r"(:\d+)?([/?#].*)?", re.DOTALL)
     _NOT_IN_TOOL_NAMES = re.compile(r"[^a-zA-Z0-9_-]")
+    TOOL_PREFIX = "mcp__plugin_"
     MAX_NAME_LENGTH = 64
     MAX_URL_LENGTH = 2048
     MAX_HEADER_LENGTH = 8192

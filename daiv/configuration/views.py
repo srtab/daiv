@@ -62,7 +62,7 @@ def _explore_default_label():
 def _unlisted_entries(instance: SiteConfiguration) -> list[ModelEntry]:
     """Stored entries no page lists, a repository's skill or subagent, so they can still be changed or cleared."""
     unlisted = (
-        ("agent_subagent_models", lambda: BUILTIN_SUBAGENT_NAMES, _("A subagent only repositories define")),
+        ("agent_subagent_models", lambda: BUILTIN_SUBAGENT_NAMES, _("A subagent only repositories or plugins define")),
         ("agent_skill_models", list_global_skills, _("A skill only repositories define")),
     )
     entries: list[ModelEntry] = []

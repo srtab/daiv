@@ -255,7 +255,7 @@ class MCPServer(TimeStampedModel):
         if not self.is_from_plugin:
             return f"{self.name}_"
         plugin, server = map(PluginMcpServer.tool_name_part, (self.plugin.name, self.plugin_server))
-        return f"mcp__plugin_{plugin}_{server}__"
+        return f"{PluginMcpServer.TOOL_PREFIX}{plugin}_{server}__"
 
     @property
     def plugin_connection(self) -> PluginMcpServer:

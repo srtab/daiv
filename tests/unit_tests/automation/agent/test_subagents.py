@@ -11,6 +11,7 @@ which middlewares to compose.
 import asyncio
 import logging
 from functools import partial
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, Mock, call, patch
 
@@ -20,6 +21,7 @@ from deepagents import create_deep_agent
 from deepagents.backends import FilesystemBackend
 from deepagents.backends.protocol import BackendProtocol
 from deepagents.middleware.filesystem import FilesystemMiddleware, _check_fs_permission
+from langchain.agents import create_agent
 from langchain.agents.middleware import AgentMiddleware, ModelFallbackMiddleware, ModelRequest, ModelResponse
 from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel
@@ -29,11 +31,14 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import RunnableLambda
 from langchain_openai import StreamChunkTimeoutError
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.config import get_config
 from langgraph.errors import GraphRecursionError
+from plugins.runs import RunPlugin
 
 from automation.agent.agent_settings import ModelChain
 from automation.agent.chat_models import ChatOpenRouter
 from automation.agent.configured_models import ConfiguredModels
+from automation.agent.deferred.conf import settings as deferred_settings
 from automation.agent.middlewares.ask_user_question import AskUserQuestionMiddleware
 from automation.agent.middlewares.file_system import READ_ONLY_PERMISSIONS, DAIVFilesystemMiddleware
 from automation.agent.middlewares.git_platform import GitPlatformMiddleware
@@ -45,22 +50,29 @@ from automation.agent.middlewares.tool_args import ToolArgumentBoundsMiddleware
 from automation.agent.middlewares.truncated_response import TRUNCATED_RESPONSE_NUDGE, TruncatedResponseMiddleware
 from automation.agent.middlewares.web_fetch import WebFetchMiddleware
 from automation.agent.middlewares.web_search import WebSearchMiddleware
+from automation.agent.plugin_agents import AgentModels, PluginSubagents
 from automation.agent.questions import ASK_USER_QUESTION_TOOL_NAME
 from automation.agent.subagents import (
     SUBAGENT_ALWAYS_LOADED_TOOLS,
     SubagentGuard,
     _build_detector_middleware,
     _build_general_purpose_middleware,
+    _compiled_on_first_use,
     create_explore_subagent,
     create_general_purpose_subagent,
     load_custom_subagents,
+    load_plugin_subagents,
 )
 from automation.agent.workspace.backends import WORKSPACE_FENCE_PERMISSIONS
+from codebase.base import GitPlatform
 from core.model_choice import EMPTY_CHOICE, ModelChoice
+from tests.unit_tests.automation.agent.agent_session import mcp_tool
 from tests.unit_tests.automation.agent.configured_model_fakes import FakeModels
 from tests.unit_tests.conftest import OPENROUTER_CACHE_SETTINGS, FakeWorkspace, model_attempts_with_failing_primary
+from tests.unit_tests.plugins.helpers import plugin_json, read
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from pathlib import Path
 
 
@@ -922,6 +934,26 @@ class TestCustomSubagents:
         assert reserved_name not in names
         assert "custom" in names
 
+    async def test_a_plugins_subagent_keeps_its_name(self, tmp_path: Path, mock_model, mock_runtime_ctx):
+        from automation.agent.workspace.backends import DAIVFilesystemBackend
+
+        subagents_dir = tmp_path / "repo" / ".agents" / "subagents"
+        subagents_dir.mkdir(parents=True)
+        for name in ("helper", "other"):
+            text = _make_subagent_md(name=f"fixture:{name}", description="Mine")
+            (subagents_dir / f"{name}.md").write_text(text)
+
+        result = await load_custom_subagents(
+            model=mock_model,
+            workspace=_workspace(DAIVFilesystemBackend(root_dir=tmp_path, virtual_mode=True), sandbox=True),
+            runtime=mock_runtime_ctx,
+            sources=["/repo/.agents/subagents"],
+            working_directory="/workspace/repo/",
+            plugin_names={"fixture:helper"},
+        )
+
+        assert [subagent["name"] for subagent in result] == ["fixture:other"]
+
     async def test_skips_invalid_model(self, tmp_path: Path, mock_model, mock_runtime_ctx):
         from automation.agent.workspace.backends import DAIVFilesystemBackend
 
@@ -1691,6 +1723,156 @@ class TestConfiguredCustomSubagentModels:
         served = await self._load(tmp_path, FakeModels(), configured={}, file_model="broken:file")
 
         assert served == {}
+
+
+DOCS_TOOL = "mcp__plugin_fixture_docs__"
+
+
+class TestPluginSubagents:
+    """``load_plugin_subagents``: each is a general-purpose subagent, but for its prompt, its model and its tools."""
+
+    MCP_TOOLS = (f"{DOCS_TOOL}read", f"{DOCS_TOOL}list", "mcp__plugin_other_docs__read", "rt_search")
+
+    async def _load(
+        self,
+        *frontmatters: str,
+        models: FakeModels | None = None,
+        configured: dict | None = None,
+        sandbox: bool = True,
+        web: bool = True,
+        mcp: Iterable[str] = MCP_TOOLS,
+        deferred: bool = True,
+    ) -> SimpleNamespace:
+        files = {
+            f"agents/helper{number or ''}.md": f"---\ndescription: Helps\n{frontmatter}\n---\nYou help.\n"
+            for number, frontmatter in enumerate(frontmatters)
+        }
+        plugin = RunPlugin("fixture", "a" * 96, read(plugin_json(name="fixture") | files))
+        assert plugin.manifest.skipped == ()
+
+        async def download(paths):
+            return [Mock(error=None, content=files[path.removeprefix(f"{plugin.root}/")].encode()) for path in paths]
+
+        backend = Mock(spec=BackendProtocol, adownload_files=AsyncMock(side_effect=download))
+        shared = {
+            "model": RUN_MODEL,
+            "workspace": _workspace(backend, sandbox=sandbox),
+            "runtime": Mock(git_platform=GitPlatform.GITLAB),
+            "working_directory": "/workspace/repo/",
+            "web_search_enabled": web,
+            "web_fetch_enabled": web,
+            "mcp_tools": [mcp_tool(name) for name in mcp],
+        }
+        configured_models = _configured(configured or {})
+        with (
+            patch("automation.agent.configured_models.get_model", models or FakeModels()),
+            patch("automation.agent.subagents.create_agent") as create_agent,
+            patch.object(deferred_settings, "ENABLED", deferred),
+        ):
+            create_agent.return_value.ainvoke = AsyncMock(return_value={})
+            create_general_purpose_subagent(**shared)
+            loaded = await load_plugin_subagents(
+                PluginSubagents([plugin]),
+                **shared,
+                configured_models=configured_models,
+                models=AgentModels(default="fake:default", max="fake:max", entries=configured_models.entries),
+            )
+            compiled_on_load = create_agent.call_count - 1
+            for subagent in [*loaded, *loaded]:
+                await subagent["runnable"].ainvoke({"messages": []})
+        general, *plugins = [built.kwargs for built in create_agent.call_args_list]
+        return SimpleNamespace(
+            built=plugins,
+            tools=[self._tools(built) for built in plugins],
+            general=self._tools(general),
+            compiled_on_load=compiled_on_load,
+        )
+
+    @staticmethod
+    def _tools(built: dict) -> set[str]:
+        offered = [*built["tools"], *(tool for m in built["middleware"] for tool in getattr(m, "tools", None) or ())]
+        return {tool.name for tool in offered}
+
+    async def test_is_compiled_once_when_a_run_first_delegates_to_it(self):
+        loaded = await self._load("name: a", "name: b")
+        assert (loaded.compiled_on_load, len(loaded.built)) == (0, 2)
+
+    async def test_keeps_its_own_step_limit_under_a_parent_run(self):
+        limits = []
+
+        class RecordLimit(AgentMiddleware):
+            async def abefore_model(self, state, runtime):
+                limits.append(get_config()["recursion_limit"])
+
+        def build():
+            model = GenericFakeChatModel(messages=iter([AIMessage("Done")]))
+            return create_agent(model, middleware=[RecordLimit()])
+
+        async def parent(state: dict) -> dict:
+            await build().ainvoke(state)
+            return await _compiled_on_first_use(build).ainvoke(state)
+
+        run = RunnableLambda(lambda state: state, afunc=parent)
+        await run.ainvoke({"messages": [HumanMessage("Go")]}, {"recursion_limit": 500})
+
+        direct, lazy = limits
+        assert lazy == direct > 500
+
+    async def test_runs_its_own_prompt_under_its_full_name(self):
+        [built] = (await self._load("name: other")).built
+        assert built["name"] == "fixture:other"
+        assert built["system_prompt"].startswith("You help.\n\n")
+
+    @pytest.mark.parametrize("deferred", [True, False], ids=["deferred", "bound"])
+    async def test_gets_the_general_purpose_tools_without_a_tools_field(self, deferred):
+        loaded = await self._load("name: a", "disallowedTools: Bash", "disallowedTools: Bash(rm *)", deferred=deferred)
+        assert {"bash", "gitlab", "rt_search", f"{DOCS_TOOL}read"} <= loaded.general
+        assert loaded.tools == [loaded.general, loaded.general - {"bash"}, loaded.general - {"bash"}]
+
+    @pytest.mark.parametrize("deferred", [True, False], ids=["deferred", "bound"])
+    @pytest.mark.parametrize(
+        ("frontmatter", "expected"),
+        [
+            (
+                f"tools: Read, WebSearch, WebFetch, TodoWrite, Bash, {DOCS_TOOL}*",
+                {"read_file", "ls", "web_search", "web_fetch", "write_todos", "bash"}
+                | {f"{DOCS_TOOL}read", f"{DOCS_TOOL}list"},
+            ),
+            ("tools: LSP", set()),
+        ],
+    )
+    async def test_gets_only_the_tools_it_names(self, frontmatter, expected, deferred):
+        assert (await self._load(frontmatter, deferred=deferred)).tools == [expected]
+
+    async def test_never_gets_a_tool_the_run_lacks(self):
+        frontmatter = f"tools: [Read, Bash, WebSearch, {DOCS_TOOL}read]"
+        loaded = await self._load(frontmatter, sandbox=False, web=False, mcp=())
+        assert loaded.tools == [{"read_file", "ls"}]
+        assert loaded.tools[0] <= loaded.general
+
+    async def test_loses_the_prompt_of_the_tools_it_may_not_use(self):
+        [built] = (await self._load("tools: Read")).built
+        kinds = {type(middleware) for middleware in built["middleware"]}
+        assert not kinds & {GitPlatformMiddleware, SandboxMiddleware, WebFetchMiddleware, WebSearchMiddleware}
+        assert {DAIVFilesystemMiddleware, LoopBreakerMiddleware} <= kinds
+
+    async def test_runs_on_the_model_its_alias_stands_for_else_on_the_runs(self):
+        models = FakeModels("fake:default")
+        loaded = await self._load("model: sonnet", "model: inherit", models=models)
+        assert [built["model"] for built in loaded.built] == [models.by_spec["fake:default"], RUN_MODEL]
+
+    async def test_the_operators_entry_wins(self):
+        models = FakeModels("fake:default", "fake:entry")
+        loaded = await self._load("model: sonnet", models=models, configured={"fixture:helper": "fake:entry"})
+        assert loaded.built[0]["model"] is models.by_spec["fake:entry"]
+
+    async def test_runs_on_the_runs_model_when_its_own_cannot_be_built(self, caplog, monkeypatch):
+        monkeypatch.setattr("automation.agent.configured_models._reported", set())
+        with caplog.at_level(logging.INFO, logger="daiv.agent"):
+            loaded = await self._load("model: sonnet", "model: sonnet")
+        assert [built["model"] for built in loaded.built] == [RUN_MODEL] * 2
+        reports = [record for record in caplog.records if "subagent model 'fake:default'" in record.getMessage()]
+        assert [record.levelno for record in reports] == [logging.ERROR]
 
 
 def _guarded(inner: Mock, step_limit: int = 200):

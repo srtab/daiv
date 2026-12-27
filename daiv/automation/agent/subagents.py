@@ -1,4 +1,5 @@
 import logging
+from functools import cache, partial
 from typing import TYPE_CHECKING, Any
 
 import yaml
@@ -47,11 +48,13 @@ from automation.agent.middlewares.tool_args import ToolArgumentBoundsMiddleware
 from automation.agent.middlewares.truncated_response import TruncatedResponseMiddleware
 from automation.agent.middlewares.web_fetch import WebFetchMiddleware
 from automation.agent.middlewares.web_search import WebSearchMiddleware
+from automation.agent.plugin_agents import AgentTools
 from automation.agent.prompts import WRITE_TODOS_SYSTEM_PROMPT
 from automation.agent.provider_errors import is_model_call_error
 from core.model_choice import EMPTY_CHOICE, ModelChoice, parse_model_choice
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Collection
     from pathlib import Path
 
     from deepagents.backends import BackendProtocol
@@ -59,6 +62,7 @@ if TYPE_CHECKING:
     from langchain_core.tools import BaseTool
 
     from automation.agent.context import RuntimeCtx
+    from automation.agent.plugin_agents import AgentModels, PluginSubagent, PluginSubagents
     from automation.agent.workspace.base import Workspace
 
 logger = logging.getLogger("daiv.agent")
@@ -137,6 +141,8 @@ def _build_general_purpose_middleware(
     web_fetch_enabled: bool,
     fallback_models: list[BaseChatModel] | None = None,
     mcp_tools: list[BaseTool] | None = None,
+    *,
+    defers_tools: bool = True,
 ) -> list:
     """
     Build the middleware stack for a general-purpose subagent.
@@ -146,6 +152,7 @@ def _build_general_purpose_middleware(
     ``mcp_tools`` is the parent agent's MCP toolset; when deferral is enabled it is exposed to the
     subagent via a ``DeferredToolsMiddleware`` (otherwise bound directly by the caller). This lets a
     ``task`` delegation actually call MCP tools instead of failing with ``command not found``.
+    ``defers_tools`` off binds every tool, whatever the setting: the caller then binds ``mcp_tools`` itself.
     """
     bash_tool_enabled = workspace.bash is not None
     middleware: list[AgentMiddleware[Any, Any, Any]] = [
@@ -169,7 +176,7 @@ def _build_general_purpose_middleware(
     if bash_tool_enabled:
         middleware.append(SandboxMiddleware(workspace=workspace))
 
-    deferred_tools = deferred_tools_middleware(SUBAGENT_ALWAYS_LOADED_TOOLS, mcp_tools)
+    deferred_tools = deferred_tools_middleware(SUBAGENT_ALWAYS_LOADED_TOOLS, mcp_tools) if defers_tools else []
     middleware.extend([
         *deferred_tools,
         AnthropicPromptCachingMiddleware(),
@@ -568,6 +575,89 @@ def _compile_subagent(
     return CompiledSubAgent(name=name, description=description, runnable=runnable)
 
 
+def _with_only(tools: AgentTools, stack: list[AgentMiddleware[Any, Any, Any]]) -> list[AgentMiddleware[Any, Any, Any]]:
+    """``stack`` with only the ``tools`` an agent may use. A middleware that loses every tool goes, and its prompt with
+    it, except the filesystem's, which also keeps large tool results out of the history."""
+    kept = []
+    for middleware in stack:
+        if offered := getattr(middleware, "tools", None):
+            middleware.tools = tools.only(offered)
+            if not middleware.tools and not isinstance(middleware, DAIVFilesystemMiddleware):
+                continue
+        kept.append(middleware)
+    return kept
+
+
+def _compiled_on_first_use(build: Callable[[], Runnable]) -> Runnable:
+    """The subagent that ``build`` compiles, once, when a run first delegates to it. Compiling blocks the event loop for
+    tens of milliseconds, and a run's plugins can bring hundreds of agents."""
+    compiled = cache(build)
+
+    # Neither takes the ``config``: passed on, the parent run's step limit would win over the subagent's own.
+    def invoke(state: dict) -> dict:
+        return compiled().invoke(state)
+
+    async def ainvoke(state: dict) -> dict:
+        return await compiled().ainvoke(state)
+
+    return RunnableLambda(invoke, afunc=ainvoke)
+
+
+async def load_plugin_subagents(
+    subagents: PluginSubagents,
+    model: BaseChatModel,
+    workspace: Workspace,
+    runtime: RuntimeCtx,
+    working_directory: str,
+    web_search_enabled: bool = True,
+    web_fetch_enabled: bool = True,
+    fallback_models: list[BaseChatModel] | None = None,
+    mcp_tools: list[BaseTool] | None = None,
+    *,
+    configured_models: ConfiguredModels,
+    models: AgentModels,
+) -> list[CompiledSubAgent]:
+    """The run's plugin ``subagents``: a general-purpose one each, with its own prompt, on the model of ``models`` its
+    file asks for and with only the tools its file allows.
+
+    One whose file lists ``tools`` has them all bound, since a ``tool_search`` is not among them.
+    """
+
+    def compile_one(subagent: PluginSubagent, prompt: str) -> Runnable:
+        tools = AgentTools(subagent.agent)
+        subagent_mcp_tools = tools.only_mcp(mcp_tools or ())
+        specs = models.specs(subagent.name, subagent.agent.model)
+        subagent_model = configured_models.for_plugin_subagent(subagent.name, specs, model)
+        middleware = _build_general_purpose_middleware(
+            subagent_model,
+            workspace,
+            runtime,
+            web_search_enabled,
+            web_fetch_enabled,
+            fallback_models,
+            mcp_tools=subagent_mcp_tools,
+            defers_tools=not tools.is_limited,
+        )
+        return _compile_subagent(
+            name=subagent.name,
+            description=subagent.description,
+            model=subagent_model,
+            body=prompt,
+            middleware=_with_only(tools, middleware),
+            working_directory=working_directory,
+            tools=subagent_mcp_tools if tools.is_limited else direct_mcp_tools(subagent_mcp_tools),
+        )["runnable"]
+
+    return [
+        CompiledSubAgent(
+            name=subagent.name,
+            description=subagent.description,
+            runnable=_compiled_on_first_use(partial(compile_one, subagent, prompt)),
+        )
+        for subagent, prompt in await subagents.aload(workspace.backend)
+    ]
+
+
 async def load_custom_subagents(
     model: BaseChatModel,
     workspace: Workspace,
@@ -580,6 +670,7 @@ async def load_custom_subagents(
     mcp_tools: list[BaseTool] | None = None,
     *,
     configured_models: ConfiguredModels | None = None,
+    plugin_names: Collection[str] = (),
 ) -> list[CompiledSubAgent]:
     """
     Load custom subagents from markdown files in the given source paths.
@@ -601,6 +692,7 @@ async def load_custom_subagents(
             tool_search when deferral is on, bound directly when off) so a delegated MCP call works.
         configured_models: The run's subagent models; an entry beats the file's ``model:`` (see
             ``ConfiguredModels.for_subagent``).
+        plugin_names: The names of the run's plugin subagents, which win over a file's.
 
     Returns:
         List of CompiledSubAgent dicts for the loaded custom subagents; none from a workspace that is not ready (a turn
@@ -652,6 +744,9 @@ async def load_custom_subagents(
                 logger.warning(
                     "Skipping %s: name '%s' conflicts with a built-in subagent", file_path, frontmatter["name"]
                 )
+                continue
+            if frontmatter["name"] in plugin_names:
+                logger.warning("Skipping %s: a plugin's subagent is named '%s'", file_path, frontmatter["name"])
                 continue
 
             declared = parse_model_choice(frontmatter, source=file_path, log_level=logging.WARNING)

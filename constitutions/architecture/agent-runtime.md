@@ -36,12 +36,12 @@ code belongs to, and the `Workspace`, are [layering](layering.md)'s.
    `tool_search` result kept, not from the live tool; when the live parameters differ, a call is
    refused until the agent loads the tool again. The stored definition of a tool from another
    person's own MCP server is never declared. A kept prompt never names what the run may not
-   see. When it, or a message about a change, holds a skill or a skill warning the run lacks, or
-   a tool of another person's own MCP server that the run lacks, bound or deferred, the prompt is
-   written again and those messages are deleted. A run that acts for nobody counts as another
-   person. The history file that compaction saves leaves those messages out; its summary call
-   still reads them, so as not to miss the prompt cache. A middleware that names skills in the
-   prompt lists them in `prompt_mentions`.
+   see. When it, or a message about a change, holds a skill, a skill warning or a plugin's
+   subagent the run lacks, or a tool of another person's own MCP server that the run lacks,
+   bound or deferred, the prompt is written again and those messages are deleted. A run that
+   acts for nobody counts as another person. The history file that compaction saves leaves those
+   messages out; its summary call still reads them, so as not to miss the prompt cache. A
+   middleware that names skills in the prompt lists them in `prompt_mentions`.
    _Prevents_: a resumed session paying again for a prompt the provider had cached, Claude
    losing the reasoning tied to the old prompt, an agent acting on a branch, date or
    instruction that is no longer true, an MCP server given arguments meant for an older version

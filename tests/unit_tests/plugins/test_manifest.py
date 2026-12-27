@@ -258,7 +258,6 @@ class TestSkippedParts:
                     }
                 }),
                 ".lsp.json": '{"py": {}}',
-                "agents/checker.md": skill(),
                 "output-styles/a.md": "a",
                 "looks/a.json": "{}",
                 "monitors/monitors.json": "[]",
@@ -267,7 +266,6 @@ class TestSkippedParts:
             }
         )
         assert skipped(manifest) == [
-            ("agent", "checker", "agents/checker.md", "DAIV doesn’t load agents yet"),
             ("hooks", "", MANIFEST_PATH, "DAIV doesn’t run hooks"),
             ("hooks", "", "hooks/hooks.json", "DAIV doesn’t run hooks"),
             ("mcp_server", "implicit", ".mcp.json", "Only HTTP and SSE MCP servers are supported"),

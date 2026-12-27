@@ -135,7 +135,7 @@ class TestList:
         [row] = soup(member_client.get(LIST)).select(".mcp-row")
         assert row.select_one(".schedule-row__link")["href"] == reverse("plugins:detail", args=[plugin.pk])
         assert text(row.select_one(".schedule-row__main")) == "hookify 1.2.0 · github.com/owner/repo/plugins/x"
-        assert text(row.select_one(".mcp-row__tools")) == "12 parts"
+        assert text(row.select_one(".mcp-row__tools")) == "13 parts"
 
     def test_the_summary_counts_every_row_by_status_a_shadowed_one_too(self, member_client, member_user, admin_user):
         install(member_user, plugin_json(name="hidden"))
@@ -337,8 +337,8 @@ class TestReview:
 
     def test_lists_parts_by_kind_with_their_flags(self, member_client, member_user):
         adds = review_page(member_client, member_user).select_one("[aria-labelledby=plugin-adds-title]")
-        assert [text(title) for title in adds.select("h3")] == ["Skills 10", "Commands 1"]
-        skills, commands = adds.select(".plugin-parts")
+        assert [text(title) for title in adds.select("h3")] == ["Skills 10", "Commands 1", "Agents 1"]
+        skills, commands, agents = adds.select(".plugin-parts")
         rows = [text(row) for row in skills.select("li")]
         assert rows[0] == "/hookify:s0 Skill 0"
         assert rows[8:] == ["/hookify:s8 Hidden from the model Hidden", "/hookify:s9 Not in the / list Unlisted"]
@@ -346,12 +346,12 @@ class TestReview:
         assert text(adds.select_one("button")) == "Show all 10"
         assert len(adds.select("button")) == 1
         assert text(commands) == "/hookify:list Lists rules"
+        assert text(agents) == "hookify:checker Checks"
 
     def test_lists_skipped_parts_with_their_reasons(self, member_client, member_user):
         skipped = review_page(member_client, member_user).select_one("[aria-labelledby=plugin-skipped-title]")
         assert "DAIV installs the rest. These parts don’t load." in text(skipped)
         assert [text(row) for row in skipped.select("li")] == [
-            "Agent checker agents/checker.md DAIV doesn’t load agents yet",
             "Hooks hooks/hooks.json DAIV doesn’t run hooks",
             "MCP server local .claude-plugin/plugin.json Only HTTP and SSE MCP servers are supported",
             "LSP server py .claude-plugin/plugin.json DAIV doesn’t support LSP servers",
@@ -591,11 +591,10 @@ class TestDetail:
     def test_shows_the_installed_version(self, member_client, member_user):
         plugin = install(member_user, ref="main", subdirectory="plugins/x")
         page = soup(member_client.get(reverse("plugins:detail", args=[plugin.pk])))
-        assert (
-            text(page.select_one(".schedule-head__meta")) == "Personal · 1.2.0 · 10 skills · 1 command · 1 MCP server"
-        )
+        meta = "Personal · 1.2.0 · 10 skills · 1 command · 1 agent · 1 MCP server"
+        assert text(page.select_one(".schedule-head__meta")) == meta
         tabs = [text(tab) for tab in page.select(".segmented-nav__item")]
-        assert tabs == ["Skills 10", "Commands 1", "MCP servers 1"]
+        assert tabs == ["Skills 10", "Commands 1", "Agents 1", "MCP servers 1"]
         assert text(page.select_one("[data-testid=plugin-tokens]")).startswith("Its skills add")
         assert "DAIV doesn’t run hooks" in text(page.select_one("[aria-labelledby=plugin-skipped-title]"))
         rail = text(page.select_one(".schedule-page__rail"))

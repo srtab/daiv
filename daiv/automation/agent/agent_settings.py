@@ -24,6 +24,8 @@ and thinking level arrive as the run override, filled where its new session is a
 12. Orchestration (``delegate_jobs``): repo only, on unless ``.daiv.yml`` turns it off.
 13. Skill and subagent models and thinking levels: repo ``models.skills`` / ``models.subagents`` entries over the
     site's ``agent_skill_models`` / ``agent_subagent_models``, by name and per field, every branch.
+14. The models a plugin's agents ask for, every branch: ``sonnet``: repo model · ``opus``, ``fable``: site max ·
+    ``haiku``: row 13's explore model, else ``EXPLORE_MODEL_NAME``. A row 13 entry for the agent wins.
 
 A non-empty site or run thinking level that is not a ``ThinkingLevel`` becomes ``None`` (no thinking) and is logged as
 an error; ``.daiv.yml`` levels are validated when the file loads.
@@ -36,6 +38,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
+from automation.agent.plugin_agents import AgentModels
 from core.model_choice import merge_model_choices
 from core.models import ThinkingLevelChoices as ThinkingLevel
 
@@ -92,6 +95,7 @@ class AgentSettings:
     features: Features
     skill_models: Mapping[str, ModelChoice]
     subagent_models: Mapping[str, ModelChoice]
+    plugin_agent_models: AgentModels
 
 
 def resolve_agent_settings(*, site: SiteSnapshot, repo: RepositoryConfig, run: RunOverrides) -> AgentSettings:
@@ -111,6 +115,7 @@ def resolve_agent_settings(*, site: SiteSnapshot, repo: RepositoryConfig, run: R
         features=resolve_features(site=site, repo=repo),
         skill_models=MappingProxyType(merge_model_choices(repo.models.skills, site.agent_skill_models)),
         subagent_models=MappingProxyType(merge_model_choices(repo.models.subagents, site.agent_subagent_models)),
+        plugin_agent_models=resolve_plugin_agent_models(site=site, repo=repo),
     )
 
 
@@ -122,6 +127,15 @@ def resolve_features(*, site: SiteSnapshot, repo: RepositoryConfig) -> Features:
         session_link=repo.session_link and site.session_link_enabled,
         slash_commands=repo.slash_commands.enabled,
         orchestration=repo.orchestration.enabled,
+    )
+
+
+def resolve_plugin_agent_models(*, site: SiteSnapshot, repo: RepositoryConfig) -> AgentModels:
+    """Row 14."""
+    return AgentModels(
+        default=_repo_agent_chain(site, repo.models.agent)[0],
+        max=site.agent_max_model_name,
+        entries=merge_model_choices(repo.models.subagents, site.agent_subagent_models),
     )
 
 

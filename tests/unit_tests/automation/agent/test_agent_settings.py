@@ -12,6 +12,7 @@ from automation.agent.agent_settings import (
     resolve_pipeline_watch_enabled,
     resolve_pipeline_watch_max_attempts,
 )
+from automation.agent.plugin_agents import AgentModels
 from automation.agent.validators import AgentConfigurationError
 from codebase.repo_config import RepositoryConfig
 from core.model_choice import ModelChoice
@@ -184,6 +185,34 @@ def test_the_skill_and_subagent_maps_are_the_sites_whatever_the_run_chooses(run)
     settings = agent_settings(site=site, run=run)
 
     assert (settings.skill_models, settings.subagent_models) == (SITE_SKILL_MODELS, SITE_SUBAGENT_MODELS)
+
+
+def test_a_plugins_agents_ask_for_the_models_the_run_resolves():
+    site = site_snapshot(
+        agent_model_name="openrouter:site/default",
+        agent_max_model_name="openrouter:site/max",
+        agent_subagent_models={"explore": ModelChoice(model="openrouter:site/explore")},
+    )
+    repo = RepositoryConfig(
+        models={"agent": {"model": "openrouter:repo/default"}, "subagents": {"explore": "openrouter:repo/explore"}}
+    )
+
+    assert agent_settings(site=site).plugin_agent_models == AgentModels(
+        default="openrouter:site/default",
+        max="openrouter:site/max",
+        entries={"explore": ModelChoice(model="openrouter:site/explore")},
+    )
+    assert agent_settings(site=site, repo=repo).plugin_agent_models == AgentModels(
+        default="openrouter:repo/default",
+        max="openrouter:site/max",
+        entries={"explore": ModelChoice(model="openrouter:repo/explore")},
+    )
+
+
+@pytest.mark.parametrize("run", BRANCHES.values(), ids=list(BRANCHES))
+def test_what_a_run_chooses_does_not_change_what_a_plugins_agent_asks_for(run):
+    site = site_snapshot(agent_model_name="openrouter:site/default", agent_max_model_name="openrouter:site/max")
+    assert agent_settings(site=site, run=run).plugin_agent_models == agent_settings(site=site).plugin_agent_models
 
 
 def test_the_resolved_maps_are_read_only():

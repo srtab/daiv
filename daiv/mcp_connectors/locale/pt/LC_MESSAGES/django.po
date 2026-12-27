@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-26 17:54+0000\n"
+"POT-Creation-Date: 2026-12-27 12:18+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -456,6 +456,38 @@ msgid "More actions"
 msgstr "Mais ações"
 
 #, python-format
+msgid "Runs on <span class=\"plugin-agent__model\">%(model)s</span> (asks for <span class=\"font-mono\">%(asked)s</span>)"
+msgstr "Corre em <span class=\"plugin-agent__model\">%(model)s</span> (pede <span class=\"font-mono\">%(asked)s</span>)"
+
+#, python-format
+msgid "Runs on <span class=\"plugin-agent__model\">%(model)s</span>"
+msgstr "Corre em <span class=\"plugin-agent__model\">%(model)s</span>"
+
+#, python-format
+msgid "Runs on the run’s model (asks for <span class=\"font-mono\">%(asked)s</span>)"
+msgstr "Corre no modelo da execução (pede <span class=\"font-mono\">%(asked)s</span>)"
+
+msgid "Runs on the run’s model"
+msgstr "Corre no modelo da execução"
+
+#, python-format
+msgid "Tools: <span class=\"plugin-agent__tools\">%(tools)s</span>"
+msgstr "Ferramentas: <span class=\"plugin-agent__tools\">%(tools)s</span>"
+
+msgid "No tools"
+msgstr "Sem ferramentas"
+
+#, python-format
+msgid "The general-purpose subagent’s tools except <span class=\"plugin-agent__tools\">%(tools)s</span>"
+msgstr "As ferramentas do subagente general-purpose, exceto <span class=\"plugin-agent__tools\">%(tools)s</span>"
+
+msgid "The general-purpose subagent’s tools"
+msgstr "As ferramentas do subagente general-purpose"
+
+msgid "Not in DAIV"
+msgstr "Sem equivalente no DAIV"
+
+#, python-format
 msgid "Connects to <span class=\"font-mono\">%(host)s</span>"
 msgstr "Liga-se a <span class=\"font-mono\">%(host)s</span>"
 
@@ -716,6 +748,9 @@ msgstr "Limpar filtros"
 
 msgid "No MCP servers yet"
 msgstr "Ainda não há servidores MCP"
+
+msgid "In a run, an agent gets only the tools that run has."
+msgstr "Numa execução, um agente só recebe as ferramentas que essa execução tem."
 
 msgid "New MCP server"
 msgstr "Novo servidor MCP"

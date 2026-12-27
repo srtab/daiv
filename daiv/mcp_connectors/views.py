@@ -26,6 +26,7 @@ from core.encryption import DecryptionError
 from core.mixins import Breadcrumb, BreadcrumbMixin
 from core.utils import safe_next
 from mcp_connectors import services
+from mcp_connectors.agent_rows import AgentRow
 from mcp_connectors.filters import MCPServerFilter
 from mcp_connectors.forms import MCPServerForm, MCPServerHeaderFormSet, build_headers_from_formset, name_problem
 from mcp_connectors.icons import resolve_icon
@@ -83,16 +84,20 @@ class MCPServerListView(LoginRequiredMixin, FilterView):
 
 
 class PluginPageView(PluginDetailView):
-    """A plugin's page with its MCP servers. The root URLconf serves it as ``plugins:detail``."""
+    """A plugin's page with its MCP servers and what its agents run on. The root URLconf serves it as
+    ``plugins:detail``."""
 
     template_name = "mcp_connectors/plugin_page.html"
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         group = context["current_group"]
-        if group is not None and group.kind == PartKind.MCP_SERVER:
-            servers = ServerList(self.person)
-            context["server_rows"] = servers.plugin_rows(self.plugin, context["page"], context["server_statuses"])
+        match group.kind if group is not None else None:
+            case PartKind.MCP_SERVER:
+                servers = ServerList(self.person)
+                context["server_rows"] = servers.plugin_rows(self.plugin, context["page"], context["server_statuses"])
+            case PartKind.AGENT:
+                context["agents"] = {"parts": AgentRow.all_of(group.parts)}
         return context
 
 

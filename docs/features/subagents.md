@@ -6,7 +6,7 @@ description: "How DAIV's main agent delegates to specialized subagents for fast 
 
 DAIV's main agent can delegate work to subagents. Each subagent is specialized for one kind of task: one explores the codebase quickly, another handles complex multi-step work. The main agent decides when to delegate, based on the task.
 
-To see the subagents available in a repository, run [`/agents`](slash-commands.md#agents). It works in the dashboard chat and on any issue or merge or pull request. The list holds every available subagent: the two built-in subagents below, the code-review detectors, and any custom subagents the repository defines.
+To see the subagents available in a repository, run [`/agents`](slash-commands.md#agents). It works in the dashboard chat and on any issue or merge or pull request. The list holds every available subagent: the two built-in subagents below, the code-review detectors, the agents of the [plugins](#plugin-agents) the run loads, and any custom subagents the repository defines.
 
 ## Built-in subagents
 
@@ -32,6 +32,10 @@ The main agent delegates to it to locate files, understand code structure, or ga
 ### Code-review detectors
 
 The `/code-review` skill delegates to read-only detector subagents: `cr-correctness`, `cr-security`, `cr-performance`, `cr-structure`, `cr-tests` and `cr-custom-rules`. See [Subagent model precedence](#subagent-model-precedence) for the model and thinking level they run on.
+
+## Plugin agents
+
+Each agent of a [Claude Code plugin](../customization/plugins.md) is a subagent called `<plugin>:<name>`, such as `hookify:checker`, in the runs that load the plugin. Its file says which model it asks for and which tools it can use, and DAIV [maps both to its own](../customization/plugins.md#use-a-plugins-agents).
 
 ## How delegation works
 
@@ -90,7 +94,7 @@ DAIV reads the `.md` files directly inside `.agents/subagents/`, not those in su
 
 | Part | Required | Description |
 |------|----------|-------------|
-| `name` | Yes | The subagent's unique name, which the main agent uses to delegate. It cannot be `general-purpose`, `explore`, or a code-review detector's name such as `cr-security`: DAIV skips a file that uses one. |
+| `name` | Yes | The subagent's unique name, which the main agent uses to delegate. It cannot be `general-purpose`, `explore`, or a code-review detector's name such as `cr-security`: DAIV skips a file that uses one. It also skips a file named like an [agent of a plugin](#plugin-agents) the run loads, such as `hookify:checker`. |
 | `description` | Yes | What the subagent does. The main agent reads it to decide when to delegate, so make it specific and include trigger phrases. |
 | `model` | No | The model to run on, as `provider:model-name`, for example `openrouter:anthropic/claude-haiku-5.5`. Without it, the subagent runs on the main agent's model. A [configured model](#subagent-model-precedence) takes precedence. If DAIV cannot build the model and none is configured, it skips the subagent. |
 | `thinking_level` | No | The thinking level to run at: `minimal`, `low`, `medium`, `high`, `xhigh` or `off`. Without it, the subagent runs at the main agent's level. A [configured level](#subagent-model-precedence) takes precedence. DAIV drops an unknown value, logs a warning, and keeps the rest of the file. |
@@ -115,13 +119,13 @@ description: Helps with API stuff.
 
 ## Subagent model precedence
 
-Operators can run any subagent on a chosen model and at a chosen thinking level by name, without editing its file: the general-purpose and explore subagents, each code-review detector, and custom subagents. A custom subagent's file lives in the repository, so the dashboard does not list it. Set its entry in `.daiv.yml`, or for every repository in `DAIV_AGENT_SUBAGENT_MODELS`.
+Operators can run any subagent on a chosen model and at a chosen thinking level by name, without editing its file: the general-purpose and explore subagents, each code-review detector, plugin agents, and custom subagents. The dashboard does not list plugin agents or custom subagents. Set the entry of one, such as `hookify:checker`, in `.daiv.yml`, or for every repository in `DAIV_AGENT_SUBAGENT_MODELS`.
 
 A subagent's model and its thinking level each come from the first of these that sets the field, so the two can come from different steps:
 
 1. Its entry under `models.subagents` in the repository's `.daiv.yml` (see [Skill and subagent models](../customization/repository-config.md#skill-and-subagent-models)).
 2. Its entry in the dashboard or in `DAIV_AGENT_SUBAGENT_MODELS`. For the general-purpose and explore subagents, it is under **Configuration** → **Agent** → **Subagent models**. For the detectors, it is on the **Models** tab of the `code-review` skill's page. Each row there has a model picker and effort dots, including **Off**.
-3. The `model` and `thinking_level` that its file or detector charter declares. Explore declares `openrouter:anthropic/claude-haiku-5.5` and no level.
+3. The `model` and `thinking_level` that its file or detector charter declares. Explore declares `openrouter:anthropic/claude-haiku-5.5` and no level. A plugin agent's `model` is [mapped to a DAIV model](../customization/plugins.md#the-model-an-agent-runs-on), and its file sets no level.
 4. For a code-review detector only, the model and thinking level of the `code-review` skill.
 5. The main agent's model and thinking level.
 

@@ -3,9 +3,9 @@ from django.utils.translation import gettext_lazy as _
 
 
 def _on_post_migrate(sender, **kwargs):
-    from plugins.upgrades import SkippedServersUpgrade
+    from plugins.upgrades import SkippedPartsUpgrade
 
-    SkippedServersUpgrade().run()
+    SkippedPartsUpgrade().run()
 
 
 class PluginsConfig(AppConfig):

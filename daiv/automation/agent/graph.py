@@ -56,6 +56,7 @@ from automation.agent.middlewares.tool_media import ToolImageNoticeMiddleware, T
 from automation.agent.middlewares.truncated_response import TruncatedResponseMiddleware
 from automation.agent.middlewares.web_fetch import WebFetchMiddleware
 from automation.agent.middlewares.web_search import WebSearchMiddleware
+from automation.agent.plugin_agents import PluginSubagents
 from automation.agent.plugin_skills import PluginSkills
 from automation.agent.profile import model_guidance
 from automation.agent.profile import register as _register_harness_profile
@@ -74,6 +75,7 @@ from automation.agent.subagents import (
     create_general_purpose_subagent,
     load_builtin_code_review_detectors,
     load_custom_subagents,
+    load_plugin_subagents,
 )
 from codebase.base import GitPlatform
 from core.constants import BOT_NAME
@@ -266,7 +268,10 @@ async def create_daiv_agent(
     # The run's absolute repo root, shared with subagents so their filesystem path directives name
     # the same root the main agent's prompt does (``DAIVSystemPromptMiddleware`` derives the same value).
     working_directory = f"{agent_root}/"
-    stable_prompt = StablePromptMiddleware(model_guidance=model_guidance(model), mcp_tools=mcp_tools)
+    plugin_subagents = PluginSubagents.of(workspace.plugins)
+    stable_prompt = StablePromptMiddleware(
+        model_guidance=model_guidance(model), mcp_tools=mcp_tools, plugin_subagents=plugin_subagents.lines
+    )
     agents_memory = AgentsMemoryMiddleware(
         backend,
         agent_root,
@@ -313,6 +318,19 @@ async def create_daiv_agent(
         ),
     ]
 
+    subagents += await load_plugin_subagents(
+        plugin_subagents,
+        model=model,
+        workspace=workspace,
+        runtime=ctx,
+        working_directory=working_directory,
+        web_search_enabled=settings.web_search_enabled,
+        web_fetch_enabled=settings.web_fetch_enabled,
+        fallback_models=fallback_models,
+        mcp_tools=mcp_tools,
+        configured_models=subagent_models,
+        models=settings.plugin_agent_models,
+    )
     custom_subagents = await load_custom_subagents(
         model=model,
         workspace=workspace,
@@ -324,6 +342,7 @@ async def create_daiv_agent(
         fallback_models=fallback_models,
         mcp_tools=mcp_tools,
         configured_models=subagent_models,
+        plugin_names=plugin_subagents.names,
     )
     subagents.extend(custom_subagents)
 

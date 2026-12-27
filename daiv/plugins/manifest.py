@@ -24,6 +24,7 @@ from django.utils.translation import pgettext_lazy
 
 import yaml
 
+from plugins.agents import PluginAgent
 from plugins.conf import settings
 from plugins.mcp_servers import PluginMcpServer
 from plugins.reasons import Code, PartSkippedError, PluginRefusedError, Reason
@@ -79,7 +80,7 @@ _KIND_LABELS = {
 
 @dataclass(frozen=True)
 class Part:
-    """A skill, a command or an MCP server the plugin adds.
+    """A skill, a command, an agent or an MCP server the plugin adds.
 
     Args:
         name: Its full name, ``<plugin>:<name>``; an MCP server's is the name the plugin gives it.
@@ -88,6 +89,7 @@ class Part:
         hidden_from_model: Its frontmatter sets ``disable-model-invocation: true``.
         hidden_from_people: Its frontmatter sets ``user-invocable: false``.
         server: How to reach it, for an MCP server.
+        agent: The model and the tools it asks for, for an agent.
     """
 
     kind: PartKind
@@ -98,19 +100,23 @@ class Part:
     hidden_from_model: bool = False
     hidden_from_people: bool = False
     server: PluginMcpServer | None = None
+    agent: PluginAgent | None = None
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Self:
         fields: dict[str, Any] = {**data, "kind": PartKind(data["kind"])}
         if "server" in data:
             fields["server"] = PluginMcpServer(**data["server"])
+        if "agent" in data:
+            fields["agent"] = PluginAgent.from_dict(data["agent"])
         return cls(**fields)
 
     def as_dict(self) -> dict[str, Any]:
         data = {**asdict(self), "kind": self.kind.value}
-        # Only a server's own part holds the key: with it, every manifest stored without one would change its digest.
-        if self.server is None:
-            del data["server"]
+        # A part without one leaves the key out: with it, every manifest stored before would change its digest.
+        for name in ("server", "agent"):
+            if data[name] is None:
+                del data[name]
         return data
 
 
@@ -176,8 +182,8 @@ class Manifest:
 
     @property
     def prompts(self) -> list[Part]:
-        """The parts a run reads as text: skills and commands."""
-        return [part for part in self.parts if part.kind != PartKind.MCP_SERVER]
+        """The parts a run loads by name: skills and commands."""
+        return [part for part in self.parts if part.kind in (PartKind.SKILL, PartKind.COMMAND)]
 
     @property
     def servers(self) -> dict[str, PluginMcpServer]:
@@ -608,8 +614,7 @@ class ManifestReader:
         return path
 
     def _named_parts(self, plugin: str) -> list[Part]:
-        parts: dict[str, Part] = {}
-        agents: set[str] = set()
+        parts: dict[tuple[bool, str], Part] = {}
         found = [*self._skill_files(plugin), *self._command_files(), *self._agent_files()]
         if len(found) > settings.MAX_FILES:
             raise PluginRefusedError.too_large()
@@ -622,13 +627,10 @@ class ManifestReader:
             try:
                 part = self._part(plugin, item)
                 name = part.name.removeprefix(f"{plugin}:")
-                taken: Iterable[str] = agents if item.kind == PartKind.AGENT else parts
-                if part.name in taken:
+                key = (item.kind == PartKind.AGENT, part.name)
+                if key in parts:
                     raise PartSkippedError(Code.NAME_CLASH, name=part.name)
-                if item.kind == PartKind.AGENT:
-                    agents.add(part.name)
-                    raise PartSkippedError(Code.AGENTS)
-                parts[part.name] = part
+                parts[key] = part
             except PartSkippedError as problem:
                 self._skip(item.kind, item.path or MANIFEST_PATH, problem.reason, name)
         return list(parts.values())
@@ -709,15 +711,25 @@ class ManifestReader:
         for segment in [*segments, name]:
             if not _Text.is_name(segment):
                 raise PartSkippedError(Code.BAD_NAME, name=_Text.clean(segment, 200))
+        full_name = ":".join([plugin, *segments])
+        if item.kind == PartKind.AGENT:
+            return self._agent(full_name, item.path, frontmatter)
         return Part(
             kind=item.kind,
-            name=":".join([plugin, *segments]),
+            name=full_name,
             path=item.path,
             description=self._description(item.description, frontmatter, self.body(text)),
             content=_Text.safe(item.text).strip() if item.text is not None else "",
             hidden_from_model=self._flag(frontmatter.get("disable-model-invocation"), default=False),
             hidden_from_people=not self._flag(frontmatter.get("user-invocable"), default=True),
         )
+
+    @classmethod
+    def _agent(cls, name: str, path: str, frontmatter: Mapping[str, Any]) -> Part:
+        description = _Text.clean(cls._scalar(frontmatter.get("description")))
+        if not description:
+            raise PartSkippedError(Code.FIELD_MISSING, field="description")
+        return Part(PartKind.AGENT, name, path, description, agent=PluginAgent.read(frontmatter))
 
     @classmethod
     def body(cls, text: str) -> str:
