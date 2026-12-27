@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from datetime import timedelta
+from typing import Any
 
 from django.core.files.storage import default_storage
 from django.urls import reverse
@@ -33,8 +34,8 @@ SECRET = {"type": "string", "title": "Token", "description": "d", "sensitive": T
 PLAIN = {"type": "string", "title": "Region", "description": "d"}
 
 
-def server(url: str) -> dict[str, str]:
-    return {"type": "http", "url": url}
+def server(url: str, **headers: str) -> dict[str, Any]:
+    return {"type": "http", "url": url, "headers": headers}
 
 
 def files(text: str = "Old", **manifest) -> dict[str, str]:
@@ -377,6 +378,8 @@ class TestRecordedRepository:
 
 class TestHolds:
     KEPT = {"docs": server("https://docs.test/mcp")}
+    API = server("https://api.test/mcp", Authorization="Bearer ${user_config.key}")
+    SENDS = "Sends the secret Token to the MCP server docs, which connects to docs.test"
 
     @pytest.fixture
     def held(self, member_user, follow, repository):
@@ -416,6 +419,30 @@ class TestHolds:
                 "Stops treating Token as secret, so its value can reach the agent",
             ),
             (
+                {"mcpServers": KEPT | {"api": API}, "userConfig": {"key": SECRET}},
+                {
+                    "mcpServers": {"docs": server("https://docs.test/mcp", X="${user_config.key}"), "api": API},
+                    "userConfig": {"key": SECRET},
+                },
+                SENDS,
+            ),
+            (
+                {"mcpServers": KEPT, "userConfig": {"key": SECRET}},
+                {
+                    "mcpServers": {"docs": server("https://docs.test/mcp?key=${user_config.key}")},
+                    "userConfig": {"key": SECRET},
+                },
+                SENDS,
+            ),
+            (
+                {"mcpServers": KEPT, "userConfig": {"key": PLAIN}},
+                {
+                    "mcpServers": {"docs": server("https://docs.test/mcp", X="${user_config.key}")},
+                    "userConfig": {"key": SECRET},
+                },
+                SENDS,
+            ),
+            (
                 {
                     "mcpServers": {"docs": server("https://${user_config.h}/")},
                     "userConfig": {"h": PLAIN | {"default": "a.test"}},
@@ -446,6 +473,22 @@ class TestHolds:
                 {"mcpServers": {"docs": server("https://${user_config.h}/a")}, "userConfig": {"h": PLAIN}},
                 {"mcpServers": {"docs": server("https://${user_config.h}/b")}, "userConfig": {"h": PLAIN}},
                 None,
+            ),
+            (
+                {"mcpServers": {"docs": server("https://api.test/docs"), "api": API}, "userConfig": {"key": SECRET}},
+                {
+                    "mcpServers": {"docs": server("https://api.test/docs", X="${user_config.key}"), "api": API},
+                    "userConfig": {"key": SECRET},
+                },
+                {"key": "s3cret"},
+            ),
+            (
+                {"mcpServers": KEPT, "userConfig": {"r": PLAIN}},
+                {
+                    "mcpServers": {"docs": server("https://docs.test/mcp", X="${user_config.r}${user_config.new}")},
+                    "userConfig": {"r": PLAIN, "new": SECRET},
+                },
+                {"r": "eu"},
             ),
         ],
     )

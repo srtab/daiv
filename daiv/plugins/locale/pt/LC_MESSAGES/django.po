@@ -108,6 +108,10 @@ msgid "Adds the MCP server %(server)s, which connects to %(host)s"
 msgstr "Adiciona o servidor MCP %(server)s, que se liga a %(host)s"
 
 #, python-format
+msgid "Sends the secret %(option)s to the MCP server %(server)s, which connects to %(host)s"
+msgstr "Envia o segredo %(option)s ao servidor MCP %(server)s, que se liga a %(host)s"
+
+#, python-format
 msgid "Stops treating %(option)s as secret, so its value can reach the agent"
 msgstr "Deixa de tratar %(option)s como secreto, pelo que o seu valor pode chegar ao agente"
 

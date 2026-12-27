@@ -167,6 +167,12 @@ class PluginMcpServer:
         """:attr:`host` when no option is part of it, else empty."""
         return "" if "${" in self.host else self.host
 
+    @property
+    def options(self) -> list[str]:
+        """The options whose values its requests carry, in the URL or a header."""
+        used = [variable[2] for text in (self.url, *self.headers.values()) for variable in VARIABLE.finditer(text)]
+        return [option for option in dict.fromkeys(used) if option]
+
     def leads_to_its_host(self, url: str, fill: Callable[[str], str]) -> bool:
         """Whether ``url``, this server's own after ``fill`` put the option values in, is still on the host a review
         shows: a value elsewhere in it, with an ``@`` or a ``/``, could move it to another."""

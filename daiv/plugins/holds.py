@@ -101,6 +101,9 @@ class UpdateHolds:
     def _server_changes(self) -> list[str]:
         changes = []
         before = self._active.servers
+        received = {
+            (Origin.of(server, self._active_config), key) for server in before.values() for key in server.options
+        }
         for name, server in self._update.servers.items():
             if name not in before:
                 changes.append(self._added(name, server))
@@ -109,6 +112,12 @@ class UpdateHolds:
             new = Origin.of(server, self._update_config)
             if old != new:
                 changes.append(self._moved(name, before[name], server))
+                continue
+            changes += [
+                self._sent(key, name, server)
+                for key in server.options
+                if key in self._active.options and self._update_config.is_sensitive(key) and (new, key) not in received
+            ]
         return changes
 
     def _moved(self, name: str, before: PluginMcpServer, after: PluginMcpServer) -> str:
@@ -124,6 +133,13 @@ class UpdateHolds:
 
     def _added(self, name: str, server: PluginMcpServer) -> str:
         return _("Adds the MCP server %(server)s, which connects to %(host)s") % {
+            "server": name,
+            "host": self._label(server, self._update_config),
+        }
+
+    def _sent(self, key: str, name: str, server: PluginMcpServer) -> str:
+        return _("Sends the secret %(option)s to the MCP server %(server)s, which connects to %(host)s") % {
+            "option": self._update_config.title(key),
             "server": name,
             "host": self._label(server, self._update_config),
         }

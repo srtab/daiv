@@ -165,6 +165,7 @@ An update waits for the plugin's owner when it would send data to another place 
 
 - It adds an HTTP or SSE MCP server.
 - It changes the scheme, host or port that one of the plugin's MCP servers connects to. This includes a change to the default of an option that is part of that address, when you entered no value of your own.
+- It sends an option marked `sensitive` that the plugin already had to an MCP server that did not get it before. The update does not wait when another of the plugin's servers, at the same scheme, host and port, already got the value.
 - It no longer marks as `sensitive` an option that was, so the agent could read its value.
 - It has a required option with no default, and you have not entered a value for it.
 
