@@ -56,7 +56,7 @@
     {% endif %}
 </div>
 
-<div class="schedule-page"{% if owned %} x-data="pluginPage()"{% endif %}>
+<div class="schedule-page"{% if owned %} x-data="pluginPage({ dirty: {{ has_edits|yesno:'true,false' }} })"{% endif %}>
     <div class="schedule-page__form">
         <div class="schedule-page__fields">
             {% if owned and plugin.is_shadowed %}
@@ -71,13 +71,10 @@
             </div>
             {% endif %}
             {% if owned %}
-            <form id="plugin-status-form" method="post" action="{% url 'plugins:set_status' plugin.pk %}" x-ref="form" hidden>
-                {% csrf_token %}
-                <input type="hidden" name="next" value="{% url 'plugins:detail' plugin.pk %}">
-            </form>
-            {% include "plugins/_card_loads.html" with status=plugin.status form_id="plugin-status-form" %}
+            <form id="{{ form_id }}" method="post" action="{{ request.get_full_path }}" x-ref="form" hidden>{% csrf_token %}</form>
+            {% include "plugins/_card_loads.html" %}
             {% else %}
-            {% include "plugins/_card_loads.html" with status=plugin.status %}
+            {% include "plugins/_card_loads.html" with form_id=None %}
             {% endif %}
             {% if current_group %}
             <section class="panel schedule-card" aria-labelledby="plugin-adds-title">
@@ -89,7 +86,9 @@
                         {% endfor %}
                     </nav>
                 </div>
+                {% block plugin_parts %}
                 {% include "plugins/_plugin_parts.html" with group=current_group %}
+                {% endblock plugin_parts %}
             </section>
             {% else %}
             <div class="notice">
@@ -98,6 +97,7 @@
             </div>
             {% endif %}
             {% include "plugins/_plugin_skipped.html" %}
+            {% if owned %}{% include "plugins/_plugin_options.html" %}{% endif %}
         </div>
         {% if owned %}
         {% translate "Unsaved changes" as unsaved %}
@@ -106,7 +106,7 @@
             <span class="save-bar__status"><span class="save-bar__dot"></span>{{ unsaved }}</span>
             <div class="save-bar__actions">
                 <button type="button" class="btn-secondary btn-sm" @click="discard()">{% translate "Discard" %}</button>
-                <button type="submit" form="plugin-status-form" class="btn-accent btn-sm">{% translate "Save changes" %}</button>
+                <button type="submit" form="{{ form_id }}" class="btn-accent btn-sm">{% translate "Save changes" %}</button>
             </div>
         </div>
         {% endif %}

@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from langchain_core.messages import HumanMessage
+from mcp_connectors.services import RuntimeServers
 from sessions.executor.lock import Held
 from sessions.executor.run import RunStoppedError, execute_run
 from sessions.executor.spec import RunHooks
@@ -82,7 +83,7 @@ class TestFirstMessage:
 
     async def test_without_servers_nothing_connects(self, watch):
         with agent_stack(stub_agent()) as stack:
-            stack.build_servers.return_value = []
+            stack.build_servers.return_value = RuntimeServers([], [])
             await execute_run(make_spec(), watch.hooks)
 
         assert watch.ended == [("clone", "done")]
@@ -202,6 +203,24 @@ class TestEndings:
             await execute_run(make_spec(), watch.hooks)
 
         assert (watch.step("connect")["state"], watch.step("connect")["missing"]) == ("gap", ["sentry"])
+        assert watch.outcome == "ready"
+
+    @pytest.mark.parametrize(
+        ("servers", "failed", "count", "missing"),
+        [
+            ([("sentry", MagicMock())], ["sentry"], 2, ["plugin:devkit:docs", "sentry"]),
+            ([], [], 1, ["plugin:devkit:docs"]),
+        ],
+        ids=["beside-one-that-failed", "alone"],
+    )
+    async def test_a_server_that_cannot_load_is_named_too(self, watch, servers, failed, count, missing):
+        with agent_stack(stub_agent()) as stack:
+            stack.build_servers.return_value = RuntimeServers(servers, ["plugin:devkit:docs"])
+            stack.list_tools.return_value = McpListing([], failed)
+            await execute_run(make_spec(), watch.hooks)
+
+        connect = watch.step("connect")
+        assert (connect["state"], connect["count"], connect["missing"]) == ("gap", count, missing)
         assert watch.outcome == "ready"
 
     async def test_the_steps_end_before_the_agent_starts(self, watch):

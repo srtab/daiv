@@ -271,7 +271,6 @@ class TestSkippedParts:
             ("hooks", "", MANIFEST_PATH, "DAIV doesn’t run hooks"),
             ("hooks", "", "hooks/hooks.json", "DAIV doesn’t run hooks"),
             ("mcp_server", "implicit", ".mcp.json", "Only HTTP and SSE MCP servers are supported"),
-            ("mcp_server", "sse", ".mcp.json", "DAIV doesn’t load MCP servers from plugins yet"),
             ("mcp_server", "untyped", ".mcp.json", "It has a URL but no type"),
             ("mcp_server", "ws", ".mcp.json", "Only HTTP and SSE MCP servers are supported"),
             ("lsp_server", "py", ".lsp.json", "DAIV doesn’t support LSP servers"),
@@ -288,9 +287,8 @@ class TestSkippedParts:
             plugin_json(mcpServers={"a": {"type": "http", "url": "https://example.com"}})
             | {".mcp.json": '{"a": {"command": "x"}}'}
         )
-        assert skipped(manifest) == [
-            ("mcp_server", "a", MANIFEST_PATH, "DAIV doesn’t load MCP servers from plugins yet")
-        ]
+        assert skipped(manifest) == []
+        assert [(part.name, part.path) for part in manifest.parts] == [("a", MANIFEST_PATH)]
 
 
 class TestCaps:
@@ -312,19 +310,6 @@ class TestCaps:
 
 
 class TestOptions:
-    @pytest.mark.parametrize(
-        ("option", "unset"),
-        [
-            ({"required": True}, "API key"),
-            ({"required": True, "title": " "}, "key"),
-            ({"required": True, "default": "x"}, ""),
-            ({"required": True, "default": ""}, ""),
-            ({}, ""),
-        ],
-    )
-    def test_names_the_first_required_option_without_a_default(self, option, unset):
-        assert read(plugin_json(userConfig={"key": OPTION | option})).unset_option == unset
-
     @pytest.mark.parametrize("default", [" Re: ", "x" * 2000, [" a ", "b" * 2000]])
     def test_keeps_a_default_whole(self, default):
         assert read(plugin_json(userConfig={"key": OPTION | {"default": default}})).options["key"]["default"] == default

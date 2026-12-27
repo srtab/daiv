@@ -25,7 +25,8 @@ from django.utils.translation import pgettext_lazy
 import yaml
 
 from plugins.conf import settings
-from plugins.reasons import Code, PluginRefusedError, Reason
+from plugins.mcp_servers import PluginMcpServer
+from plugins.reasons import Code, PartSkippedError, PluginRefusedError, Reason
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
@@ -78,14 +79,15 @@ _KIND_LABELS = {
 
 @dataclass(frozen=True)
 class Part:
-    """A skill or a command the plugin adds.
+    """A skill, a command or an MCP server the plugin adds.
 
     Args:
-        name: Its full name, ``<plugin>:<name>``.
+        name: Its full name, ``<plugin>:<name>``; an MCP server's is the name the plugin gives it.
         path: Its file in the plugin; empty for a command whose text is in ``plugin.json``.
         content: That text.
         hidden_from_model: Its frontmatter sets ``disable-model-invocation: true``.
         hidden_from_people: Its frontmatter sets ``user-invocable: false``.
+        server: How to reach it, for an MCP server.
     """
 
     kind: PartKind
@@ -95,14 +97,21 @@ class Part:
     content: str = ""
     hidden_from_model: bool = False
     hidden_from_people: bool = False
+    server: PluginMcpServer | None = None
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Self:
         fields: dict[str, Any] = {**data, "kind": PartKind(data["kind"])}
+        if "server" in data:
+            fields["server"] = PluginMcpServer(**data["server"])
         return cls(**fields)
 
     def as_dict(self) -> dict[str, Any]:
-        return {**asdict(self), "kind": self.kind.value}
+        data = {**asdict(self), "kind": self.kind.value}
+        # Only a server's own part holds the key: with it, every manifest stored without one would change its digest.
+        if self.server is None:
+            del data["server"]
+        return data
 
 
 @dataclass(frozen=True)
@@ -166,38 +175,31 @@ class Manifest:
         return [part for part in self.parts if part.kind == kind]
 
     @property
+    def prompts(self) -> list[Part]:
+        """The parts a run reads as text: skills and commands."""
+        return [part for part in self.parts if part.kind != PartKind.MCP_SERVER]
+
+    @property
+    def servers(self) -> dict[str, PluginMcpServer]:
+        """The MCP servers, by the name the plugin gives them."""
+        return {part.name: part.server for part in self.parts if part.server is not None}
+
+    @property
     def homepage_url(self) -> str:
         """The homepage when a page may link to it: only an ``http`` or ``https`` URL."""
         return self.homepage if urlsplit(self.homepage).scheme in ("http", "https") else ""
 
     @property
     def lists_parts(self) -> bool:
-        return any(not part.hidden_from_model for part in self.parts)
+        return any(not part.hidden_from_model for part in self.prompts)
 
     @property
     def tokens(self) -> int:
         """About how many tokens the listed parts' names and descriptions add to a request, to the nearest 100; 0 when
         they add fewer than 100."""
-        characters = sum(len(part.name) + len(part.description) for part in self.parts if not part.hidden_from_model)
+        characters = sum(len(part.name) + len(part.description) for part in self.prompts if not part.hidden_from_model)
         tokens = characters / CHARACTERS_PER_TOKEN
         return 0 if tokens < 100 else int((tokens + 50) // 100) * 100
-
-    @property
-    def unset_option(self) -> str:
-        """The title, or the key when that is blank, of the first required option without a default, which only its
-        owner's value could fill."""
-        for key, option in self.options.items():
-            if option.get("required") and option.get("default") is None:
-                return option["title"] or key
-        return ""
-
-
-class _PartError(Exception):
-    """A part's file DAIV can't read; it skips the part."""
-
-    def __init__(self, code: Code, **params: Any) -> None:
-        self.reason = Reason.of(code, **params)
-        super().__init__(code.value)
 
 
 class _Text:
@@ -251,15 +253,15 @@ class _Files:
         try:
             return self._files[path].content.decode("utf-8-sig")
         except UnicodeDecodeError:
-            raise _PartError(Code.NOT_UTF8) from None
+            raise PartSkippedError(Code.NOT_UTF8) from None
 
     def json_object(self, path: str) -> dict[str, Any]:
         try:
             data = json.loads(self.text(path), parse_constant=self._refuse_constant)
         except ValueError, RecursionError:
-            raise _PartError(Code.NOT_JSON) from None
+            raise PartSkippedError(Code.NOT_JSON) from None
         if not isinstance(data, dict):
-            raise _PartError(Code.NOT_OBJECT)
+            raise PartSkippedError(Code.NOT_OBJECT)
         return data
 
     @staticmethod
@@ -518,9 +520,8 @@ class ManifestReader:
         name = self._plugin_name()
         _Fields.check(self._data)
         homepage = _Fields.homepage(self._data)
-        parts = self._named_parts(name)
+        parts = [*self._named_parts(name), *self._mcp_servers()]
         self._skip_hooks()
-        self._skip_mcp_servers()
         self._skip_lsp_servers()
         self._skip_unsupported()
         if MANIFEST_PATH not in self._files and not parts and not self._skipped:
@@ -549,7 +550,7 @@ class ManifestReader:
             return {}
         try:
             return self._files.json_object(MANIFEST_PATH)
-        except _PartError as problem:
+        except PartSkippedError as problem:
             raise PluginRefusedError.invalid_manifest(problem.reason.code) from None
 
     def _plugin_name(self) -> str:
@@ -623,12 +624,12 @@ class ManifestReader:
                 name = part.name.removeprefix(f"{plugin}:")
                 taken: Iterable[str] = agents if item.kind == PartKind.AGENT else parts
                 if part.name in taken:
-                    raise _PartError(Code.NAME_CLASH, name=part.name)
+                    raise PartSkippedError(Code.NAME_CLASH, name=part.name)
                 if item.kind == PartKind.AGENT:
                     agents.add(part.name)
-                    raise _PartError(Code.AGENTS)
+                    raise PartSkippedError(Code.AGENTS)
                 parts[part.name] = part
-            except _PartError as problem:
+            except PartSkippedError as problem:
                 self._skip(item.kind, item.path or MANIFEST_PATH, problem.reason, name)
         return list(parts.values())
 
@@ -707,7 +708,7 @@ class ManifestReader:
         segments = [*item.namespace, item.default_name if item.kind == PartKind.COMMAND else name]
         for segment in [*segments, name]:
             if not _Text.is_name(segment):
-                raise _PartError(Code.BAD_NAME, name=_Text.clean(segment, 200))
+                raise PartSkippedError(Code.BAD_NAME, name=_Text.clean(segment, 200))
         return Part(
             kind=item.kind,
             name=":".join([plugin, *segments]),
@@ -730,17 +731,17 @@ class ManifestReader:
             return {}
         match = cls.FRONTMATTER.match(text)
         if match is None:
-            raise _PartError(Code.FRONTMATTER_YAML)
+            raise PartSkippedError(Code.FRONTMATTER_YAML)
         if len(match[1].encode(errors="surrogatepass")) > cls.MAX_FRONTMATTER_BYTES:
-            raise _PartError(Code.FRONTMATTER_SIZE, size=cls.MAX_FRONTMATTER_BYTES)
+            raise PartSkippedError(Code.FRONTMATTER_SIZE, size=cls.MAX_FRONTMATTER_BYTES)
         try:
             data = yaml.safe_load(match[1])
         except cls.YAML_ERRORS:
-            raise _PartError(Code.FRONTMATTER_YAML) from None
+            raise PartSkippedError(Code.FRONTMATTER_YAML) from None
         if data is None:
             data = {}
         if not isinstance(data, dict):
-            raise _PartError(Code.FRONTMATTER_TYPE)
+            raise PartSkippedError(Code.FRONTMATTER_TYPE)
         return data
 
     @staticmethod
@@ -751,7 +752,7 @@ class ManifestReader:
             return str(value).strip() if isinstance(value, str | int | float) else ""
         except ValueError:
             # Python refuses to print an integer of thousands of digits.
-            raise _PartError(Code.FRONTMATTER_YAML) from None
+            raise PartSkippedError(Code.FRONTMATTER_YAML) from None
 
     @classmethod
     def _description(cls, declared: str, frontmatter: Mapping[str, Any], body: str) -> str:
@@ -811,7 +812,7 @@ class ManifestReader:
         for path, _inline in self._merged("hooks", "hooks/hooks.json"):
             self._skip(PartKind.HOOKS, path, Reason.of(Code.HOOKS))
 
-    def _skip_mcp_servers(self) -> None:
+    def _mcp_servers(self) -> Iterator[Part]:
         servers: dict[str, tuple[str, Any]] = {}
         for path, inline in self._merged("mcpServers", ".mcp.json"):
             if self._is_bundle(path):
@@ -819,30 +820,40 @@ class ManifestReader:
                 continue
             try:
                 entries = self._servers(self._files.json_object(path) if inline is None else inline)
-            except _PartError as problem:
+            except PartSkippedError as problem:
                 self._skip(PartKind.MCP_SERVER, path, problem.reason)
                 continue
             servers |= {name: (path, server) for name, server in entries.items()}
-        for name, (path, server) in servers.items():
-            self._skip(PartKind.MCP_SERVER, path, self._mcp_reason(server), name)
+        options = self._data.get("userConfig") or {}
+        if len(servers) > settings.MAX_FILES:
+            raise PluginRefusedError.too_large()
+        tool_names: set[str] = set()
+        for name, (path, data) in sorted(servers.items()):
+            self._check()
+            try:
+                self._check_server_name(name)
+                server = PluginMcpServer.read(data, options)
+                if (tool_name := PluginMcpServer.tool_name_part(name)) in tool_names:
+                    raise PartSkippedError(Code.NAME_CLASH, name=name)
+            except PartSkippedError as problem:
+                self._skip(PartKind.MCP_SERVER, path, problem.reason, name)
+                continue
+            tool_names.add(tool_name)
+            yield Part(PartKind.MCP_SERVER, name, path, server=server)
+
+    @classmethod
+    def _check_server_name(cls, name: str) -> None:
+        if not name.strip() or name != _Text.clean(name, len(name)) or not name.isprintable():
+            raise PartSkippedError(Code.BAD_NAME, name=_Text.clean(name, 200))
+        if len(name) > PluginMcpServer.MAX_NAME_LENGTH:
+            raise PartSkippedError(Code.NAME_LENGTH, max=PluginMcpServer.MAX_NAME_LENGTH)
 
     @staticmethod
     def _servers(data: dict[str, Any]) -> dict[str, Any]:
         wrapped = data.get("mcpServers", data)
         if not isinstance(wrapped, dict):
-            raise _PartError(Code.FIELD_OBJECT, field="mcpServers")
+            raise PartSkippedError(Code.FIELD_OBJECT, field="mcpServers")
         return wrapped
-
-    @staticmethod
-    def _mcp_reason(server: Any) -> Reason:
-        if not isinstance(server, dict):
-            return Reason.of(Code.NOT_OBJECT)
-        match server.get("type"):
-            case "http" | "streamable-http" | "sse":
-                return Reason.of(Code.MCP_SERVERS)
-            case None if "url" in server and "command" not in server:
-                return Reason.of(Code.MCP_NO_TYPE)
-        return Reason.of(Code.MCP_TRANSPORT)
 
     def _skip_lsp_servers(self) -> None:
         servers: dict[str, str] = {}
@@ -853,7 +864,7 @@ class ManifestReader:
                 continue
             try:
                 servers |= dict.fromkeys(self._files.json_object(path), path)
-            except _PartError:
+            except PartSkippedError:
                 self._skip(PartKind.LSP_SERVER, path, Reason.of(Code.LSP_SERVERS))
         for name, path in servers.items():
             self._skip(PartKind.LSP_SERVER, path, Reason.of(Code.LSP_SERVERS), name)

@@ -10,14 +10,14 @@ import pytest
 from sessions.delegation import LegRun
 
 from tests.unit_tests.chat.transcript_driver import run_transcript
-from tests.unit_tests.chat.transcript_fixtures import STORED_SHOT, screenshot, tool_call
+from tests.unit_tests.chat.transcript_fixtures import STORED_SHOT, mcp_server, screenshot, tool_call
 from tests.unit_tests.jsdriver import requires_node
 
 pytestmark = requires_node
 
 
 def _row_seg(seg: dict, servers: list[str] | None = None) -> dict:
-    values = {"seg": seg, "ctx": {"mcpRows": [{"name": name} for name in servers or []]}}
+    values = {"seg": seg, "ctx": {"mcpRows": [mcp_server(name) for name in servers or []]}}
     return run_transcript("toolRow(vars.seg, vars.ctx)", values, blocks=False)
 
 
@@ -999,7 +999,7 @@ def test_gitlab_value_cut_in_the_field_list_is_whole_under_show_all():
     assert "d" * 1000 + "…" in visible and "d" * 1001 not in visible and "d" * 1500 in rest
 
 
-SERVERS = [{"name": "sentry", "read_only_tools": ["search_issues"], "icon": ""}]
+SERVERS = [mcp_server("sentry", read_only_tools=["search_issues"])]
 
 
 def test_mcp_read_only_tool_shows_context_and_tag():
@@ -1063,7 +1063,7 @@ def test_mcp_offloaded_change_still_says_so():
 
 
 def test_mcp_server_never_synced_gets_no_tag():
-    rows = [{"name": "sentry", "read_only_tools": [], "icon": "", "synced": False}]
+    rows = [mcp_server("sentry", synced=False)]
     html = _body("sentry_create_issue", {"title": "x"}, result="ok", servers=rows)
     assert "can change things" not in html and "read-only tool" not in html and "Loaded into context" in html
 
@@ -1092,8 +1092,27 @@ def _mcp_row(name: str, rows: list[dict]) -> dict:
     ],
 )
 def test_mcp_row_uses_the_servers_own_icon_only_when_safe(icon, src):
-    row = _mcp_row("sentry_search_issues", [{"name": "sentry", "read_only_tools": [], "icon": icon}])
+    row = _mcp_row("sentry_search_issues", [mcp_server("sentry", icon=icon)])
     assert (row["iconSrc"], row["icon"]) == (src, "puzzle-piece")
+
+
+@pytest.mark.parametrize("server", ["docs", "Docs"])
+def test_a_plugins_tool_shows_under_its_own_server(server):
+    nested = mcp_server(
+        f"plugin:devkit:{server}",
+        label=server,
+        tool_prefix=f"mcp__plugin_devkit_{server}__",
+        read_only_tools=["search_pages"],
+    )
+    rows = [mcp_server("docs", icon="https://x.test/a.svg"), nested]
+    tool = f"mcp__plugin_devkit_{server}__search_pages"
+
+    row = _mcp_row(tool, rows)
+
+    assert (row["phrase"], row["category"]) == (f"{server} · search pages", {"key": "mcp", "name": server})
+    assert row["iconSrc"] == ""
+    assert _mcp_row("docs_search_pages", rows)["iconSrc"] == "https://x.test/a.svg"
+    assert "read-only tool" in _body(tool, {"query": "x"}, result="[]", servers=rows)
 
 
 def test_rows_of_other_tools_have_no_icon_source():

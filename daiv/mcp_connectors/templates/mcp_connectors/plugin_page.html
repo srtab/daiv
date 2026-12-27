@@ -1,0 +1,9 @@
+{% extends "plugins/detail.html" %}
+
+{% block plugin_parts %}
+{% if server_rows is None %}
+{{ block.super }}
+{% else %}
+{% include "mcp_connectors/_plugin_page_servers.html" %}
+{% endif %}
+{% endblock plugin_parts %}

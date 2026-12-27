@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .hidden_values import HiddenValues  # noqa: TC001
+
 if TYPE_CHECKING:
     from langchain_core.tools import BaseTool
 
@@ -52,16 +54,26 @@ class UserMcpServer(BaseModel):
     key with Claude Code's ``.mcp.json`` — it has no stdio ``command``/``args`` support (``type`` is HTTP/SSE only).
 
     ``public_only`` lets the client connect only to public addresses; only global servers turn it off. ``personal``
-    marks a server that loads only in its owner's runs."""
+    marks a server that loads only in its owner's runs.
+
+    ``tool_prefix``, on a plugin's server, starts its tools' names in place of the server's name. ``hidden_values`` are
+    the secrets in its URL and headers."""
 
     model_config = ConfigDict(populate_by_name=True)
 
     type: Literal["sse", "http"]
-    url: str
-    headers: dict[str, str] | None = None
+    url: str = Field(repr=False)
+    headers: dict[str, str] | None = Field(None, repr=False)
     tool_filter: ToolFilter | None = Field(None, alias="toolFilter")
     public_only: bool = True
     personal: bool = False
+    tool_prefix: str = ""
+    hidden_values: HiddenValues | None = Field(None, exclude=True, repr=False)
+
+    @property
+    def shown_url(self) -> str:
+        """The URL to log."""
+        return self.hidden_values.shown_url if self.hidden_values else self.url
 
     @staticmethod
     def is_personal(tool: BaseTool) -> bool:

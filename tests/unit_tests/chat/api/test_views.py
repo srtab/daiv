@@ -1212,18 +1212,18 @@ async def ondemand_global_mcp():
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("servers", [{"b": True}, ["b"]], ids=["switches", "every-server-that-is-on"])
 async def test_chat_creation_stamps_mcp_overrides(
-    client: TestAsyncClient, authed, fake_redis, captured_runs, patched_streamer, ondemand_global_mcp
+    client: TestAsyncClient, authed, fake_redis, captured_runs, patched_streamer, ondemand_global_mcp, servers
 ):
-    """First turn with ``mcp_servers=["b"]`` (an on-demand global) diffs to ``{"b": "on"}``
-    and pins it on the created Session."""
+    """A first turn that switches on ``b``, an on-demand global, stores ``{"b": "on"}`` on the created Session."""
     from django.core.cache import cache
 
     _, raw, user = authed
     await cache.aclear()  # isolate from the shared per-user job-throttle bucket
     response = await client.post(
         "/chat/completions",
-        json=_run_agent_input(threadId="t-mcp-new", forwardedProps={"mcp_servers": ["b"]}),
+        json=_run_agent_input(threadId="t-mcp-new", forwardedProps={"mcp_servers": servers}),
         headers=_auth_headers(raw, **{"X-Repo-ID": "a/b", "X-Ref": "main"}),
     )
     assert response.status_code == 200
@@ -1258,7 +1258,7 @@ async def test_chat_retunes_mcp_selection_on_an_existing_thread(
     # Unchecking "b" diffs back to {} — stored and run, not rejected.
     divergent = await client.post(
         "/chat/completions",
-        json=_run_agent_input(threadId="t-mcp-retune", forwardedProps={"mcp_servers": []}),
+        json=_run_agent_input(threadId="t-mcp-retune", forwardedProps={"mcp_servers": {"b": False}}),
         headers=_auth_headers(raw, **{"X-Repo-ID": "a/b", "X-Ref": "main"}),
     )
     assert divergent.status_code == 200
@@ -1283,14 +1283,12 @@ async def test_chat_retunes_mcp_selection_on_an_existing_thread(
 
 @pytest.mark.django_db(transaction=True)
 async def test_chat_rejects_malformed_mcp_servers_payload(client: TestAsyncClient, authed):
-    """A non-list (or non-str-element) ``mcp_servers`` is client error, not a crash: the chat
-    path rejects it with 400 like the form's ``MCPSelectionField`` does, instead of letting
-    ``set(...)`` raise an opaque 500 — or silently misreading a bare string as server names.
-    No Session is created."""
+    """A malformed ``mcp_servers`` is a client error, not a crash or a bare string misread as server names, and
+    creates no Session."""
     from django.core.cache import cache
 
     _, raw, user = authed
-    for i, bad in enumerate([123, [["x"]], "b"]):
+    for i, bad in enumerate([123, [["x"]], "b", {"b": "on"}]):
         await cache.aclear()  # isolate from the shared per-user job-throttle bucket
         response = await client.post(
             "/chat/completions",

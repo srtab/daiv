@@ -715,7 +715,7 @@ async def _prepared_run(
     if extra_rows and not main_ref:
         main_ref = await aget_session_ref(thread_id=thread_id) or None
     main_merged = spec.repo_id in hints.merged_parents
-    servers = await sync_to_async(build_runtime_servers)(spec.acting_user_id, spec.mcp_overrides)
+    servers = await sync_to_async(build_runtime_servers)(spec.acting_user_id, spec.mcp_overrides, plugins)
     async with AsyncExitStack() as run_contexts:
         mcp_listing = asyncio.create_task(setup.list_mcp_tools(servers))
         run_contexts.push_async_callback(_discard, mcp_listing)

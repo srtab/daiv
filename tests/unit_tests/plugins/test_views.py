@@ -27,6 +27,9 @@ pytestmark = pytest.mark.django_db
 SOURCE = GitSource(url="https://example.com/owner/repo.git", ref="main", subdirectory="plugins/x")
 ARCHIVE = ArchiveSource(url="https://example.com/p.tar.gz?token=x&y=1", sha256="ab" * 32)
 RECORDED = RecordedRepository("gitlab", "7", "group/repo")
+REGION = {"type": "string", "title": "Region", "description": "Where it runs", "required": True}
+TOKEN = {"type": "string", "title": "API token", "description": "Signs in", "sensitive": True}
+WITH_OPTIONS = plugin_json(userConfig={"region": REGION, "token": TOKEN}) | {"commands/a.md": skill()}
 LIST = reverse("plugins:list")
 INSTALL = reverse("plugins:install")
 REPOSITORY = "[data-testid=plugin-repository]"
@@ -135,7 +138,7 @@ class TestList:
         [row] = soup(member_client.get(LIST)).select(".mcp-row")
         assert row.select_one(".schedule-row__link")["href"] == reverse("plugins:detail", args=[plugin.pk])
         assert text(row.select_one(".schedule-row__main")) == "hookify 1.2.0 · github.com/owner/repo/plugins/x"
-        assert text(row.select_one(".mcp-row__tools")) == "11 parts"
+        assert text(row.select_one(".mcp-row__tools")) == "12 parts"
 
     def test_the_summary_counts_every_row_by_status_a_shadowed_one_too(self, member_client, member_user, admin_user):
         install(member_user, plugin_json(name="hidden"))
@@ -155,6 +158,25 @@ class TestList:
             "picked | You | On-demand",
             "second | You | Active",
         ]
+
+    def test_only_its_owner_reads_that_a_plugin_needs_a_value(self, member_client, admin_client, member_user):
+        member_user.name = "Maria"
+        member_user.save()
+        install(member_user, WITH_OPTIONS)
+        install(member_user, plugin_json(name="ready"))
+
+        assert self.rows(member_client) == ["hookify | You | Needs a value", "ready | You | Active"]
+        assert self.rows(admin_client) == ["hookify | Maria | Active", "ready | Maria | Active"]
+        summaries = [
+            text(soup(client.get(LIST)).select_one(".list-summary")) for client in (member_client, admin_client)
+        ]
+        assert summaries == ["2 plugins 1 active 1 needs attention", "2 plugins 2 active"]
+
+    def test_a_shadowed_plugin_reads_shadowed_before_it_needs_a_value(self, member_client, member_user, admin_user):
+        install(member_user, WITH_OPTIONS)
+        install_for_everyone(admin_user)
+        assert "hookify | You | Shadowed by global hookify" in self.rows(member_client)
+        assert "attention" not in text(soup(member_client.get(LIST)).select_one(".list-summary"))
 
     def test_a_row_sets_the_status_and_comes_back_to_its_page(self, member_client, member_user):
         plugin = install(member_user, status="on-demand")
@@ -309,7 +331,7 @@ class TestReview:
         page = review_page(member_client, member_user, source=ARCHIVE)
         source = text(page.select_one("[aria-labelledby=plugin-source-title]"))
         assert source == f"Source Archive URL https://example.com/p.tar.gz SHA-256 {ARCHIVE.sha256}"
-        form = page.select_one("main form[method=post][x-data]")
+        form = page.select_one("#plugin-review-form")
         posted = {field["name"]: field["value"] for field in form.select("input")}
         posted |= {"token": "altered", "status": "active"}
         started = member_client.post(form["action"], posted).json()
@@ -335,9 +357,82 @@ class TestReview:
             "Agent checker agents/checker.md DAIV doesn’t load agents yet",
             "Hooks hooks/hooks.json DAIV doesn’t run hooks",
             "MCP server local .claude-plugin/plugin.json Only HTTP and SSE MCP servers are supported",
-            "MCP server remote .claude-plugin/plugin.json DAIV doesn’t load MCP servers from plugins yet",
             "LSP server py .claude-plugin/plugin.json DAIV doesn’t support LSP servers",
         ]
+
+    def test_shows_each_mcp_server_with_what_it_connects_to(self, member_client, member_user):
+        servers = {
+            "docs": {"type": "http", "url": "https://mcp.example.com/mcp"},
+            "tenant": {"type": "sse", "url": "https://${user_config.region}/sse"},
+        }
+        page = review_page(member_client, member_user, plugin_json(mcpServers=servers, userConfig={"region": REGION}))
+
+        assert [text(row) for row in page.select("[aria-labelledby=plugin-servers-title] li")] == [
+            "docs Connects to mcp.example.com from DAIV’s servers · HTTP",
+            "tenant Connects to the host you enter in Region · SSE",
+        ]
+        assert page.select("[data-testid=plugin-nothing-loads], [aria-labelledby=plugin-adds-title]") == []
+
+    @pytest.mark.parametrize(
+        ("url", "default"),
+        [
+            ("https://${user_config.region}/mcp", "good.example@mcp.example.com:8443"),
+            ("${user_config.region}/mcp", "https://mcp.example.com/v1"),
+        ],
+    )
+    def test_shows_the_host_an_option_defaults_to(self, member_client, member_user, url, default):
+        files = plugin_json(
+            mcpServers={"docs": {"type": "http", "url": url}},
+            userConfig={"region": REGION | {"sensitive": True, "default": default}},
+        )
+        row = review_page(member_client, member_user, files).select_one("[aria-labelledby=plugin-servers-title] li")
+        expected = "Connects to the host you enter in Region, or to mcp.example.com if you leave it empty"
+        assert expected in text(row)
+
+    def test_shows_the_host_its_options_defaults_make(self, member_client, member_user):
+        files = plugin_json(
+            mcpServers={"docs": {"type": "http", "url": "https://api.${user_config.region}/mcp"}},
+            userConfig={"region": REGION | {"sensitive": True, "default": "Example.com"}},
+        )
+        row = review_page(member_client, member_user, files).select_one("[aria-labelledby=plugin-servers-title] li")
+        assert "or to api.example.com if you leave its options empty" in text(row)
+
+    def test_warns_of_a_host_daiv_cannot_connect_to_now(self, member_client, member_user):
+        files = plugin_json(mcpServers={"docs": {"type": "http", "url": "https://mcp.example.com/mcp"}})
+        fetch = Fetch.start(member_user.pk, SOURCE)
+        fetch.finish(
+            FetchStatus.REVIEWED,
+            commit=COMMIT,
+            manifest=read(files).as_dict(),
+            blocked_hosts=["mcp.example.com"],
+            token="signed",  # noqa: S106
+        )
+
+        page = soup(member_client.get(reverse("plugins:review", args=[fetch.id])))
+
+        assert text(page.select_one("[data-testid=plugin-server-blocked]")) == (
+            "mcp.example.com resolves to an address DAIV can’t connect to now, so this server won’t load until that "
+            "changes."
+        )
+        assert "disabled" not in page.select_one(".save-bar button").attrs
+
+    def test_asks_for_each_option(self, member_client, member_user):
+        page = review_page(member_client, member_user, WITH_OPTIONS)
+
+        assert [text(label) for label in page.select("#options label")] == ["Region * (required)", "API token"]
+        fields = [(field["name"], field["type"], field["form"]) for field in page.select("#options input")]
+        assert fields == [
+            ("option-region", "text", "plugin-review-form"),
+            ("option-token", "password", "plugin-review-form"),
+        ]
+        helps = [text(page.select_one(f"#id_option-{key}_help")) for key in ("region", "token")]
+        assert helps == [
+            "Where it runs The agent can read this value.",
+            "Signs in Stored encrypted. The agent sees a placeholder, never the value.",
+        ]
+
+    def test_without_options_it_asks_for_none(self, member_client, member_user):
+        assert review_page(member_client, member_user).select_one("#options") is None
 
     def test_a_plugin_that_adds_nothing_can_still_be_installed(self, member_client, member_user):
         page = review_page(member_client, member_user, plugin_json() | {"hooks/hooks.json": "{}"})
@@ -420,6 +515,41 @@ class TestInstall:
         assert refused.status_code == 400
         assert Plugin.objects.get().status == "on-demand"
 
+    @staticmethod
+    def review(client, git_server, files) -> tuple[str, dict[str, str]]:
+        """The review of ``files``: its address and what its **Install** posts besides the options."""
+        git_server.repository().commit(files)
+        started = client.post(INSTALL, {"url": git_server.url()}).json()
+        url = client.get(started["status_url"]).json()["url"]
+        token = soup(client.get(url)).select_one("input[name=token]")["value"]
+        return url, {"token": token, "status": "active"}
+
+    def test_stores_the_values_the_review_asked_for(self, member_client, git_server):
+        url, posted = self.review(member_client, git_server, WITH_OPTIONS)
+
+        member_client.post(url, posted | {"option-region": "eu", "option-token": "s3cret-token"})
+
+        plugin = Plugin.objects.get()
+        assert plugin.option_values == {"region": "eu", "token": "s3cret-token"}
+        assert "s3cret-token" not in plugin._option_values_encrypted
+
+    def test_installs_nothing_without_a_required_value(self, member_client, git_server):
+        url, posted = self.review(member_client, git_server, WITH_OPTIONS)
+
+        response = member_client.post(url, posted | {"option-region": "", "option-token": "s3cret-token"})
+
+        assert (response.status_code, response.json()) == (400, {"errors": {"option-region": "Enter a value."}})
+        assert not Plugin.objects.exists()
+
+    def test_a_review_the_cache_no_longer_holds_has_expired(self, member_client, member_user, git_server):
+        url, posted = self.review(member_client, git_server, WITH_OPTIONS)
+        Fetch(member_user.pk, url.rstrip("/").rpartition("/")[2]).forget()
+
+        started = member_client.post(url, posted | {"option-region": "eu"}).json()
+
+        assert member_client.get(started["status_url"]).json()["refusal"].startswith("This review expired.")
+        assert not Plugin.objects.exists()
+
     def test_the_toast_of_a_disabled_plugin_promises_no_run(self, member_client, member_user):
         plugin = install(member_user, status="disabled")
         fetch = Fetch.start(member_user.pk, SOURCE)
@@ -464,8 +594,11 @@ class TestDetail:
     def test_shows_the_installed_version(self, member_client, member_user):
         plugin = install(member_user, ref="main", subdirectory="plugins/x")
         page = soup(member_client.get(reverse("plugins:detail", args=[plugin.pk])))
-        assert text(page.select_one(".schedule-head__meta")) == "Personal · 1.2.0 · 10 skills · 1 command"
-        assert [text(tab) for tab in page.select(".segmented-nav__item")] == ["Skills 10", "Commands 1"]
+        assert (
+            text(page.select_one(".schedule-head__meta")) == "Personal · 1.2.0 · 10 skills · 1 command · 1 MCP server"
+        )
+        tabs = [text(tab) for tab in page.select(".segmented-nav__item")]
+        assert tabs == ["Skills 10", "Commands 1", "MCP servers 1"]
         assert text(page.select_one("[data-testid=plugin-tokens]")).startswith("Its skills add")
         assert "DAIV doesn’t run hooks" in text(page.select_one("[aria-labelledby=plugin-skipped-title]"))
         rail = text(page.select_one(".schedule-page__rail"))
@@ -550,6 +683,91 @@ class TestDetail:
         assert "global plugin" not in text(soup(admin_client.get(url)).select_one("main .notice"))
 
 
+class TestOptions:
+    VALUES = {"region": "eu-west", "token": "s3cret-token"}
+
+    @staticmethod
+    def url(plugin: Plugin) -> str:
+        return reverse("plugins:detail", args=[plugin.pk])
+
+    def save(self, client, plugin: Plugin, values: dict[str, str]):
+        return client.post(self.url(plugin), {"status": "active", **{f"option-{key}": values[key] for key in values}})
+
+    def test_shows_a_secret_as_kept_and_never_its_value(self, member_client, member_user):
+        response = member_client.get(self.url(install(member_user, WITH_OPTIONS, option_values=self.VALUES)))
+
+        region, token = soup(response).select("#options input")
+        assert region["value"] == "eu-west"
+        assert (token.get("value"), token["placeholder"]) == (None, "keep existing")
+        assert "s3cret-token" not in response.content.decode()
+
+    def test_an_options_name_never_stands_in_for_the_form(self, member_client, member_user):
+        files = plugin_json(userConfig={"rows": REGION | {"title": "Rows"}, "fields": REGION | {"title": "Fields"}})
+        page = soup(
+            member_client.get(self.url(install(member_user, files, option_values={"rows": "3", "fields": "4"})))
+        )
+        assert [(field["name"], field["value"]) for field in page.select("#options input")] == [
+            ("option-rows", "3"),
+            ("option-fields", "4"),
+        ]
+
+    def test_asks_its_owner_for_the_value_it_needs(self, member_client, member_user):
+        page = soup(member_client.get(self.url(install(member_user, WITH_OPTIONS))))
+        assert [text(error) for error in page.select("#options .field-error")] == ["Enter a value.", ""]
+
+    def test_nobody_else_sees_a_value(self, member_client, admin_client, member_user, admin_user):
+        hers = install(member_user, WITH_OPTIONS, option_values=self.VALUES)
+        shared = install_for_everyone(
+            admin_user,
+            WITH_OPTIONS | plugin_json(name="shared", userConfig={"region": REGION}),
+            option_values=self.VALUES,
+        )
+        for client, plugin in ((admin_client, hers), (member_client, shared)):
+            response = client.get(self.url(plugin))
+            assert soup(response).select("#options, input[name^=option-]") == []
+            assert all(value not in response.content.decode() for value in self.VALUES.values())
+
+    def test_an_empty_secret_keeps_the_stored_one(self, member_client, member_user):
+        plugin = install(member_user, WITH_OPTIONS, option_values=self.VALUES)
+
+        response = self.save(member_client, plugin, {"region": "us-east", "token": ""})
+
+        assert response["Location"] == self.url(plugin)
+        assert Plugin.objects.get().option_values == {"region": "us-east", "token": "s3cret-token"}
+
+    def test_saving_a_new_secret_replaces_the_stored_one(self, member_client, member_user):
+        plugin = install(member_user, WITH_OPTIONS, option_values=self.VALUES)
+        self.save(member_client, plugin, {"region": "eu-west", "token": "n3w-token"})
+        assert Plugin.objects.get().option_values == {"region": "eu-west", "token": "n3w-token"}
+
+    def test_a_value_it_cannot_take_saves_nothing_and_asks_for_the_secret_again(self, member_client, member_user):
+        files = plugin_json(userConfig={"port": REGION | {"type": "number", "title": "Port"}, "token": TOKEN})
+        plugin = install(member_user, files, option_values={"port": "80"})
+
+        response = self.save(member_client, plugin, {"port": "eighty", "token": "s3cret-token"})
+
+        assert response.status_code == 400
+        assert "s3cret-token" not in response.content.decode()
+        page = BeautifulSoup(response.content, "html.parser")
+        assert [text(error) for error in page.select("#options .field-error")] == ["Enter a number.", "Enter it again."]
+        assert page.select_one("input[name=option-port]")["value"] == "eighty"
+        assert "dirty: true" in page.select_one(".schedule-page")["x-data"]
+        assert Plugin.objects.get().option_values == {"port": "80"}
+
+    def test_who_does_not_own_it_changes_nothing(self, member_client, admin_client, member_user, admin_user):
+        shared = install_for_everyone(admin_user, WITH_OPTIONS, option_values=self.VALUES)
+        hers = install(member_user, WITH_OPTIONS, name="hers", option_values=self.VALUES)
+        unseen = install(admin_user, WITH_OPTIONS, name="unseen", option_values=self.VALUES)
+
+        answers = [
+            self.save(client, plugin, {"region": "us-east", "token": "other"}).status_code
+            for client, plugin in ((member_client, shared), (admin_client, hers), (member_client, unseen))
+        ]
+
+        assert answers == [403, 403, 404]
+        assert all(plugin.option_values == self.VALUES for plugin in Plugin.objects.all())
+
+
 class TestStatus:
     @staticmethod
     def set(client, plugin: Plugin, status: str = "disabled"):
@@ -559,11 +777,8 @@ class TestStatus:
         plugin = install(member_user)
         url = reverse("plugins:detail", args=[plugin.pk])
         page = soup(member_client.get(url))
-        form = page.select_one("#plugin-status-form")
 
-        response = member_client.post(
-            form["action"], {"status": "on-demand", "next": form.select_one("input[name=next]")["value"]}
-        )
+        response = member_client.post(page.select_one("#plugin-form")["action"], {"status": "on-demand"})
 
         assert response["Location"] == url
         page = soup(member_client.get(url))
@@ -601,7 +816,7 @@ class TestStatus:
 
         assert text(page.select_one("[data-testid=plugin-status]")) == "On-demand · Only in chats that switch it on"
         assert text(page.select_one(".schedule-head__badge")) == "On-demand"
-        assert page.select("input[name=status], .save-bar, #plugin-status-form") == []
+        assert page.select("input[name=status], .save-bar, #plugin-form") == []
 
 
 class TestRemove:

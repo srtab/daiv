@@ -17,5 +17,8 @@ def test_a_plugin_installed_before_statuses_is_active(member_user):
         installed = before.objects.create(user_id=member_user.pk, name="devkit", url="https://example.com/p.git")
     finally:
         after = migrate("0005_plugin_status")
+        status = after.objects.get(pk=installed.pk).status
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
 
-    assert after.objects.get(pk=installed.pk).status == "active"
+    assert status == "active"

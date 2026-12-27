@@ -15,6 +15,7 @@
             <p class="mcp-row__title">
                 <span class="schedule-row__name">{{ server.name }}</span>
                 {% if server.is_builtin %}<span class="env-popover__scope-tag">{% translate "Built-in" context "server" %}</span>{% endif %}
+                {% if server.is_from_plugin %}<span class="env-popover__scope-tag">{% translate "Plugin" %}</span>{% endif %}
             </p>
             <p class="schedule-row__meta">{{ row.meta }}</p>
         </div>

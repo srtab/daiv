@@ -65,7 +65,7 @@ class ServerPage:
                 "scope": self.scope,
                 "owner": self.owner_id,
                 "name": form["name"].value() or "",
-                "status": form["status"].value() or MCPServer.Status.ACTIVE,
+                "status": self._status(form),
                 "transport": form["transport"].value() or MCPServer.Transport.HTTP,
                 "toolNames": [row["name"] for row in tool_choices],
                 "offeredNames": [row["name"] for row in tool_choices if row["available"]],
@@ -79,6 +79,12 @@ class ServerPage:
             if server.service_account is not None:
                 context["service_account"] = server.service_account
         return context
+
+    def _status(self, form: MCPServerForm) -> str:
+        """The status the page shows: a plugin's server is off while its plugin is disabled, as in the list."""
+        if self.server is not None and self.server.is_from_plugin and not self.server.is_loadable:
+            return MCPServer.Status.DISABLED
+        return form["status"].value() or MCPServer.Status.ACTIVE
 
     def _lock_fields(self, form: MCPServerForm) -> None:
         if self.can_edit:
@@ -113,13 +119,12 @@ class ServerPage:
         return rows
 
     def _health(self, server: MCPServer) -> dict:
-        """A failure reason can name env vars and header names, so only an editor gets it."""
         discovered = server.discovered_tools or []
         exposed = services.exposed_tools(server)
         health = services.server_health(server)
         return {
             "ok": health["ok"],
-            "reason": health["reason"] if self.mode == "edit" else None,
+            "reason": health["reason"] if server.problem_visible_to(self.viewer) else None,
             "tools_total": len(discovered),
             "tools_on": len(exposed),
             "tools_off": len(discovered) - len(exposed),
@@ -127,6 +132,8 @@ class ServerPage:
 
     def _about(self, server: MCPServer) -> dict:
         about = {"shadowed": server.is_shadowed()}
+        if server.plugin:
+            about["owns_plugin"] = server.plugin.is_owned_by(self.viewer)
         if server.is_user_scoped or not server.is_loadable:
             return about
         same_named = MCPServer.objects.filter(scope=MCPServer.Visibility.USER, name=server.name)

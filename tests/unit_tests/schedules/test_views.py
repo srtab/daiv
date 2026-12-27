@@ -845,7 +845,7 @@ class TestScheduleDuplicateFlow:
 
         assert response.status_code == 200
         form = response.context["form"]
-        assert form.fields["mcp_servers"].initial == ["opt-in"]
+        assert form.fields["mcp_servers"].initial == {"opt-in": True}
         assert form.fields["plugins"].initial == {"always": False, "picked": True}
         assert form.initial["sandbox_environment"] == env
 

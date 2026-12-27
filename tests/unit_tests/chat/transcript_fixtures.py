@@ -43,6 +43,12 @@ def thinking(status: str = "done") -> dict[str, Any]:
     return seg
 
 
+def mcp_server(name: str, **fields: Any) -> dict[str, Any]:
+    """An MCP server as ``ComposerTools.server_payload`` gives it to the transcript."""
+    row = {"name": name, "label": name, "tool_prefix": f"{name}_", "icon": "", "synced": True, "read_only_tools": []}
+    return row | fields
+
+
 def tool_call(call_id: str, name: str, args: dict, *, result: str | None, status: str = "done") -> dict[str, Any]:
     args_str = json.dumps(args)
     return {"type": "tool_call", "id": call_id, "name": name, "args": args_str, "result": result, "status": status}

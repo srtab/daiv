@@ -39,26 +39,29 @@
     </div>
 </div>
 
+<div x-data="pluginReview()">
 <div class="mt-8 space-y-6">
     <section class="panel schedule-card" aria-labelledby="plugin-source-title">
         <h2 id="plugin-source-title" class="schedule-card__title">{% translate "Source" %}</h2>
         {% include "plugins/_plugin_source.html" %}
     </section>
 
-    {% if page.groups %}
+    {% if page.prompt_groups %}
     <section class="panel schedule-card" aria-labelledby="plugin-adds-title">
         <div class="schedule-card__head">
             <h2 id="plugin-adds-title" class="schedule-card__title">{% translate "What it adds" %}</h2>
-            <span class="plugin-count">{{ page.counts_line }}</span>
+            <span class="plugin-count">{{ page.prompts_line }}</span>
         </div>
-        {% for group in page.groups %}
+        {% for group in page.prompt_groups %}
         <h3 class="plugin-group">{{ group.title }} <span class="plugin-count">{{ group.parts|length }}</span></h3>
         {% include "plugins/_plugin_parts.html" %}
         {% endfor %}
     </section>
     {% endif %}
 
+    {% include "plugins/_review_servers.html" %}
     {% include "plugins/_plugin_skipped.html" %}
+    {% include "plugins/_plugin_options.html" with live=True %}
 
     {% if plugin.shadows or plugin.is_shadowed %}
     <div class="notice notice--found" data-testid="plugin-name-notice">
@@ -80,10 +83,10 @@
     </div>
     {% endif %}
 
-    {% include "plugins/_card_loads.html" with form_id="plugin-review-form" %}
+    {% include "plugins/_card_loads.html" %}
 </div>
 
-<form id="plugin-review-form" method="post" action="{% url 'plugins:review' fetch_id %}" x-data="pluginReview()" @submit.prevent="install()">
+<form id="{{ form_id }}" method="post" action="{% url 'plugins:review' fetch_id %}" x-ref="form" @submit.prevent="install()">
     {% csrf_token %}
     <input type="hidden" name="token" value="{{ token }}">
     {% for field in form %}
@@ -107,5 +110,6 @@
         </div>
     </div>
 </form>
+</div>
 {% endwith %}
 {% endblock app_content %}

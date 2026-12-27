@@ -23,6 +23,9 @@
         {% if owned and plugin.is_shadowed %}
         {% blocktranslate context "plugin" asvar shadowed with name=plugin.name %}Shadowed by global {{ name }}{% endblocktranslate %}
         {% include "core/_row_state.html" with tone="waiting" label=shadowed %}
+        {% elif owned and plugin.needs_value %}
+        {% translate "Needs a value" as needs_value %}
+        {% include "core/_row_state.html" with tone="waiting" label=needs_value %}
         {% else %}
         {% include "core/_row_state.html" with tone=plugin.tone label=plugin.get_status_display %}
         {% endif %}

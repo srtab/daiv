@@ -44,6 +44,9 @@
             {% if summary.on_demand %}
             <span class="list-summary__count"><span class="status-dot status-dot-running"></span>{% blocktranslate with count=summary.on_demand %}{{ count }} on-demand{% endblocktranslate %}</span>
             {% endif %}
+            {% if summary.attention %}
+            <span class="list-summary__count"><span class="status-dot status-dot-waiting"></span>{% blocktranslate count counter=summary.attention %}{{ counter }} needs attention{% plural %}{{ counter }} need attention{% endblocktranslate %}</span>
+            {% endif %}
             {% if summary.disabled %}
             <span class="list-summary__count"><span class="status-dot status-dot-pending"></span>{% blocktranslate with count=summary.disabled %}{{ count }} disabled{% endblocktranslate %}</span>
             {% endif %}

@@ -144,6 +144,7 @@
     Alpine.data("pluginReview", () => ({
       installing: false,
       refusal: "",
+      errors: {},
 
       init() {
         this._onPageShow = (event) => event.persisted && (this.installing = false);
@@ -156,10 +157,19 @@
 
       async install() {
         if (this.installing) return;
+        const { form } = this.$refs;
         this.installing = true;
         this.refusal = "";
+        this.errors = {};
         try {
-          const started = await send(this.$root.action, { method: "POST", body: new FormData(this.$root) });
+          const started = await send(form.action, { method: "POST", body: new FormData(form) });
+          if (started.errors) {
+            this.installing = false;
+            this.errors = started.errors;
+            const [name] = Object.keys(started.errors);
+            this.$nextTick(() => form.elements[name].focus());
+            return;
+          }
           const outcome = await follow(started.status_url, () => !this.installing);
           if (outcome) window.location.assign(outcome.url);
         } catch (err) {

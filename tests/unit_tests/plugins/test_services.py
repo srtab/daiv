@@ -20,10 +20,12 @@ from plugins.storage import PluginArchive
 from plugins.tasks import install_plugin_task, review_plugin_task
 
 from accounts.models import Role
+from core.ssrf import BlockedAddressError, PublicResolver
 from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json, refusal, skill
 
 pytestmark = pytest.mark.django_db
 
+OPTION = {"type": "string", "title": "API key", "description": "d", "required": True}
 FILES = plugin_json(version="1.0") | {"skills/a/SKILL.md": skill()}
 
 
@@ -85,14 +87,23 @@ class TestReview:
         assert str(refused.value.reason) == "You have 2 plugins, the most allowed. Remove one first."
         assert git_server.requests == []
 
-    @pytest.mark.parametrize(("default", "refused"), [({}, True), ({"default": "x"}, False)])
-    def test_refuses_an_option_only_the_person_could_fill(self, member_user, source, repository, default, refused):
-        option = {"type": "string", "title": "API key", "description": "d", "required": True} | default
-        repository.commit(plugin_json(userConfig={"key": option}))
+    def test_reviews_a_plugin_whose_required_option_only_the_person_can_fill(self, member_user, source, repository):
+        repository.commit(plugin_json(userConfig={"key": OPTION}))
         state = review(member_user, source)
-        assert (state["status"] == FetchStatus.REFUSED) is refused
-        if refused:
-            assert state["reason"] == {"code": Code.OPTION_VALUES, "params": {"option": "API key"}}
+        assert state["status"] == FetchStatus.REVIEWED
+        assert state["manifest"]["options"]["key"]["title"] == "API key"
+
+    def test_names_the_hosts_daiv_cannot_connect_to_now(self, member_user, source, repository, monkeypatch):
+        def resolve(host, timeout=None):
+            if host == "internal.example.com":
+                raise BlockedAddressError(host)
+            return ["127.0.0.1"]
+
+        servers = {name: {"type": "http", "url": f"https://{name}.example.com/mcp"} for name in ("public", "internal")}
+        repository.commit(plugin_json(mcpServers=servers))
+        monkeypatch.setattr(PublicResolver, "resolve", resolve)
+
+        assert review(member_user, source)["blocked_hosts"] == ["internal.example.com"]
 
     def test_is_kept_only_briefly_until_its_page_reads_it(self, member_user, source):
         fetch = Fetch.start(member_user.pk, source)

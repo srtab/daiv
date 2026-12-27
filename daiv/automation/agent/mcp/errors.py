@@ -2,11 +2,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 import anyio
 import httpx2
 from mcp.shared.exceptions import MCPError
 from mcp_types import CONNECTION_CLOSED
+
+if TYPE_CHECKING:
+    from .hidden_values import HiddenValues
 
 _CONNECT_WRAPPER_PREFIX = "Client failed to connect"
 # How mcp's own client reports a dropped stream; servers may reuse the code for their own errors.
@@ -30,13 +34,20 @@ SOFT_FAILURES = frozenset({FailureKind.TIMEOUT, FailureKind.SERVER_ERROR, Failur
 class MCPFailure:
     kinds: frozenset[FailureKind]
     message: str
+    shows_traceback: bool
+    """Whether a log may hold its traceback, which prints what its exceptions say, any hidden value included."""
 
 
-def classify(exc: BaseException) -> MCPFailure:
-    """Classify an MCP load/probe failure into the kinds of its leaf exceptions and a one-line message."""
+def classify(exc: BaseException, hidden_values: HiddenValues | None = None) -> MCPFailure:
+    """Classify an MCP load/probe failure into the kinds of its leaf exceptions and a one-line message, without
+    ``hidden_values``."""
     leaves = _leaves(exc)
+    kinds = frozenset(_kind(leaf) for leaf in leaves)
+    message = "; ".join(dict.fromkeys(_message(leaf) for leaf in leaves))
     return MCPFailure(
-        frozenset(_kind(leaf) for leaf in leaves), "; ".join(dict.fromkeys(_message(leaf) for leaf in leaves))
+        kinds,
+        hidden_values.in_error(message) if hidden_values else message,
+        shows_traceback=hidden_values is None and not kinds <= SOFT_FAILURES,
     )
 
 

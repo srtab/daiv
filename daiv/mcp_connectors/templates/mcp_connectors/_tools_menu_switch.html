@@ -1,0 +1,14 @@
+{% comment %}
+The switch of one plugin or MCP server in the Tools menu. Enter on a checkbox submits its form, which would send the message.
+
+Parameters:
+- name (required)    — whose switch it is, escaped for JavaScript.
+- is_on (required)   — the `tools-menu.js` method that says whether it is on.
+- toggle (required)  — the one that switches it.
+- label (optional)   — its accessible name, where no `<label>` around it holds one.
+{% endcomment %}
+<input type="checkbox" role="switch" class="toggle-switch__input"{% if label %} aria-label="{{ label }}"{% endif %}
+       :checked="{{ is_on }}('{{ name }}')"
+       @change="{{ toggle }}('{{ name }}')"
+       @keydown.enter.prevent>
+<span class="toggle-switch__track"></span>

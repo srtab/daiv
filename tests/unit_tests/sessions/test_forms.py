@@ -48,36 +48,21 @@ def test_repo_list_field_prepare_value_serializes_empty_as_bracket():
     assert field.prepare_value([]) == "[]"
 
 
-def test_mcp_selection_field_keeps_absent_distinct_from_deselect_all():
-    """`clean()` diffs a submitted selection against the pool, so "nothing was submitted" must not
-    arrive as the empty list — that reads as an explicit deselect-all and disables every server."""
+def test_mcp_selection_field_tells_an_absent_selection_from_submitted_switches():
     field = MCPSelectionField(required=False)
     assert field.clean("") is None
     assert field.clean(None) is None
-    assert field.clean("[]") == []
+    assert field.clean('{"a": true, "b": false}') == {"a": True, "b": False}
 
 
-def test_mcp_selection_field_accepts_list_of_str():
-    assert MCPSelectionField(required=False).clean('["a", "b"]') == ["a", "b"]
-
-
-def test_mcp_selection_field_rejects_non_list():
+@pytest.mark.parametrize("raw", ['["a"]', '{"a": 1}', "[1, 2]", "not json"])
+def test_mcp_selection_field_rejects_anything_but_switches(raw):
     with pytest.raises(ValidationError):
-        MCPSelectionField(required=False).clean('{"a": 1}')
+        MCPSelectionField(required=False).clean(raw)
 
 
-def test_mcp_selection_field_rejects_non_str_elements():
-    with pytest.raises(ValidationError):
-        MCPSelectionField(required=False).clean("[1, 2]")
-
-
-def test_mcp_selection_field_prepare_value_degrades_malformed_string_to_empty():
-    field = MCPSelectionField(required=False)
-    # A bound-form re-render feeds the raw submitted string back; a malformed one degrades to [].
-    assert field.prepare_value("not json") == []
-    assert field.prepare_value('["a"]') == ["a"]
-    assert field.prepare_value(["a"]) == ["a"]
-    assert field.prepare_value(None) == []
+def test_mcp_selection_field_shows_the_stored_switches_after_a_malformed_submission():
+    assert MCPSelectionField(required=False).bound_data("not json", {"a": True}) == {"a": True}
 
 
 _DENIED = RepositoryAccessDenied(["a/b"])
@@ -156,16 +141,16 @@ def test_the_repo_error_names_every_denied_repository(member_user):
 @pytest.mark.parametrize(
     ("submitted", "expected"),
     [
-        pytest.param('["b"]', {"a": "off", "b": "on"}, id="retuned"),
-        pytest.param('["a"]', {}, id="matches-the-defaults"),
-        # `[]` is a real answer — the user unchecked every box — and must still diff.
-        pytest.param("[]", {"a": "off"}, id="deselect-all"),
+        pytest.param('{"a": false, "b": true}', {"a": "off", "b": "on"}, id="retuned"),
+        pytest.param('{"a": true, "b": false}', {}, id="matches-the-defaults"),
+        pytest.param('{"a": false, "b": false}', {"a": "off"}, id="all-off"),
+        pytest.param('{"b": true}', {"b": "on"}, id="added-since-the-page"),
         # Absent (Alpine blocked, a scripted POST) must not read as a deselect-all; with no
         # instance and no `mcp_overrides` kwarg, "what is stored" is the untouched pool.
         pytest.param(None, {}, id="absent"),
     ],
 )
-def test_run_form_diffs_only_a_submitted_selection(member_user, submitted, expected):
+def test_run_form_diffs_only_submitted_server_switches(member_user, submitted, expected):
     only_servers(("a", MCPServer.Status.ACTIVE), ("b", MCPServer.Status.ON_DEMAND))
     extra = {} if submitted is None else {"mcp_servers": submitted}
 

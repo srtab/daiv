@@ -70,6 +70,9 @@ class Code(StrEnum):
     HOOKS = "hooks"
     MCP_TRANSPORT = "mcp_transport"
     MCP_SERVERS = "mcp_servers"
+    MCP_VARIABLE = "mcp_variable"
+    MCP_HEADERS_HELPER = "mcp_headers_helper"
+    MCP_ADDRESS = "mcp_address"
     AGENTS = "agents"
     LSP_SERVERS = "lsp_servers"
     OUTPUT_STYLES = "output_styles"
@@ -109,7 +112,7 @@ _TEXTS = {
     ),
     Code.ACCOUNT_INACTIVE: _("Your account is inactive."),
     Code.REVIEW_EXPIRED: _("This review expired. Fetch the plugin again."),
-    Code.OPTION_VALUES: _("It needs a value for “%(option)s”, and DAIV can’t collect option values yet."),
+    Code.OPTION_VALUES: _("It needs a value for “%(option)s”. Fetch the plugin again."),
     Code.FETCH_RUNNING: _("DAIV is still fetching another plugin for you. Try again when it finishes."),
     Code.INTERRUPTED: _("DAIV couldn’t finish the fetch. Fetch the plugin again."),
     Code.CANCELLED: _("The fetch was cancelled."),
@@ -151,6 +154,9 @@ _TEXTS = {
     Code.HOOKS: _("DAIV doesn’t run hooks"),
     Code.MCP_TRANSPORT: _("Only HTTP and SSE MCP servers are supported"),
     Code.MCP_SERVERS: _("DAIV doesn’t load MCP servers from plugins yet"),
+    Code.MCP_VARIABLE: _("Uses ${%(name)s}, which DAIV doesn’t fill"),
+    Code.MCP_HEADERS_HELPER: _("DAIV doesn’t run header helpers"),
+    Code.MCP_ADDRESS: _("Connects only to public addresses"),
     Code.AGENTS: _("DAIV doesn’t load agents yet"),
     Code.LSP_SERVERS: _("DAIV doesn’t support LSP servers"),
     Code.OUTPUT_STYLES: _("DAIV doesn’t support output styles"),
@@ -210,3 +216,11 @@ class PluginRefusedError(Exception):
     @classmethod
     def invalid_manifest(cls, code: Code, **params: Any) -> PluginRefusedError:
         return cls(Code.INVALID_MANIFEST, problem=Reason.of(code, **params).as_dict())
+
+
+class PartSkippedError(Exception):
+    """DAIV skips one of a plugin's parts, for a reason its installer can read."""
+
+    def __init__(self, code: Code, **params: Any) -> None:
+        self.reason = Reason.of(code, **params)
+        super().__init__(code.value)

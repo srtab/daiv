@@ -613,8 +613,8 @@
 
   const mcpServerOf = (name, ctx) =>
     (ctx?.mcpRows ?? [])
-      .filter((row) => row?.name && name.startsWith(`${row.name}_`))
-      .sort((a, b) => b.name.length - a.name.length)[0] ?? null;
+      .filter((row) => row?.tool_prefix && name.startsWith(row.tool_prefix))
+      .sort((a, b) => b.tool_prefix.length - a.tool_prefix.length)[0] ?? null;
 
   // The server already keeps only these; an `<img>` never runs script, so any https or image data URI is safe.
   const ICON_SRC_RE = /^(?:https:\/\/|data:image\/)/i;
@@ -640,9 +640,9 @@
       icon: "puzzle-piece",
       iconSrc: iconSrcOf(server),
       key: "mcp",
-      vars: { server: server.name, tool: name.slice(server.name.length + 1).replaceAll("_", " ") },
+      vars: { server: server.label, tool: name.slice(server.tool_prefix.length).replaceAll("_", " ") },
       detail: first == null ? "" : truncate(String(first).replace(/\s+/g, " "), MCP_DETAIL_CHARS),
-      category: { key: "mcp", name: server.name },
+      category: { key: "mcp", name: server.label },
     };
   };
 
@@ -1483,7 +1483,7 @@
     const server = mcpServerOf(name, ctx);
     if (!server) return null;
     const known = server.synced !== false && Array.isArray(server.read_only_tools);
-    return { readOnly: known ? server.read_only_tools.includes(name.slice(server.name.length + 1)) : null };
+    return { readOnly: known ? server.read_only_tools.includes(name.slice(server.tool_prefix.length)) : null };
   };
 
   const tagHTML = (key, modifier) => `<span class="body-tag body-tag--${modifier}">${escapeHtml(t(key))}</span>`;

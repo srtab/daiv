@@ -15,7 +15,8 @@
             <span>
                 <span class="choice-card__title">{{ label }}</span>
                 <span class="choice-card__desc">
-                    {% if value == "active" %}{% translate "In every run, unless someone switches it off" %}
+                    {% if value == "active" and object.is_from_plugin %}{% translate "Whenever its plugin is on, unless someone switches it off" %}
+                    {% elif value == "active" %}{% translate "In every run, unless someone switches it off" %}
                     {% elif value == "on-demand" %}{% translate "Off until a chat or schedule picks it" %}
                     {% else %}{% translate "Never loads; settings are kept" %}{% endif %}
                 </span>
