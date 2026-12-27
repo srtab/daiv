@@ -734,27 +734,50 @@ class PluginFetcher(SourceFetcher[GitSource]):
             "GIT_NO_LAZY_FETCH": "1",
         }
 
-    def _fetch_commit(self, git: _Git, remote: _Remote) -> _Remote:
-        """Fetches the source's commit and trees, and returns the remote that gave them.
+    def _fetch_commit(self, git: _Git, remote: _Remote) -> tuple[_Remote, str]:
+        """Fetches the source's commit and trees, and returns the remote that gave them and the commit.
+
+        Raises :class:`SourceUnchangedError` when it is the known commit, asked for alone first: ``git ls-remote`` would
+        list every ref of the repository, often more than its trees.
+        """
+        if self._known_commit:
+            # A server may refuse this filter and take the other one.
+            with suppress(_GitError):
+                remote = self._fetch_ref(git, remote, "tree:0")
+                commit = self._new_commit(git)
+                # Fails unless the server ignored the filter, and so sent everything.
+                self._object_id(git, f"{commit}^{{tree}}")
+                return remote, commit
+        remote = self._fetch_ref(git, remote, "blob:none")
+        return remote, self._new_commit(git)
+
+    def _new_commit(self, git: _Git) -> str:
+        commit = self._object_id(git, "FETCH_HEAD^{commit}")
+        if commit == self._known_commit:
+            raise SourceUnchangedError(commit)
+        return commit
+
+    def _fetch_ref(self, git: _Git, remote: _Remote, omitted: str) -> _Remote:
+        """Fetches what the source's ref leads to without the ``omitted`` objects, and returns the remote that gave it.
 
         GitLab redirects a repository's page URL to its ``.git`` one, which is tried here since git follows no redirect.
         """
         try:
-            self._fetch_trees(git, remote)
+            self._fetch_filtered(git, remote, omitted)
         except _GitError as err:
             if not remote.dot_git_url or not self.REDIRECTED.search(str(err)):
                 raise
             remote = replace(remote, url=remote.dot_git_url, dot_git_url="")
-            self._fetch_trees(git, remote)
+            self._fetch_filtered(git, remote, omitted)
         return remote
 
-    def _fetch_trees(self, git: _Git, remote: _Remote) -> None:
+    def _fetch_filtered(self, git: _Git, remote: _Remote, omitted: str) -> None:
         git.run(
             "fetch",
             "--quiet",
             "--depth=1",
             "--no-tags",
-            "--filter=blob:none",
+            f"--filter={omitted}",
             "--end-of-options",
             remote.NAME,
             self.source.ref or "HEAD",
@@ -765,10 +788,7 @@ class PluginFetcher(SourceFetcher[GitSource]):
 
     def _fetch(self, git: _Git, remote: _Remote) -> FetchedPlugin:
         git.run("init", "--quiet", "--bare", "--template=")
-        remote = self._fetch_commit(git, remote)
-        commit = self._object_id(git, "FETCH_HEAD^{commit}")
-        if commit == self._known_commit:
-            raise SourceUnchangedError(commit)
+        remote, commit = self._fetch_commit(git, remote)
         tree = FileTree.of_listing(self._listing(git, commit))
         oids = sorted({entry.oid for entry in tree.entries.values()})
         if oids:

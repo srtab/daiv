@@ -54,8 +54,11 @@ class Repository:
         git(self.worktree, "init", "--quiet", "--initial-branch=main")
         git(self.worktree, "remote", "add", "origin", str(self.bare))
 
-    def set_filter(self, *, allowed: bool) -> None:
+    def set_filter(self, *, allowed: bool, trees: bool = True) -> None:
+        """Whether it honours the filters a client asks for, or ignores them; without ``trees`` it refuses one that
+        omits trees."""
         git(self.bare, "config", "uploadpack.allowFilter", str(allowed).lower())
+        git(self.bare, "config", "uploadpackfilter.tree.allow", str(trees).lower())
 
     def commit(
         self,
@@ -108,10 +111,10 @@ class Repository:
 class GitServer:
     """Serves ``root`` through ``git http-backend``.
 
-    ``requests`` holds each request's path and headers. ``redirect_to`` answers every request with a 301, or only one
-    for a path without ``.git`` when ``redirect_bare`` is set, as GitLab does. ``tokens`` holds the token each private
-    repository asks for. ``stall`` holds each answer until the
-    server stops.
+    ``requests`` holds each request's path and headers, and ``sent`` counts the bytes git answered. ``redirect_to``
+    answers every request with a 301, or only one for a path without ``.git`` when ``redirect_bare`` is set, as GitLab
+    does. ``tokens`` holds the token each private repository asks for. ``stall`` holds each answer until the server
+    stops.
     """
 
     def __init__(self, folder: Path) -> None:
@@ -119,6 +122,7 @@ class GitServer:
         self.root.mkdir()
         self.ca_file = folder / "ca.pem"
         self.requests: list[tuple[str, dict[str, str]]] = []
+        self.sent = 0
         self.tokens: dict[str, str] = {}
         self.redirect_to = ""
         self.redirect_bare = False
@@ -222,6 +226,7 @@ class GitServer:
                 }
                 output = subprocess.run([GIT, "http-backend"], input=body, env=env, capture_output=True).stdout  # noqa: S603
                 head, _, content = output.partition(b"\r\n\r\n")
+                server.sent += len(content)
                 headers = dict(line.split(": ", 1) for line in head.decode().split("\r\n") if line)
                 self.send_response(int(headers.pop("Status", "200").split()[0]))
                 for name, value in headers.items():
