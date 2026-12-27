@@ -266,6 +266,22 @@ class TestLoadedTool:
         assert "The description of the `mcp_a` tool changed after you loaded it" in told.reminders[0].text
         assert used.messages[-1].text == 'mcp_a got {"query": "q"}'
 
+    async def test_a_tool_changed_back_is_announced_once_and_runs_without_a_reload(self, session):
+        await self._first_run(session)
+        [told] = await session.run(mcp=[self.CHANGED])
+        back, used = await session.run(replies=[self._use("again", query="q"), self.DONE])
+
+        _assert_same_prefix(told, back)
+        [_, withdrawn] = back.reminders
+        assert set(withdrawn.additional_kwargs[FACTS_KWARG]) == {"loaded_tool:mcp_a"}
+        assert "The `mcp_a` tool is again as it was when you last loaded it" in withdrawn.text
+        assert used.messages[-1].text == 'mcp_a got {"query": "q"}'
+
+        [later] = await session.run()
+
+        _assert_same_prefix(used, later)
+        assert later.reminders == back.reminders
+
     async def test_a_removed_tool_stays_in_the_history_and_a_call_to_it_fails(self, session):
         first = await self._first_run(session)
         told, refused = await session.run(mcp=[], replies=[self._use("gone", query="q"), self.DONE])

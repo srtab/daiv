@@ -9,7 +9,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 from automation.agent.deferred.call_tool import CALL_TOOL_NAME, called_tool
 from automation.agent.deferred.coercion import decode_stringified_args
 from automation.agent.deferred.conf import settings as deferred_settings
-from automation.agent.deferred.definitions import ChangedTool
+from automation.agent.deferred.definitions import LoadedTool
 from automation.agent.deferred.dispatch import dispatch_view, make_call_tool, record_dispatch
 from automation.agent.deferred.index import DeferredToolsIndex
 from automation.agent.deferred.inline import inline_format, with_inline_definitions
@@ -188,7 +188,7 @@ class DeferredToolsMiddleware(AgentMiddleware):
     async def prompt_facts(self, request: ModelRequest) -> list[Fact]:
         lines = deferred_tool_lines(self._get_index())
         listed = LinesFact(key="deferred_tools", value=lines, statement="The list of deferred tools")
-        return [listed, *(tool.fact for tool in self._changed_tools(request))]
+        return [listed, *(tool.fact for tool in self._loaded_tools(request))]
 
     @staticmethod
     def _strategy(model: object) -> tuple[bool, bool]:
@@ -196,12 +196,12 @@ class DeferredToolsMiddleware(AgentMiddleware):
         frozen = _listed(model, deferred_settings.FROZEN_TOOLS_MODELS) or inline_format(model) is not None
         return frozen, not frozen and _listed(model, deferred_settings.DISPATCH_TOOLS_MODELS)
 
-    def _changed_tools(self, request: ModelRequest) -> list[ChangedTool]:
-        """The loaded tools the model knows by an outdated definition. None on a model that gets each loaded tool's
-        live definition in its tools array."""
+    def _loaded_tools(self, request: ModelRequest) -> list[LoadedTool]:
+        """The tools the model knows by the definition it loaded. None on a model that gets each loaded tool's live
+        definition in its tools array."""
         if not any(self._strategy(request.model)):
             return []
-        return ChangedTool.all_in(request.state.get("messages") or (), self._get_index())
+        return LoadedTool.all_in(request.state.get("messages") or (), self._get_index())
 
     async def awrap_tool_call(
         self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]]
@@ -243,7 +243,7 @@ class DeferredToolsMiddleware(AgentMiddleware):
         if not isinstance(last, AIMessage) or not getattr(last, "tool_calls", None):
             return
 
-        changed = {tool.name for tool in self._changed_tools(request) if tool.parameters_changed}
+        changed = {tool.name for tool in self._loaded_tools(request) if tool.parameters_changed}
         retry = f"run it with {CALL_TOOL_NAME}" if dispatch else "retry"
         corrective = [
             message

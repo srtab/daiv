@@ -105,32 +105,41 @@ class LoadResult(NamedTuple):
         )
 
 
+@dataclass(frozen=True, kw_only=True)
 class LoadedToolFact(Fact):
-    """What changed in a loaded tool. The agent read the tool in a ``tool_search`` result, never in the system prompt,
-    so it is news whatever the sent prompt recorded."""
+    """How a loaded tool compares with what the agent read. It read the tool in a ``tool_search`` result, never in the
+    system prompt, so a change is news whatever the sent prompt recorded, and no change is news only after a reminder
+    said there was one."""
+
+    changed: bool
 
     def changed_from(self, record: str | None) -> bool:
-        return True
+        return self.changed
 
 
-class ChangedTool(NamedTuple):
-    """A loaded tool whose live definition is no longer the one the agent last loaded."""
+class LoadedTool(NamedTuple):
+    """A tool as the agent last loaded it, and as it is now."""
 
     name: str
-    parameters_changed: bool
+    read: ToolDefinition
     live: ToolDefinition
 
     @classmethod
-    def all_in(cls, messages: Iterable[AnyMessage], index: DeferredToolsIndex) -> list[ChangedTool]:
-        """The tools ``messages`` loaded whose definition in ``index`` is another one."""
+    def all_in(cls, messages: Iterable[AnyMessage], index: DeferredToolsIndex) -> list[LoadedTool]:
+        """The tools ``messages`` loaded that ``index`` still has, where both definitions are known."""
         return [
-            cls(name, read.function.get("parameters") != now.function.get("parameters"), now)
+            cls(name, read, now)
             for name, read in LoadResult.latest(LoadResult.all_in(messages)).items()
-            if read is not None
-            and (entry := index.get(name)) is not None
-            and (now := entry.definition) is not None
-            and not read.same_as(now)
+            if read is not None and (entry := index.get(name)) is not None and (now := entry.definition) is not None
         ]
+
+    @property
+    def changed(self) -> bool:
+        return not self.read.same_as(self.live)
+
+    @property
+    def parameters_changed(self) -> bool:
+        return self.changed and self.read.function.get("parameters") != self.live.function.get("parameters")
 
     @property
     def fact(self) -> Fact:
@@ -139,9 +148,16 @@ class ChangedTool(NamedTuple):
                 f"The parameters of the `{self.name}` tool changed after you loaded it, and a call with the old ones "
                 "is refused. Load it again with `tool_search` before you call it."
             )
-        else:
+        elif self.changed:
             statement = (
                 f"The description of the `{self.name}` tool changed after you loaded it. Load it again with "
                 "`tool_search` to read the new one."
             )
-        return LoadedToolFact(key=f"loaded_tool:{self.name}", value=self.live.canonical, statement=statement)
+        else:
+            statement = (
+                f"The `{self.name}` tool is again as it was when you last loaded it. You can call it without loading "
+                "it again."
+            )
+        return LoadedToolFact(
+            key=f"loaded_tool:{self.name}", value=self.live.canonical, statement=statement, changed=self.changed
+        )
