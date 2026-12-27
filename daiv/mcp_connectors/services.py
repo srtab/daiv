@@ -161,6 +161,7 @@ def _runtime_server(row: MCPServer, run_plugins: Mapping[str, RunPlugin]) -> Use
         headers=headers or None,
         tool_filter=tool_filter,
         public_only=row.is_user_scoped,
+        personal=row.is_user_scoped,
     )
 
 

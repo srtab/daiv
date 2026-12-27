@@ -4,6 +4,7 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from automation.agent.middlewares.ask_user_question import AskUserQuestionMiddleware, ask_user_question
+from automation.agent.middlewares.stable_prompt import StablePromptMiddleware
 from automation.agent.prompts import ASK_USER_QUESTION_SYSTEM_PROMPT
 from automation.agent.questions import (
     ASK_USER_QUESTION_TOOL_NAME,
@@ -35,11 +36,13 @@ def _ask(call_id, payload=SAMPLE_QUESTION_PAYLOAD):
     return {"id": call_id, "name": ASK_USER_QUESTION_TOOL_NAME, "args": payload}
 
 
+def _middleware():
+    return AskUserQuestionMiddleware(enabled=True, stable_prompt=StablePromptMiddleware(model_guidance=""))
+
+
 async def _run(*scripted):
     probe = _AfterAgentProbe()
-    agent = create_agent(
-        model=_ToolModel(messages=iter(scripted)), tools=[], middleware=[AskUserQuestionMiddleware(), probe]
-    )
+    agent = create_agent(model=_ToolModel(messages=iter(scripted)), tools=[], middleware=[_middleware(), probe])
     result = await agent.ainvoke({"messages": [HumanMessage(content="migrate the database")]})
     return result["messages"], probe
 
@@ -97,7 +100,7 @@ async def test_enabled_binds_the_tool_and_adds_the_asking_section():
         seen.append(request.system_prompt)
         return AIMessage(content="ok")
 
-    middleware = AskUserQuestionMiddleware()
+    middleware = _middleware()
     await middleware.awrap_model_call(_request(), handler)
 
     assert [tool.name for tool in middleware.tools] == [ASK_USER_QUESTION_TOOL_NAME]

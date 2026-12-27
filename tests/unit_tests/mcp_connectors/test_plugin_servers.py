@@ -158,6 +158,14 @@ class TestRuns:
         assert server.headers == {"Authorization": "Bearer s3cret-token"}
         assert server.tool_prefix == "mcp__plugin_devkit_docs__"
 
+    def test_only_a_personal_plugins_server_is_marked_personal(self, member_user, admin_user):
+        install(member_user, devkit())
+        install_for_everyone(admin_user, plugin_json(name="shared", mcpServers={"docs": {"type": "http", "url": URL}}))
+
+        personal = {name: server.personal for name, server in runtime(member_user).items()}
+
+        assert personal == {NAME: True, "plugin:shared:docs": False}
+
     def test_the_next_connection_sends_the_value_the_owner_saved_last(self, member_user):
         plugin = install(member_user, devkit(docs=AUTHORIZED), option_values={"token": "first-token"})
         PluginService.save_settings(plugin, LoadStatus.ACTIVE, {"token": "second-token"}, {})

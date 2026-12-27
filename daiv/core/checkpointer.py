@@ -15,7 +15,7 @@ from langgraph.checkpoint.redis.aio import AsyncRedisSaver
 from langgraph.checkpoint.redis.base import BaseRedisSaver
 from langgraph.checkpoint.redis.jsonplus_redis import JsonPlusRedisSerializer
 from langgraph.checkpoint.redis.util import from_storage_safe_id, to_storage_safe_id, to_storage_safe_str
-from langgraph.graph.message import add_messages
+from langgraph.graph.message import _messages_delta_reducer
 from pydantic import BaseModel
 from redis.exceptions import RedisError
 from redisvl.exceptions import RedisVLError
@@ -376,11 +376,9 @@ async def aresolve_thread_messages(
     * otherwise (absent on a non-snapshot delta step) — replay ``seed + writes`` from the
       delta history.
 
-    The replay folds writes through the public ``add_messages`` reducer. deepagents' own
-    ``_messages_delta_reducer`` is ``add_messages`` semantics (id-dedup, ``RemoveMessage``
-    tombstones, ``REMOVE_ALL_MESSAGES`` reset) minus per-chunk coercion — and only full
-    messages are ever checkpointed — so the reconstruction is identical without importing
-    that internal symbol. Returns ``[]`` when nothing is recoverable.
+    The replay uses the reducer of the live ``messages`` channel, not the public ``add_messages``,
+    which raises on the deletion of a message it does not hold: each write expires on its own, so a
+    deletion can outlive its message. Returns ``[]`` when nothing is recoverable.
     """
     raw = _unwrap_delta_snapshot(channel_values.get("messages"))
     if isinstance(raw, list):
@@ -391,11 +389,9 @@ async def aresolve_thread_messages(
     history = await cp.aget_delta_channel_history(config=config, channels=["messages"])
     entry = history.get("messages") or {}
     seed = _unwrap_delta_snapshot(entry.get("seed"))
-    messages: list[AnyMessage] = list(seed) if isinstance(seed, list) else []
-    # PendingWrite is ``(task_id, channel, value)``; fold each channel write oldest-to-newest.
-    for write in entry.get("writes") or []:
-        messages = add_messages(messages, write[2])
-    return messages
+    # PendingWrite is ``(task_id, channel, value)``, oldest first.
+    writes = [write[2] for write in entry.get("writes") or []]
+    return _messages_delta_reducer(list(seed) if isinstance(seed, list) else [], writes)
 
 
 async def aread_thread_values(cp: BaseCheckpointSaver, thread_id: str) -> dict[str, Any] | None:

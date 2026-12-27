@@ -104,7 +104,7 @@ make integration-tests   # real LLM calls; needs docker/local/app/config.secrets
 
 make eval-prompts SUITES="skills todos" OUT=eval-runs/before.jsonl   # DAIV_EVAL_REPEATS passes (3) on EVAL_MODEL
 #   DAIV_EVAL_PLUGINS=<dir>,<dir> puts those Claude Code plugins in every run of the side that sets it
-#   suites: ask_user skills todos web_search subagents code_review inbox delegation browser verification session_url
+#   suites: ask_user skills todos web_search subagents code_review inbox delegation browser verification session_url follow_up
 uv run evals/compare_runs.py BEFORE.jsonl AFTER.jsonl   # the pull request's table and verdict
 #   "unconfirmed" prints a make eval-prompts CASES=... re-run per side; pass both with --confirm
 ```
