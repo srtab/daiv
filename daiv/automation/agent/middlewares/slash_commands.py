@@ -13,6 +13,7 @@ from langgraph.runtime import Runtime  # noqa: TC002
 from skills.services import list_global_skills
 
 from automation.agent.context import RuntimeCtx, message_language  # noqa: TC001
+from automation.agent.deferred.state import LOADED_TOOL_NAMES_KEY
 from automation.agent.middlewares.skills import ACTIVE_SKILL_KEYS, DAIVSkillsState
 from automation.agent.sent_prompt import SENT_PROMPT_KEY
 from automation.agent.synthetic import is_person_message
@@ -102,7 +103,7 @@ class SlashCommandMiddleware(AgentMiddleware):
                 # _has_user_followup (needs surviving history) could never clear it — every write
                 # tool would stay refused. SkillsMiddleware's clear-on-followup never runs here
                 # (we jump to end), so reset it, and the skill's model and level, explicitly.
-                update.update(dict.fromkeys((*ACTIVE_SKILL_KEYS, SENT_PROMPT_KEY)))
+                update.update(dict.fromkeys((*ACTIVE_SKILL_KEYS, SENT_PROMPT_KEY, LOADED_TOOL_NAMES_KEY)))
             return update
 
     @staticmethod

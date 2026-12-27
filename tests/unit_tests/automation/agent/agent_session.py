@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from langgraph.pregel import Pregel
     from plugins.runs import RunPlugin
 
+    from automation.agent.deferred.inline import InlineFormat
     from codebase.base import MergeRequest
 
 LINK = "https://daiv.example.com/s/1"
@@ -81,14 +82,20 @@ class _RecordingModel(GenericFakeChatModel):
         return super()._generate(messages, stop=stop, run_manager=run_manager)
 
 
-def _mcp_tool(name: str, description: str = "", *, personal: bool = False) -> StructuredTool:
-    async def call(query: str) -> str:
-        return query
+def mcp_tool(
+    name: str, *, parameter: str = "query", description: str | None = None, personal: bool = False
+) -> StructuredTool:
+    """An MCP server's tool, which answers with the arguments it got."""
 
-    return StructuredTool.from_function(
-        coroutine=call,
+    async def call(**arguments: Any) -> tuple[list[dict[str, str]], None]:
+        return [{"type": "text", "text": f"{name} got {json.dumps(arguments)}"}], None
+
+    return StructuredTool(
         name=name,
         description=description or f"What {name} does.",
+        args_schema={"type": "object", "properties": {parameter: {"type": "string"}}, "required": [parameter]},
+        coroutine=call,
+        response_format="content_and_artifact",
         metadata={PERSONAL_SERVER_KEY: personal},
     )
 
@@ -102,6 +109,8 @@ class AgentSession:
     saver: InMemorySaver = field(default_factory=InMemorySaver)
     thread_id: str = "t"
     today: date = date(2026, 12, 24)
+    inline: InlineFormat | None = None
+    """How the model takes the definition of a loaded tool in the conversation, if it does."""
 
     @property
     def config(self) -> dict[str, Any]:
@@ -121,7 +130,7 @@ class AgentSession:
         merge_request: MergeRequest | None = None,
         memory: str | None = "- fact one",
         ask: bool = True,
-        mcp: Sequence[str] = ("mcp_a",),
+        mcp: Sequence[str | StructuredTool] = ("mcp_a",),
         person: int | None = 1,
         own_mcp: Mapping[str, str] | None = None,
         plugins: Sequence[RunPlugin] = (),
@@ -130,6 +139,7 @@ class AgentSession:
         extra_repository: bool = False,
         networked: bool = False,
         claude: str = "",
+        scope: Scope = Scope.GLOBAL,
         before: Callable[[Pregel], Any] | None = None,
     ) -> list[ModelCall]:
         """Run one turn, on the direct Anthropic model ``claude`` if given, and return its model calls.
@@ -145,7 +155,7 @@ class AgentSession:
             bot_username="daiv",
             repos=(handle, make_repo_handle("group/lib")) if extra_repository else (handle,),
             sandbox=MagicMock(egress=MagicMock() if networked else None),
-            scope=Scope.GLOBAL,
+            scope=scope,
             acting_user_id=person,
         )
         workspace = FakeWorkspace(
@@ -159,7 +169,8 @@ class AgentSession:
         script = iter(replies)
 
         def model(**kwargs: Any) -> _RecordingModel:
-            messages = (reply() if callable(reply) else reply for reply in script)
+            # A copy, because the model gives its reply an id, and one used twice would replace the first in the thread.
+            messages = (reply() if callable(reply) else reply.model_copy() for reply in script)
             return _RecordingModel(messages=messages, record=calls.append, model_name=claude)
 
         with (
@@ -175,6 +186,7 @@ class AgentSession:
             patch("automation.agent.middlewares.git.aopen_branch_merge_request", AsyncMock(return_value=merge_request)),
             patch("django.utils.timezone.localdate", side_effect=lambda: self.today),
             patch.object(deferred_settings, "ENABLED", deferred),
+            patch("automation.agent.middlewares.deferred_tools.inline_format", return_value=self.inline),
         ):
             agent = await create_daiv_agent(
                 settings=agent_settings(site=site_snapshot(web_search_enabled=True, web_fetch_enabled=True)),
@@ -183,8 +195,11 @@ class AgentSession:
                 artifact_store=FakeArtifactStore(),
                 checkpointer=self.saver,
                 mcp_tools=[
-                    *(_mcp_tool(name) for name in mcp),
-                    *(_mcp_tool(name, description, personal=True) for name, description in (own_mcp or {}).items()),
+                    *(mcp_tool(tool) if isinstance(tool, str) else tool for tool in mcp),
+                    *(
+                        mcp_tool(name, description=description, personal=True)
+                        for name, description in (own_mcp or {}).items()
+                    ),
                 ],
                 ask_user_enabled=ask,
                 auto_commit_changes=False,

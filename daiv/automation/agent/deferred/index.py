@@ -7,10 +7,12 @@ from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from langchain_anthropic import convert_to_anthropic_tool
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic.errors import PydanticInvalidForJsonSchema
 from rank_bm25 import BM25Plus
+
+from automation.agent.deferred.definitions import ToolDefinition
+from automation.agent.mcp.schemas import PERSONAL_SERVER_KEY
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -36,6 +38,11 @@ class ToolEntry:
     indexed_text: str
     summary: str
 
+    @property
+    def personal(self) -> bool:
+        """Whether the tool comes from an MCP server of the person the run acts for."""
+        return bool((self.tool.metadata or {}).get(PERSONAL_SERVER_KEY))
+
     @cached_property
     def openai_schema(self) -> dict | None:
         """The tool's OpenAI-format schema as ``tool_search`` shows it to the model, or ``None`` when it can't
@@ -53,18 +60,8 @@ class ToolEntry:
         return None
 
     @cached_property
-    def anthropic_definition(self) -> dict | None:
-        """The tool's Anthropic definition for an inline ``tool_addition`` block, or ``None`` when it has no schema.
-
-        Cached so every model call sends the same bytes; ``cache_control`` and ``defer_loading`` don't belong in an
-        inline definition.
-        """
-        if self.openai_schema is None:
-            return None
-        definition = dict(convert_to_anthropic_tool(self.tool))
-        definition.pop("cache_control", None)
-        definition.pop("defer_loading", None)
-        return definition
+    def definition(self) -> ToolDefinition | None:
+        return ToolDefinition.of(self.openai_schema) if self.openai_schema is not None else None
 
 
 class DeferredToolsIndex:

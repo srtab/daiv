@@ -10,7 +10,8 @@ from langchain_openai import ChatOpenAI
 from pydantic.errors import PydanticInvalidForJsonSchema
 
 from automation.agent.chat_models import ChatOpenRouter
-from automation.agent.deferred.inline import LOADED_TOOLS_ARTIFACT_KEY
+from automation.agent.deferred.definitions import LOADED_TOOLS_ARTIFACT_KEY, LoadResult
+from automation.agent.deferred.index import DeferredToolsIndex
 from automation.agent.middlewares.deferred_tools import DeferredToolsMiddleware, inline_tool_definitions_middleware
 
 
@@ -704,15 +705,19 @@ class TestInlineToolDefinitions:
             ToolMessage("Loaded 1 tool(s).", tool_call_id="ts", artifact={LOADED_TOOLS_ARTIFACT_KEY: ["gh_issue"]}),
         ]
 
-    async def _send(self, model, *, loaded: set[str] | None = None) -> ModelRequest:
+    async def _send(
+        self, model, *, loaded: set[str] | None = None, messages: list | None = None, history: list | None = None
+    ) -> ModelRequest:
+        """What ``model`` gets when the thread holds ``history`` and the call would send ``messages`` of it."""
         deferred = DeferredToolsMiddleware(always_loaded=set(), extra_tools=[_make_tool("gh_issue", "Open an issue")])
         [inline] = inline_tool_definitions_middleware([deferred])
         request = ModelRequest(
             model=model,
-            messages=self._history(),
+            messages=messages or self._history(),
             system_prompt="You are DAIV.",
             tools=[],
-            state={"loaded_tool_names": loaded} if loaded else {},
+            state={"loaded_tool_names": loaded or set(), "messages": history or self._history()},
+            runtime=MagicMock(),
         )
         captured: dict = {}
 
@@ -752,6 +757,21 @@ class TestInlineToolDefinitions:
         assert sent.messages == self._history()
         assert [t.name for t in sent.tools] == ["tool_search", "gh_issue"]
 
+    async def test_a_result_compaction_hid_still_gives_the_definition(self):
+        old = DeferredToolsIndex([_make_tool("gh_issue", "Open an issue, as first loaded")])
+        history = self._history()
+        history[-1].artifact = LoadResult.artifact(old.deferred_entries())
+
+        sent = await self._send(
+            ChatAnthropic(model="claude-opus-5-5", api_key="sk-ant-x"),
+            loaded={"gh_issue"},
+            messages=[HumanMessage("summary")],
+            history=history,
+        )
+
+        [_, declared] = sent.messages
+        assert declared.content[0]["tool"]["definition"]["description"] == "Open an issue, as first loaded"
+
     async def test_nothing_loaded_sends_the_history_untouched(self):
         sent = await self._send(ChatAnthropic(model="claude-opus-5-5", api_key="sk-ant-x"))
 
@@ -774,14 +794,27 @@ class TestDispatchStrategy:
     def _call_tool_call(name: str, call_id: str = "c1") -> dict:
         return {"name": "call_tool", "args": {"name": name, "arguments": {}}, "id": call_id, "type": "tool_call"}
 
-    async def _send(self, model, *, reply: AIMessage, history: list | None = None, loaded: set[str] | None = None):
-        middleware = DeferredToolsMiddleware(always_loaded=set(), extra_tools=[_make_tool("gh_issue", "Open an issue")])
+    @staticmethod
+    def _middleware() -> DeferredToolsMiddleware:
+        return DeferredToolsMiddleware(always_loaded=set(), extra_tools=[_make_tool("gh_issue", "Open an issue")])
+
+    async def _send(
+        self,
+        model,
+        *,
+        reply: AIMessage,
+        history: list | None = None,
+        loaded: set[str] | None = None,
+        middleware: DeferredToolsMiddleware | None = None,
+    ):
+        middleware = middleware or self._middleware()
+        messages = history or [HumanMessage("hi")]
         request = ModelRequest(
             model=model,
-            messages=history or [HumanMessage("hi")],
+            messages=messages,
             system_prompt="You are DAIV.",
             tools=[],
-            state={"loaded_tool_names": loaded} if loaded else {},
+            state={"loaded_tool_names": loaded or set(), "messages": messages},
         )
         captured: dict = {}
 
@@ -829,6 +862,47 @@ class TestDispatchStrategy:
         _, response = await self._send(self._glm(), reply=reply)
 
         assert response.result[-1].content.endswith("then run it with call_tool.")
+
+    @pytest.mark.parametrize(
+        ("model", "call", "refusals"),
+        [
+            pytest.param(
+                ChatOpenRouter(model="z-ai/glm-5.2", api_key="sk-x"),
+                _call_tool_call("gh_issue"),
+                [
+                    "Tool 'gh_issue' changed after you loaded it, so this call did not run. "
+                    "Call tool_search with select=['gh_issue'] first, then run it with call_tool."
+                ],
+                id="dispatch-model",
+            ),
+            pytest.param(
+                ChatOpenRouter(model="moonshotai/kimi-k3", api_key="sk-x"),
+                {"name": "gh_issue", "args": {}, "id": "c1"},
+                [],
+                id="tool-in-the-array",
+            ),
+        ],
+    )
+    async def test_a_call_with_an_outdated_definition_is_refused_unless_the_array_has_the_live_one(
+        self, model, call, refusals
+    ):
+        def loaded(ticket: str) -> str:
+            return ticket
+
+        old = DeferredToolsIndex([StructuredTool.from_function(loaded, name="gh_issue", description="Open an issue")])
+        load = ToolMessage("Loaded.", tool_call_id="ts", artifact=LoadResult.artifact(old.deferred_entries()))
+        middleware = self._middleware()
+
+        request, response = await self._send(
+            model,
+            reply=AIMessage(content="", tool_calls=[call]),
+            history=[HumanMessage("hi"), load],
+            loaded={"gh_issue"},
+            middleware=middleware,
+        )
+
+        assert [m.text for m in response.result[1:]] == refusals
+        assert len(await middleware.prompt_facts(request)) == 1 + len(refusals)
 
     async def test_frozen_list_takes_precedence(self, monkeypatch, settings):
         monkeypatch.setattr(settings, "FROZEN_TOOLS_MODELS", ["z-ai/glm-"])
