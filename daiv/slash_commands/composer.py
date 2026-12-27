@@ -38,7 +38,7 @@ def composer_command_rows(user: User) -> list[dict[str, str]]:
     parts = [
         _row(part.name, part.description, part.kind.value) | {"plugin": plugin.name}
         for plugin in RunPlugin.for_user(user.pk)
-        for part in plugin.manifest.parts
+        for part in plugin.manifest.prompts
         if not part.hidden_from_people
     ]
     return [*commands, *skills, *parts]

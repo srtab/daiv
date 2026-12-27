@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple
 
 from deepagents.middleware.skills import SkillMetadata
-from plugins.manifest import ManifestReader, PartKind
+from plugins.manifest import PartKind
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -99,8 +99,7 @@ class PluginSkill(NamedTuple):
             if response.error or response.content is None:
                 return "", response.error or "the file could not be read"
             text = response.content.decode("utf-8-sig", errors="replace")
-        body = self.plugin.fill(ManifestReader.body(text).strip())
-        return PluginArguments(arguments).fill(body), None
+        return PluginArguments(arguments).fill(self.plugin.body(text)), None
 
 
 class PluginSkills:
@@ -111,14 +110,9 @@ class PluginSkills:
     """
 
     def __init__(self, plugins: Iterable[RunPlugin] = (), *, unplaced: Iterable[RunPlugin] = ()) -> None:
-        self._skills = {
-            part.name: PluginSkill(plugin, part)
-            for plugin in plugins
-            for part in plugin.manifest.parts
-            if part.kind in (PartKind.SKILL, PartKind.COMMAND)
-        }
+        self._skills = {part.name: PluginSkill(plugin, part) for plugin in plugins for part in plugin.manifest.prompts}
         self.warnings = [
-            f"The plugin '{plugin.name}' could not be loaded; its skills and commands are missing from this run"
+            f"The plugin '{plugin.name}' could not be loaded; its skills, commands and agents are missing from this run"
             for plugin in unplaced
         ]
 

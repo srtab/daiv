@@ -13,6 +13,7 @@ from automation.agent.utils import (
     repo_relative_text,
     streamed_assistant_message,
 )
+from tests.unit_tests.conftest import progress_update_messages
 
 # Tests for extract_text_content
 
@@ -134,8 +135,8 @@ class TestClosingReplyText:
 
         assert closing_reply_text(messages) == "Fixed both.\n\nI couldn't publish g/mod."
 
-    def test_stops_at_the_last_tool_call(self):
-        messages = [AIMessage("", tool_calls=[{"name": "bash", "args": {}, "id": "c1"}]), AIMessage("Done.")]
+    def test_leaves_out_the_progress_updates(self):
+        messages = [HumanMessage("fix it"), *progress_update_messages(), AIMessage("Done.")]
 
         assert closing_reply_text(messages) == "Done."
 

@@ -12,7 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 from plugins.reasons import Code
-from plugins.sources import GitSource, PluginFetcher, _GitError
+from plugins.sources import GitSource, PluginFetcher, SourceUnchangedError, _GitError
 
 from core.ssrf import PublicResolver
 from tests.unit_tests.plugins.git_server import HOST, git
@@ -137,6 +137,61 @@ class TestRefs:
         assert {record.levelno for record in caplog.records if record.name == "daiv.plugins"} == {logging.WARNING}
 
 
+class TestKnownCommit:
+    SERVERS = pytest.mark.parametrize(
+        "filters", [{"allowed": True}, {"allowed": False}, {"allowed": True, "trees": False}]
+    )
+
+    @pytest.fixture
+    def repository(self, git_server):
+        """One whose trees are far larger than its commit: random names don't compress."""
+        repository = git_server.repository()
+        repository.commit({f"plugins/x/{os.urandom(32).hex()}": "same" for _ in range(300)})
+        repository.tag("v1")
+        return repository
+
+    @pytest.mark.parametrize("ref", ["", "main", "v1"])
+    def test_costs_only_the_commit(self, git_server, repository, ref):
+        known = fetch(git_server, ref).commit
+        git_server.sent = 0
+
+        with pytest.raises(SourceUnchangedError):
+            fetch(git_server, ref, known_commit=known)
+
+        assert git_server.sent < 2000
+
+    @SERVERS
+    def test_is_recognized_whatever_the_server_filters(self, git_server, repository, filters):
+        repository.set_filter(**filters)
+        with pytest.raises(SourceUnchangedError):
+            fetch(git_server, known_commit=fetch(git_server).commit)
+
+    @SERVERS
+    def test_another_one_is_fetched_whole_and_once(self, git_server, repository, filters):
+        known = fetch(git_server).commit
+        repository.commit({"plugins/x/a.md": "new"})
+        repository.set_filter(**filters)
+        git_server.sent = 0
+        expected = fetch(git_server)
+        sent, git_server.sent = git_server.sent, 0
+
+        assert fetch(git_server, known_commit=known) == expected
+        assert git_server.sent < sent + 2000
+
+    def test_is_asked_for_at_the_url_a_redirect_leads_to(self, git_server, repository):
+        known = fetch(git_server).commit
+        git_server.redirect_to, git_server.redirect_bare = f"https://{HOST}:{git_server.port}/elsewhere", True
+        source = GitSource.parse(git_server.url().removesuffix(".git"))
+        git_server.sent = 0
+
+        with pytest.raises(SourceUnchangedError):
+            PluginFetcher(source, known_commit=known).fetch()
+        assert git_server.sent < 2000
+
+        repository.commit({"plugins/x/a.md": "new"})
+        assert PluginFetcher(source, known_commit=known).fetch().files["plugins/x/a.md"].content == b"new"
+
+
 class TestNothingRuns:
     def test_repository_and_worker_programs_stay_unused(self, git_server, tmp_path, monkeypatch):
         marker = tmp_path / "ran"
@@ -233,7 +288,7 @@ class TestConnection:
 
     def test_a_redirected_url_without_a_path_is_not_tried_at_another_host(self, monkeypatch):
         fetched = Mock(side_effect=_GitError("The requested URL returned error: 301"))
-        monkeypatch.setattr(PluginFetcher, "_fetch_trees", fetched)
+        monkeypatch.setattr(PluginFetcher, "_fetch_filtered", fetched)
         monkeypatch.setattr(PublicResolver, "resolve", Mock(return_value=["93.184.215.14"]))
         assert refused_code(PluginFetcher(GitSource.parse(f"https://{HOST}")).fetch) == Code.NOT_FOUND
         assert fetched.call_count == 1

@@ -36,14 +36,21 @@ code belongs to, and the `Workspace`, are [layering](layering.md)'s.
    `tool_search` result kept, not from the live tool; when the live parameters differ, a call is
    refused until the agent loads the tool again. The stored definition of a tool from another
    person's own MCP server is never declared. A kept prompt never names what the run may not
-   see. When it, or a message about a change, holds a skill or a skill warning the run lacks, or
-   a tool of another person's own MCP server that the run lacks, bound or deferred, the prompt is
-   written again and those messages are deleted. A run that acts for nobody counts as another
-   person. The history file that compaction saves leaves those messages out; its summary call
-   still reads them, so as not to miss the prompt cache. A middleware that names skills in the
-   prompt lists them in `prompt_mentions`.
+   see. When it, or a message about a change, holds a skill, a skill warning or a plugin's
+   subagent the run lacks, or a tool of another person's own MCP server that the run lacks,
+   bound or deferred, the prompt is written again and those messages are deleted. A run that
+   acts for nobody counts as another person. The history file that compaction saves leaves those
+   messages out; its summary call still reads them, so as not to miss the prompt cache. A
+   middleware that names skills in the prompt lists them in `prompt_mentions`.
    _Prevents_: a resumed session paying again for a prompt the provider had cached, Claude
    losing the reasoning tied to the old prompt, an agent acting on a branch, date or
    instruction that is no longer true, an MCP server given arguments meant for an older version
    of its tool, and one person's plugins or MCP servers shown to the next person in the
    session.
+6. **A tool never types its injected runtime with `RuntimeCtx`.** Every agent build makes
+   pydantic build each tool's argument schema, and `ToolRuntime[RuntimeCtx]` has it walk the
+   whole context for a parameter the model never sees. A function that becomes a tool takes a
+   bare `ToolRuntime`, or `ToolRuntime[Any]` where `ty` rejects the bare form; the helpers it
+   calls keep `ToolRuntime[RuntimeCtx]`, which pydantic never reads. _Prevents_: every run
+   starting slower, and a chat turn's build holding up the web process's other requests and
+   streams.

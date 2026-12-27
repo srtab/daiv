@@ -4,10 +4,12 @@ import pytest
 from plugins.manifest import Manifest
 from plugins.models import Plugin
 from plugins.runs import RunPlugin
+from plugins.user_config import UnsetOptionError, UserConfig
 
 from core.models import LoadStatus
 from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json, skill
 
+TOKEN = {"type": "string", "title": "Token", "description": "d", "required": True, "sensitive": True}
 DEMO = plugin_json(name="demo") | {"skills/hello/SKILL.md": skill("Says hello")}
 
 
@@ -80,8 +82,9 @@ class TestForUser:
 
 class TestFill:
     @staticmethod
-    def _plugin(**options) -> RunPlugin:
-        return RunPlugin("demo", "a" * 96, Manifest(name="demo", options=options))
+    def _plugin(values=None, **options) -> RunPlugin:
+        config = UserConfig(options, values)
+        return RunPlugin("demo", "a" * 96, Manifest(name="demo", options=options), config=config)
 
     def test_fills_the_plugin_root(self):
         text = self._plugin().fill("run ${CLAUDE_PLUGIN_ROOT}/scripts/run.py")
@@ -117,3 +120,56 @@ class TestFill:
         plugin = self._plugin(path={"default": "${CLAUDE_PLUGIN_ROOT}/x"})
 
         assert plugin.fill("${user_config.path}") == "${CLAUDE_PLUGIN_ROOT}/x"
+
+    def test_text_takes_the_owners_value_and_never_a_sensitive_one(self):
+        plugin = self._plugin({"region": "us", "token": "s3cret"}, region={"default": "eu"}, token={"sensitive": True})
+
+        text = plugin.fill("[${user_config.region}|${user_config.token}]")
+
+        assert text.startswith("[us|")
+        assert "s3cret" not in text + repr(plugin)
+
+    def test_a_connection_takes_every_value_in_one_pass(self):
+        plugin = self._plugin(
+            {"region": "${user_config.token}", "token": "s3cret"}, region={}, token={"sensitive": True}
+        )
+
+        filled = plugin.fill_connection("${CLAUDE_PLUGIN_ROOT}|${user_config.region}|${user_config.token}")
+
+        assert filled == "/workspace/plugins/demo|${user_config.token}|s3cret"
+
+    def test_a_connection_needs_a_value_for_each_option_it_uses(self):
+        with pytest.raises(UnsetOptionError):
+            self._plugin(token={"sensitive": True}).fill_connection("Bearer ${user_config.token}")
+
+
+@pytest.mark.django_db
+class TestOptionValues:
+    FILES = plugin_json(name="demo", userConfig={"token": TOKEN})
+
+    def test_a_run_gets_the_values_stored_with_the_plugin(self, member_user):
+        install(member_user, self.FILES, option_values={"token": "s3cret"})
+
+        [found] = RunPlugin.for_user(member_user.pk)
+
+        assert found.fill_connection("${user_config.token}") == "s3cret"
+
+    def test_the_database_holds_only_ciphertext(self, member_user):
+        plugin = install(member_user, self.FILES, option_values={"token": "s3cret"})
+
+        [row] = Plugin.objects.filter(pk=plugin.pk).values()
+
+        assert row["_option_values_encrypted"].startswith("daiv2.aes256gcm.")
+        assert "s3cret" not in str(row)
+
+    def test_values_that_can_not_be_read_ask_the_owner_again(self, member_user):
+        files = plugin_json(name="demo", userConfig={"host": TOKEN | {"default": "mcp.example.com"}})
+        plugin = install(member_user, files, option_values={"host": "mine.example.com"})
+        assert not plugin.needs_value
+
+        Plugin.objects.filter(pk=plugin.pk).update(_option_values_encrypted="daiv2.aes256gcm.AAAA")
+        plugin.refresh_from_db()
+
+        assert plugin.needs_value
+        with pytest.raises(UnsetOptionError):
+            RunPlugin.of(plugin).fill_connection("https://${user_config.host}")

@@ -20,6 +20,7 @@ from tests.unit_tests.chat.transcript_fixtures import (
     bash,
     delegate,
     enriched_leg,
+    publish,
     question,
     read,
     refused_question,
@@ -544,11 +545,11 @@ def test_working_line_names_a_running_call_that_is_not_a_step(name, label):
     assert _drive(turns, script=["runStatus"])[-1] == label
 
 
-def test_a_run_whose_answer_precedes_a_tool_only_turn_still_offers_its_copy_button():
+def test_a_run_whose_answer_precedes_a_turn_that_only_publishes_still_offers_its_copy_button():
     turns = [
         user("u1"),
-        asst("a1", text("Final answer"), bash("c1"), received_at=None),
-        asst("a2", read("c2"), received_at=None),
+        asst("a1", bash("c1"), text("Final answer"), received_at=None),
+        asst("a2", publish("p1"), received_at=None),
     ]
     assert _drive(turns, script=["runActions"]) == [[True]]
 
@@ -1179,10 +1180,12 @@ def test_a_slash_command_typed_mid_run_is_queued_like_any_message(draft):
 
 
 @pytest.mark.parametrize(
-    ("touched", "expected"), [(True, {"queue": True, "mcp_servers": ["grafana"]}), (False, {"queue": True})]
+    ("touched", "expected"),
+    [(True, {"queue": True, "mcp_servers": {"grafana": True, "sentry": False}}), (False, {"queue": True})],
 )
 def test_a_message_queued_mid_run_carries_the_tools_selection_once_touched(touched, expected):
-    out = _send_mid_run({"streaming": True, "_mcpTouched": touched, "mcpSelected": ["grafana"]})
+    catalog = [{"name": "grafana"}, {"name": "sentry"}]
+    out = _send_mid_run({"streaming": True, "_mcpTouched": touched, "mcpCatalog": catalog, "mcpSelected": ["grafana"]})
 
     assert [body["forwardedProps"] for body in out["sent"]] == [expected]
 

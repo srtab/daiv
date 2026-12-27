@@ -4,6 +4,7 @@ import asyncio
 import json
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
 
 import httpx2
 from mcp.server.mcpserver import Context, MCPServer
@@ -12,6 +13,9 @@ from mcp.types import ToolAnnotations
 
 from automation.agent.mcp.client import StatusTrackingClient, build_client
 from automation.agent.mcp.errors import status_message
+
+if TYPE_CHECKING:
+    from automation.agent.mcp.hidden_values import HiddenValues
 
 type Reply = tuple[int, bytes, bytes]
 type Route = Callable[[dict | None], Reply]
@@ -160,9 +164,15 @@ async def serve(server: MCPServer | None = None, *, stateless: bool = True, **ga
 
 
 def client_for(
-    app, *, transport: str = "http", url: str = "http://test/mcp", headers: dict[str, str] | None = None
+    app,
+    *,
+    transport: str = "http",
+    url: str = "http://test/mcp",
+    headers: dict[str, str] | None = None,
+    hidden_values: HiddenValues | None = None,
 ) -> StatusTrackingClient:
-    return build_client(transport, url, headers, http_transport=httpx2.ASGITransport(app=app))
+    routed = httpx2.ASGITransport(app=app)
+    return build_client(transport, url, headers, hidden_values=hidden_values, http_transport=routed)
 
 
 def status_error(status: int, url: str = "http://x/mcp") -> httpx2.HTTPStatusError:

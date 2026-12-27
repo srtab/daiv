@@ -1,10 +1,10 @@
 ---
-description: Install a Claude Code plugin from a private or public git repository or an https archive, for yourself or, as an admin, for everyone, review what it adds first, and use its skills and commands in runs.
+description: Install a Claude Code plugin from a private or public git repository or an https archive, for yourself or, as an admin, for everyone, review what it adds first, use its skills, commands, agents and MCP servers in runs, and keep it up to date.
 ---
 
 # Plugins
 
-A Claude Code plugin packages skills, commands and other parts in one directory of a git repository or an archive. DAIV reads the same format as Claude Code, so a plugin needs no file written for DAIV. Before a plugin installs, DAIV shows you what it adds, what DAIV skips, and about how many tokens its skills add to a request.
+A Claude Code plugin packages skills, commands, agents, MCP servers and other parts in one directory of a git repository or an archive. DAIV reads the same format as Claude Code, so a plugin needs no file written for DAIV. Before a plugin installs, DAIV shows you what it adds, what DAIV skips, and about how many tokens its skills add to a request.
 
 A plugin is personal or global:
 
@@ -13,7 +13,7 @@ A plugin is personal or global:
 | Who installs it | Anyone, for themselves | An admin, for everyone |
 | Which runs can load it | The runs that act for its owner | Every run |
 | Who sees it | Its owner and the admins | Everyone |
-| Who can set its status and remove it | Its owner | Any admin |
+| Who can set its status, refresh it, approve its updates and remove it | Its owner | Any admin |
 
 ## Install a plugin
 
@@ -22,11 +22,12 @@ You need the URL of a git repository, or of [an https archive](#install-from-an-
 1. In **Settings → Plugins**, select **Install plugin**. The form opens on **Git repository**.
 2. If you are an admin, under **Who it’s for**, select the first card to install it for yourself, or [**Everyone**](#install-a-plugin-for-everyone). A member's plugin is always their own, so the form does not ask.
 3. In **Repository URL**, enter the repository's https URL, such as `https://git.example.com/team/plugins`. For a repository on the GitLab or GitHub instance DAIV is connected to, its ssh URL works too, such as `git@gitlab.example.com:team/plugins.git`.
-4. If you want another version than the default branch's, enter it in **Branch, tag or commit**. A commit is its full 40-character SHA.
+4. If you want another version than the default branch's, enter it in **Branch, tag or commit**. A commit is its full 40-character SHA. The plugin [updates](#how-a-plugin-updates) with a branch or a tag, and stays as it is at a commit.
 5. If the plugin is not at the repository's root, enter its directory in **Subdirectory**, such as `plugins/hookify`.
 6. Select **Fetch plugin**. DAIV fetches the repository in the background and opens the review. **Cancel** stops the fetch. DAIV fetches one plugin at a time for each person.
 7. Check what the plugin adds and skips. Under **When it loads**, keep **Active** or pick another [status](#choose-when-a-plugin-loads).
-8. Select **Install**. The plugin's page opens.
+8. If the plugin has [options](#enter-a-plugins-options), enter their values under **Options**. An asterisk marks a required one.
+9. Select **Install**. The plugin's page opens.
 
 DAIV runs nothing from the repository while it fetches it. It does not run hooks or git filters, and it stores a Git LFS file as its pointer.
 
@@ -70,7 +71,7 @@ An admin who selects **Everyone** installs a global plugin. While it is **Active
 
 Every member can open a global plugin's page. The page shows its full source, the path of a private repository included.
 
-The admins hold global plugins together. Two global plugins can't have the same name, whichever admins install them, and any admin can set the status of one or remove it. A global plugin stays when the account of the admin who installed it is deleted.
+The admins hold global plugins together. Two global plugins can't have the same name, whichever admins install them, and any admin can set the status of one, refresh it, approve its updates or remove it. A global plugin stays when the account of the admin who installed it is deleted.
 
 ### When a global and a personal plugin share a name
 
@@ -82,15 +83,17 @@ The review says so before you install either one.
 
 For an admin, **Settings → Plugins** lists every member's personal plugins beside the global ones, with each plugin's owner. The owner filter above the list narrows it to one person's plugins.
 
-An admin can open a member's plugin and read what it adds and where it comes from. Only its owner can set its status or remove it.
+An admin can open a member's plugin and read what it adds and where it comes from. The page shows them none of the option values the member entered. Only its owner can change the plugin's settings, refresh it, approve its updates or remove it. The list and the page show an admin the plugin's status, not that an update waits or that a refresh failed.
 
 ## What the review shows
 
 The review reads the plugin at one commit, or one archive, and stores nothing until you select **Install**:
 
 - **Source** holds the repository URL, the branch, tag or commit you entered, the commit it named, the subdirectory, and the platform repository when DAIV used its own access. For an archive, it holds the URL without its query, and the SHA-256.
-- **What it adds** lists each skill and command with its full name, such as `/hookify:list`. **Hidden from the model** marks one that sets `disable-model-invocation: true`, and **Not in the / list** marks one that sets `user-invocable: false`.
-- The token line estimates what the names and descriptions of its skills and commands add to a request, at four characters per token. Parts hidden from the model do not count.
+- **What it adds** lists each skill, command and agent with its full name, such as `/hookify:list`. **Hidden from the model** marks one that sets `disable-model-invocation: true`, and **Not in the / list** marks one that sets `user-invocable: false`.
+- **MCP servers** names each server, and the host it connects to or the option that holds the host. When the option has a default, it also names the host that default leads to, which is where DAIV connects if you leave the option empty. It warns about a host that resolves to an address DAIV can't connect to now. You can install the plugin anyway, and the server loads once that changes.
+- **Options** has a field for each value the plugin asks for.
+- The token line estimates what the names and descriptions of its skills and commands add to a request, at four characters per token. Parts hidden from the model do not count, and neither do its agents or the tools of its MCP servers.
 - **Skipped** lists each part DAIV does not load, with its path and the reason.
 
 **Install** fetches the reviewed commit or archive again and installs it only when its files are the ones the review showed, even when the branch has moved since. A review is valid for one hour by default.
@@ -119,7 +122,7 @@ The **Tools** menu, behind the plug in the message box, lists your plugins and [
 2. Switch a plugin on or off. With more than 8 entries, **Filter by name…** narrows the list.
 3. Send your message, hand off the task or save the schedule.
 
-**Turn all off** switches off every plugin and server. **Back to defaults** sets each switch back to its status. The `/` list follows your switches before you send.
+**Turn all off** switches off every plugin and server, and leaves the switches of [a plugin's own servers](#switch-a-plugins-mcp-servers) as they are. **Back to defaults** sets each switch back to its status. The `/` list follows your switches before you send.
 
 What a switch affects depends on where you set it:
 
@@ -127,7 +130,95 @@ What a switch affects depends on where you set it:
 - **In a hand-off**, every session the hand-off starts keeps it.
 - **In a schedule**, every run of the schedule uses it, those **Run now** starts included. When an admin selects **Run now** on a member's schedule, the run does not load that member's personal plugins.
 
-The menu leaves out a **Disabled** plugin, a [shadowed](#when-a-global-and-a-personal-plugin-share-a-name) one, and one whose parts DAIV all skips. DAIV ignores a switch for a plugin that is gone. A session or a schedule keeps its switch for a plugin while that plugin is **Disabled**, and follows it again afterwards.
+The menu leaves out a **Disabled** plugin, a [shadowed](#when-a-global-and-a-personal-plugin-share-a-name) one, and one with nothing to load, because DAIV skips every part or its MCP servers, its only parts, are all **Disabled**. DAIV ignores a switch for a plugin that is gone. A session or a schedule keeps its switch for a plugin while that plugin is **Disabled**, and follows it again afterwards.
+
+### Switch a plugin's MCP servers
+
+A plugin's MCP servers sit under it in the **Tools** menu, each with its own switch. The arrow on the plugin's row shows and hides them, and the numbers in the menu do not count them.
+
+A server loads only while its plugin is on. Switching the plugin off folds its servers, and switching it on again brings their switches back as they were. A server's switch lasts as long as its plugin's: in a chat until you change it, in a hand-off for every session it starts, and in a schedule for every run.
+
+A server that can't load has no switch, and an amber dot marks its plugin. **Fix** opens the plugin's page, for the plugin's owner only.
+
+## How a plugin updates
+
+DAIV checks the source of every installed plugin on a schedule, every 30 minutes by default, and fetches it once however many people installed from it. When the branch or tag you installed from leads to another commit, the plugin moves to that commit's version without you doing anything, unless the update [waits for you](#approve-an-update). Each run that starts afterwards uses the new version, in a session you already have open too. A run that is already going keeps the version it started with.
+
+Your option values, the plugin's status and your switches stay as they are, and so does the status of each MCP server the plugin keeps. The value of an option that the new version no longer declares is deleted.
+
+A plugin installed from an archive or from a 40-character commit is pinned: DAIV never checks it. To move it to another version, remove it and install it again.
+
+On the plugin's page, **Source** says when DAIV last checked and how often it does, or **Pinned · doesn't update**. An operator sets the schedule with [`PLUGINS_REFRESH_CRON`](../reference/env-variables.md#plugins).
+
+DAIV fetches an update with the same access as the install: with a short-lived token for the repository it used one for, and without credentials for any other. A personal plugin from a private repository updates only while you can read that repository.
+
+### Refresh a plugin now
+
+1. In **Settings → Plugins**, open the plugin.
+2. Select **Refresh**. The button reads **Checking…** until the check ends, and a message then says whether the plugin is up to date, has moved to another version, has an update that waits for you, or could not be checked.
+
+The plugin's menu in the list has **Refresh** too. A pinned plugin has none, and the button on the page is off while the page has unsaved changes.
+
+### Approve an update
+
+An update waits for the plugin's owner when it would send data to another place or can't run without a value:
+
+- It adds an HTTP or SSE MCP server.
+- It changes the scheme, host or port that one of the plugin's MCP servers connects to. This includes a change to the default of an option that is part of that address, when you entered no value of your own.
+- It sends an option marked `sensitive` that the plugin already had to an MCP server that did not get it before. The update does not wait when another of the plugin's servers, at the same scheme, host and port, already got the value.
+- It no longer marks as `sensitive` an option that was, so the agent could read its value.
+- It has a required option with no default, and you have not entered a value for it.
+
+Until then, runs keep the version you have. To let the update in:
+
+1. In **Settings → Plugins**, open the plugin that reads **Update waiting** or **Needs a value**.
+2. In the banner at the top, check each change the update makes.
+3. If the banner has fields, enter their values.
+4. Select **Approve update**, **Save and update** or **Save and approve update**. The plugin moves to the new version, unless a value is still missing.
+
+When the source moves to another commit while an update waits, the banner shows that version instead, and DAIV checks its changes again. An approval or a value you gave for the version it replaces does not carry over.
+
+### When a plugin can't update
+
+The plugin keeps the version it has, and its page tells its owner why:
+
+| The list reads | What happened | What to do |
+|----------------|---------------|------------|
+| **Refresh failed** | DAIV could not check the source: nothing is at its address, the plugin is too large or not valid, or the update gives the plugin another name. The banner has the reason and the time of the next check. | Wait for the next check, or select **Refresh**. If the plugin has another name, remove it and install it again. |
+| **Not updating**, and the page says you no longer have access | You can no longer read the private repository the plugin comes from. For a global plugin, DAIV can no longer read it. It also reads so when the repository was deleted. | Get access back, and DAIV updates the plugin at its next check. If the repository is gone, remove the plugin. |
+| **Not updating**, and the page says the source leads to a different repository | Another repository is now at the address the plugin comes from. DAIV does not check the plugin again. | Remove the plugin, then install it from the right URL. |
+
+### What the list shows
+
+In **Settings → Plugins**, a plugin that needs its owner shows that in place of its status, and counts under **need attention** at the top. When several apply, the list shows the first of these:
+
+1. **Shadowed by global** and the plugin's name: [a global plugin has the same name](#when-a-global-and-a-personal-plugin-share-a-name). This one counts under the plugin's status.
+2. **Needs a value**: the plugin, or an update that waits, has a required option without a value.
+3. **Update waiting**: an update waits for approval.
+4. **Refresh failed**: the last check failed.
+5. **Not updating**: DAIV stopped updating the plugin.
+
+Everyone else who sees the plugin sees its status only.
+
+## Enter a plugin's options
+
+A plugin declares the values it needs, such as an access token or a region, as `userConfig` options. The person who installs it enters them in the review, and only the plugin's owner can change them afterwards. For a global plugin, that is any admin.
+
+1. In **Settings → Plugins**, open the plugin.
+2. Under **Options**, enter the values. An option that takes a list takes one entry per line, and an option for a file or a directory takes its path as text.
+3. Select **Save changes**. Runs that start from then on use the values.
+
+An option you leave empty takes its default. The field shows that default, unless the option is `sensitive`. A plugin with an empty required option that has no default reads **Needs a value** in its owner's list.
+
+How DAIV treats a value depends on whether the plugin marks the option `sensitive`:
+
+| | Sensitive option | Any other option |
+|---|---|---|
+| In the plugin's skills, commands and agents | A placeholder that names the option | The value |
+| In a request to the plugin's MCP servers | The value | The value |
+| On the plugin's page | **keep existing**, never the value | The value, for the plugin's owner only |
+
+DAIV encrypts every value at rest, and in what the plugin's MCP servers return, it replaces a sensitive value of six characters or more with `${user_config.<option>}`. To replace a stored sensitive value, enter another one. An empty field keeps the one you have.
 
 ## Use a plugin's skills and commands
 
@@ -145,7 +236,7 @@ DAIV also fills these variables in the text:
 | Variable | Value |
 |----------|-------|
 | `${CLAUDE_PLUGIN_ROOT}` | The plugin's directory in the run, `/workspace/plugins/<plugin>`. |
-| `${user_config.<option>}` | The option's `default`, of at most 16,384 characters, or nothing when it has none. For an option marked `sensitive`, a note that DAIV does not show it. |
+| `${user_config.<option>}` | [The option's value](#enter-a-plugins-options), or its default, each of at most 16,384 characters. Nothing when it has neither. For an option marked `sensitive`, a placeholder that names it. |
 
 Every other variable stays as written, `${CLAUDE_PLUGIN_DATA}` included. DAIV does not run a command written as `` !`command` `` and does not insert a file written as `@path`: the agent reads both as text.
 
@@ -157,21 +248,83 @@ The agent reads the plugin's files at `/workspace/plugins/<plugin>/`, scripts an
 
 The sandbox image needs `tar`, `gzip`, `find` and `head`. When DAIV can't put a plugin in a run, the run goes on without it, the agent is told which plugin is missing, and DAIV logs the reason at ERROR.
 
+## Use a plugin's agents
+
+A plugin's agents are [subagents](../features/subagents.md) that the main agent can hand work to, in the runs that load the plugin. Each has its plugin's name in front, such as `hookify:checker`. An agent in a subdirectory has the directory too: `agents/review/style.md` in the plugin `acme` is `acme:review:style`. The [`/agents`](../features/slash-commands.md#agents) command lists them with the other subagents.
+
+The main agent picks one from its description. To have a certain one do the work, name it in your message, such as "Use `hookify:checker` to check the rules".
+
+DAIV fills [the same variables](#use-a-plugins-skills-and-commands) in an agent's text as in a skill's. From its frontmatter, DAIV uses `name`, `description`, `model`, `tools` and `disallowedTools`, and ignores every other field, such as `skills`, `effort`, `maxTurns`, `memory`, `background` and `isolation`.
+
+To see what each agent runs on and which tools it can use, open the plugin's page, then its **Agents** tab. The tab goes by the site's settings, so a repository that sets its own models can differ.
+
+### The model an agent runs on
+
+| `model` in the agent's file | The model in DAIV |
+|-----------------------------|-------------------|
+| `sonnet` | The model `daiv` runs on: the repository's `models.agent` model, else the site's |
+| `opus` or `fable` | The site's `daiv-max` model |
+| `haiku` | The [explore subagent's](../features/subagents.md#explore) model |
+| `inherit`, a full model id, or no `model` | The run's model |
+
+An operator can choose another model for one agent, by its full name: see [Subagent model precedence](../features/subagents.md#subagent-model-precedence). When DAIV can't use the model, the agent runs on the run's model and DAIV logs the reason at ERROR.
+
+### The tools an agent gets
+
+An agent whose file lists `tools` gets only the DAIV tools those names stand for. Without `tools`, or with `*` in it, the agent gets the tools of the [general-purpose subagent](../features/subagents.md#general-purpose). DAIV then takes away what `disallowedTools` names, even when `tools` names it too.
+
+| Claude Code tool | DAIV tools |
+|------------------|------------|
+| `Read` | `read_file` and `ls` |
+| `Write` | `write_file` |
+| `Edit`, `MultiEdit` | `edit_file` |
+| `Glob` | `glob` |
+| `Grep` | `grep` |
+| `Bash` | `bash` |
+| `WebSearch` | `web_search` |
+| `WebFetch` | `web_fetch` |
+| `TodoWrite` | `write_todos` |
+| `mcp__plugin_<plugin>_<server>__<tool>` | That tool of a plugin's MCP server |
+| `mcp__plugin_<plugin>_<server>__*` | Every tool of that server |
+
+Any other name in `tools` stands for no tool, such as `Agent`, `Task`, `Skill`, `LSP` or a rule like `Bash(git *)`, and the agent runs without it. The **Agents** tab strikes it through and marks it **Not in DAIV**.
+
+In `disallowedTools`, a rule like `Bash(rm *)` takes away the whole tool, because DAIV does not check single commands. `mcp__plugin_<plugin>_<server>` takes away every tool of that server, and `mcp__*` every MCP tool. A name that stands for no DAIV tool takes nothing away, and the **Agents** tab marks it the same way.
+
+An agent never gets a tool the run does not have: no `bash` without a [sandbox](../features/sandbox.md), and no tool of an MCP server that is off.
+
+## Use a plugin's MCP servers
+
+DAIV loads the plugin's MCP servers of the types `http`, `streamable-http` and `sse`, in the runs that load the plugin. DAIV's worker opens the connections, not the sandbox. The agent sees each tool under the name Claude Code gives it, `mcp__plugin_<plugin>_<server>__<tool>`, such as `mcp__plugin_devkit_docs__search`. DAIV leaves out a tool whose full name is longer than 64 characters and logs it at WARNING.
+
+Each server has a status of its own, which works like [the plugin's](#choose-when-a-plugin-loads) while the plugin is on. A server is **Active** when you install its plugin. To change it:
+
+1. In **Settings → Plugins**, open the plugin, then its **MCP servers** tab.
+2. Pick the server's status.
+3. Select **Save changes**.
+
+DAIV fills `${CLAUDE_PLUGIN_ROOT}` and `${user_config.<option>}` in a server's URL and headers when it connects, sensitive values included. It fills nothing from its own environment.
+
+The server's host must resolve, and only to public addresses or to the [internal networks](../reference/env-variables.md#internal-networks) an admin allows, for a global plugin too. DAIV checks it again each time it connects.
+
+A server reads **Can’t load** in the **Tools** menu and on the plugin's page when it uses an option without a value, when the options don't make a valid URL or header, or lead to another host than the one the plugin names, or when DAIV can't connect to its host's address. The plugin's page and the server's own page tell the plugin's owner which. A run goes on without that server, with the rest of the plugin. The run's [**Setup** list](../features/sessions.md#chat-workspace) names the server, and DAIV logs the reason at WARNING.
+
+The servers also appear on the [**MCP servers** page](mcp-tools.md#plugin-servers), read-only.
+
 ## Parts DAIV does not load
 
 DAIV lists these parts under **Skipped** and installs the rest of the plugin:
 
-- Agents
 - Hooks
-- MCP servers, of every transport
+- MCP servers of any type but `http`, `streamable-http` and `sse`, such as the ones that run a command
+- An MCP server that sets `headersHelper`, that uses a variable other than `${CLAUDE_PLUGIN_ROOT}` and the plugin's own options, or whose URL names `localhost` or an address that is neither public nor in an allowed internal network
 - LSP servers
 - Output styles, themes and workflows
 - Monitors and channels
 - The `bin/` directory
 - A skill, command or agent whose frontmatter is not valid or is larger than 64 KB, or whose name Claude Code does not allow
+- An agent with no `description`, or whose `tools` or `disallowedTools` is neither text nor a list of names
 - A command with the same name as a skill, and the second of two parts of one kind that share a name
-
-DAIV also refuses a plugin that declares a required `userConfig` option without a `default`, because it does not collect option values.
 
 ## Why DAIV refuses a plugin
 
@@ -205,7 +358,7 @@ An operator sets the limits on size, files, time and number of plugins with the 
 1. In **Settings → Plugins**, open the plugin's menu and select **Remove**. The plugin's page has the same menu.
 2. In the dialog, select **Remove**.
 
-Its skills and commands are gone from the `/` list of any page opened next, and from the next run that would load it. A run that is already going keeps it. You can then install a plugin of the same name.
+Its option values are deleted with it. Its skills and commands are gone from the `/` list of any page opened next, and, with its agents and MCP servers, from the next run that would load it. A run that is already going keeps it. You can then install a plugin of the same name.
 
 ## See also
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from configuration.views import MOVED_GROUPS
 from pydantic import BaseModel
 
 from codebase.repo_config import RepositoryConfig
@@ -64,3 +65,19 @@ def test_repository_config_lists_every_key():
             continue
         missing.append(key)
     assert not missing, f"keys missing from {REPOSITORY_CONFIG_PAGE.name}: {missing}"
+
+
+def test_no_page_sends_a_reader_to_configuration_for_a_moved_group():
+    moved = {str(group.title) for group in SiteConfiguration.FIELD_GROUPS if group.key in MOVED_GROUPS}
+    old_place = re.compile(
+        rf"\*\*Configuration\*\* → \*\*({'|'.join(sorted(moved))})\*\*"
+        rf"|/dashboard/configuration/({'|'.join(sorted(MOVED_GROUPS))})?(?![\w-])"
+    )
+    stale = [
+        f"{page.relative_to(DOCS)}:{number}: {found[0]}"
+        for page in sorted(DOCS.rglob("*.md"))
+        if page != SITE_CONFIGURATION_PAGE
+        for number, line in enumerate(page.read_text(encoding="utf-8").splitlines(), 1)
+        if (found := old_place.search(line))
+    ]
+    assert not stale, f"name the page these settings moved to, or the group's own address: {stale}"

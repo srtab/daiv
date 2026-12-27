@@ -61,6 +61,7 @@ class Code(StrEnum):
     OPTION_KEY = "option_key"
     BAD_NAME = "bad_name"
     NAME_LENGTH = "name_length"
+    NAME_CHANGED = "name_changed"
     FRONTMATTER_YAML = "frontmatter_yaml"
     FRONTMATTER_TYPE = "frontmatter_type"
     FRONTMATTER_SIZE = "frontmatter_size"
@@ -70,6 +71,9 @@ class Code(StrEnum):
     HOOKS = "hooks"
     MCP_TRANSPORT = "mcp_transport"
     MCP_SERVERS = "mcp_servers"
+    MCP_VARIABLE = "mcp_variable"
+    MCP_HEADERS_HELPER = "mcp_headers_helper"
+    MCP_ADDRESS = "mcp_address"
     AGENTS = "agents"
     LSP_SERVERS = "lsp_servers"
     OUTPUT_STYLES = "output_styles"
@@ -109,7 +113,7 @@ _TEXTS = {
     ),
     Code.ACCOUNT_INACTIVE: _("Your account is inactive."),
     Code.REVIEW_EXPIRED: _("This review expired. Fetch the plugin again."),
-    Code.OPTION_VALUES: _("It needs a value for “%(option)s”, and DAIV can’t collect option values yet."),
+    Code.OPTION_VALUES: _("It needs a value for “%(option)s”. Fetch the plugin again."),
     Code.FETCH_RUNNING: _("DAIV is still fetching another plugin for you. Try again when it finishes."),
     Code.INTERRUPTED: _("DAIV couldn’t finish the fetch. Fetch the plugin again."),
     Code.CANCELLED: _("The fetch was cancelled."),
@@ -143,6 +147,7 @@ _TEXTS = {
     Code.NAME_LENGTH: ngettext_lazy(
         "the name is longer than %(max)d character", "the name is longer than %(max)d characters", "max"
     ),
+    Code.NAME_CHANGED: _("the plugin’s name changed from %(old)s to %(new)s"),
     Code.FRONTMATTER_YAML: _("Its frontmatter isn’t valid YAML"),
     Code.FRONTMATTER_TYPE: _("Its frontmatter isn’t a list of fields"),
     Code.FRONTMATTER_SIZE: _("Its frontmatter is larger than %(size)s"),
@@ -151,6 +156,9 @@ _TEXTS = {
     Code.HOOKS: _("DAIV doesn’t run hooks"),
     Code.MCP_TRANSPORT: _("Only HTTP and SSE MCP servers are supported"),
     Code.MCP_SERVERS: _("DAIV doesn’t load MCP servers from plugins yet"),
+    Code.MCP_VARIABLE: _("Uses ${%(name)s}, which DAIV doesn’t fill"),
+    Code.MCP_HEADERS_HELPER: _("DAIV doesn’t run header helpers"),
+    Code.MCP_ADDRESS: _("Connects only to public addresses"),
     Code.AGENTS: _("DAIV doesn’t load agents yet"),
     Code.LSP_SERVERS: _("DAIV doesn’t support LSP servers"),
     Code.OUTPUT_STYLES: _("DAIV doesn’t support output styles"),
@@ -159,6 +167,16 @@ _TEXTS = {
     Code.WORKFLOWS: _("DAIV doesn’t support workflows"),
     Code.CHANNELS: _("DAIV doesn’t support channels"),
     Code.BIN: _("DAIV doesn’t support bin/"),
+}
+
+_FAILURES = {
+    Code.NOT_FOUND: _("not found"),
+    Code.PLATFORM_ACCESS: _("DAIV couldn’t fetch with its access to %(host)s"),
+    Code.TOO_LARGE: _("too large"),
+    Code.TIME_LIMIT: _("the fetch took too long"),
+    Code.UNSAFE_FILES: _("unsafe files"),
+    Code.INVALID_MANIFEST: _("invalid manifest, %(problem)s"),
+    Code.INTERRUPTED: _("DAIV couldn’t finish the check"),
 }
 
 
@@ -181,7 +199,15 @@ class Reason:
     def as_dict(self) -> dict[str, Any]:
         return {"code": self.code.value, "params": dict(self.params)}
 
+    @property
+    def failure(self) -> str:
+        """The reason as the end of a sentence about a refresh that failed."""
+        return self._fill(_FAILURES.get(self.code, _FAILURES[Code.INTERRUPTED]))
+
     def __str__(self) -> str:
+        return self._fill(_TEXTS[self.code])
+
+    def _fill(self, text: Any) -> str:
         params = self.params
         match self.code:
             case Code.TOO_LARGE:
@@ -193,7 +219,7 @@ class Reason:
                 params = {"size": filesizeformat(params["size"])}
             case Code.INVALID_MANIFEST:
                 params = {"problem": str(Reason.from_dict(params["problem"]))}
-        return _TEXTS[self.code] % params
+        return text % params
 
 
 class PluginRefusedError(Exception):
@@ -210,3 +236,11 @@ class PluginRefusedError(Exception):
     @classmethod
     def invalid_manifest(cls, code: Code, **params: Any) -> PluginRefusedError:
         return cls(Code.INVALID_MANIFEST, problem=Reason.of(code, **params).as_dict())
+
+
+class PartSkippedError(Exception):
+    """DAIV skips one of a plugin's parts, for a reason its installer can read."""
+
+    def __init__(self, code: Code, **params: Any) -> None:
+        self.reason = Reason.of(code, **params)
+        super().__init__(code.value)

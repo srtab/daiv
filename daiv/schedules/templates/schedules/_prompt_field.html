@@ -20,7 +20,7 @@
     </div>
     {% if form.mcp_servers %}
     {% comment %}Server-rendered `value` as well as `:value`: without Alpine an empty string would read as everything off.{% endcomment %}
-    <input type="hidden" name="mcp_servers" value="{{ mcp_selected_json }}" :value="JSON.stringify(mcpSelected)">
+    <input type="hidden" name="mcp_servers" value="{{ mcp_switches_json }}" :value="JSON.stringify(mcpSwitches)">
     <input type="hidden" name="plugins" value="{{ plugin_switches_json }}" :value="JSON.stringify(pluginSwitches)">
     {% endif %}
 </div>

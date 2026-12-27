@@ -1,0 +1,12 @@
+{% load i18n %}
+{% comment %}One MCP server of a plugin in the Tools menu, `nested`, without its control.{% endcomment %}
+<span class="tools-menu__body">
+  <span class="tools-menu__name"><span class="truncate">{{ nested.server.label }}</span></span>
+  {% if nested.available %}
+  <span class="tools-menu__meta">{{ nested.tools_label }}</span>
+  {% elif nested.can_manage %}
+  <span class="tools-menu__meta tools-menu__meta--warn">{% translate "Can’t load. Check the plugin’s options." %}</span>
+  {% else %}
+  <span class="tools-menu__meta tools-menu__meta--warn">{% translate "Can’t load. Ask an admin to check the plugin’s options." %}</span>
+  {% endif %}
+</span>

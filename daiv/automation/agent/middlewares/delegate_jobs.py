@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 
 from langchain.agents.middleware import AgentMiddleware
 from langchain.tools import ToolRuntime  # noqa: TC002
@@ -202,7 +202,12 @@ class DelegateJobsMiddleware(AgentMiddleware):
 
     def _build_delegate_tool(self) -> BaseTool:
         @tool(DELEGATE_JOBS_TOOL_NAME, description=DELEGATE_JOBS_DESCRIPTION)
-        async def delegate_jobs_tool(goal: str, targets: list[DelegateTarget], runtime: ToolRuntime[RuntimeCtx]) -> str:
+        async def delegate_jobs_tool(
+            goal: str,
+            targets: list[DelegateTarget],
+            # Not `ToolRuntime[RuntimeCtx]`: pydantic would walk all of `RuntimeCtx` on every agent build.
+            runtime: ToolRuntime[Any],
+        ) -> str:
             """Start one independent job per target and return the batch it made."""
             return await _guarded(DELEGATE_JOBS_TOOL_NAME, self._adelegate(goal, targets, runtime))
 

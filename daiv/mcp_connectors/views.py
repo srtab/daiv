@@ -18,12 +18,15 @@ from django.views.generic import RedirectView
 
 from asgiref.sync import async_to_sync
 from django_filters.views import FilterView
+from plugins.manifest import PartKind
+from plugins.views import PluginDetailView
 
 from accounts.models import User
 from core.encryption import DecryptionError
 from core.mixins import Breadcrumb, BreadcrumbMixin
 from core.utils import safe_next
 from mcp_connectors import services
+from mcp_connectors.agent_rows import AgentRow
 from mcp_connectors.filters import MCPServerFilter
 from mcp_connectors.forms import MCPServerForm, MCPServerHeaderFormSet, build_headers_from_formset, name_problem
 from mcp_connectors.icons import resolve_icon
@@ -45,14 +48,26 @@ class MCPServerListView(LoginRequiredMixin, FilterView):
     strict = False
 
     def get_queryset(self):
-        return MCPServer.objects.select_related("user")
+        return MCPServer.objects.select_related("user").with_plugins()
 
     def get_context_data(self, **kwargs):
         user = self.request.user
         filterset = self.filterset
         rows = ServerList(user)
         # Every match is counted, so load only what a row's state reads; the page's rows load the rest.
-        counted = filterset.qs.select_related(None).only("name", "scope", "status", "user", "_headers_encrypted")
+        counted = filterset.qs.select_related(None).only(
+            "name",
+            "source",
+            "scope",
+            "status",
+            "user",
+            "transport",
+            "url",
+            "_headers_encrypted",
+            "plugin",
+            "plugin_server",
+            "is_blocked",
+        )
         summary = rows.summarize(counted)
         ctx = super().get_context_data(**kwargs)
         selected_scope = filterset.cleaned("scope")
@@ -66,6 +81,24 @@ class MCPServerListView(LoginRequiredMixin, FilterView):
             narrowed=bool(filterset.cleaned("q").strip() or selected_scope or filterset.owner_user),
         )
         return ctx
+
+
+class PluginPageView(PluginDetailView):
+    """A plugin's page with its MCP servers and what its agents run on. The root URLconf serves it as
+    ``plugins:detail``."""
+
+    template_name = "mcp_connectors/plugin_page.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        group = context["current_group"]
+        match group.kind if group is not None else None:
+            case PartKind.MCP_SERVER:
+                servers = ServerList(self.person)
+                context["server_rows"] = servers.plugin_rows(self.plugin, context["page"], context["server_statuses"])
+            case PartKind.AGENT:
+                context["agents"] = {"parts": AgentRow.all_of(group.parts)}
+        return context
 
 
 class MCPServerCreateView(BreadcrumbMixin, LoginRequiredMixin, View):
@@ -392,14 +425,8 @@ class MCPServerTestView(LoginRequiredMixin, View):
         global probe, else ``owner``'s user-scoped row of that name, only when ``user`` may edit it (their own, or
         a service account's for an admin). A probe never borrows across scopes, so a personal server's URL never
         receives a global secret, and no one borrows another member's."""
-        if global_probe:
-            return MCPServer.objects.filter(name=name, scope=MCPServer.Visibility.GLOBAL).first()
-        server = (
-            MCPServer.objects
-            .select_related("user")
-            .filter(name=name, scope=MCPServer.Visibility.USER, user=owner)
-            .first()
-        )
+        servers = MCPServer.objects.global_servers() if global_probe else MCPServer.objects.user_servers(owner)
+        server = servers.select_related("user").filter(name=name).first()
         return server if server is not None and server.editable_by(user) else None
 
 

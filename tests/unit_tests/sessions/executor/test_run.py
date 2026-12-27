@@ -141,8 +141,8 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         run=RunOverrides(agent_model="openrouter:z-ai/glm-5.2", agent_thinking_level="low"),
     )
     stack.plugins_for.assert_called_once_with(7)
-    stack.build_servers.assert_called_once_with(7, {"sentry": "off"})
-    stack.list_tools.assert_awaited_once_with(stack.build_servers.return_value)
+    stack.build_servers.assert_called_once_with(7, {"sentry": "off"}, stack.context_kwargs["plugins"])
+    stack.list_tools.assert_awaited_once_with(stack.build_servers.return_value.servers)
     stack.create_agent.assert_awaited_once_with(
         settings=stack.resolve.return_value,
         ctx=stack.ctx,
@@ -3432,3 +3432,4 @@ async def test_a_run_loads_the_plugins_its_switches_leave_on(overrides, loaded):
         await execute_run(make_spec(plugin_overrides=overrides))
 
     assert [plugin.name for plugin in stack.context_kwargs["plugins"]] == loaded
+    assert [plugin.name for plugin in stack.build_servers.call_args.args[2]] == loaded

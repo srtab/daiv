@@ -1,0 +1,13 @@
+{% extends "plugins/detail.html" %}
+{% load i18n %}
+
+{% block plugin_parts %}
+{% if agents %}
+{% include "plugins/_plugin_parts.html" with group=agents detail="mcp_connectors/_plugin_page_agent.html" %}
+<p class="field-help mt-3">{% translate "In a run, an agent gets only the tools that run has." %}</p>
+{% elif server_rows is None %}
+{{ block.super }}
+{% else %}
+{% include "mcp_connectors/_plugin_page_servers.html" %}
+{% endif %}
+{% endblock plugin_parts %}

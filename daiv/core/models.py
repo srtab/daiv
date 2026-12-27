@@ -527,9 +527,9 @@ class SiteConfiguration(models.Model):
         blank=True,
         null=True,
         help_text=_(
-            "Internal networks that web fetch and personal MCP servers may reach besides public addresses, one per "
-            "line in CIDR notation, such as 10.20.0.0/16. Every member can reach them through those tools, so never "
-            "list DAIV's own Docker network. Loopback and link-local addresses stay refused."
+            "Internal networks that web fetch and the MCP servers of members and plugins may reach besides public "
+            "addresses, one per line in CIDR notation, such as 10.20.0.0/16. Every member can reach them through those "
+            "tools, so never list DAIV's own Docker network. Loopback and link-local addresses stay refused."
         ),
     )
 

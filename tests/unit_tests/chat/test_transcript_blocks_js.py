@@ -15,6 +15,7 @@ from tests.unit_tests.chat.transcript_fixtures import (
     enriched_leg,
     gitlab,
     grep,
+    mcp_server,
     publish,
     question,
     read,
@@ -48,7 +49,7 @@ KEYS = """((blocks) => {
 
 
 def _blocks(turns, *, in_flight=False, servers=(), labels=None):
-    rows = [{"name": name} for name in servers]
+    rows = [mcp_server(name) for name in servers]
     return run_transcript(BUILD, {"turns": turns, "inFlight": in_flight, "servers": rows}, labels=labels)
 
 
@@ -282,7 +283,7 @@ def test_a_second_build_reuses_rows_of_unchanged_segments():
       const counts = [];
       const build = (names) => {
         const before = calls;
-        const mcpRows = names.map((name) => ({ name }));
+        const mcpRows = names.map((name) => ({ name, label: name, tool_prefix: `${name}_` }));
         buildRunBlocks(vars.turns, {inFlight: false, latestArtifactsById: new Map(), mcpRows});
         counts.push(calls - before);
       };
@@ -409,9 +410,34 @@ def test_a_block_carries_its_last_turn():
     assert [b["lastTurn"]["id"] for b in _blocks(turns)] == ["a2", "a3"]
 
 
-def test_the_copy_turn_is_the_last_with_text_even_when_a_tool_only_turn_follows():
-    b = _blocks([user("u1"), asst("a1", text("Final answer"), bash("c1")), asst("a2", read("c2"))])[0]
+def test_the_copy_turn_is_the_last_with_text_even_when_a_turn_that_only_publishes_follows():
+    b = _blocks([user("u1"), asst("a1", bash("c1"), text("Final answer")), asst("a2", publish("p1"))])[0]
     assert (b["lastTurn"]["id"], b["copyTurn"]["id"]) == ("a2", "a1")
+
+
+@pytest.mark.parametrize(
+    "ending",
+    [[asst("a2", question("q1"))], [asst("a2", read("c2"))], [status_turn("failed")], [status_turn("aborted")], []],
+    ids=["question", "step", "failed", "stopped", "no-marker"],
+)
+def test_a_run_offers_no_copy_of_an_update_folded_with_its_steps(ending):
+    b = _blocks([user("u1"), asst("a1", text("I'll run the tests first."), bash("c1")), *ending])[0]
+    assert b["folded"]
+    assert b["copyTurn"] is None
+
+
+@pytest.mark.parametrize(
+    "turns",
+    [
+        [asst("a1", bash("c1"), text("Both engines work."), question("q1"))],
+        [asst("a1", bash("c1"), text("Half of it is done.")), status_turn("aborted")],
+        [asst("a1", text("The answer so far")), status_turn("aborted")],
+    ],
+    ids=["beside-a-question", "after-the-last-step", "in-a-run-without-steps"],
+)
+def test_a_run_offers_a_copy_of_the_text_it_shows(turns):
+    b = _blocks([user("u1"), *turns])[0]
+    assert b["copyTurn"]["id"] == "a1"
 
 
 def test_a_streaming_run_offers_no_copy_turn():
@@ -482,7 +508,7 @@ def test_a_changed_mcp_server_icon_or_read_only_list_re_derives_its_rows():
       const seen = [];
       const build = (icon, readOnly) => {
         const before = calls;
-        const mcpRows = [{ name: "sentry", icon, read_only_tools: readOnly }];
+        const mcpRows = [{ name: "sentry", label: "sentry", tool_prefix: "sentry_", icon, read_only_tools: readOnly }];
         const opts = { inFlight: false, latestArtifactsById: new Map(), mcpRows };
         const blocks = buildRunBlocks(vars.turns, opts);
         seen.push([calls - before, blocks[0].items[0].row.iconSrc]);

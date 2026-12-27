@@ -459,7 +459,8 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
 
         async def skill_tool(
             skill: Annotated[str, "The skill name. E.g. 'code-review' or 'web-research'"],
-            runtime: ToolRuntime[RuntimeCtx, SkillsState],
+            # Not `ToolRuntime[RuntimeCtx]`: pydantic would walk all of `RuntimeCtx` on every agent build.
+            runtime: ToolRuntime,
             skill_args: Annotated[str | None, "Optional arguments to pass to the skill."] = None,
         ) -> str | Command:
             """

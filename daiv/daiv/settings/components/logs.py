@@ -17,6 +17,9 @@ LOGGING: dict = {
         "daiv": {"level": "DEBUG", "handlers": ["console"], "propagate": False},
         # At INFO httpx logs every URL with its query, where a signed URL holds its credential.
         "httpx": {"level": "WARNING"},
+        "httpx2": {"level": "WARNING"},
+        # Its warnings and tracebacks hold whole URLs, where a server may keep a secret; DAIV logs its own error.
+        "mcp.client": {"level": "CRITICAL"},
         "asyncio": {"handlers": ["console"], "filters": ["suppress_cancelled_error"], "propagate": False},
         "concurrent.futures": {"handlers": ["console"], "filters": ["suppress_cancelled_error"], "propagate": False},
     },

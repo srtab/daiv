@@ -15,9 +15,20 @@ from tests.unit_tests.plugins.helpers import plugin_json, read, skill
 ZELDA, QUINCY = 1, 2
 
 
-def _plugin(name: str, description: str = "Says hello") -> RunPlugin:
-    files = {"skills/hello/SKILL.md": skill(description=description)}
+def _plugin_of(name: str, files: dict[str, str]) -> RunPlugin:
     return RunPlugin(name, "a" * 96, read(plugin_json(name=name) | files))
+
+
+def _plugin(name: str, description: str = "Says hello") -> RunPlugin:
+    return _plugin_of(name, {"skills/hello/SKILL.md": skill(description=description)})
+
+
+def _plugin_with_agent(session: AgentSession, name: str, text: str) -> RunPlugin:
+    """The plugin ``name`` whose agent ``helper`` is ``text``, placed in the session's workspace."""
+    agent = session.root / f"workspace/plugins/{name}/agents/helper.md"
+    agent.parent.mkdir(parents=True)
+    agent.write_text(text)
+    return _plugin_of(name, {"agents/helper.md": text})
 
 
 ZELDAS = {
@@ -55,6 +66,43 @@ async def test_nothing_of_one_persons_reaches_the_next(session, deferred):
     [again] = await session.run(**QUINCYS, deferred=deferred)
 
     assert_same_prefix(quincys, again)
+
+
+async def test_a_plugins_agent_leaves_with_its_plugin(session):
+    """Switched off, or gone with the person who installed it."""
+    plugin = _plugin_with_agent(session, "zelda-notes", skill(description="Reads Zelda mail"))
+
+    [on] = await session.run(person=ZELDA, plugins=[plugin])
+    [off] = await session.run(person=ZELDA)
+    [on_again] = await session.run(person=ZELDA, plugins=[plugin])
+    [quincys] = await session.run(person=QUINCY)
+
+    line = "- zelda-notes:helper: Reads Zelda mail"
+    assert [line in call.sent for call in (on, off, on_again, quincys)] == [True, False, True, False]
+    assert "zelda" not in quincys.sent.lower()
+
+
+async def test_a_delegation_runs_the_plugins_agent_with_its_mcp_tool(session):
+    tool = "mcp__plugin_fixture_docs__search"
+    text = f"---\ndescription: Reads the docs\ntools: Read, {tool}\n---\nYou read from ${{CLAUDE_PLUGIN_ROOT}}."
+    plugin = _plugin_with_agent(session, "fixture", text)
+    delegate = {"subagent_type": "fixture:helper", "description": "Look up the limit"}
+
+    [_, asked, answered, last] = await session.run(
+        plugins=[plugin],
+        mcp=[tool, "mcp_other"],
+        replies=[
+            AIMessage(content="", tool_calls=[{"name": "task", "args": delegate, "id": "call_task"}]),
+            AIMessage(content="", tool_calls=[{"name": tool, "args": {"query": "limit"}, "id": "call_docs"}]),
+            AIMessage(content="The limit is 5."),
+            AIMessage(content="ok"),
+        ],
+    )
+
+    assert asked.system.startswith("You read from /workspace/plugins/fixture.\n")
+    assert sorted(asked.tool_names) == ["ls", tool, "read_file"]
+    assert f'{tool} got {{"query": "limit"}}' in answered.messages[-1].text
+    assert "The limit is 5." in last.messages[-1].text
 
 
 @pytest.mark.parametrize("deferred", [True, False], ids=["deferred", "bound"])

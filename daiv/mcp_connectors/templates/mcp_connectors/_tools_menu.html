@@ -72,27 +72,22 @@ Parameters:
           <span class="tools-menu__count" x-text="toolsGroupCountLabel({{ group.is_default|yesno:'true,false' }}, {{ group.rows|length|unlocalize }})"></span>
         </h3>
         {% for row in group.rows %}
-        {% comment %}Enter on a checkbox submits its form, which would send the message.{% endcomment %}
         {% if row.plugin %}
-        <label class="tools-menu__row" x-show="toolMatches('{{ row.name|escapejs }}')">
+        {% if row.servers %}
+        {% include "mcp_connectors/_tools_menu_plugin_servers.html" with name=row.name|escapejs dom_id=row.plugin.pk|unlocalize %}
+        {% else %}
+        <label class="tools-menu__row" x-show="pluginMatches('{{ row.name|escapejs }}')">
           {% include "mcp_connectors/_tools_menu_plugin.html" %}
           <span class="toggle-switch">
-            <input type="checkbox" role="switch" class="toggle-switch__input"
-                   :checked="isPluginOn('{{ row.name|escapejs }}')"
-                   @change="togglePlugin('{{ row.name|escapejs }}')"
-                   @keydown.enter.prevent>
-            <span class="toggle-switch__track"></span>
+            {% include "mcp_connectors/_tools_menu_switch.html" with name=row.name|escapejs is_on="isPluginOn" toggle="togglePlugin" only %}
           </span>
         </label>
+        {% endif %}
         {% elif row.available %}
         <label class="tools-menu__row" x-show="toolMatches('{{ row.name|escapejs }}')">
           {% include "mcp_connectors/_tools_menu_server.html" with server=row.server %}
           <span class="toggle-switch">
-            <input type="checkbox" role="switch" class="toggle-switch__input"
-                   :checked="isMcpOn('{{ row.name|escapejs }}')"
-                   @change="toggleMcp('{{ row.name|escapejs }}')"
-                   @keydown.enter.prevent>
-            <span class="toggle-switch__track"></span>
+            {% include "mcp_connectors/_tools_menu_switch.html" with name=row.name|escapejs is_on="isMcpOn" toggle="toggleMcp" only %}
           </span>
         </label>
         {% else %}

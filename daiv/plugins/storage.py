@@ -11,12 +11,11 @@ from django.core.files.storage import default_storage
 from django.db import connection, transaction
 
 from plugins.models import PluginVersion
+from plugins.sources import PluginFile
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
-
-    from plugins.sources import PluginFile
 
 logger = logging.getLogger("daiv.plugins")
 
@@ -26,6 +25,8 @@ class PluginArchive:
 
     It is uncompressed, since a compressed one would change with the zlib that wrote it.
     """
+
+    FOLDER = "plugins"
 
     def __init__(self, content: bytes) -> None:
         self.content = content
@@ -54,13 +55,22 @@ class PluginArchive:
             raise ValueError(f"The stored plugin archive {digest} holds other content")
         return archive
 
+    def files(self) -> dict[str, PluginFile]:
+        """The files it was built from, by path."""
+        with tarfile.open(fileobj=io.BytesIO(self.content)) as tar:
+            return {
+                member.name: PluginFile(file.read(), executable=bool(member.mode & 0o100))
+                for member in tar
+                if member.isfile() and (file := tar.extractfile(member)) is not None
+            }
+
     def extract(self, directory: Path) -> None:
         with tarfile.open(fileobj=io.BytesIO(self.content)) as tar:
             tar.extractall(directory, filter="data")
 
-    @staticmethod
-    def key(digest: str) -> str:
-        return f"plugins/{digest}"
+    @classmethod
+    def key(cls, digest: str) -> str:
+        return f"{cls.FOLDER}/{digest}"
 
     @staticmethod
     def _lock(digest: str) -> None:

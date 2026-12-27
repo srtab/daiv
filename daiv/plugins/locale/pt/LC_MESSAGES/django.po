@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-24 14:30+0000\n"
+"POT-Creation-Date: 2026-12-27 12:18+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -67,6 +67,58 @@ msgstr "URL do arquivo"
 msgid "SHA-256"
 msgstr "SHA-256"
 
+msgid "Enter a value."
+msgstr "Introduza um valor."
+
+msgid "Enter a number."
+msgstr "Introduza um número."
+
+msgid "Enter it on one line."
+msgstr "Introduza-o numa só linha."
+
+msgid "Enter it again."
+msgstr "Introduza-o novamente."
+
+msgid "keep existing"
+msgstr "manter existente"
+
+msgid "Yes"
+msgstr "Sim"
+
+msgid "No"
+msgstr "Não"
+
+#, python-format
+msgid "Default: %(value)s"
+msgstr "Predefinição: %(value)s"
+
+msgid "Not set"
+msgstr "Não definido"
+
+#, python-format
+msgid "Moves the MCP server %(server)s from %(old)s to %(new)s"
+msgstr "Muda o servidor MCP %(server)s de %(old)s para %(new)s"
+
+#, python-format
+msgid "Changes the address that the MCP server %(server)s connects to"
+msgstr "Altera o endereço a que o servidor MCP %(server)s se liga"
+
+#, python-format
+msgid "Adds the MCP server %(server)s, which connects to %(host)s"
+msgstr "Adiciona o servidor MCP %(server)s, que se liga a %(host)s"
+
+#, python-format
+msgid "Sends the secret %(option)s to the MCP server %(server)s, which connects to %(host)s"
+msgstr "Envia o segredo %(option)s ao servidor MCP %(server)s, que se liga a %(host)s"
+
+#, python-format
+msgid "Stops treating %(option)s as secret, so its value can reach the agent"
+msgstr "Deixa de tratar %(option)s como secreto, pelo que o seu valor pode chegar ao agente"
+
+#, python-format
+msgid "the host you enter in %(option)s"
+msgstr "o anfitrião que indicar em %(option)s"
+
 msgid "Skill"
 msgstr "Competência"
 
@@ -113,6 +165,27 @@ msgstr "Global"
 msgid "Personal"
 msgstr "Pessoal"
 
+msgid "Failed"
+msgstr "Falhou"
+
+msgid "Access lost"
+msgstr "Acesso perdido"
+
+msgid "Repository changed"
+msgstr "Repositório alterado"
+
+msgid "Needs a value"
+msgstr "Precisa de um valor"
+
+msgid "Update waiting"
+msgstr "Atualização em espera"
+
+msgid "Refresh failed"
+msgstr "Verificação falhou"
+
+msgid "Not updating"
+msgstr "Sem atualizações"
+
 msgid "scope"
 msgstr "âmbito"
 
@@ -143,6 +216,21 @@ msgstr "repositório na plataforma"
 msgid "status"
 msgstr "estado"
 
+msgid "held update approved"
+msgstr "atualização retida aprovada"
+
+msgid "last check"
+msgstr "última verificação"
+
+msgid "commit of the last check"
+msgstr "commit da última verificação"
+
+msgid "refresh state"
+msgstr "estado da verificação"
+
+msgid "refresh failure"
+msgstr "falha da verificação"
+
 msgid "plugin"
 msgstr "plugin"
 
@@ -164,6 +252,9 @@ msgstr "manifesto"
 msgid "created"
 msgstr "criado"
 
+msgid "no longer in use since"
+msgstr "fora de uso desde"
+
 msgid "plugin version"
 msgstr "versão do plugin"
 
@@ -175,6 +266,12 @@ msgstr "Competências"
 
 msgid "Commands"
 msgstr "Comandos"
+
+msgid "Agents"
+msgstr "Agentes"
+
+msgid "MCP servers"
+msgstr "Servidores MCP"
 
 #, python-format
 msgid "%(count)d skill"
@@ -189,17 +286,92 @@ msgstr[0] "%(count)d comando"
 msgstr[1] "%(count)d comandos"
 
 #, python-format
+msgid "%(count)d agent"
+msgid_plural "%(count)d agents"
+msgstr[0] "%(count)d agente"
+msgstr[1] "%(count)d agentes"
+
+#, python-format
+msgid "%(count)d MCP server"
+msgid_plural "%(count)d MCP servers"
+msgstr[0] "%(count)d servidor MCP"
+msgstr[1] "%(count)d servidores MCP"
+
+#, python-format
 msgid "%(count)d part"
 msgid_plural "%(count)d parts"
 msgstr[0] "%(count)d parte"
 msgstr[1] "%(count)d partes"
 
 #, python-format
+msgid "Its skills add about %(count)s tokens to every request while on, plus its MCP servers’ tools"
+msgstr "As suas competências acrescentam cerca de %(count)s tokens a cada pedido enquanto estiver ativo, além das ferramentas dos seus servidores MCP"
+
+#, python-format
 msgid "Its skills add about %(count)s tokens to every request while on"
 msgstr "As suas competências acrescentam cerca de %(count)s tokens a cada pedido enquanto estiver ativo"
 
+msgid "Its skills add under 100 tokens to every request while on, plus its MCP servers’ tools"
+msgstr "As suas competências acrescentam menos de 100 tokens a cada pedido enquanto estiver ativo, além das ferramentas dos seus servidores MCP"
+
 msgid "Its skills add under 100 tokens to every request while on"
 msgstr "As suas competências acrescentam menos de 100 tokens a cada pedido enquanto estiver ativo"
+
+#, python-format
+msgid "%(version)s needs a value for %(option)s before it runs. %(plugin)s keeps running %(current)s."
+msgstr "%(version)s precisa de um valor para %(option)s antes de ser executada. %(plugin)s continua a usar %(current)s."
+
+#, python-format
+msgid "%(version)s is waiting for your approval and a value for %(option)s. %(plugin)s keeps running %(current)s."
+msgstr "%(version)s aguarda a sua aprovação e um valor para %(option)s. %(plugin)s continua a usar %(current)s."
+
+#, python-format
+msgid "%(version)s is waiting for your approval. %(plugin)s keeps running %(current)s until you approve."
+msgstr "%(version)s aguarda a sua aprovação. %(plugin)s continua a usar %(current)s até a aprovar."
+
+msgid "Save and update"
+msgstr "Guardar e atualizar"
+
+msgid "Save and approve update"
+msgstr "Guardar e aprovar atualização"
+
+msgid "Approve update"
+msgstr "Aprovar atualização"
+
+#, python-format
+msgid "Updated %(plugin)s to %(version)s. Runs that start from now on use it."
+msgstr "%(plugin)s atualizado para %(version)s. As execuções que começarem a partir de agora usam essa versão."
+
+#, python-format
+msgid "%(plugin)s %(version)s is waiting for your approval."
+msgstr "%(plugin)s %(version)s aguarda a sua aprovação."
+
+#, python-format
+msgid "%(plugin)s %(version)s needs a value for %(option)s."
+msgstr "%(plugin)s %(version)s precisa de um valor para %(option)s."
+
+#, python-format
+msgid "Approved. %(version)s still waits for a value for %(option)s."
+msgstr "Aprovada. %(version)s ainda aguarda um valor para %(option)s."
+
+#, python-format
+msgid "you no longer have access to %(repository)s"
+msgstr "já não tem acesso a %(repository)s"
+
+#, python-format
+msgid "DAIV can no longer read %(repository)s"
+msgstr "o DAIV já não consegue ler %(repository)s"
+
+msgid "the source now leads to a different repository"
+msgstr "a origem leva agora a outro repositório"
+
+#, python-format
+msgid "%(plugin)s is up to date."
+msgstr "%(plugin)s está atualizado."
+
+#, python-format
+msgid "Couldn’t refresh %(plugin)s: %(reason)s."
+msgstr "Não foi possível verificar %(plugin)s: %(reason)s."
 
 msgid "Remove the user name and password."
 msgstr "Remova o nome de utilizador e a palavra-passe."
@@ -265,8 +437,8 @@ msgid "This review expired. Fetch the plugin again."
 msgstr "Esta revisão expirou. Obtenha o plugin novamente."
 
 #, python-format
-msgid "It needs a value for “%(option)s”, and DAIV can’t collect option values yet."
-msgstr "Precisa de um valor para “%(option)s”, e o DAIV ainda não consegue recolher valores de opções."
+msgid "It needs a value for “%(option)s”. Fetch the plugin again."
+msgstr "Precisa de um valor para “%(option)s”. Obtenha o plugin novamente."
 
 msgid "DAIV is still fetching another plugin for you. Try again when it finishes."
 msgstr "O DAIV ainda está a obter outro plugin para si. Tente novamente quando acabar."
@@ -381,6 +553,10 @@ msgid_plural "the name is longer than %(max)d characters"
 msgstr[0] "o nome tem mais de %(max)d carácter"
 msgstr[1] "o nome tem mais de %(max)d caracteres"
 
+#, python-format
+msgid "the plugin’s name changed from %(old)s to %(new)s"
+msgstr "o nome do plugin mudou de %(old)s para %(new)s"
+
 msgid "Its frontmatter isn’t valid YAML"
 msgstr "O seu frontmatter não é YAML válido"
 
@@ -407,6 +583,16 @@ msgstr "Só são suportados servidores MCP HTTP e SSE"
 msgid "DAIV doesn’t load MCP servers from plugins yet"
 msgstr "O DAIV ainda não carrega servidores MCP de plugins"
 
+#, python-format
+msgid "Uses ${%(name)s}, which DAIV doesn’t fill"
+msgstr "Usa ${%(name)s}, que o DAIV não preenche"
+
+msgid "DAIV doesn’t run header helpers"
+msgstr "O DAIV não executa programas que geram cabeçalhos"
+
+msgid "Connects only to public addresses"
+msgstr "Só se liga a endereços públicos"
+
 msgid "DAIV doesn’t load agents yet"
 msgstr "O DAIV ainda não carrega agentes"
 
@@ -431,6 +617,29 @@ msgstr "O DAIV não suporta canais"
 msgid "DAIV doesn’t support bin/"
 msgstr "O DAIV não suporta bin/"
 
+msgid "not found"
+msgstr "não encontrado"
+
+#, python-format
+msgid "DAIV couldn’t fetch with its access to %(host)s"
+msgstr "o DAIV não conseguiu obter o plugin com o seu acesso a %(host)s"
+
+msgid "too large"
+msgstr "demasiado grande"
+
+msgid "the fetch took too long"
+msgstr "a obtenção demorou demasiado"
+
+msgid "unsafe files"
+msgstr "ficheiros não seguros"
+
+#, python-format
+msgid "invalid manifest, %(problem)s"
+msgstr "manifesto inválido, %(problem)s"
+
+msgid "DAIV couldn’t finish the check"
+msgstr "o DAIV não conseguiu concluir a verificação"
+
 msgid "When it loads"
 msgstr "Quando é carregado"
 
@@ -445,6 +654,18 @@ msgstr "Todos"
 
 msgid "A global plugin, loaded in every member’s runs."
 msgstr "Um plugin global, carregado nas execuções de todos os membros."
+
+msgid "required"
+msgstr "obrigatório"
+
+msgid "Stored encrypted. The agent sees a placeholder, never the value."
+msgstr "Armazenado encriptado. O agente vê um marcador, nunca o valor."
+
+msgid "The agent can read this value."
+msgstr "O agente pode ler este valor."
+
+msgid "Options"
+msgstr "Opções"
 
 msgid "Hidden from the model"
 msgstr "Oculto do modelo"
@@ -472,6 +693,9 @@ msgstr "Mais ações para %(name)s"
 msgid "Set status"
 msgstr "Definir estado"
 
+msgid "Refresh"
+msgstr "Verificar"
+
 msgid "Remove"
 msgstr "Remover"
 
@@ -489,6 +713,49 @@ msgstr "Repositório: <span class=\"font-mono break-all\">%(path)s</span> no %(p
 msgid "Commit"
 msgstr "Commit"
 
+msgid "Pinned · doesn’t update"
+msgstr "Versão fixa · não é atualizado"
+
+#, python-format
+msgid "Checked %(ago)s ago"
+msgstr "Verificado há %(ago)s"
+
+#, python-format
+msgid "Checks every %(interval)s"
+msgstr "Verifica a cada %(interval)s"
+
+#, python-format
+msgid "Couldn’t check for updates: %(reason)s."
+msgstr "Não foi possível verificar se há atualizações: %(reason)s."
+
+#, python-format
+msgid "%(name)s keeps running %(current)s. DAIV tries again at %(next)s. Select Refresh to try now."
+msgstr "%(name)s continua a usar %(current)s. O DAIV tenta novamente em %(next)s. Selecione Verificar para tentar agora."
+
+#, python-format
+msgid "The source now leads to a different repository, so %(name)s stopped updating."
+msgstr "A origem leva agora a outro repositório, por isso %(name)s deixou de ser atualizado."
+
+#, python-format
+msgid "It keeps running %(current)s. To follow it, remove the plugin and install it from the new URL."
+msgstr "Continua a usar %(current)s. Para o seguir, remova o plugin e instale-o a partir do novo URL."
+
+#, python-format
+msgid "You no longer have access to %(repository)s, so %(name)s stopped updating."
+msgstr "Já não tem acesso a %(repository)s, por isso %(name)s deixou de ser atualizado."
+
+#, python-format
+msgid "It keeps running %(current)s. Updates resume once you can read the repository again."
+msgstr "Continua a usar %(current)s. As atualizações são retomadas quando voltar a conseguir ler o repositório."
+
+#, python-format
+msgid "DAIV can no longer read %(repository)s, so %(name)s stopped updating."
+msgstr "O DAIV já não consegue ler %(repository)s, por isso %(name)s deixou de ser atualizado."
+
+#, python-format
+msgid "It keeps running %(current)s."
+msgstr "Continua a usar %(current)s."
+
 #, python-format
 msgid "Remove %(name)s?"
 msgstr "Remover %(name)s?"
@@ -502,6 +769,29 @@ msgstr "Os plugins pessoais dos membros chamados %(name)s voltam a ser carregado
 
 msgid "Cancel"
 msgstr "Cancelar"
+
+msgid "Once installed, these connect from DAIV’s servers while the plugin is on."
+msgstr "Depois da instalação, estes ligam-se a partir dos servidores do DAIV enquanto o plugin estiver ligado."
+
+#, python-format
+msgid "Connects to <span class=\"font-mono\">%(host)s</span> from DAIV’s servers, or to <span class=\"font-mono\">%(default)s</span> if you leave its options empty"
+msgstr "Liga-se a <span class=\"font-mono\">%(host)s</span> a partir dos servidores do DAIV, ou a <span class=\"font-mono\">%(default)s</span> se deixar as opções dele vazias"
+
+#, python-format
+msgid "Connects to <span class=\"font-mono\">%(host)s</span> from DAIV’s servers"
+msgstr "Liga-se a <span class=\"font-mono\">%(host)s</span> a partir dos servidores do DAIV"
+
+#, python-format
+msgid "Connects to the host you enter in %(option)s, or to <span class=\"font-mono\">%(host)s</span> if you leave it empty"
+msgstr "Liga-se ao anfitrião que indicar em %(option)s, ou a <span class=\"font-mono\">%(host)s</span> se o deixar vazio"
+
+#, python-format
+msgid "Connects to the host you enter in %(option)s"
+msgstr "Liga-se ao anfitrião que indicar em %(option)s"
+
+#, python-format
+msgid "<span class=\"font-mono\">%(host)s</span> resolves to an address DAIV can’t connect to now, so this server won’t load until that changes."
+msgstr "<span class=\"font-mono\">%(host)s</span> corresponde a um endereço a que o DAIV não se pode ligar neste momento, por isso este servidor não será carregado até isso mudar."
 
 msgid "optional"
 msgstr "opcional"
@@ -522,6 +812,9 @@ msgstr "Só nas conversas que o ativem"
 
 msgid "Never loads; options are kept"
 msgstr "Nunca é carregado; as opções são mantidas"
+
+msgid "Checking…"
+msgstr "A verificar…"
 
 msgid "More actions"
 msgstr "Mais ações"
@@ -609,6 +902,12 @@ msgid "%(count)s on-demand"
 msgstr "%(count)s a pedido"
 
 #, python-format
+msgid "%(counter)s needs attention"
+msgid_plural "%(counter)s need attention"
+msgstr[0] "%(counter)s requer atenção"
+msgstr[1] "%(counter)s requerem atenção"
+
+#, python-format
 msgid "%(count)s disabled"
 msgstr "%(count)s desativados"
 
@@ -661,6 +960,13 @@ msgstr "%(name)s instalado. Nenhuma execução o carrega enquanto estiver desati
 #, python-format
 msgid "Installed %(name)s. Runs that start from now on can use it."
 msgstr "%(name)s instalado. As execuções que começarem a partir de agora podem usá-lo."
+
+#, python-format
+msgid "Saved %(name)s. Runs that start from now on use your changes."
+msgstr "%(name)s guardado. As execuções que começarem a partir de agora usam as suas alterações."
+
+msgid "The update you were shown is no longer the one that waits."
+msgstr "A atualização que lhe foi mostrada já não é a que está em espera."
 
 #, python-format
 msgid "Set %(name)s to %(status)s."

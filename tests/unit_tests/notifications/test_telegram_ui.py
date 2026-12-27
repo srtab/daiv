@@ -125,6 +125,25 @@ class TestNotReadyRow:
         assert message in as_member.content.decode()
         assert settings_links(as_member) == {}
 
+    def test_only_an_admin_gets_the_link_beside_a_verified_connection(
+        self, admin_client, admin_user, member_client, member_user, site_settings_override
+    ):
+        site_settings_override(telegram_enabled=True, telegram_bot_username=None)
+        for user, chat in ((admin_user, "555"), (member_user, "777")):
+            UserChannelBinding.objects.create(
+                user=user, channel_type=ChannelType.TELEGRAM, address=chat, is_verified=True, verified_at=timezone.now()
+            )
+        as_admin, as_member = admin_client.get(URL), member_client.get(URL)
+
+        assert settings_links(as_admin)["Finish the Telegram setup"] == reverse("site_configuration", args=["telegram"])
+        assert settings_links(as_member) == {}
+        for page in (as_admin, as_member):
+            content = page.content.decode()
+            assert "Verified" in content
+            assert "Not ready" not in content
+            assert form_action("notifications:telegram_connect") not in content
+            assert form_action("notifications:telegram_disconnect") in content
+
 
 class TestDisabledChannel:
     def test_the_row_is_absent_when_telegram_is_disabled(self, member_client):

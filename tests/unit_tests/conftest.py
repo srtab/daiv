@@ -9,12 +9,14 @@ import threading
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from gettext import NullTranslations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal
 from unittest.mock import DEFAULT, AsyncMock, Mock, patch
 
+from django.conf import settings
 from django.core import mail
 from django.core.cache import cache
 from django.db import NotSupportedError, connections
@@ -22,6 +24,7 @@ from django.db.models.sql.compiler import SQLCompiler
 from django.db.models.sql.constants import LOUTER
 from django.test import Client
 from django.urls import reverse
+from django.utils.translation.trans_real import DjangoTranslation
 
 import httpx
 import pytest
@@ -594,6 +597,21 @@ def _git_without_user_or_system_config():
         yield
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _no_compiled_catalogs():
+    """DAIV's compiled catalogs are ignored, as in CI, where none exist: ``make compilemessages`` and the local stack
+    leave them in a checkout. A test that needs translations installs ``translation_stub.catalog``."""
+    load = DjangoTranslation._new_gnu_trans
+
+    def load_others(self, localedir, use_null_fallback=True):
+        if Path(localedir).is_relative_to(settings.PROJECT_DIR):
+            return NullTranslations()
+        return load(self, localedir, use_null_fallback)
+
+    with patch.object(DjangoTranslation, "_new_gnu_trans", load_others):
+        yield
+
+
 @pytest.fixture(autouse=True)
 def _clear_model_caches():
     # Provider/WebFetchAuthHeader/SiteConfiguration invalidate via
@@ -1025,6 +1043,16 @@ def ask_user_question_messages(payload: dict | None = None) -> list:
         AIMessage(content="", tool_calls=[{"id": "ask-1", "name": ASK_USER_QUESTION_TOOL_NAME, "args": payload}]),
         ToolMessage(content=QUESTION_DELIVERED, tool_call_id="ask-1", name=ASK_USER_QUESTION_TOOL_NAME),
         AIMessage(content=render_questions(payload)),
+    ]
+
+
+def progress_update_messages() -> list:
+    """Two steps the agent wrote an update with, each on the message that calls its tool."""
+    return [
+        AIMessage(content="I'll run the tests first.", tool_calls=[{"id": "c1", "name": "bash", "args": {}}]),
+        ToolMessage(content="output", tool_call_id="c1", name="bash"),
+        AIMessage(content="The parser is at fault.", tool_calls=[{"id": "c2", "name": "bash", "args": {}}]),
+        ToolMessage(content="output", tool_call_id="c2", name="bash"),
     ]
 
 

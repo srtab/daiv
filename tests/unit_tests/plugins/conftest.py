@@ -40,6 +40,11 @@ def git_server(tmp_path, work_root, monkeypatch):
 
 
 @pytest.fixture
+def repository(git_server):
+    return git_server.repository("owner/repo")
+
+
+@pytest.fixture
 def git_platform(platform, git_server, monkeypatch):
     """The connected platform, GitLab and GitHub in turn, serving ``git_server``'s repositories at a loopback name
     that only git's own lookup resolves."""

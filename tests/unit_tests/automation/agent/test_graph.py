@@ -34,7 +34,11 @@ from automation.agent.middlewares.step_budget import StepBudgetMiddleware
 from automation.agent.middlewares.summarization import build_summarization_middleware
 from automation.agent.middlewares.tool_media import ToolMediaMiddleware
 from automation.agent.middlewares.truncated_response import TruncatedResponseMiddleware
-from automation.agent.prompts import AGENTS_MEMORY_SYSTEM_PROMPT
+from automation.agent.prompts import (
+    AGENTS_MEMORY_SYSTEM_PROMPT,
+    OUTPUT_PROMPT_WITH_UPDATES,
+    OUTPUT_PROMPT_WITHOUT_UPDATES,
+)
 from automation.agent.questions import ASK_USER_QUESTION_TOOL_NAME
 from automation.agent.session_links import SessionLinks
 from automation.agent.workspace.backends import WORKSPACE_FENCE_PERMISSIONS
@@ -379,6 +383,8 @@ async def test_system_prompt_tells_the_agent_to_ask_only_when_it_can(ask_user_en
 
     assert ("ask before acting" in prompt) is asks
     assert ("Nobody can answer a question during this run" in prompt) is not asks
+    assert (OUTPUT_PROMPT_WITH_UPDATES in prompt) is asks
+    assert (OUTPUT_PROMPT_WITHOUT_UPDATES in prompt) is not asks
 
 
 async def test_the_tool_media_store_adds_the_middleware():

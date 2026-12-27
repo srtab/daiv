@@ -75,4 +75,6 @@ class MCPConnectorsConfig(AppConfig):
     def ready(self) -> None:
         from django.db.models.signals import post_migrate
 
+        import mcp_connectors.signals  # noqa: F401
+
         post_migrate.connect(_on_post_migrate, sender=self)

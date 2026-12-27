@@ -109,10 +109,11 @@ class LinesFact(Fact):
 
 
 class Mention(NamedTuple):
-    """A skill, a skill warning or a tool of a person's own MCP server, as the prompt or a reminder names it.
+    """A skill, a skill warning, a plugin's subagent or a tool of a person's own MCP server, as the prompt, a tool's
+    description or a reminder names it.
 
     ``line`` is a digest of the whole line, since two people's can share a name. ``owner`` is the person whose server
-    the tool comes from, ``None`` for a skill or a warning.
+    the tool comes from, ``None`` for anything else.
     """
 
     line: str

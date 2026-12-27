@@ -3,41 +3,7 @@
  * the install's. A worker fetches; the page asks how it is going, and asking is also how DAIV knows it is still open.
  */
 (function () {
-  const POLL_MS = 1000;
-  const MAX_FAILURES = 3;
-
-  class LostConnection extends Error {}
-
-  async function send(url, options = {}) {
-    let response;
-    try {
-      response = await fetch(url, { ...options, headers: { Accept: "application/json" } });
-      if (response.status === 204) return {};
-      return await response.json();
-    } catch (err) {
-      throw new LostConnection();
-    }
-  }
-
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-  /** The fetch's outcome, once it has one; null when `isStopped` says nobody waits for it anymore. */
-  async function follow(url, isStopped) {
-    let failures = 0;
-    while (!isStopped()) {
-      await wait(POLL_MS * 2 ** failures);
-      if (isStopped()) return null;
-      try {
-        const state = await send(url);
-        if (state.status !== "running") return state;
-        failures = 0;
-      } catch (err) {
-        failures += 1;
-        if (failures >= MAX_FAILURES) throw err;
-      }
-    }
-    return null;
-  }
+  const { LostConnection, follow, send } = window.workerJob;
 
   const lostConnection = () => gettext("Couldn’t reach DAIV. Check your connection and fetch again.");
 
@@ -144,6 +110,7 @@
     Alpine.data("pluginReview", () => ({
       installing: false,
       refusal: "",
+      errors: {},
 
       init() {
         this._onPageShow = (event) => event.persisted && (this.installing = false);
@@ -156,10 +123,19 @@
 
       async install() {
         if (this.installing) return;
+        const { form } = this.$refs;
         this.installing = true;
         this.refusal = "";
+        this.errors = {};
         try {
-          const started = await send(this.$root.action, { method: "POST", body: new FormData(this.$root) });
+          const started = await send(form.action, { method: "POST", body: new FormData(form) });
+          if (started.errors) {
+            this.installing = false;
+            this.errors = started.errors;
+            const [name] = Object.keys(started.errors);
+            this.$nextTick(() => form.elements[name].focus());
+            return;
+          }
           const outcome = await follow(started.status_url, () => !this.installing);
           if (outcome) window.location.assign(outcome.url);
         } catch (err) {

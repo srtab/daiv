@@ -1,0 +1,9 @@
+{% load i18n %}
+{% if option_rows %}
+<section id="options" class="panel schedule-card" aria-labelledby="plugin-options-title">
+    <h2 id="plugin-options-title" class="schedule-card__title">{% translate "Options" %}</h2>
+    <div class="plugin-options">
+        {% include "plugins/_plugin_option_fields.html" %}
+    </div>
+</section>
+{% endif %}
