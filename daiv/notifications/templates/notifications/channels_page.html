@@ -26,7 +26,7 @@
           <p class="mt-0.5 text-xs text-text-faint">{% translate "Not configured" %}</p>
         {% endif %}
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         {% if not row.enabled %}
           <a href="{{ row.settings_url }}" class="btn-secondary btn-sm">
             {% blocktranslate with channel=row.display_name %}Open {{ channel }} settings{% endblocktranslate %}
@@ -40,6 +40,9 @@
             <span class="status-badge status-badge-success">
               {% translate "Verified" %}
             </span>
+            {% if row.settings_url %}
+              {% include "notifications/_channel_connect.html" %}
+            {% endif %}
           {% else %}
             <span class="status-badge status-badge-warning">
               {% translate "Unverified" %}

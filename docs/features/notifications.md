@@ -115,7 +115,7 @@ A Telegram bot cannot start a conversation with you, so connecting is a handshak
 
 You have nothing else to confirm, because messaging the bot is the verification.
 
-The link works for 10 minutes and stops working as soon as any chat is linked to your account. If it expires, the bot tells you, and you start again from the channels page. If the row shows `Not ready — ask an administrator to finish the Telegram setup.` instead of **Connect**, ask your administrator to finish the setup. Admins see **Finish the Telegram setup** there, which opens **Settings** → **Configuration** → **Telegram**.
+The link works for 10 minutes and stops working as soon as any chat is linked to your account. If it expires, the bot tells you, and you start again from the channels page. If the row shows `Not ready — ask an administrator to finish the Telegram setup.` instead of **Connect**, ask your administrator to finish the setup. Admins see **Finish the Telegram setup** there, also when their own chat is already linked, and it opens **Settings** → **Configuration** → **Telegram**.
 
 A few rules apply to the link:
 
