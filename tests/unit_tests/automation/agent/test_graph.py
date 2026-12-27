@@ -53,6 +53,20 @@ from tests.unit_tests.conftest import (
     site_snapshot,
 )
 
+QUIET_OUTPUT_SECTION = """\
+Go straight to the point. Try the simplest approach first without going in circles. Do not overdo it — but never skip verification to save time.
+
+Keep your text output brief and direct. Lead with the answer or action, not the reasoning. Skip filler words, preamble, and unnecessary transitions. Do not restate what the user said — just do it. When explaining, include only what is necessary for the user to understand.
+
+Focus text output on:
+- Decisions that need the user's input
+- High-level status updates at natural milestones
+- Errors or blockers that change the plan
+
+When a skill or subagent charter defines an exact format for your final message, that message contains only that format — the status update above is not licensed there. Begin with the format's first character. Never open with a tally of the work you did, a roll-call of what each subagent returned, or a lead-in to the deliverable that follows.
+
+If you can say it in one sentence, don't use three. Prefer short, direct sentences over long explanations. This does not apply to code or tool calls."""  # noqa: E501
+
 
 def _patches() -> dict[str, tuple[str, dict]]:
     return {
@@ -379,6 +393,21 @@ async def test_system_prompt_tells_the_agent_to_ask_only_when_it_can(ask_user_en
 
     assert ("ask before acting" in prompt) is asks
     assert ("Nobody can answer a question during this run" in prompt) is not asks
+
+
+def _output_section(prompt: str) -> str:
+    return prompt.partition("## Output efficiency\n")[2].partition("\n## Code References")[0].strip()
+
+
+async def test_a_run_nobody_can_answer_is_asked_for_no_progress_updates():
+    assert _output_section(await _rendered_daiv_system_prompt([])) == QUIET_OUTPUT_SECTION
+
+
+async def test_a_run_somebody_can_answer_is_asked_for_progress_updates():
+    section = _output_section(await _rendered_daiv_system_prompt([SimpleNamespace(name=ASK_USER_QUESTION_TOOL_NAME)]))
+
+    assert "While you work, tell the user what you are doing." in section
+    assert "Focus text output on:" not in section
 
 
 async def test_the_tool_media_store_adds_the_middleware():

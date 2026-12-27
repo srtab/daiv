@@ -42,6 +42,7 @@ class TestAenqueueRun:
             (SessionOrigin.UI_JOB, True, False, True),
             (SessionOrigin.PIPELINE_WEBHOOK, False, False, False),
             (SessionOrigin.DELEGATED_JOB, False, True, False),
+            (SessionOrigin.SUBMODULE_MERGE, False, False, False),
         ],
     )
     async def test_the_task_kwargs_come_from_the_row(
