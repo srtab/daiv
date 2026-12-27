@@ -674,7 +674,7 @@
         "description": "Structured error; null on success."
       },
       "matches": {
-        "description": "Matching entries (empty on error).",
+        "description": "Matching entries. With an error, those from the directories that could be read; empty if none.",
         "items": {
           "$ref": "#/$defs/FsEntry"
         },
