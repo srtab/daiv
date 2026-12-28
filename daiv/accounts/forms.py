@@ -23,9 +23,9 @@ class AccountEmailLoginForm(LoginForm):
     """The login page's form, which sends a code only to the address on a user's account."""
 
     def clean(self):
-        cleaned_data = super().clean()
+        cleaned_data = super().clean() or {}
         if not self.errors:
-            self.user = User.objects.filter(is_active=True).by_email(cleaned_data["login"])
+            self.user = User.objects.filter(is_active=True).by_email(cleaned_data["login"])  # ty: ignore[missing-attribute]
         return cleaned_data
 
 
@@ -34,7 +34,7 @@ class AccountEmailRequestLoginCodeForm(RequestLoginCodeForm):
 
     def clean_email(self):
         email = super().clean_email()
-        self._user = User.objects.filter(is_active=True).by_email(email)
+        self._user = User.objects.filter(is_active=True).by_email(email)  # ty: ignore[missing-attribute]
         return email
 
 
@@ -117,7 +117,7 @@ class UserUpdateForm(forms.ModelForm):
         self.requesting_user = requesting_user
 
     def clean(self):
-        cleaned_data = super().clean()
+        cleaned_data = super().clean() or {}
 
         is_editing_self = self.instance.pk == self.requesting_user.pk
         new_role = cleaned_data.get("role")
@@ -164,7 +164,7 @@ class PreferencesForm(forms.ModelForm):
         instance_default = gettext("Instance default — %(language)s") % {
             "language": own_name(site_settings.reader_language())
         }
-        self.fields["language"].choices = [("", instance_default), *language_choices()]
+        self.fields["language"].choices = [("", instance_default), *language_choices()]  # ty: ignore[missing-attribute]
         if not is_shipped(self.initial.get("language")):
             self.initial["language"] = ""
 

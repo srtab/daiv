@@ -46,9 +46,9 @@ class _Candidates:
 async def _acandidates(user) -> _Candidates:
     user_envs: list[SandboxEnvironment] = []
     if user is not None and getattr(user, "is_authenticated", False):
-        user_envs = [e async for e in SandboxEnvironment.objects.user_envs(user)]
-    global_envs = [e async for e in SandboxEnvironment.objects.global_envs().filter(is_default=False)]
-    return _Candidates(user_envs, global_envs, await SandboxEnvironment.objects.aglobal_default())
+        user_envs = [e async for e in SandboxEnvironment.objects.user_envs(user)]  # ty: ignore[missing-attribute]
+    global_envs = [e async for e in SandboxEnvironment.objects.global_envs().filter(is_default=False)]  # ty: ignore[missing-attribute]
+    return _Candidates(user_envs, global_envs, await SandboxEnvironment.objects.aglobal_default())  # ty: ignore[missing-attribute]
 
 
 async def aresolve_repo_envs(*, user, repos: list[RepoTarget], explicit_env_id: str | None) -> list[RepoTarget]:
@@ -93,7 +93,7 @@ async def resolve_env_for_user(user, name_or_id: str | None) -> SandboxEnvironme
     if not name_or_id:
         return None
 
-    qs = SandboxEnvironment.objects.visible_to(user)
+    qs = SandboxEnvironment.objects.visible_to(user)  # ty: ignore[missing-attribute]
     if _looks_like_uuid(name_or_id):
         env = await qs.filter(pk=name_or_id).afirst()
         if env is not None:

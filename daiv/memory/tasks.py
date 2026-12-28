@@ -205,7 +205,7 @@ async def consolidate_memory_cron_task() -> None:
         repo_id
         async for repo_id in (
             MemoryObservation.objects
-            .pending()
+            .pending()  # ty: ignore[missing-attribute]
             .values("repo_id")
             .annotate(pending=Count("pk"), oldest_pending=Min("created_at"))
             .filter(Q(pending__gte=site_settings.memory_consolidation_min_pending) | Q(oldest_pending__lt=age_cutoff))

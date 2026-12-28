@@ -81,6 +81,7 @@ class Screencast:
         self.frames = frames
         self.timeline = timeline
         self.times: list[float] = []
+        self.acks: list[asyncio.Future] = []
         shutil.rmtree(frames, ignore_errors=True)
         frames.mkdir(parents=True)
         cdp.on("Page.screencastFrame", self.on_frame)
@@ -88,7 +89,7 @@ class Screencast:
     def on_frame(self, params: dict) -> None:
         (self.frames / f"{len(self.times):06d}.jpg").write_bytes(base64.b64decode(params["data"]))
         self.times.append(params["metadata"]["timestamp"] - self.timeline.wall_start)
-        asyncio.ensure_future(self.ack(params["sessionId"]))
+        self.acks.append(asyncio.ensure_future(self.ack(params["sessionId"])))
 
     async def ack(self, session_id: int) -> None:
         with contextlib.suppress(Error):

@@ -181,6 +181,14 @@ DAIV uses pytest for testing:
    - The test suite reports coverage using the pytest-cov plugin.
    - Aim for high test coverage with meaningful tests.
 
+4. **Check the layout** after changing a template or a style:
+
+   ```bash
+   make test-layout
+   ```
+
+   It builds the stylesheet, shows every page in Chrome at 320 px, and fails on a page or a menu that does not fit.
+
 ### Type Checking
 
 DAIV uses [ty](https://github.com/astral-sh/ty) for static type checking, and CI fails on any error or warning:
@@ -189,7 +197,7 @@ DAIV uses [ty](https://github.com/astral-sh/ty) for static type checking, and CI
 make lint-typing
 ```
 
-It checks against the full project environment, so `make lint-typing` installs the project's dependencies first. Files that still fail are exempted in the `[[tool.ty.overrides]]` list in `pyproject.toml`. When you fix one, remove it from the list; never add a file to get a change through.
+It checks against the full project environment, so `make lint-typing` installs the project's dependencies first. No file is exempt. Where ty is wrong about a line, silence that rule on that line with `# ty: ignore[rule-name]`; a comment that no longer silences anything fails the check too.
 
 ### Translations
 

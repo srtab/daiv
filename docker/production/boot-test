@@ -1,0 +1,64 @@
+#!/bin/bash
+
+# usage: docker/production/boot-test IMAGE
+# Boots IMAGE as a deployment does, against an empty database, and fails unless it serves, works and stops.
+
+set -euo pipefail
+
+image="$1"
+name="daiv-boot-test-$$"
+
+cleanup() {
+	docker rm --force --volumes "$name-app" "$name-worker" "$name-db" "$name-redis" >/dev/null 2>&1 || true
+	docker network rm "$name" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+fail() {
+	printf '\n%s\n\n' "$1" >&2
+	docker logs --tail 80 "$2" >&2
+	exit 1
+}
+
+state() {
+	docker inspect --format "$1" "$2"
+}
+
+docker network create "$name" >/dev/null
+docker run --detach --name "$name-db" --network "$name" --env POSTGRES_PASSWORD=boot-test postgres:17.6 >/dev/null
+docker run --detach --name "$name-redis" --network "$name" redis:8.6-alpine >/dev/null
+
+run() {
+	docker run --detach --name "$1" --network "$name" \
+		--env DJANGO_SETTINGS_MODULE=daiv.settings.production --env DJANGO_SECRET_KEY=boot-test \
+		--env DJANGO_ALLOWED_HOSTS=127.0.0.1 \
+		--env DAIV_EXTERNAL_URL=https://boot-test.example.com \
+		--env DB_HOST="$name-db" --env DB_NAME=postgres --env DB_USER=postgres --env DB_PASSWORD=boot-test \
+		--env DB_SSLMODE=disable --env DJANGO_REDIS_URL="redis://$name-redis:6379/0" \
+		--env CODEBASE_CLIENT=gitlab --env CODEBASE_GITLAB_URL=https://gitlab.example.com \
+		--env CODEBASE_GITLAB_AUTH_TOKEN=boot-test --env CODEBASE_GITLAB_WEBHOOK_SECRET=boot-test \
+		"${@:2}" >/dev/null
+}
+
+run "$name-app" "$image"
+for _ in $(seq 90); do
+	health="$(state '{{.State.Health.Status}}' "$name-app")"
+	[ "$health" = healthy ] && break
+	[ "$(state '{{.State.Running}}' "$name-app")" = true ] || fail "The app exited while starting" "$name-app"
+	sleep 2
+done
+[ "$health" = healthy ] || fail "The app did not become healthy" "$name-app"
+
+docker exec "$name-app" curl --silent --show-error --fail --output /dev/null \
+	--header "X-Forwarded-Proto: https" http://127.0.0.1:8000/accounts/login/ || fail "The app serves no page" "$name-app"
+
+run "$name-worker" "$image" /home/daiv/start-worker
+sleep 15
+[ "$(state '{{.State.Running}}' "$name-worker")" = true ] || fail "The worker exited" "$name-worker"
+
+for part in app worker; do
+	docker stop --time 30 "$name-$part" >/dev/null
+	[ "$(state '{{.State.ExitCode}}' "$name-$part")" != 137 ] || fail "The $part had to be killed" "$name-$part"
+done
+
+printf 'The image starts, serves a page, runs its worker and stops when told to\n'

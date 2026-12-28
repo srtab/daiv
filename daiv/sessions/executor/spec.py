@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 class RunSpec:
     """What a trigger decided about one agent run.
 
+    The fields without a default have no safe one: a trigger that left one out would drop the model, environment or
+    switches its person chose, so each trigger says what it passes, ``None`` or empty included.
+
     ``persist_ref`` and ``arm_watch`` are opt-in because each writes state outside the checkpoint: the
     session's working branch, and the session's ownership of the merge request it publishes, which brings the
     merge request's CI results, mentions and pushes to the session. ``run_id`` names the ``Run`` row the run
@@ -50,19 +53,19 @@ class RunSpec:
     input_messages: tuple[BaseMessage, ...]
     trigger: str
     lock: LockPolicy
+    agent_model: str | None
+    agent_thinking_level: str | None
+    use_max: bool
+    sandbox_env_id: str | None
+    acting_user_id: int | None
+    mcp_overrides: dict[str, str]
+    plugin_overrides: dict[str, str]
+    references: tuple[ExternalRef, ...]
+    run_id: str | None
     ref: str | None = None
     issue: Issue | None = None
     merge_request: MergeRequest | None = None
     fallback_ref_on_missing: bool = False
-    agent_model: str | None = None
-    agent_thinking_level: str | None = None
-    use_max: bool = False
-    sandbox_env_id: str | None = None
-    acting_user_id: int | None = None
-    mcp_overrides: dict[str, str] = field(default_factory=dict)
-    plugin_overrides: dict[str, str] = field(default_factory=dict)
-    references: tuple[ExternalRef, ...] = ()
-    run_id: str | None = None
     persist_ref: bool = False
     arm_watch: bool = False
     recover_draft: bool = False
