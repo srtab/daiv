@@ -70,22 +70,22 @@ class AgentsMemoryMiddleware(MemoryMiddleware):
 
     async def abefore_agent(
         self, state: MemoryState, runtime: Runtime[RuntimeCtx], config: RunnableConfig
-    ) -> dict[str, Any] | None:
-        update: dict[str, Any] = {**(await super().abefore_agent(state, runtime, config) or {})}
+    ) -> dict[str, Any] | None:  # ty: ignore[incompatible-method-override]
+        update: dict[str, Any] = {**(await super().abefore_agent(state, runtime, config) or {})}  # ty: ignore[invalid-argument-type]
         if self._stable_prompt is not None:
             update |= self._stable_prompt.withdrawal(state, runtime.context.acting_user_id)
         return update or None
 
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
-    ) -> ModelCallResult:
+    ) -> ModelCallResult:  # ty: ignore[incompatible-method-override]
         if self._stable_prompt is None:
             return await super().awrap_model_call(request, handler)
         return await self._stable_prompt.send(self.modify_request(request), handler)
 
     async def prompt_facts(self, request: ModelRequest) -> list[Fact]:
         instructions = self._format_agent_memory(request.state.get("memory_contents") or {}, "{agent_memory}")
-        guarded = self.system_prompt.format(agent_memory=instructions)
+        guarded = self.system_prompt.format(agent_memory=instructions)  # ty: ignore[missing-union-attribute]
         facts = [
             Fact(
                 key="instructions",
@@ -142,7 +142,7 @@ class RepositoryMemoryMiddleware(AgentMiddleware):
         if not self.enabled:
             return await handler(request)
 
-        content = await self._load_content(request.runtime.context.repository.slug)
+        content = await self._load_content(request.runtime.context.repository.slug)  # ty: ignore[missing-attribute]
         if not content:
             return await handler(request)
 
@@ -150,7 +150,7 @@ class RepositoryMemoryMiddleware(AgentMiddleware):
         return await handler(request)
 
     async def prompt_facts(self, request: ModelRequest) -> list[Fact]:
-        content = await self._load_content(request.runtime.context.repository.slug) if self.enabled else ""
+        content = await self._load_content(request.runtime.context.repository.slug) if self.enabled else ""  # ty: ignore[missing-attribute]
         if content is None:
             return []
         statement = f"The learned repository memory {_MEMORY_CAVEAT}"

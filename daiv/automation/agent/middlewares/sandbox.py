@@ -440,7 +440,7 @@ class SandboxMiddleware(AgentMiddleware):
             ] = None,
         ) -> str:
             """Run a Bash command in a fresh shell in this run's sandbox."""
-            denial_error = _check_command_policy(command, runtime)
+            denial_error = _check_command_policy(command, runtime)  # ty: ignore[invalid-argument-type]
             if denial_error:
                 return denial_error
 
@@ -456,7 +456,7 @@ class SandboxMiddleware(AgentMiddleware):
 
         return bash_tool
 
-    async def abefore_agent(self, state: StateT, runtime: Runtime[RuntimeCtx]) -> dict[str, str] | None:
+    async def abefore_agent(self, state: StateT, runtime: Runtime[RuntimeCtx]) -> dict[str, str] | None:  # ty: ignore[incompatible-method-override]
         """Record the container the executor acquired in the checkpoint, for the next turn to reuse."""
         session = self._session
         session_id = session.session_id
@@ -464,7 +464,7 @@ class SandboxMiddleware(AgentMiddleware):
             return None
         session.mark_checkpointed()
         recorded = {"session_id": session_id, "sandbox_fingerprint": session.fingerprint}
-        if all(state.get(key) == value for key, value in recorded.items()):
+        if all(state.get(key) == value for key, value in recorded.items()):  # ty: ignore[missing-attribute]
             return None
         return recorded
 
@@ -482,7 +482,7 @@ class SandboxMiddleware(AgentMiddleware):
             The model response from the handler.
         """
         prompt = sandbox_system_prompt(networked=self._networked, docker=self._session.spec.docker)
-        return await handler(request.override(system_prompt=request.system_prompt + "\n\n" + prompt))
+        return await handler(request.override(system_prompt=request.system_prompt + "\n\n" + prompt))  # ty: ignore[unsupported-operator]
 
     async def prompt_facts(self, request: ModelRequest) -> list[Fact]:
         network = (

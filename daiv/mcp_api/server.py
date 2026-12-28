@@ -760,7 +760,12 @@ async def list_repositories(
             return {"error": "Invalid cursor."}
     try:
         repos = await asearch_viewable_repositories(
-            mcp_user, search=search, topics=topics, language=language, limit=capped + 1, after_slug=after_slug
+            mcp_user,  # ty: ignore[invalid-argument-type]
+            search=search,
+            topics=topics,
+            language=language,
+            limit=capped + 1,
+            after_slug=after_slug,
         )
     except Exception:
         logger.exception("Failed to list repositories")
@@ -985,9 +990,9 @@ async def schedule_job(
         return {"error": str(err)}
 
     try:
-        agent_model, agent_thinking_level = check_agent_override(agent_model, agent_thinking_level)
-        await aassert_repo_access(mcp_user, [spec.repo_id for spec in specs])
-        defaults = fill_account_defaults(mcp_user, agent_model, agent_thinking_level)
+        agent_model, agent_thinking_level = check_agent_override(agent_model, agent_thinking_level)  # ty: ignore[invalid-assignment]
+        await aassert_repo_access(mcp_user, [spec.repo_id for spec in specs])  # ty: ignore[invalid-argument-type]
+        defaults = fill_account_defaults(mcp_user, agent_model, agent_thinking_level)  # ty: ignore[invalid-argument-type]
         await acheck_model_available(defaults.agent_model, [spec.repo_id for spec in specs])
     except AdmissionError as err:
         return {"error": str(err)}
@@ -1012,8 +1017,8 @@ async def schedule_job(
             run_at_zone = zone.key
 
     try:
-        env_row = await aresolve_environment(mcp_user, environment)
-        resolved_mcp_overrides = await aresolve_mcp_overrides(mcp_user, mcp_overrides)
+        env_row = await aresolve_environment(mcp_user, environment)  # ty: ignore[invalid-argument-type]
+        resolved_mcp_overrides = await aresolve_mcp_overrides(mcp_user, mcp_overrides)  # ty: ignore[invalid-argument-type]
     except AdmissionError as err:
         return {"error": str(err)}
 

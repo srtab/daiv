@@ -1,11 +1,11 @@
-{% load i18n icon_tags %}
+{% load i18n icon_tags l10n %}
 {% url 'sandbox_envs:edit' env.id as edit_url %}
 <div class="schedule-row mcp-row"
      x-data="menuButton"
      @keydown.escape="onEscape($event)"
      :class="{ 'schedule-row--raised': open }">
     {% if can_manage %}
-    <a id="env-link-{{ env.id }}"
+    <a id="env-link-{{ env.id|unlocalize }}"
        href="{{ edit_url }}"
        @click.prevent="$dispatch('open-env-drawer', { mode: 'edit', url: '{{ edit_url }}' })"
        class="schedule-row__link"
@@ -50,7 +50,7 @@
         {% if can_manage %}
         <div class="relative" @click.outside="close()">
             <button type="button"
-                    id="env-menu-{{ env.id }}"
+                    id="env-menu-{{ env.id|unlocalize }}"
                     x-ref="trigger"
                     @click="toggle()"
                     @keydown.arrow-down.prevent="show(0)"
@@ -61,7 +61,7 @@
                     class="card__menu-btn">
                 {% icon "ellipsis-horizontal" "h-4 w-4" %}
             </button>
-            <div x-ref="menu" role="menu" aria-labelledby="env-menu-{{ env.id }}"
+            <div x-ref="menu" role="menu" aria-labelledby="env-menu-{{ env.id|unlocalize }}"
                  x-show="open" x-cloak data-surface
                  @keydown="onMenuKey($event)"
                  class="card__menu-panel top-full">

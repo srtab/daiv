@@ -30,7 +30,7 @@ def row_to_override(env: SandboxEnvironment) -> SandboxEnvOverride:
     egress = None
     if env.is_networked:
         try:
-            egress = EgressConfigRequest.from_stored(env.egress_policy, env.egress_secrets or {})
+            egress = EgressConfigRequest.from_stored(env.egress_policy, env.egress_secrets or {})  # ty: ignore[invalid-argument-type]
         except DecryptionError, PydanticValidationError, TypeError, ValueError:
             # The env intended restricted egress but its config is unusable (e.g. a rotated
             # DAIV_ENCRYPTION_KEY left the secrets undecryptable, or the row was hand-edited).
@@ -86,7 +86,7 @@ async def resolve_sandbox_env(env_id: str | None) -> SandboxEnvOverride | None:
 async def get_global_default() -> SandboxEnvOverride | None:
     """Resolved GLOBAL default — straight from the row. Returns ``None`` when
     no GLOBAL default row exists."""
-    row = await SandboxEnvironment.objects.aglobal_default()
+    row = await SandboxEnvironment.objects.aglobal_default()  # ty: ignore[missing-attribute]
     return row_to_override(row) if row is not None else None
 
 
@@ -105,7 +105,7 @@ def humanise_global_default() -> dict[str, str | bool]:
 
     Network is intentionally omitted: the form's Network control is a self-contained On/Off that
     neither displays nor inherits the global default, so only memory/cpus are surfaced here."""
-    row = SandboxEnvironment.objects.global_default()
+    row = SandboxEnvironment.objects.global_default()  # ty: ignore[missing-attribute]
     if row is None:
         return {"memory": "", "cpus": "", "has_memory": False, "has_cpus": False}
     return {
@@ -136,7 +136,7 @@ async def alist_visible_environments(
     rows strictly after it in that ordering are returned. The ``id`` tie-break keeps the
     cursor unambiguous when two envs share a ``(scope, name)``. ``limit=None`` returns all.
     """
-    qs = SandboxEnvironment.objects.visible_to(user).order_by("scope", "name", "id")
+    qs = SandboxEnvironment.objects.visible_to(user).order_by("scope", "name", "id")  # ty: ignore[missing-attribute]
     if after is not None:
         after_scope, after_name, after_id = after
         qs = qs.filter(

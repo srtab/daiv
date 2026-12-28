@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from django.db import connections
 
-from asgiref.sync import ThreadSensitiveContext
+from asgiref.sync import ThreadSensitiveContext  # noqa: TID251
 
 if TYPE_CHECKING:
     from types import TracebackType

@@ -94,8 +94,8 @@ Hard rules:
 )
 
 extraction_human = HumanMessagePromptTemplate.from_template(
-    """Repository: {{repo_id}}
-Run finished with status: {{status}}
+    """Repository: {{{repo_id}}}
+Run finished with status: {{{status}}}
 {{#memory}}
 
 What this repository's memory already records:
@@ -171,7 +171,7 @@ Rules:
 )
 
 consolidation_human = HumanMessagePromptTemplate.from_template(
-    """Repository: {{repo_id}}
+    """Repository: {{{repo_id}}}
 
 {{#entries}}
 Current memory entries (id | category | last confirmed | content):

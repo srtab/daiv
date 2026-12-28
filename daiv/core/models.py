@@ -23,6 +23,7 @@ from core.validators import validate_searxng_url, validate_time_zone
 if TYPE_CHECKING:
     from datetime import datetime
 
+    from django_stubs_ext import StrOrPromise
     from pydantic import SecretStr
 
 logger = logging.getLogger("daiv.core")
@@ -51,8 +52,8 @@ class FieldGroup:
     """Definition of a configuration field group for template rendering."""
 
     key: str
-    title: str
-    category: str
+    title: StrOrPromise
+    category: StrOrPromise
     match: tuple[str, ...] = ()
     icon: str = ""
     fields: tuple[str, ...] = ()
@@ -130,7 +131,7 @@ class EncryptedFieldDescriptor:
 
     def __get__(self, obj: SiteConfiguration | None, objtype: type | None = None) -> str | None:
         if obj is None:
-            return self  # type: ignore[return-value]
+            return self  # type: ignore[return-value]  # ty: ignore[invalid-explicit-return]
         raw = getattr(obj, self.db_column, None)
         if raw is None:
             return None
@@ -323,6 +324,7 @@ class SiteConfiguration(models.Model):
         _("model max retries"),
         blank=True,
         null=True,
+        validators=[MinValueValidator(0)],
         help_text=_("Retries for a failed LLM API call before the error propagates. Applies to every provider."),
     )
     pipeline_watch_enabled = models.BooleanField(
@@ -405,6 +407,7 @@ class SiteConfiguration(models.Model):
         _("consolidation threshold"),
         blank=True,
         null=True,
+        validators=[MinValueValidator(0)],
         help_text=_(
             "Consolidate once at least this many pending observations have accumulated "
             "(subject to the consolidation interval below)."
@@ -424,6 +427,7 @@ class SiteConfiguration(models.Model):
         _("consolidation interval (hours)"),
         blank=True,
         null=True,
+        validators=[MinValueValidator(0)],
         help_text=_("Minimum hours between consolidations for the same repository."),
     )
     memory_max_lines = models.PositiveIntegerField(
@@ -465,6 +469,7 @@ class SiteConfiguration(models.Model):
         _("web search max results"),
         blank=True,
         null=True,
+        validators=[MinValueValidator(1)],
         help_text=_("Maximum number of results returned from web search."),
     )
     web_search_engine = models.CharField(
@@ -509,15 +514,21 @@ class SiteConfiguration(models.Model):
         _("web fetch cache TTL"),
         blank=True,
         null=True,
+        validators=[MinValueValidator(0)],
         help_text=_("Cache time-to-live for fetched pages, in seconds."),
     )
     web_fetch_timeout_seconds = models.PositiveIntegerField(
-        _("web fetch timeout"), blank=True, null=True, help_text=_("HTTP timeout for web fetch requests, in seconds.")
+        _("web fetch timeout"),
+        blank=True,
+        null=True,
+        validators=[MinValueValidator(1)],
+        help_text=_("HTTP timeout for web fetch requests, in seconds."),
     )
     web_fetch_max_content_chars = models.PositiveIntegerField(
         _("web fetch max content"),
         blank=True,
         null=True,
+        validators=[MinValueValidator(1)],
         help_text=_("Maximum page content size (in characters) to analyze in one pass."),
     )
 
@@ -1026,7 +1037,7 @@ class WebFetchAuthHeader(models.Model):
         from core.encryption import DecryptionError, mask_secret
 
         try:
-            value = self.header_value
+            value = self.header_value  # ty: ignore[invalid-attribute-access]
         except DecryptionError:
             return None
         if value is None:
@@ -1043,7 +1054,7 @@ class WebFetchAuthHeader(models.Model):
         out: dict[str, dict[str, SecretStr]] = {}
         for row in cls.objects.all():
             try:
-                value = row.header_value
+                value = row.header_value  # ty: ignore[invalid-attribute-access]
             except DecryptionError:
                 # The descriptor already logs at exception level; log here so
                 # operators can correlate "no auth headers sent" with the row PK.
@@ -1213,7 +1224,7 @@ class Provider(models.Model):
         api_key = kwargs.pop("api_key", None)
         super().__init__(*args, **kwargs)
         if api_key is not None:
-            self.api_key = api_key
+            self.api_key = api_key  # ty: ignore[invalid-assignment]
 
     def __str__(self) -> str:
         return f"{self.display_name} ({self.slug})"
@@ -1245,7 +1256,7 @@ class Provider(models.Model):
         from core.encryption import DecryptionError, mask_secret
 
         try:
-            value = self.api_key
+            value = self.api_key  # ty: ignore[invalid-attribute-access]
         except DecryptionError:
             return None
         if value is None:
@@ -1296,7 +1307,7 @@ class Provider(models.Model):
         out: list[Provider.Cached] = []
         for row in cls.objects.order_by("sort_order", "slug"):
             try:
-                raw_key = row.api_key
+                raw_key = row.api_key  # ty: ignore[invalid-attribute-access]
             except DecryptionError:
                 logger.warning("Provider %r api_key could not be decrypted; treating it as unset", row.slug)
                 raw_key = None

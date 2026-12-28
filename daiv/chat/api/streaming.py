@@ -296,6 +296,7 @@ class ChatRunStreamer:
             agent_model=self.agent_model,
             agent_thinking_level=self.agent_thinking_level,
             sandbox_env_id=self.sandbox_environment_id,
+            use_max=False,
             acting_user_id=self.user_id,
             mcp_overrides=self.mcp_overrides,
             plugin_overrides=self.plugin_overrides,

@@ -69,7 +69,7 @@ def picker_repositories_view(request: HttpRequest) -> HttpResponse:
     topics = [topic] if topic else None
     exclude = _slugs(request.GET.get("exclude", ""))
     rows = search_runnable_repositories(
-        request.user,
+        request.user,  # ty: ignore[invalid-argument-type]
         search=query,
         topics=topics,
         language=language,
@@ -87,7 +87,7 @@ def picker_repositories_view(request: HttpRequest) -> HttpResponse:
     select_all = None
     if not after and (query or language or topic):
         matches = runnable_repository_matches(
-            request.user,
+            request.user,  # ty: ignore[invalid-argument-type]
             search=query,
             topics=topics,
             language=language,
@@ -113,7 +113,7 @@ def picker_repository_facets_view(request: HttpRequest) -> HttpResponse:
     """HTMX fragment: the picker's Language and Topic dropdowns, each option with how many repositories it keeps."""
     language = request.GET.get("language", "").strip()
     topic = request.GET.get("topic", "").strip()
-    facets = runnable_repository_facets(request.user, topics=[topic] if topic else None, language=language)
+    facets = runnable_repository_facets(request.user, topics=[topic] if topic else None, language=language)  # ty: ignore[invalid-argument-type]
     return render(
         request, "codebase/_repo_picker_filters.html", {"facets": facets, "language": language, "topic": topic}
     )
@@ -122,7 +122,7 @@ def picker_repository_facets_view(request: HttpRequest) -> HttpResponse:
 @login_required
 def picker_branches_view(request: HttpRequest, slug: str) -> HttpResponse:
     """HTMX fragment: up to ``PICKER_LIMIT`` branches for ``slug`` filtered by ``?q=``. ``?selected=`` gets a ✓."""
-    if not can_view(request.user, slug):
+    if not can_view(request.user, slug):  # ty: ignore[invalid-argument-type]
         raise Http404(REPO_ACCESS_DENIED_MESSAGE)
     query = request.GET.get("q", "").strip()
     selected = request.GET.get("selected", "")

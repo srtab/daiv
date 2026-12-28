@@ -22,7 +22,7 @@ _MEMORY_UNITS = {"MiB": MIB, "GiB": GIB}
 _SWITCH_CHOICES = [("on", pgettext_lazy("switch", "On")), ("off", pgettext_lazy("switch", "Off"))]
 # Valid HTTP field-name token (RFC 7230 §3.2.6). Rejects whitespace, ':' and control
 # chars so a crafted header name can't smuggle a CR/LF header-injection into the sidecar.
-_HEADER_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
+_HEADER_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+\Z")
 # Placeholder shown for an unchanged secret; a submitted value equal to this (or "") means
 # "keep the stored value" on edit. The JS editor and MCP read path emit the same string.
 _MASK_SENTINEL = "******"
@@ -104,7 +104,7 @@ class SandboxEnvironmentForm(forms.ModelForm):
             # rather than disabling the field, so a submitted GLOBAL value is
             # rejected by clean_scope / choice validation instead of being
             # silently coerced to the initial value.
-            self.fields["scope"].choices = [(Visibility.USER.value, Visibility.USER.label)]
+            self.fields["scope"].choices = [(Visibility.USER.value, Visibility.USER.label)]  # ty: ignore[missing-attribute]
             self.fields["scope"].initial = Visibility.USER
         self.site_browser_enabled = site_settings.sandbox_browser_enabled
         instance = self.instance
@@ -326,7 +326,7 @@ class SandboxEnvironmentForm(forms.ModelForm):
         return {"default": default, "hosts": hosts}
 
     def clean(self):
-        cleaned = super().clean()
+        cleaned = super().clean() or {}
         mv = cleaned.get("memory_value")
         mu = cleaned.get("memory_unit") or "MiB"
         cleaned["memory_bytes"] = mv * _MEMORY_UNITS[mu] if mv else None
