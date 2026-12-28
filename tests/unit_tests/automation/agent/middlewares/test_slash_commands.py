@@ -14,6 +14,7 @@ from automation.agent.synthetic import ISSUE_CONTEXT_KIND, synthetic_message
 from codebase.base import Scope
 from codebase.repo_config import RepositoryConfig
 from core.constants import BOT_NAME
+from core.models import LoadStatus
 from slash_commands.actions.help import HelpSlashCommand
 from slash_commands.parser import SlashCommandCommand
 from tests.unit_tests.conftest import agent_settings
@@ -281,6 +282,18 @@ async def test_help_lists_a_persons_own_skills_only_where_they_alone_read_it(
     reply = result["messages"][-1].content
     assert "/plan" in reply
     assert ("/release-notes" in reply, "My notes" in reply) == (lists_own, lists_own)
+
+
+async def test_help_leaves_out_a_disabled_skill(emit_custom_event):
+    off = CatalogSkill(
+        "release-notes", SkillOrigin.UPLOADED, "", SkillFolder(Path("release-notes")), status=LoadStatus.DISABLED
+    )
+    command = HelpSlashCommand(scope=Scope.GLOBAL, repo_id="", bot_username="daiv")
+
+    result = await _run_command(raw="/help", commands=[command], skills={"plan": "Plans"}, own=(off,))
+
+    assert "/plan" in result["messages"][-1].content
+    assert "/release-notes" not in result["messages"][-1].content
 
 
 async def test_a_failed_command_says_so_in_the_instance_default_on_the_platform(emit_custom_event, portuguese_default):

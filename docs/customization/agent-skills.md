@@ -50,7 +50,7 @@ DAIV resolves a skill name in this order, highest priority first:
 3. **Built-in skills**, shipped with DAIV.
 4. **Your own skills**, [uploaded for your own runs](#skills-for-your-own-runs).
 
-A custom global skill overrides the built-in skill of the same name, and a per-repository skill overrides both. A skill of your own never overrides another: when a custom global or built-in skill has its name, yours doesn't load. To override a built-in skill in one repository, commit a skill with the same name to that repository.
+A custom global skill overrides the built-in skill of the same name, and a per-repository skill overrides both. A skill of your own never overrides another: when a custom global or built-in skill has its name, yours doesn't load. A skill that is [disabled](#turn-a-skill-off-or-on) overrides nothing but your own. To override a built-in skill in one repository, commit a skill with the same name to that repository.
 
 The skills and commands of [the plugins a run loads](plugins.md#use-a-plugins-skills-and-commands) load last, under names that start with the plugin's, such as `hookify:list`, so they don't override the skills above. A plugin's skill applies over a repository skill only when that skill's own name is the same full name.
 
@@ -293,7 +293,7 @@ You need an admin account and a ZIP archive that meets the [ZIP requirements](#z
 5. If DAIV says that the upload replaces a skill, read which one: an uploaded skill, with who uploaded it and when, one installed on the server, or one of DAIV's own. DAIV also says how many members have a skill of their own with that name: theirs stop loading.
 6. Select **Upload**, or **Replace for everyone** when it replaces a skill.
 
-DAIV opens the skill's page. A replaced skill keeps its model. If someone else changes the skill between the check and your upload, DAIV stores nothing and shows what the upload would replace now, so you can decide again.
+DAIV opens the skill's page. A replaced skill keeps its status and its model. If someone else changes the skill between the check and your upload, DAIV stores nothing and shows what the upload would replace now, so you can decide again.
 
 #### ZIP requirements
 
@@ -314,17 +314,43 @@ DAIV rejects an archive with a password, files compressed with a method other th
 
 ### Find a skill in the dashboard
 
-Anyone who signs in can see which skills DAIV has and read them: in the sidebar, select **Settings** → **Skills**. The page lists your own skills first, then the ones for everyone and the built-in ones by name. Each row shows what the skill does and whose it is: **You** for your own, **Everyone** for one uploaded for everyone, **Built in** for one that DAIV ships. A skill that is only mounted has no row and no page.
+Anyone who signs in can see which skills DAIV has and read them: in the sidebar, select **Settings** → **Skills**. The page lists your own skills first, then the ones for everyone and the built-in ones by name. Each row shows what the skill does, whose it is and its status. The owner is **You** for your own, **Everyone** for one uploaded for everyone, **Built in** for one that DAIV ships. A skill that is only mounted has no row and no page.
 
-A row whose skill doesn't load says why:
+To find a skill, type part of its name, summary or description in **Search skills**, or filter the list by **Status** or **Owner**. The filters combine, and stay in the page's address, so you can bookmark or share them. The **Owner** filter lists the other members with a skill to admins only.
 
-- **Shadowed**: another skill has its name. An uploaded or mounted skill loads in place of the built-in one, and any of them keeps a skill of your own from loading. Each keeps its row and its page.
+A skill's status says whether runs load it:
+
+- **Active**: runs load it.
+- **Disabled**: no run loads it, until someone [turns it on again](#turn-a-skill-off-or-on).
+
+Two other things keep a skill from loading, whatever its status, and its row then says which:
+
+- **Shadowed**: another skill has its name. An uploaded or mounted skill loads in place of the built-in one, and any skill for everyone, a disabled one included, keeps a skill of your own from loading. Each keeps its row and its page. The list and the **Status** filter show such a skill as **Shadowed** even when it is disabled too; its page shows both.
 - **Its files are missing**: the uploaded skill's archive is gone from the media volume, so no run loads it. For a skill for everyone, the mounted or built-in skill of its name loads instead. Whoever may replace the skill can upload the archive again to restore it: an admin for a skill for everyone, its owner for a personal one.
 
 Select a skill to open its page:
 
 - **SKILL.md**: the skill's instructions.
 - **Files**: the files in the skill.
+
+### Turn a skill off or on
+
+You can turn your own skills off and on. Only an admin can do it for the uploaded skills for everyone and the built-in ones, and it then applies to every repository and every person. Nobody can turn off the built-in `/plan`: DAIV starts every issue labelled `daiv` with it, so nothing changes before someone approves the plan.
+
+1. On the **Skills** page, find the skill. A shadowed skill has no switch in the list: select it, and use the switch on its page.
+2. Select its switch.
+3. If DAIV asks whether to disable the skill for everyone, read what loads in its place, and select **Disable**.
+
+The change applies to the runs that start from then on, in an open session too. A run already under way keeps the skills it started with.
+
+While a skill is disabled:
+
+- The suggestions after `/` in the chat composer, `/help` and the home page leave it out.
+- When someone asks for it by name, DAIV answers that it is disabled, unless another skill of that name loads. A repository's own skill of the name still runs.
+- The next skill in the [override order](#override-priority) loads instead: when you disable an uploaded `init`, the mounted one loads, else the built-in one, unless that one is disabled too. The skills people uploaded for themselves are the exception: they stay shadowed.
+- A new version of it stays disabled, and so does the built-in skill when DAIV is upgraded.
+
+A skill that only exists in repositories, or that you only mounted, has no switch: remove its folder instead. What turning off `/code-review` does to reviews is under [Review status](../features/pull-request-assistant.md#review-status).
 
 ### Manage global skills in the dashboard
 
@@ -333,18 +359,18 @@ Admins see more on the same pages. A row also shows the skill's model, when its 
 - **Models**: the model and thinking level the skill runs on (see [Run a skill on another model](#run-a-skill-on-another-model)).
 - **Usage**: the invocations over the last 30 days, and the latest runs that invoked the skill, each linking to its run in its session.
 
-Only admins can upload, replace, download or delete a skill for everyone. To download an uploaded skill's original ZIP archive, select **Download zip** in its row's **⋯** menu or on its page. To replace it, select **Replace…** in that menu and [upload the new archive](#upload-a-global-skill).
+Only admins can upload, replace, disable, download or delete a skill for everyone. To download an uploaded skill's original ZIP archive, select **Download zip** in its row's **⋯** menu or on its page. To replace it, select **Replace…** in that menu and [upload the new archive](#upload-a-global-skill).
 
 #### Delete an uploaded skill
 
 !!! warning "Deleting removes the skill from every repository"
-    DAIV does not keep a copy, so download the ZIP archive first if you may need it. A run already under way keeps the skill until it ends. When the skill replaced a mounted or built-in one, that one loads again.
+    DAIV does not keep a copy, so download the ZIP archive first if you may need it. A run already under way keeps the skill until it ends. When the skill replaced a mounted or built-in one, that one loads again, unless it is disabled.
 
-You cannot delete a built-in skill.
+To stop a skill from loading without losing it, [turn it off](#turn-a-skill-off-or-on) instead. You cannot delete a built-in skill.
 
 1. On the **Skills** page, find the skill whose owner is **Everyone**.
 2. Open its row's **⋯** menu and select **Delete**.
-3. In the dialog, select **Delete skill**.
+3. In the dialog, select **Delete**.
 
 ## Skills for your own runs
 
@@ -352,7 +378,7 @@ Every member can upload skills that only their own runs load. No admin has to ad
 
 DAIV loads your skills in each run that acts for you, on any repository: your chats, your scheduled jobs, the jobs you start through the API or MCP, and the runs you trigger from an issue or a merge or pull request. A run that acts for someone else, for a [service account](../getting-started/accounts.md#service-accounts) or for nobody doesn't load them. In a session you share with other people, a later run for someone else goes without your skills, but the conversation and the working files keep what your run left there.
 
-Only you can replace, download or delete your skill. Other members can't see it. Admins can open it, read its files and see how often it's used, but can't change it.
+Only you can replace, disable, download or delete your skill. Other members can't see it. Admins can open it, read its files and see how often it's used, but can't change it.
 
 ### Upload a skill for your own runs
 
@@ -367,7 +393,7 @@ You need a ZIP archive that meets the [ZIP requirements](#zip-requirements). You
 
 DAIV opens the skill's page. Your runs that start from now on load it, and typing `/` in the chat composer offers it.
 
-If someone later adds a skill with the same name for everyone, yours stops loading, and the **Skills** page marks it **Shadowed**. It loads again when that skill is deleted.
+If someone later adds a skill with the same name for everyone, yours stops loading, and the **Skills** page marks it **Shadowed**. It loads again when that skill is deleted. Disabling that skill doesn't bring yours back.
 
 ### Replace your skill
 
@@ -379,6 +405,8 @@ If someone later adds a skill with the same name for everyone, yours stops loadi
 3. Choose the new ZIP archive. Its folder must have the same name as the skill.
 4. Check that DAIV says you already have a skill with that name, and select **Replace** followed by the skill's name.
 
+A disabled skill stays disabled.
+
 ### Delete your skill
 
 !!! warning "Deleting a skill can't be undone"
@@ -386,7 +414,7 @@ If someone later adds a skill with the same name for everyone, yours stops loadi
 
 1. On the **Skills** page, find the skill whose owner is **You**.
 2. Open its row's **⋯** menu and select **Delete**.
-3. In the dialog, select **Delete skill**.
+3. In the dialog, select **Delete**.
 
 A run already under way keeps the skill until it ends. DAIV also deletes your skills when an admin deletes your account.
 

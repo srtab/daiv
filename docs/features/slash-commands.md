@@ -28,7 +28,7 @@ These commands have fixed behavior:
 @daiv /help
 ```
 
-Lists the slash commands and skills available in the current scope: the built-in commands, and the built-in and custom skills of the repository.
+Lists the slash commands and skills available in the current scope: the built-in commands, and the built-in and custom skills of the repository. It leaves out [disabled skills](#disabled-skills).
 
 Only the answer in a chat also lists [your own skills](../customization/agent-skills.md#skills-for-your-own-runs). In issues and merge or pull requests, where everyone with access to the repository can read the answer, `/help` leaves them out, but you can still use them there.
 
@@ -50,7 +50,7 @@ Starts a fresh conversation context for the current issue or merge/pull request.
 
 ### In the dashboard chat
 
-`/help` and `/agents` are also registered for the global scope, so they work in the dashboard chat too. Typing `/` in the chat composer opens a list of suggestions with those commands, the global skills, your own skills, and the skills and commands of [the plugins that are on](../customization/plugins.md#use-a-plugins-skills-and-commands). Per-repository skills do not appear there: they live in the repository's sandbox, which DAIV cannot read while the page renders.
+`/help` and `/agents` are also registered for the global scope, so they work in the dashboard chat too. Typing `/` in the chat composer opens a list of suggestions with those commands, the global skills, your own skills, and the skills and commands of [the plugins that are on](../customization/plugins.md#use-a-plugins-skills-and-commands). Per-repository skills do not appear there: they live in the repository's sandbox, which DAIV cannot read while the page renders. Disabled skills do not appear there either.
 
 ## Built-in skills
 
@@ -63,6 +63,8 @@ DAIV ships with these built-in skills:
 | `/security-audit` | Audits code for security vulnerabilities, injection flaws, hardcoded secrets, and risks |
 | `/init` | Analyzes the repository and generates or updates an `AGENTS.md` guidance file |
 | `/skill-creator` | Guides you through creating a new custom skill |
+
+An admin can disable any of them except `/plan`, for everyone (see [Turn a skill off or on](../customization/agent-skills.md#turn-a-skill-off-or-on)).
 
 ### /plan
 
@@ -105,6 +107,16 @@ Analyzes the repository structure and generates an `AGENTS.md` file: short, repo
 ```
 
 Walks you through creating a custom skill for your repository. See [Agent skills](../customization/agent-skills.md) for more on custom skills.
+
+## Disabled skills
+
+When you ask only for a skill that is disabled, DAIV doesn't start the agent. It answers:
+
+```text
+`/code-review` is disabled, so I didn’t run it. An admin can turn it on again.
+```
+
+For a skill of your own, the answer leaves out the second sentence, because you can turn it on yourself. When one run takes several requests, DAIV handles the others and says that the skill is disabled. A skill of the same name in the repository still runs.
 
 ## Turn off slash commands
 

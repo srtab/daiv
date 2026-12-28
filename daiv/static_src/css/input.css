@@ -1339,7 +1339,16 @@ html {
     @apply hidden w-36 tabular-nums lg:block;
   }
   .skill-row__state {
-    @apply w-24 max-md:ml-auto max-md:w-auto;
+    @apply w-28 max-md:ml-auto max-md:w-auto;
+  }
+  .skill-row .toggle-switch {
+    @apply z-10 ml-auto;
+  }
+  .skill-switch {
+    @apply flex items-center gap-2.5 text-[13px] text-text;
+  }
+  .skill-row .skill-switch {
+    @apply text-text-muted;
   }
   .skill-row .mcp-row__state {
     @apply w-auto max-w-none;
@@ -6399,7 +6408,7 @@ html {
   }
 
   .toggle-switch__input:disabled + .toggle-switch__track,
-  .toggle-switch:disabled .toggle-switch__track {
+  .toggle-switch:is(:disabled, [aria-disabled="true"]) .toggle-switch__track {
     @apply opacity-50 cursor-not-allowed;
   }
 

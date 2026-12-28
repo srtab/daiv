@@ -48,7 +48,7 @@ def test_the_tab_counts_the_invocations_of_the_last_30_days(admin_client):
     context = admin_client.get(USAGE_URL).context
     usage = context["usage"]
 
-    assert context["invocations_total"] == 5
+    assert context["skill"].invocations_total == 5
     assert "total" not in usage
     assert usage["last_30_total"] == 4
     counts = {entry["day"]: entry["count"] for entry in usage["daily_series"]}
@@ -161,7 +161,7 @@ def test_two_peoples_skills_of_one_name_are_counted_apart(admin_client, admin_us
 
     for pk, uses in counts.items():
         context = admin_client.get(reverse("skills:usage", kwargs={"pk": pk})).context
-        assert (context["invocations_total"], context["usage"]["last_30_total"]) == (uses, uses)
+        assert (context["skill"].invocations_total, context["usage"]["last_30_total"]) == (uses, uses)
         assert len(context["recent_runs"]) == uses
 
 

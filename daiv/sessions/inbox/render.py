@@ -114,6 +114,14 @@ class _Entry:
 
 SUMMARY_MAX_CHARS = 140
 
+_WORDS_KEY: dict[str, str] = {
+    EventKind.CHAT_MESSAGE: "text",
+    EventKind.MENTION: "body",
+    EventKind.FOLLOW_UP_JOB: "prompt",
+    EventKind.LEG_FOLLOW_UP: "prompt",
+    EventKind.MERGE_REQUEST_JOB: "prompt",
+}
+
 
 class RunInput:
     """What the model receives for the events a run took."""
@@ -144,15 +152,24 @@ class RunInput:
             request=HumanMessage(content=self.request(), id=run.message_id or None),
         )
 
-    def request(self) -> str:
-        """The request sections for the waking events, in precedence order."""
-        waking = sorted(
+    @property
+    def _waking(self) -> list[InboxEvent]:
+        """The events the run acts on, in precedence order."""
+        return sorted(
             (event for event in self.events if event.wake and event.state != EventState.SUPERSEDED),
             key=lambda event: (PRECEDENCE[event.kind], event.created_at),
         )
+
+    @property
+    def requests(self) -> tuple[str, ...]:
+        """What each waking event asks for in someone's own words; blank for one that DAIV words."""
+        return tuple(event.payload.get(_WORDS_KEY.get(event.kind, ""), "") for event in self._waking)
+
+    def request(self) -> str:
+        """The request sections for the waking events, in precedence order."""
         sections = [
             self._section(kind, list(group))
-            for kind, group in groupby(waking, key=attrgetter("kind"))
+            for kind, group in groupby(self._waking, key=attrgetter("kind"))
             if kind in PRECEDENCE
         ]
         return "\n\n".join(section for section in sections if section)

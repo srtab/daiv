@@ -33,7 +33,14 @@ from core.sandbox.schemas import (
     SandboxVersion,
     StartSessionRequest,
 )
-from tests.unit_tests.conftest import FakeSandboxClient, acquired_session, folder_catalog, sandbox_spec, write_skill
+from tests.unit_tests.conftest import (
+    FakeSandboxClient,
+    acquired_session,
+    disabled_catalog,
+    folder_catalog,
+    sandbox_spec,
+    write_skill,
+)
 
 
 def _ctx(**attrs) -> Mock:
@@ -845,6 +852,18 @@ class TestSkills:
         third = await self._acquire(client, self._bundle(tmp_path / "three"), first.session_id)
 
         assert (third.acquisition, held.skills) == (SandboxAcquisition.WARM, {})
+
+    async def test_a_reused_container_loses_the_files_of_a_skill_disabled_since(self, tmp_path):
+        client = FakeSandboxClient.opened()
+        write_skill(tmp_path, "deploy", "x")
+        catalog = folder_catalog(tmp_path)
+        first = await self._acquire(client, SkillBundle(catalog), None)
+        assert set(client.sessions[first.session_id].skills) == {"deploy/SKILL.md"}
+
+        second = await self._acquire(client, SkillBundle(disabled_catalog(catalog)), first.session_id)
+
+        assert second.acquisition is SandboxAcquisition.WARM
+        assert client.sessions[first.session_id].skills == {}
 
     async def test_a_reused_container_reports_what_this_run_left_out(self, tmp_path):
         client = FakeSandboxClient.opened()

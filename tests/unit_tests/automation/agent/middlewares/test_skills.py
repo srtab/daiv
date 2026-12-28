@@ -50,6 +50,8 @@ def _make_runtime(
     runtime.context.repository = Mock(slug=repo_id)
     runtime.context.issue = None
     runtime.context.merge_request = None
+    runtime.context.requests = None
+    runtime.context.skills = SkillCatalog()
     return runtime
 
 
@@ -120,7 +122,7 @@ class TestSkillsMiddleware:
         }
 
         for state in (checkpointed, {"messages": checkpointed["messages"]}):
-            result = await middleware.abefore_agent(state, Mock(), {})
+            result = await middleware.abefore_agent(state, Mock(context=NO_SKILLS), {})
 
             assert [(s["name"], s["description"]) for s in result["skills_metadata"]] == [
                 ("current", "What it says now")
@@ -137,7 +139,9 @@ class TestSkillsMiddleware:
             sources=[SKILLS_PATH, f"/repo/{AGENTS_SKILLS_PATH}"],
         )
 
-        result = await middleware.abefore_agent({"messages": [HumanMessage(content="hello")]}, Mock(), {})
+        result = await middleware.abefore_agent(
+            {"messages": [HumanMessage(content="hello")]}, Mock(context=NO_SKILLS), {}
+        )
 
         assert [s["description"] for s in result["skills_metadata"]] == ["the repository's"]
 
@@ -197,7 +201,7 @@ class TestSkillsMiddleware:
         middleware = SkillsMiddleware(backend=backend, sources=["/skills"])
         tool = middleware._skill_tool_generator()
 
-        runtime = Mock()
+        runtime = Mock(context=NO_SKILLS)
         runtime.state = {"skills_metadata": [{"name": "demo", "path": "/workspace/skills/demo/SKILL.md"}]}
         runtime.tool_call_id = "call_1"
 
@@ -730,7 +734,7 @@ def _skills_backend() -> Mock:
 
 
 # What the skill tool reads of a run's context: the skills resolved for it, none of them personal.
-NO_SKILLS = SimpleNamespace(skills=SkillCatalog())
+NO_SKILLS = SimpleNamespace(skills=SkillCatalog(), bot_username="daiv", requests=None)
 
 
 def _skills_agent(
@@ -1220,7 +1224,7 @@ class TestConfiguredSkillModel:
             [AIMessage(content="", tool_calls=[call]), AIMessage(content="")],
             FakeModels(models=models),
             configured={name: "fake:configured"},
-            context=SimpleNamespace(skills=personal),
+            context=SimpleNamespace(skills=personal, bot_username="daiv", requests=None),
         )
 
         assert result["messages"][-1].content == served

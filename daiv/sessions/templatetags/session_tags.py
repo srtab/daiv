@@ -6,7 +6,6 @@ from django.contrib.humanize.templatetags.humanize import naturaltime
 from django.utils import formats, timezone
 from django.utils.translation import gettext, gettext_lazy
 
-from sessions.filters import CLEARED_WITH
 from sessions.models import MergeRequestOwnership
 
 if TYPE_CHECKING:
@@ -94,12 +93,6 @@ _ORIGIN_ICONS = {
 }
 
 
-@register.filter
-def option_label(options, value) -> str:
-    """The label ``(value, label)`` pairs give ``value``, or ``value`` itself when none matches."""
-    return next((label for option, label in options if option == value), value)
-
-
 @register.simple_tag
 def cost_text(cost, floor) -> str:
     """A cost, marked ``+`` as a floor when some of its tokens have no price, and never "$0" when none of them do."""
@@ -170,12 +163,6 @@ def short_age(dt) -> str:
 def age_formats() -> list[tuple[int | None, int, str]]:
     """``short_age``'s table, shared with ``sidebar-ages.js``, which rewrites the ages once a minute."""
     return [(below, unit, str(label)) for below, unit, label in _AGE_UNITS]
-
-
-@register.filter
-def option_param(key: str, value: str | None = None) -> dict[str, str | None]:
-    """``{key: value}`` for a filter's ``{% querystring %}``, clearing the params that hang on ``key``."""
-    return {key: value} | dict.fromkeys(CLEARED_WITH.get(key, ()))
 
 
 _ARTIFACT_ICONS = {"markdown": "document-text", "html": "code-bracket", "image": "photo", "text": "document"}

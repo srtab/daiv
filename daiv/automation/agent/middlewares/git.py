@@ -884,8 +884,9 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         the command reads the repository, the run executor acquires no sandbox session for it either: its
         workspace is then not ready, and probing git through it would raise (``SandboxFileBackend is not
         bound to a sandbox session``), so this no-ops. A disk workspace is always ready and correctly
-        reports a clean tree. The short-circuit also skipped ``abefore_agent``, so this clears the turn's publish
-        results itself: the executor would otherwise report, persist and re-arm the previous turn's.
+        reports a clean tree. The short-circuit also skipped ``abefore_agent``, as does the reply to a request for a
+        disabled skill, whose workspace is ready, so this clears the turn's publish results itself: the executor would
+        otherwise report, persist and re-arm the previous turn's.
         """
         if not self._workspace.is_ready:
             logger.debug(
@@ -909,6 +910,9 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
 
         if not self.auto_commit_changes:
             return update or None
+
+        blank = {**_turn_publish_reset(), "protected_branch_fallback_source": None}
+        update |= {key: value for key, value in blank.items() if state.get(key)}
 
         try:
             agent_summary = final_assistant_text(state.get("messages", []))
@@ -1032,8 +1036,8 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         if outcome.diff_stats is not None:
             update["diff_stats"] = outcome.diff_stats.model_dump()
         if outcome.published:
-            # Only ever set true here; ``abefore_agent`` clears it, so a no-op turn cannot
-            # inherit the previous turn's push.
+            # Only ever set true here; cleared at the start of the turn, and above for one that jumped past that, so a
+            # no-op turn cannot inherit the previous turn's push.
             update["published"] = True
 
         if outcome.merge_request is None:

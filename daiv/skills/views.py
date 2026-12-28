@@ -6,22 +6,28 @@ from typing import TYPE_CHECKING, Any
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import DatabaseError
-from django.http import FileResponse, Http404, JsonResponse
+from django.http import FileResponse, Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils.decorators import method_decorator
 from django.utils.functional import cached_property
 from django.utils.translation import gettext_lazy as _
 from django.views import View
+from django.views.decorators.vary import vary_on_headers
 from django.views.generic import ListView, TemplateView
 
 from core.mixins import BreadcrumbMixin
+from core.models import LoadStatus
+from core.utils import is_htmx
 from skills.catalog import SkillCatalog
 from skills.constants import MAX_ZIP_BYTES
+from skills.controls import SkillDialogs
+from skills.filters import SkillFilter, SkillState
 from skills.forms import SkillUploadForm
 from skills.listing import SkillList
 from skills.models import Skill, SkillScope
-from skills.pages import SkillPageMixin
-from skills.services import SkillChangedError, SkillLimitError, SkillService
+from skills.pages import SkillPage, SkillPageMixin
+from skills.services import AlwaysOnError, SkillChangedError, SkillLimitError, SkillService
 from skills.storage import SkillArchive
 from skills.uploads import UploadAnswer
 
@@ -31,20 +37,57 @@ if TYPE_CHECKING:
 logger = logging.getLogger("daiv.skills")
 
 
+@method_decorator(vary_on_headers("HX-Request"), name="dispatch")
 class SkillListView(LoginRequiredMixin, ListView):
-    template_name = "skills/list.html"
     context_object_name = "rows"
     paginate_by = 20
 
+    def get_template_names(self) -> list[str]:
+        return ["skills/_list_results.html" if is_htmx(self.request) else "skills/list.html"]
+
     @cached_property
     def skills(self) -> SkillList:
-        return SkillList(self.request.user)
+        return SkillList(self.request.user, self.request.GET)
 
     def get_queryset(self):
         return self.skills.rows
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        return super().get_context_data(total=len(self.skills.rows), skills=self.skills, **kwargs)
+        current = {f"current_{name}": self.skills.filter.cleaned(name) for name in SkillFilter.PARAMS}
+        current["current_status"] = self.skills.filter.state
+        states = [(state, state.label) for state in SkillState]
+        return super().get_context_data(skills=self.skills, states=states, **current, **kwargs)
+
+
+class SkillStatusView(LoginRequiredMixin, View):
+    """Sets the status the post names, and answers with the HTML of what that changes on the page it came from:
+    ``shown_in`` is the list, whose filters are in the address, or the skill's own page."""
+
+    http_method_names = ["post"]
+
+    def post(self, request: HttpRequest, pk: int | None = None, name: str = "") -> HttpResponse:
+        skill = None if pk is None else Skill.objects.visible_get(request.user, pk)
+        if skill is None and not SkillCatalog.has_builtin(name):
+            raise Http404("skill not found")
+        if (wanted := request.POST.get("status")) not in (LoadStatus.ACTIVE, LoadStatus.DISABLED):
+            return HttpResponseBadRequest("a skill has no such status")
+        status = LoadStatus(wanted)
+        service = SkillService(request.user)
+        try:
+            if skill is None:
+                service.set_builtin_status(name, status)
+            else:
+                service.set_status(skill, status)
+        except AlwaysOnError:
+            return HttpResponseBadRequest("this skill can't be disabled")
+        except Skill.DoesNotExist as err:
+            raise Http404("skill not found") from err
+        if request.POST.get("shown_in") == "list":
+            skills = SkillList(request.user, request.GET)
+            rows = skills.named(name if skill is None else skill.name)
+            return render(request, "skills/_switched_rows.html", {"skills": skills, "rows": rows})
+        page = SkillPage.of(request.user, **request.resolver_match.kwargs)
+        return render(request, "skills/_skill_head.html", {"skill": page})
 
 
 class SkillUploadView(LoginRequiredMixin, BreadcrumbMixin, TemplateView):
@@ -84,6 +127,8 @@ class SkillUploadView(LoginRequiredMixin, BreadcrumbMixin, TemplateView):
         return JsonResponse({"url": reverse("skills:detail", kwargs={"pk": skill.pk})})
 
     def _stored_message(self, skill: Skill) -> str:
+        if skill.status == LoadStatus.DISABLED:
+            return _("Uploaded %(name)s. It’s still disabled.") % {"name": skill.name}
         is_taken = skill.scope == SkillScope.USER and SkillCatalog.for_user(None).holder(skill.name)
         if is_taken:
             return _("Uploaded %(name)s. It doesn’t load, because its name is taken.") % {"name": skill.name}
@@ -144,7 +189,13 @@ class SkillDeleteView(LoginRequiredMixin, View):
 
     def get(self, request, pk):
         skill = Skill.objects.owned_get(request.user, pk)
-        return render(request, self.template_name, {"object": skill, "breadcrumbs": self._breadcrumbs(skill)})
+        catalog = SkillCatalog.for_page(request.user, name=skill.name)
+        context = {
+            "object": skill,
+            "dialogs": SkillDialogs(catalog.at(pk=skill.pk), catalog),
+            "breadcrumbs": self._breadcrumbs(skill),
+        }
+        return render(request, self.template_name, context)
 
     def post(self, request, pk):
         skill = Skill.objects.visible_get(request.user, pk)

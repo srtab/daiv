@@ -398,7 +398,7 @@ class TestInboxRun:
 
         spec = (await _execute_run_call(run.session_id, run_id=str(run.pk), inbox=True))["spec"]
 
-        assert spec.context_options == {"replies_on_platform": replies_on_platform}
+        assert spec.context_options == {"replies_on_platform": replies_on_platform, "requests": ("",)}
 
     async def test_a_run_whose_events_were_settled_before_it_started_does_not_run(self, member_user):
         run = await self._inbox_run(user=member_user)

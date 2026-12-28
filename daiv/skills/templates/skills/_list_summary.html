@@ -1,0 +1,18 @@
+{% load i18n %}
+{% comment %}How many skills match, and how many of them are in each state. Context: `skills`, a `skills.listing.SkillList`.{% endcomment %}
+<div class="list-summary" id="skill-summary" data-part>
+    <h2 class="schedule-card__title" data-matches>
+        {% if skills.filter.is_active %}
+        {% blocktranslate count total=skills.total with counter=skills.rows|length %}{{ counter }} of {{ total }} skill{% plural %}{{ counter }} of {{ total }} skills{% endblocktranslate %}
+        {% else %}
+        {% blocktranslate count counter=skills.total %}{{ counter }} skill{% plural %}{{ counter }} skills{% endblocktranslate %}
+        {% endif %}
+    </h2>
+    {% if skills.counts %}
+    <p class="list-summary__counts">
+        {% for state, count in skills.counts %}
+        <span class="list-summary__count"><span class="status-dot status-dot-{{ state.tone }}"></span>{% if state.value == "active" %}{% blocktranslate count counter=count context "skill" %}{{ counter }} active{% plural %}{{ counter }} active{% endblocktranslate %}{% elif state.value == "disabled" %}{% blocktranslate count counter=count context "skill" %}{{ counter }} disabled{% plural %}{{ counter }} disabled{% endblocktranslate %}{% else %}{% blocktranslate count counter=count context "skill" %}{{ counter }} shadowed{% plural %}{{ counter }} shadowed{% endblocktranslate %}{% endif %}</span>
+        {% endfor %}
+    </p>
+    {% endif %}
+</div>

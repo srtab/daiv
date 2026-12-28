@@ -7,7 +7,7 @@ from django.db import IntegrityError, transaction
 from django.http import Http404
 
 import pytest
-from skills.models import Skill, SkillInvocation, SkillScope
+from skills.models import DisabledBuiltinSkill, Skill, SkillInvocation, SkillScope
 
 
 @pytest.mark.django_db
@@ -103,3 +103,19 @@ def test_a_use_outlives_its_skill():
 
     use.refresh_from_db()
     assert use.skill is None
+
+
+@pytest.mark.django_db
+def test_the_database_refuses_to_disable_the_built_in_plan():
+    with pytest.raises(IntegrityError), transaction.atomic():
+        DisabledBuiltinSkill.objects.create(name="plan")
+
+
+@pytest.mark.django_db
+def test_a_built_in_skill_stays_disabled_once_the_admins_account_is_gone(admin_user):
+    disabled = DisabledBuiltinSkill.objects.create(name="init", disabled_by=admin_user)
+
+    admin_user.delete()
+
+    disabled.refresh_from_db()
+    assert disabled.disabled_by is None

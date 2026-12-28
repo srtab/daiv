@@ -101,7 +101,9 @@ def _run(body: str, lang: str = "en", **payload) -> dict:
     return run_node(
         harness,
         {
-            "dropdown": (JS_DIR / "filter-dropdown.js").read_text(encoding="utf-8"),
+            "dropdown": (DAIV_DIR / "core" / "static" / "core" / "js" / "filter-dropdown.js").read_text(
+                encoding="utf-8"
+            ),
             "filters": (JS_DIR / "session-filters.js").read_text(encoding="utf-8"),
             "lang": lang,
             **payload,

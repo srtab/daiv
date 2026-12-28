@@ -20,6 +20,7 @@ from yaml.reader import ReaderError
 
 from accounts.models import User
 from core.model_choice import EMPTY_CHOICE, parse_model_choice
+from core.models import LoadStatus
 from core.site_settings import site_settings
 from skills.constants import (
     ALLOWED_SUFFIXES,
@@ -34,10 +35,11 @@ from skills.constants import (
     MAX_PERSONAL_ZIPS_BYTES,
     MAX_UNPACKED_BYTES,
     MAX_ZIP_BYTES,
+    PLAN_SKILL,
     SKILL_NAME_RE,
 )
 from skills.files import SKILL_MD, SkillDocument, SkillFile
-from skills.models import Skill, SkillInvocation, SkillScope
+from skills.models import DisabledBuiltinSkill, Skill, SkillInvocation, SkillScope
 from skills.storage import OldUpload, SkillArchive
 
 if TYPE_CHECKING:
@@ -443,6 +445,10 @@ def _source_of(name: str, skill_path: str, skill: CatalogSkill | None) -> SkillI
     return SkillInvocation.Source.REPO
 
 
+class AlwaysOnError(ValueError):
+    """The built-in skill can't be disabled."""
+
+
 class SkillService:
     """What ``user`` may do to stored skills; nothing else writes their rows and ZIPs.
 
@@ -501,6 +507,27 @@ class SkillService:
             SkillArchive.delete_unused(archive.digest)
             raise
         return skill
+
+    def set_status(self, skill: Skill, status: LoadStatus) -> None:
+        """Make ``skill`` Active or Disabled from the next run on."""
+        if not skill.is_owned_by(self.user):
+            raise PermissionDenied("Only the skill's owner can change its status")
+        # Only the status: a replacement made meanwhile keeps its files.
+        if not Skill.objects.filter(pk=skill.pk).update(status=status, modified=timezone.now()):
+            raise Skill.DoesNotExist
+
+    def set_builtin_status(self, name: str, status: LoadStatus) -> None:
+        """Make the built-in skill ``name`` Active or Disabled for everyone from the next run on.
+
+        Raises :class:`AlwaysOnError` for the one that can't be disabled.
+        """
+        self.require_scope(SkillScope.GLOBAL)
+        if status == LoadStatus.ACTIVE:
+            DisabledBuiltinSkill.objects.filter(name=name).delete()
+        elif name == PLAN_SKILL:
+            raise AlwaysOnError(name)
+        else:
+            DisabledBuiltinSkill.objects.get_or_create(name=name, defaults={"disabled_by": self.user})
 
     def delete(self, skill: Skill) -> None:
         """Delete ``skill``, and its ZIP once no other row holds it."""

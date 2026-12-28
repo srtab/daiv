@@ -249,7 +249,8 @@ class SessionListView(LoginRequiredMixin, FilterView):
         context["current_archived_included"] = self.archived is None
         context["current_sort"] = self.sort
         context["default_sort"] = SORT_RECENT
-        context["cleared_with"] = json.dumps(CLEARED_WITH)
+        context["filter_clears"] = CLEARED_WITH
+        context["filter_clears_json"] = json.dumps(CLEARED_WITH)
         context["current_group"] = self.group
         context["group_by_day"] = self.sort == SORT_RECENT and self.group == GROUP_DATE
         context["group_by_status"] = self.group == GROUP_STATUS
@@ -460,6 +461,7 @@ def _render_choices(
         "current_scope": resolve_scope(request.GET),
         "more": more,
         "limit": CHOICES_LIMIT,
+        "filter_clears": CLEARED_WITH,
     }
     return render(request, "sessions/_filter_choices.html", context)
 

@@ -12,6 +12,7 @@ from notifications.choices import EnvelopeStatus
 from notifications.outcomes import CANT_RUN
 from sessions.filters import ARCHIVED_INCLUDED, SCOPE_MINE
 from sessions.models import MergeRequestOwnership, Run, RunStatus, SessionOrigin
+from skills.catalog import SkillCatalog
 
 from codebase.base import GitPlatform
 from codebase.conf import settings as codebase_settings
@@ -19,6 +20,7 @@ from core.conf import settings as core_settings
 from core.constants import BOT_AUTO_LABEL, BOT_LABEL, BOT_MAX_LABEL
 from dashboard import insights
 from dashboard.tasks import bot_username
+from slash_commands.registry import slash_command_registry
 
 if TYPE_CHECKING:
     from notifications.needs_you import NeedsYouItem
@@ -150,8 +152,11 @@ def your_week(user: User) -> dict:
     }
 
 
-def ways_to_use() -> dict:
-    """The three ways into DAIV, specific to this instance's git platform, bot account and URL."""
+def ways_to_use(user: User) -> dict:
+    """The three ways into DAIV, specific to this instance's git platform, bot account and URL, and to the skills
+    ``user``'s runs load."""
+    commands = {command.command for command in slash_command_registry.get_commands()}
+    names = commands | SkillCatalog.for_user(user.pk).loading.keys()
     mcp_url = f"{str(core_settings.EXTERNAL_URL).rstrip('/')}/mcp/"
     return {
         "platform_name": _platform_name(),
@@ -162,7 +167,9 @@ def ways_to_use() -> dict:
             {"name": BOT_AUTO_LABEL, "help": _("Plans and implements without waiting")},
             {"name": BOT_MAX_LABEL, "help": _("Uses a more capable model; combine with either")},
         ],
-        "slash_commands": [{"name": name, "help": help_text} for name, help_text in SLASH_COMMANDS],
+        "slash_commands": [
+            {"name": name, "help": help_text} for name, help_text in SLASH_COMMANDS if name.removeprefix("/") in names
+        ],
         "mcp_url": mcp_url,
         "mcp_command": f"claude mcp add daiv --transport http {mcp_url}",
     }

@@ -169,7 +169,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             "needs_you": home.needs_you_panel(NeedsYou.of_request(self.request)),
             "has_started_runs": has_started_runs,
             "your_week": home.your_week(user) if has_started_runs else None,
-            "ways": home.ways_to_use(),
+            "ways": home.ways_to_use(user),
         })
         return context
 

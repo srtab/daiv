@@ -1,6 +1,6 @@
 import logging
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from django.tasks import task
 
@@ -91,7 +91,7 @@ async def run_job_task(
         "thread_id", "ref", "mcp_overrides", "plugin_overrides", "external_refs", "user_id"
     ).aget(pk=thread_id)
     input_factory = None
-    replies_on_platform = False
+    context_options: dict[str, Any] = {}
     if inbox:
         if not run_id:
             raise ValueError("an inbox run_job_task needs the run_id the drain claimed the slot for")
@@ -101,7 +101,10 @@ async def run_job_task(
         taken = [event for event in events if event.state == EventState.TAKEN]
         if not any(event.wake for event in taken):
             raise ValueError(f"inbox run {run_id} holds no event to act on; they were settled before its task started")
-        replies_on_platform = RunEnd.replies_on_merge_requests(taken, ownerless=session_row.user_id is None)
+        context_options = {
+            "replies_on_platform": RunEnd.replies_on_merge_requests(taken, ownerless=session_row.user_id is None),
+            "requests": run_input.requests,
+        }
         input_messages = run_input.render(inbox_run).messages
         input_factory = partial(_ainbox_input, inbox_run, run_input)
         lock, acting_user_id = Claimed(holder_id=run_id), inbox_run.acting_user_id
@@ -146,7 +149,7 @@ async def run_job_task(
             persist_ref=True,
             arm_watch=True,
             ask_user_enabled=ask_user_enabled,
-            context_options={"replies_on_platform": replies_on_platform},
+            context_options=context_options,
             agent_options={"fork_branch": fork_branch},
             extra_metadata={"ref": ref, "override_source": "explicit" if agent_model else None},
         ),

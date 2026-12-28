@@ -10,10 +10,11 @@ from django.utils import timezone
 import pytest
 from skills.catalog import CatalogSkill, SkillOrigin
 from skills.files import SkillFolder
+from skills.filters import SkillState
 from skills.listing import SkillList, SkillRow
-from skills.models import SkillInvocation
+from skills.models import DisabledBuiltinSkill, Skill, SkillInvocation
 
-from core.models import SiteConfiguration
+from core.models import LoadStatus, SiteConfiguration
 from tests.unit_tests.conftest import write_skill
 
 
@@ -108,7 +109,7 @@ class TestSkillList:
         skills = SkillList(member_user)
 
         assert [(row.skill.name, row.is_builtin) for row in skills.rows] == [("init", True)]
-        assert skills.shadowed == 1
+        assert skills.counts == [(SkillState.SHADOWED, 1)]
 
     def test_a_person_s_own_come_first_and_an_admin_sees_every_member_s_by_name(
         self, admin_user, member_user, skill_roots, upload
@@ -168,3 +169,70 @@ class TestSkillList:
         fill_skills(member_user)
 
         assert (SkillList(member_user).has_own, SkillList(member_user).is_full) == (True, True)
+
+
+@pytest.mark.django_db
+class TestFilters:
+    @pytest.fixture(autouse=True)
+    def _skills(self, admin_user, member_user, skill_roots, upload):
+        write_skill(skill_roots[0], "init", "Sets up a repository")
+        write_skill(skill_roots[0], "audit", "Finds THREATS")
+        DisabledBuiltinSkill.objects.create(name="audit")
+        upload("init", description="Ours")
+        upload("notes", owner=member_user, description="Lists threats")
+        upload("draft", owner=admin_user)
+
+    def _rows(self, viewer, **params) -> list[tuple[str, str]]:
+        return [(row.skill.name, row.owner_value) for row in SkillList(viewer, params).rows]
+
+    def test_the_search_reads_names_and_descriptions_whatever_the_case(self, admin_user, member_user):
+        assert self._rows(admin_user, q="tHreat") == [("audit", "builtin"), ("notes", str(member_user.pk))]
+        assert self._rows(admin_user, q="DRA") == [("draft", "me")]
+
+    def test_the_search_reads_a_summary(self, admin_user, upload):
+        upload("terse", description="x")
+        Skill.objects.filter(name="terse").update(summary="Writes haiku")
+
+        assert self._rows(admin_user, q="haiku") == [("terse", "everyone")]
+
+    def test_filters_combine_and_the_counts_follow(self, admin_user, member_user):
+        assert self._rows(admin_user, status="disabled") == [("audit", "builtin")]
+        assert self._rows(admin_user, status="shadowed") == [("init", "builtin")]
+        assert self._rows(admin_user, owner="builtin", q="init") == [("init", "builtin")]
+        assert self._rows(admin_user, owner=str(member_user.pk)) == [("notes", str(member_user.pk))]
+        assert self._rows(admin_user, owner="me", status="disabled") == []
+
+        skills = SkillList(admin_user, {"owner": "builtin"})
+        assert skills.counts == [(SkillState.DISABLED, 1), (SkillState.SHADOWED, 1)]
+        assert (skills.total, skills.filter.is_active) == (5, True)
+
+    def test_an_unknown_value_filters_nothing(self, admin_user):
+        skills = SkillList(admin_user, {"status": "nope", "owner": "999"})
+
+        assert (len(skills.rows), skills.filter.is_active) == (5, False)
+
+    def test_a_member_is_offered_no_other_member_and_an_address_with_one_is_ignored(self, admin_user, member_user):
+        member_user.name = "Ana"
+        member_user.save()
+
+        assert [value for value, _ in SkillList(member_user).owners] == ["me", "everyone", "builtin"]
+        assert not SkillList(member_user).has_member_owners
+        assert self._rows(member_user, owner=str(admin_user.pk)) == self._rows(member_user)
+        assert SkillList(admin_user).owners[3:] == [(str(member_user.pk), "Ana")]
+
+
+@pytest.mark.django_db
+def test_a_row_gets_a_switch_unless_another_skill_has_its_name(admin_user, member_user, skill_roots, upload):
+    write_skill(skill_roots[0], "init", "x")
+    write_skill(skill_roots[0], "plan", "x")
+    upload("init")
+
+    def switched(viewer) -> dict[str, bool]:
+        return {row.skill.key: row.switch is not None for row in SkillList(viewer).rows}
+
+    shared = f"global-{Skill.objects.get().pk}"
+    assert switched(admin_user) == {shared: True, "builtin-init": False, "builtin-plan": False}
+    assert not any(switched(member_user).values())
+
+    Skill.objects.update(status=LoadStatus.DISABLED)
+    assert switched(admin_user) == {shared: True, "builtin-init": True, "builtin-plan": False}

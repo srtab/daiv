@@ -1947,6 +1947,16 @@ async def test_a_post_recovery_snapshot_read_that_fails_does_not_replace_the_age
     assert "failed to read agent state" in caplog.text
 
 
+@pytest.mark.parametrize("loads_review", [True, False])
+async def test_the_started_signal_says_whether_the_run_can_review(loads_review):
+    with agent_stack(_agent()) as stack, patch("sessions.executor.run.run_started") as started:
+        started.asend_robust = AsyncMock()
+        stack.ctx.skills = MagicMock(loads_review=loads_review)
+        await execute_run(make_spec(run_id="run-1"))
+
+    started.asend_robust.assert_awaited_once_with(sender=Run, run_id="run-1", loads_review=loads_review)
+
+
 async def test_on_context_ready_sees_the_landed_ref_after_the_re_pin_and_before_the_model_is_resolved():
     order: list[str] = []
 

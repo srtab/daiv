@@ -1,0 +1,24 @@
+{% load i18n %}
+{% comment %}
+A skill's switch, its status beside it. Context: `switch`, a `skills.controls.SkillSwitch`, and `shown_in`, "list" or
+"page": where the answer to `static/skills/js/skill-switch.js` goes.
+{% endcomment %}
+{% with skill=switch.skill %}
+<div class="skill-switch" x-data="skillSwitch('{{ skill.name|escapejs }}', {{ switch.asks|yesno:'true,false' }})" @submit="confirm($event)">
+    <span>{{ skill.status.label }}</span>
+    <form method="post" action="{{ switch.url }}" class="contents" x-ref="form">
+        {% csrf_token %}
+        <input type="hidden" name="status" value="{{ switch.wanted.value }}">
+        <input type="hidden" name="shown_in" value="{{ shown_in }}">
+        <button type="button" class="toggle-switch" role="switch" aria-checked="{{ switch.is_on|yesno:'true,false' }}"
+                aria-label="{{ skill.name }}"{% if switch.asks %} aria-haspopup="dialog"{% endif %}
+                :aria-disabled="saving" :aria-busy="saving" @click="press()">
+            <span class="toggle-switch__track"></span>
+        </button>
+    </form>
+    {% if switch.asks %}
+    {% translate "Disable" as confirm_label %}
+    {% include "core/_confirm_dialog.html" with dialog_id="disable-skill-"|add:skill.key title=switch.dialogs.disable_title body=switch.dialogs.disable_body action=switch.url confirm_label=confirm_label %}
+    {% endif %}
+</div>
+{% endwith %}
