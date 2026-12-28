@@ -7,7 +7,7 @@ from django.utils import timezone
 import pytest
 from bs4 import BeautifulSoup
 from sessions.models import Run, RunStatus, Session, SessionOrigin
-from skills.models import SkillInvocation
+from skills.models import Skill, SkillInvocation, SkillScope
 
 from tests.unit_tests.conftest import choose_language
 
@@ -145,6 +145,24 @@ def test_an_invocation_whose_session_is_gone_is_listed_without_a_link(admin_clie
     [row] = response.context["recent_runs"]
     assert (row.url, row.repo_slug) == ("", "daiv/web")
     assert "Session no longer available" in response.content.decode()
+
+
+@pytest.mark.django_db
+def test_two_peoples_skills_of_one_name_are_counted_apart(admin_client, admin_user, member_user, skill_roots):
+    counts = {}
+    for owner, uses in ((member_user, 2), (admin_user, 3)):
+        skill = Skill.objects.create(name="notes", scope=SkillScope.USER, user=owner, size_bytes=1, file_count=1)
+        counts[skill.pk] = uses
+        for _ in range(uses):
+            SkillInvocation.objects.create(
+                name="notes", source="personal", repo_slug="a/b", thread_id=uuid.uuid4(), skill=skill
+            )
+    SkillInvocation.objects.create(name="notes", source="global", repo_slug="a/b", thread_id=uuid.uuid4())
+
+    for pk, uses in counts.items():
+        context = admin_client.get(reverse("skills:usage", kwargs={"pk": pk})).context
+        assert (context["invocations_total"], context["usage"]["last_30_total"]) == (uses, uses)
+        assert len(context["recent_runs"]) == uses
 
 
 @pytest.mark.django_db

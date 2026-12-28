@@ -30,7 +30,7 @@ def _make_runtime(*, scope: Scope = Scope.ISSUE) -> Mock:
     runtime = Mock()
     runtime.context = Mock()
     runtime.context.scope = scope
-    runtime.context.replies_on_platform = False
+    runtime.context.has_public_reply = False
     runtime.context.merge_request = None
     runtime.context.repository = Mock(slug="a/b")
     runtime.context.config = Mock(default_branch="main", checkout=Checkout())
@@ -65,7 +65,7 @@ def _build_runtime_for_prompt(*, scope: Scope = Scope.GLOBAL) -> Mock:
     runtime = Mock()
     runtime.context = Mock()
     runtime.context.scope = scope
-    runtime.context.replies_on_platform = False
+    runtime.context.has_public_reply = False
     runtime.context.merge_request = None
     runtime.context.issue = None
     runtime.context.repository = Mock(slug="a/b")
@@ -239,7 +239,7 @@ class TestMergeRequestFromAFork:
         self, dispatched, platform, portuguese_default, scope, language
     ):
         runtime = self._fork_runtime(platform)
-        runtime.context.scope = scope
+        runtime.context.has_public_reply = scope == Scope.MERGE_REQUEST
         noun = "merge request" if platform == GitPlatform.GITLAB else "pull request"
         msgid = (
             f"I didn't push these changes: this {noun} comes from a fork, and I never push to a {noun} from a fork, so "
@@ -1119,7 +1119,7 @@ class TestGitMiddleware:
         runtime = Mock(
             context=SimpleNamespace(
                 scope=Scope.GLOBAL,
-                replies_on_platform=False,
+                has_public_reply=False,
                 merge_request=None,
                 issue=None,
                 repository=repository,

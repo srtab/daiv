@@ -1,5 +1,5 @@
 {% load i18n icon_tags l10n %}
-{% comment %}One skill of the Skills page. Context: `row`, a `skills.listing.SkillRow`.{% endcomment %}
+{% comment %}One skill of the Skills page. Context: `row`, a `skills.listing.SkillRow`, and `skills`, its list.{% endcomment %}
 {% with skill=row.skill %}
 <div class="schedule-row skill-row"
      {% if row.is_editable %}x-data="menuButton"
@@ -30,8 +30,12 @@
 
     <div class="schedule-row__status">
         <div class="skill-row__owner" id="skill-owner-{{ forloop.counter|unlocalize }}">
+            {% if row.owner %}
+            {% include "accounts/_row_owner.html" with owner=row.owner %}
+            {% else %}
             <span class="avatar avatar--md shrink-0 bg-surface-3 text-text-muted" aria-hidden="true">{% if row.is_builtin %}D{% else %}{% icon "users" "h-3 w-3" %}{% endif %}</span>
             {% if row.is_builtin %}{% translate "Built in" context "skill owner" %}{% else %}{% translate "Everyone" %}{% endif %}
+            {% endif %}
         </div>
         {% if row.uses %}<div class="skill-row__uses">{{ row.uses }}</div>{% endif %}
         <div class="skill-row__state">
@@ -42,7 +46,7 @@
         </div>
     </div>
 
-    {% if user.is_admin %}
+    {% if skills.has_editable %}
     <div class="schedule-row__actions{% if not row.is_editable %} skill-row__no-actions{% endif %}">
         {% if row.is_editable %}
         <div class="relative" @click.outside="close()">
@@ -68,7 +72,7 @@
                     {% translate "Download zip" %}
                 </a>
                 {% endif %}
-                <a href="{% url 'skills:upload' %}" role="menuitem" tabindex="-1" class="card__menu-item">
+                <a href="{% url 'skills:upload' %}{% if not row.is_own %}?scope=global{% endif %}" role="menuitem" tabindex="-1" class="card__menu-item">
                     {% icon "arrow-path" "h-4 w-4 shrink-0" %}
                     {% translate "Replace…" %}
                 </a>

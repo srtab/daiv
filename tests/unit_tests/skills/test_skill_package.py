@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import zipfile
+from unittest.mock import patch
 
 import pytest
 from skills.constants import MAX_FILES, MAX_PER_FILE_BYTES
@@ -291,20 +292,30 @@ def test_the_longest_segment_a_filesystem_takes_is_accepted():
     assert package.file_count == 2
 
 
-@pytest.mark.parametrize("damage", ["checksum", "unsupported-compression"])
-def test_a_file_that_cannot_be_read_is_rejected_and_logged(damage, caplog):
+def test_a_file_that_cannot_be_read_is_rejected_and_logged(caplog):
     data = bytearray(_raw_zip([_valid_skill_md(), ("demo/a.md", b"UNIQUE CONTENT")]))
-    local = data.index(b"demo/a.md") - 30
-    central = data.rindex(b"demo/a.md") - 46
-    if damage == "checksum":
-        data[data.index(b"UNIQUE CONTENT")] ^= 1
-    else:
-        data[local + 8] = data[central + 10] = 99
+    data[data.index(b"UNIQUE CONTENT")] ^= 1
 
     with pytest.raises(SkillValidationError) as exc:
         SkillPackage.inspect(io.BytesIO(bytes(data)))
     assert exc.value.code == "unreadable_file"
     assert "'demo/a.md'" in caplog.text
+
+
+@pytest.mark.parametrize("compression", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_a_file_that_could_unpack_without_bound_is_rejected_before_any_is_read(compression):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression) as archive:
+        archive.writestr("demo/a.md", b"x")
+
+    with patch("skills.services.SkillArchive.read_member") as read:
+        refusal = _refusal(buffer.getvalue())
+
+    assert (refusal.code, refusal.reason) == (
+        "unsupported_compression",
+        "<code>demo/a.md</code> is compressed in a way DAIV can’t read. Zip the folder again.",
+    )
+    read.assert_not_called()
 
 
 DAMAGED = "This isn’t a ZIP file, or it’s damaged."
@@ -383,6 +394,12 @@ def _with(*entries: tuple[str, bytes]) -> bytes:
             f"{FRONTMATTER} Line <code>4</code> isn’t valid.",
             id="yaml-error",
         ),
+        pytest.param(
+            _raw_zip([_skill_md("a: &a [x]\nname: [*a, *a]")]),
+            f"{FRONTMATTER} Line <code>3</code> isn’t valid.",
+            id="yaml-alias",
+        ),
+        pytest.param(_raw_zip([("demo/SKILL.md", b"---" + b"\n" * 1_000_000)]), FRONTMATTER, id="only-line-breaks"),
         pytest.param(_raw_zip([_skill_md("released: 2026-13-01")]), FRONTMATTER, id="yaml-impossible-date"),
         pytest.param(_raw_zip([_skill_md("a: " + "[" * 5000)]), FRONTMATTER, id="yaml-too-nested"),
         pytest.param(_raw_zip([_skill_md("a: !!bool maybe")]), FRONTMATTER, id="yaml-impossible-boolean"),

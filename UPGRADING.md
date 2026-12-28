@@ -7,7 +7,8 @@ section covers one upgrade; [`CHANGELOG.md`](CHANGELOG.md) lists every change.
 
 Four changes need steps: the sandbox service's version, who can trigger DAIV, which hosts DAIV
 may reach, and where uploaded skills live. Do each step before you upgrade, unless the step says to do it after. Update the
-rest of the deployment together with DAIV.
+rest of the deployment together with DAIV, and stop the old containers before you start the new
+version, as [Stop the old containers first](#stop-the-old-containers-first) describes.
 
 ### Upgrade the sandbox service to 1.0
 
@@ -92,7 +93,25 @@ upgrade imports the ones it finds in that directory, as the `app` container sees
 To go back to 3.0.0, reverse the import before you change the image: with the new image still
 running, run `django-admin migrate skills 0004` in the `app` container, then deploy 3.0.0 at once.
 Uploads made or replaced since the upgrade have no files in the old directory, so download their
-ZIPs first and upload them again after.
+ZIPs first and upload them again after. The command also deletes every skill members uploaded for
+their own runs, and an admin can't download those, so have each member download their own ZIPs
+before you run it.
+
+### Stop the old containers first
+
+Members can now upload skills that only their own runs load. A 3.0.0 container doesn't know about
+them. If one continues a session in which such a skill ran, it keeps that person's skill files in
+the sandbox for whoever the run acts for, and can copy the skill's text into the repository's
+memory. So don't let old and new containers run side by side. That includes `app`, which runs the
+chat turns: the deployment guide's Swarm stack starts its new container before it stops the old one.
+
+1. Stop every container that runs the agent: `app`, `worker`, and `worker-interactive` if you have
+   one. DAIV is offline until step 3, and a run under way ends as interrupted.
+   - With Compose, run `docker compose stop app worker worker-interactive`.
+   - With Swarm, scale the services to 0 with `docker service scale`.
+2. Check that none of these containers is running, on any server.
+3. Deploy the new version. With Swarm, scale the services back up if your stack file doesn't set
+   their replicas.
 
 ### Bring the deployment up to date
 

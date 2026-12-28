@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import shutil
+from dataclasses import replace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -13,6 +14,7 @@ from langchain_core.tools import StructuredTool
 from langgraph.types import Command
 from memory.transcript import serialize_transcript
 from skills.bundle import SkillText
+from skills.catalog import SkillCatalog, SkillOrigin
 
 from automation.agent.memory_marks import is_left_out_of_memory, leave_out_of_memory
 from automation.agent.middlewares.skills import SkillsMiddleware
@@ -21,8 +23,6 @@ from tests.unit_tests.conftest import folder_catalog, write_skill
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    from skills.catalog import SkillCatalog
 
 PASSAGE = "The launch code is kept by the harbour master and never written down."
 
@@ -50,6 +50,15 @@ def skills(tmp_path) -> Path:
 def _replace(root: Path, name: str, *skill) -> None:
     shutil.rmtree(root / name)
     write_skill(root, name, *skill)
+
+
+def _personal(root: Path, person: int) -> SkillCatalog:
+    """The catalog of a run that acts for ``person``, whose own skills are the folders of ``root``."""
+    skills = folder_catalog(root).entries
+    return SkillCatalog(
+        tuple(replace(skill, origin=SkillOrigin.PERSONAL, skill_id=person, owner_id=person) for skill in skills),
+        person_id=person,
+    )
 
 
 def _call(name: str, **args) -> AIMessage:
@@ -96,6 +105,33 @@ async def test_a_mounted_skill_that_does_not_load_is_warned_about_until_it_does(
     assert str(tmp_path) not in warned.sent
 
 
+@pytest.mark.parametrize("theirs", [None, "Closes the harbour"], ids=["none", "another-of-that-name"])
+async def test_the_next_persons_run_gets_nothing_of_the_ones_before(session, skills, tmp_path, theirs):
+    if theirs is None:
+        (tmp_path / "theirs").mkdir()
+    else:
+        write_skill(tmp_path / "theirs", "harbour", theirs)
+    [before] = await session.run(skills=_personal(skills, 1), person=1)
+
+    [after] = await session.run(skills=_personal(tmp_path / "theirs", 2), person=2)
+
+    assert "Opens the harbour" in before.sent
+    assert "Opens the harbour" not in after.sent
+    assert ("harbour" in after.sent, "Closes the harbour" in after.sent) == (theirs is not None, theirs is not None)
+
+
+async def test_anothers_skill_answers_as_an_unknown_name(session, skills, tmp_path):
+    (tmp_path / "none").mkdir()
+    await session.run(skills=_personal(skills, 1), person=1)
+    replies = [_call("skill", skill="harbour"), _call("skill", skill="unknown"), AIMessage(content="ok")]
+
+    calls = await session.run(skills=_personal(tmp_path / "none", 2), person=2, replies=replies)
+
+    theirs, unknown = (call.messages[-1].text for call in calls[1:])
+    assert theirs.replace("harbour", "unknown") == unknown
+
+
+@pytest.mark.parametrize("catalog", [folder_catalog, lambda root: _personal(root, 1)], ids=["shared", "personal"])
 @pytest.mark.parametrize(
     ("prompt", "calls"),
     [
@@ -103,14 +139,15 @@ async def test_a_mounted_skill_that_does_not_load_is_warned_about_until_it_does(
         pytest.param("hi", [_call("skill", skill="harbour")], id="skill-call"),
         pytest.param("hi", [_call("skill", skill="unknown")], id="unknown-skill"),
         pytest.param("hi", [_call("read_file", file_path="/workspace/skills/harbour/notes.md")], id="path"),
+        pytest.param("hi", [_call("read_file", file_path="workspace/skills/harbour/notes.md")], id="relative-path"),
         pytest.param("hi", [_call("read_file", file_path="/workspace/repo/copy.md")], id="other-path"),
         pytest.param("hi", [_call("ls", path="/workspace/skills")], id="listing"),
     ],
 )
-async def test_memory_holds_no_skill_list_description_or_text(session, skills, prompt, calls):
+async def test_memory_holds_no_skill_list_description_or_text(session, skills, prompt, calls, catalog):
     (session.root / "workspace/repo/copy.md").write_text(f"    {PASSAGE}\n")
 
-    memory = await _memory_of(session, folder_catalog(skills), prompt, *calls)
+    memory = await _memory_of(session, catalog(skills), prompt, *calls)
 
     assert f"[human] {prompt}" in memory
     assert "harbour" not in memory

@@ -44,6 +44,7 @@ from sessions.executor.spec import RunHooks
 from sessions.inbox.ownership import Ownerships
 from sessions.models import Run, RunStatus, Session, SessionOrigin, SpendRecord
 from skills.catalog import CatalogSkill, SkillCatalog, SkillOrigin
+from skills.models import Skill, SkillScope
 
 from automation.agent.agent_settings import RunOverrides, resolve_agent_settings
 from automation.agent.events import PUBLISH_RESULT_EVENT, publish_result_payload, repo_publish_payload
@@ -111,6 +112,27 @@ async def test_an_uploaded_skill_without_its_files_is_logged_and_the_run_goes_on
 
     [record] = caplog.records
     assert "'security-audit'" in record.getMessage()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_run_loads_the_skills_of_whom_it_acts_for(
+    skill_roots, member_user, admin_user, service_account, monkeypatch
+):
+    monkeypatch.setattr("skills.catalog.SkillArchive.is_missing", lambda digest: False)
+    for owner, name in ((None, "shared"), (member_user, "mine"), (admin_user, "theirs")):
+        scope = SkillScope.GLOBAL if owner is None else SkillScope.USER
+        await Skill.objects.acreate(name=name, scope=scope, user=owner, size_bytes=1, file_count=1)
+
+    # ``agent_stack`` patches the method itself.
+    for_user = SkillCatalog.for_user
+    loaded = []
+    for person in (member_user.pk, None, service_account.pk):
+        with agent_stack(_agent()) as stack:
+            stack.skills_for.side_effect = for_user
+            await execute_run(make_spec(acting_user_id=person))
+            loaded.append(set(stack.context_kwargs["skills"].loading))
+
+    assert loaded == [{"shared", "mine"}, {"shared"}, {"shared"}]
 
 
 async def test_it_builds_the_context_and_the_agent_from_the_spec():

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from skills.models import Skill, SkillScope
 
 from accounts.models import User
 from slash_commands.composer import composer_command_rows
@@ -69,6 +70,20 @@ def test_ordering_commands_first_then_skills_alphabetical(custom_skills_root):
     skill_names = [row["name"] for row in rows if row["kind"] == "skill"]
     assert command_names == sorted(command_names)
     assert skill_names == sorted(skill_names)
+
+
+def test_a_persons_own_skills_that_load_are_offered_to_them_alone(
+    custom_skills_root, member_user, admin_user, monkeypatch
+):
+    monkeypatch.setattr("skills.catalog.SkillArchive.is_missing", lambda digest: False)
+    for owner, name in ((member_user, "mine"), (member_user, "alpha-skill"), (admin_user, "theirs")):
+        Skill.objects.create(
+            name=name, scope=SkillScope.USER, user=owner, description="Own", size_bytes=1, file_count=1
+        )
+
+    rows = {row["name"]: row["description"] for row in composer_command_rows(member_user) if row["kind"] == "skill"}
+
+    assert rows == {"alpha-skill": "first alphabetically", "mine": "Own", "zeta-skill": "last alphabetically"}
 
 
 class TestPlugins:

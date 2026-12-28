@@ -233,6 +233,13 @@ class TestSkillChoice:
 
         assert choice.model == "fake:configured"
 
+    @pytest.mark.parametrize("declared", [ModelChoice("fake:file", "low"), EMPTY_CHOICE], ids=["declared", "none"])
+    def test_a_personal_skill_takes_no_entry(self, declared):
+        configured_models = ConfiguredModels("skill", _choices({"code-review": "fake:configured"}), chain=CHAIN)
+
+        with patch("automation.agent.configured_models.get_model", FakeModels("fake:file", "fake:configured")):
+            assert configured_models.skill_choice("code-review", declared, is_personal=True) == declared
+
     def test_without_an_entry_the_files_model_serves(self):
         choice = _skill_choice(FakeModels("fake:file"), configured={}, declared=ModelChoice(model="fake:file"))
 

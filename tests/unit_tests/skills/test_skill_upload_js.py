@@ -48,8 +48,13 @@ vm.createContext(sandbox);
 vm.runInContext(readFileSync(source, "utf8"), sandbox);
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
-const form = components.skillUpload("/check/", maxBytes);
-form.$root = { action: "/upload/", fields: { csrfmiddlewaretoken: "token", replaces_skill: "7" } };
+const form = components.skillUpload("/check/", maxBytes, "user");
+const watchers = {};
+form.$watch = (name, fn) => (watchers[name] = fn);
+form.$root = { action: "/upload/", get fields() {
+  // A disabled control isn't sent.
+  return { csrfmiddlewaretoken: "token", replaces_skill: "7", ...(form.uploading ? {} : { scope: form.scope }) };
+} };
 form.$refs = Object.fromEntries(["input", "box", "result", "failure", "needs"].map((name) => [name, element(name)]));
 form.$nextTick = (fn) => fn();
 form.init();
@@ -58,17 +63,23 @@ for (const [step, ...args] of steps) {
   if (step === "take") form.take(args.map(file));
   else if (step === "answer") late.shift()();
   else if (step === "restored") listeners.pageshow({ persisted: true });
+  else if (step === "scope") { form.scope = args[0]; watchers.scope(args[0]); }
   else form[step]();
   await settle();
   states.push({ state: form.state, file: form.file?.name ?? null, result: form.result, failure: form.failure,
-    uploading: form.uploading, progress: form.progress });
+    uploading: form.uploading, progress: form.progress, notices: form.notices, button: form.button });
 }
 process.stdout.write(JSON.stringify({ states, requests, focused, visited, chosen, needsOpen: form.$refs.needs.open }));
 """
 
 
-def _answer(*, passed: bool = True, result: str = "ok", failure: str = "") -> dict[str, Any]:
-    return {"passed": passed, "result": result, "notices": "", "button": "Upload", "failure": failure}
+def _scope(*, passed: bool = True, result: str = "ok", **answer) -> dict[str, Any]:
+    return {"passed": passed, "result": result, "notices": "", "button": "Upload", "zip_at_fault": not passed, **answer}
+
+
+def _answer(*, failure: str = "", everyone: dict[str, Any] | None = None, **answer) -> dict[str, Any]:
+    answers = {"user": _scope(**answer)} | ({"global": everyone} if everyone else {})
+    return {"answers": answers, "failure": failure}
 
 
 def drive(steps: list[list[Any]], answers: list[Any]) -> dict[str, Any]:
@@ -121,7 +132,7 @@ def test_one_press_uploads_the_checked_file_with_the_version_shown():
     assert result["requests"][1] == {
         "url": "/upload/",
         "zip": ["demo.zip", 8],
-        "fields": {"csrfmiddlewaretoken": "token", "replaces_skill": "7"},
+        "fields": {"csrfmiddlewaretoken": "token", "replaces_skill": "7", "scope": "user"},
     }
     assert result["visited"] == "/skills/1/"
     assert result["states"][-1]["uploading"]
@@ -173,3 +184,40 @@ def test_no_file_changes_nothing_and_going_back_unlocks_the_form():
 
     assert result["states"][1] == result["states"][0]
     assert not result["states"][-1]["uploading"]
+
+
+def test_whom_it_is_for_switches_the_answer_at_once_and_goes_with_the_upload():
+    checked = _answer(
+        passed=False,
+        zip_at_fault=False,
+        result="50 skills",
+        everyone=_scope(notices="2 members", button="Replace for everyone"),
+    )
+    result = drive([TAKE, ["upload"], ["scope", "global"], ["upload"]], [checked, {"url": "/skills/1/"}])
+
+    refused, _, switched, _ = result["states"]
+    assert (refused["state"], refused["result"], refused["notices"]) == ("refused", "50 skills", "")
+    assert (switched["state"], switched["result"]) == ("passed", "ok")
+    assert (switched["notices"], switched["button"]) == ("2 members", "Replace for everyone")
+    assert [request["url"] for request in result["requests"]] == ["/check/", "/upload/"]
+    assert result["requests"][1]["fields"]["scope"] == "global"
+    assert result["focused"] == ["result"]
+    assert not result["needsOpen"]
+
+
+def test_a_switch_drops_why_the_upload_for_the_other_failed_but_not_an_unreached_check():
+    failed = drive(
+        [TAKE, ["upload"], ["scope", "global"]],
+        [_answer(everyone=_scope()), _answer(failure="Changed.", everyone=_scope())],
+    )
+    lost = drive([TAKE, ["scope", "global"]], ["offline"])
+
+    assert [state["failure"] for state in failed["states"]] == ["", "Changed.", ""]
+    assert lost["states"][-1]["failure"] == UNREACHABLE
+
+
+def test_a_check_without_an_answer_for_everyone_falls_back_to_the_person_s_own():
+    result = drive([["scope", "global"], TAKE, ["upload"]], [_answer(), {"url": "/skills/1/"}])
+
+    assert result["states"][1]["state"] == "passed"
+    assert result["requests"][1]["fields"]["scope"] == "user"

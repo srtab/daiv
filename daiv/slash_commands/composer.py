@@ -21,8 +21,8 @@ DESCRIPTION_CHARS = 240
 
 def composer_command_rows(user: User) -> list[dict[str, str]]:
     """Catalog for the chat composer's "/" autocomplete: the GLOBAL-scope slash commands,
-    the global skills, then the skills and commands of every plugin ``user``'s runs may load. A plugin's rows name it
-    under ``plugin``, so the composer can leave out those of a plugin that is switched off.
+    the skills ``user``'s runs load, their own included, then the skills and commands of every plugin those runs may
+    load. A plugin's rows name it under ``plugin``, so the composer can leave out those of one that is switched off.
 
     Per-repo skills live in the sandbox and cannot be listed at page render, as with ``/help``.
     """

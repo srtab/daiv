@@ -18,6 +18,9 @@ MAX_PATH_DEPTH = 8
 MAX_PATH_SEGMENT_BYTES = 255  # the longest file name Linux filesystems take
 MAX_PER_FILE_BYTES = 1 * 1024 * 1024  # 1 MiB
 
+MAX_PERSONAL_SKILLS = 50
+MAX_PERSONAL_ZIPS_BYTES = 50 * 1024 * 1024
+
 ALLOWED_SUFFIXES: frozenset[str] = frozenset({
     ".md",
     ".py",
@@ -40,7 +43,8 @@ FORBIDDEN_SUFFIXES: frozenset[str] = frozenset({".pyc"})
 SKILL_NAME_RE: re.Pattern[str] = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 # Wider than ``SKILL_NAME_RE``, which would refuse a plugin's ``<plugin>:<folder>:<name>``.
 INVOKED_SKILL_NAME_RE: re.Pattern[str] = re.compile(r"^[^\s@:/\\]+(:[^\s@:/\\]+)*$")
-FRONTMATTER_RE: re.Pattern[str] = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
+# No ``\s*`` on the first line: it takes line breaks too, and a file of them alone would backtrack for hours.
+FRONTMATTER_RE: re.Pattern[str] = re.compile(r"^---[^\S\n]*\n(.*?)\n---\s*\n", re.DOTALL)
 
 # Beside the operator's folders in CUSTOM_SKILLS_PATH, the ZIPs of uploads made before these moved to the media storage.
 ZIPS_DIR = ".zips"

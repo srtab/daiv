@@ -28,11 +28,17 @@ CHECK_URL = reverse("skills:upload_check")
 UPLOADED_PAGES = ("detail", "files", "models", "usage", "download", "delete")
 
 
-def _post_zip(client, url: str, content: bytes, version=None):
-    data = {"zip": SimpleUploadedFile("demo.zip", content, content_type="application/zip")}
+def _post_zip(client, url: str, content: bytes, version=None, *, scope: str = "global"):
+    data = {"zip": SimpleUploadedFile("demo.zip", content, content_type="application/zip"), "scope": scope}
     if version is not None:
         data |= {"replaces_skill": version.skill_id, "replaces_digest": version.archive_digest}
     return client.post(url, data)
+
+
+def _answer(response, scope: str = "global") -> dict:
+    """What the form shows for ``scope``, with why nothing was stored."""
+    body = response.json()
+    return body["answers"][scope] | {"failure": body["failure"]}
 
 
 def _soup(html: str | bytes) -> BeautifulSoup:
@@ -49,9 +55,15 @@ def _rows(client) -> list[str]:
 
 @pytest.fixture
 def personal(upload, member_user) -> Skill:
-    skill = upload("private")
-    Skill.objects.filter(pk=skill.pk).update(scope=SkillScope.USER, user=member_user)
-    return skill
+    member_user.name = "Marta Silva"
+    member_user.save()
+    return upload("private", owner=member_user)
+
+
+@pytest.fixture
+def other_client(client, other_user):
+    client.force_login(other_user)
+    return client
 
 
 class TestList:
@@ -61,7 +73,7 @@ class TestList:
         write_skill(skill_roots[0], "plan", "Plans a change")
         skill = upload("demo", description="Deploys the app")
         actions = {
-            UPLOAD_URL,
+            f"{UPLOAD_URL}?scope=global",
             reverse("skills:download", kwargs={"pk": skill.pk}),
             reverse("skills:delete", kwargs={"pk": skill.pk}),
         }
@@ -101,7 +113,7 @@ class TestList:
         ours, builtin = _rows(admin_client)
 
         assert "Doesn’t load: its files are missing." in ours
-        assert "Replaces" not in ours.replace("Replace…", "")
+        assert "Replaces" not in ours
         assert "Shadowed" not in ours + builtin
         assert "Doesn’t load" not in builtin
         download = reverse("skills:download", kwargs={"pk": skill.pk})
@@ -139,13 +151,14 @@ class TestMember:
             assert reverse(f"skills:{page}", kwargs={"pk": skill.pk}) not in response.content.decode()
         assert member_client.get(reverse("skills:files", kwargs={"pk": skill.pk})).status_code == 200
 
-    def test_may_change_nothing(self, member_client, upload, build_skill_zip):
+    def test_may_change_no_shared_skill(self, member_client, upload, build_skill_zip):
         skill = upload(description="v1")
         content = build_skill_zip(description="v2")
 
         refused = [
-            member_client.get(UPLOAD_URL),
             _post_zip(member_client, UPLOAD_URL, content, skill.version),
+            _post_zip(member_client, UPLOAD_URL, content, skill.version, scope="user"),
+            _post_zip(member_client, UPLOAD_URL, b"not a zip"),
             _post_zip(member_client, CHECK_URL, content),
             *(
                 member_client.get(reverse(f"skills:{page}", kwargs={"pk": skill.pk}))
@@ -155,6 +168,7 @@ class TestMember:
         ]
 
         assert [response.status_code for response in refused] == [403] * len(refused)
+        assert all("demo" not in _text(response.content) for response in refused)
         assert Skill.objects.get().description == "v1"
 
     @pytest.mark.parametrize("page", ["models", "usage"])
@@ -162,7 +176,13 @@ class TestMember:
         assert member_client.get(reverse(f"skills:{page}", kwargs={"name": "plan"})).status_code == 403
 
     def test_a_skill_page_needs_a_session(self, client):
-        for url in (LIST_URL, reverse("skills:detail", kwargs={"name": "plan"}), "/dashboard/skills/plan/"):
+        for url in (
+            LIST_URL,
+            UPLOAD_URL,
+            "/dashboard/skills/plan/",
+            *(reverse(f"skills:{page}", kwargs={"name": "plan"}) for page in ("detail", "files", "models", "usage")),
+            *(reverse(f"skills:{page}", kwargs={"pk": 1}) for page in UPLOADED_PAGES),
+        ):
             assert client.get(url).status_code == 302
 
 
@@ -230,7 +250,7 @@ class TestPage:
         for response in (admin, member):
             assert "This skill’s files are missing, so no run loads it." in _text(response.content)
             assert reverse("skills:files", kwargs={"pk": skill.pk}) not in response.content.decode()
-        assert _soup(admin.content).select_one(".notice a")["href"] == UPLOAD_URL
+        assert _soup(admin.content).select_one(".notice a")["href"] == f"{UPLOAD_URL}?scope=global"
         assert _soup(member.content).select_one(".notice a") is None
         assert "An admin can upload it again." in _text(member.content)
         assert reverse("skills:download", kwargs={"pk": skill.pk}) not in admin.content.decode()
@@ -258,27 +278,132 @@ class TestPage:
         ]
         assert [tab["current"] for tab in tabs] == [False, True, False, False]
 
-    @pytest.mark.parametrize("page", UPLOADED_PAGES)
-    def test_a_personal_skill_has_none(self, admin_client, member_client, personal, page):
-        url = reverse(f"skills:{page}", kwargs={"pk": personal.pk})
 
-        assert admin_client.get(url).status_code == 404
-        assert member_client.get(url).status_code in (403, 404)
+class TestPersonal:
+    def test_its_owner_reads_and_changes_it(self, member_client, personal):
+        response = member_client.get(reverse("skills:detail", kwargs={"pk": personal.pk}))
 
-    def test_a_personal_skill_is_in_no_list_and_cannot_be_deleted(self, admin_client, member_client, personal):
-        for client in (admin_client, member_client):
-            response = client.get(LIST_URL)
-            assert response.context["total"] == 0
-            assert "private" not in _text(response.content)
-        assert admin_client.post(reverse("skills:delete", kwargs={"pk": personal.pk})).status_code == 404
+        assert [tab["url"] for tab in response.context["skill_tabs"]] == [
+            reverse(f"skills:{page}", kwargs={"pk": personal.pk}) for page in ("detail", "files")
+        ]
+        links = {link["href"] for link in _soup(response.content).select("main a")}
+        assert {reverse(f"skills:{page}", kwargs={"pk": personal.pk}) for page in ("download", "delete")} <= links
+        assert "own skill" not in _text(response.content)
+        assert "(unknown)" not in _text(response.content)
+        download = member_client.get(reverse("skills:download", kwargs={"pk": personal.pk}))
+        assert b"".join(download.streaming_content) == SkillArchive.load(personal.archive_digest).content
+
+    def test_an_admin_reads_whose_it_is_and_gets_no_control_and_no_models_tab(self, admin_client, personal):
+        response = admin_client.get(reverse("skills:detail", kwargs={"pk": personal.pk}))
+
+        assert "Marta Silva’s own skill. Only Marta Silva can change it." in _text(response.content)
+        assert [tab["url"] for tab in response.context["skill_tabs"]] == [
+            reverse(f"skills:{page}", kwargs={"pk": personal.pk}) for page in ("detail", "files", "usage")
+        ]
+        for page in ("download", "delete", "models"):
+            assert reverse(f"skills:{page}", kwargs={"pk": personal.pk}) not in response.content.decode()
+
+    def test_an_admin_is_refused_every_change(self, admin_client, personal, build_skill_zip):
+        content = build_skill_zip(skill_name="private", description="v2")
+        delete = reverse("skills:delete", kwargs={"pk": personal.pk})
+
+        refused = [
+            admin_client.get(reverse("skills:download", kwargs={"pk": personal.pk})),
+            admin_client.get(delete),
+            admin_client.post(delete),
+            _post_zip(admin_client, UPLOAD_URL, content, personal.version, scope="user"),
+            _post_zip(admin_client, UPLOAD_URL, content, personal.version),
+        ]
+
+        assert [response.status_code for response in refused] == [403] * len(refused)
+        assert [skill.description for skill in Skill.objects.all()] == [personal.description]
+
+    def test_nobody_opens_or_posts_to_its_models(self, admin_client, member_client, other_client, personal):
+        url = reverse("skills:models", kwargs={"pk": personal.pk})
+
+        for client in (admin_client, member_client, other_client):
+            assert (client.get(url).status_code, client.post(url).status_code) == (404, 404)
+
+    def test_its_owner_is_refused_its_usage(self, member_client, personal):
+        assert member_client.get(reverse("skills:usage", kwargs={"pk": personal.pk})).status_code == 403
+
+    def test_another_member_finds_nothing_at_any_address(self, other_client, personal):
+        answers = [other_client.get(reverse(f"skills:{page}", kwargs={"pk": personal.pk})) for page in UPLOADED_PAGES]
+        answers.append(other_client.post(reverse("skills:delete", kwargs={"pk": personal.pk})))
+
+        assert [answer.status_code for answer in answers] == [404] * len(answers)
         assert Skill.objects.filter(pk=personal.pk).exists()
+        assert "private" not in _text(other_client.get(LIST_URL).content)
+
+    def test_without_its_files_says_who_can_bring_them_back(self, admin_client, member_client, personal, lose_files):
+        lose_files(personal)
+        url = reverse("skills:detail", kwargs={"pk": personal.pk})
+
+        admin, member = (_soup(client.get(url).content) for client in (admin_client, member_client))
+
+        assert "Marta Silva can upload it again." in admin.get_text()
+        assert admin.select_one("main .notice a") is None
+        assert member.select_one("main .notice a")["href"] == UPLOAD_URL
+
+    def test_a_shadowed_one_says_why_in_its_row_and_on_its_page(
+        self, admin_client, member_client, member_user, skill_roots, upload
+    ):
+        write_skill(skill_roots[0], "plan", "built-in")
+        mine = upload("plan", owner=member_user)
+
+        row = _rows(member_client)[0]
+        page = _text(member_client.get(reverse("skills:detail", kwargs={"pk": mine.pk})).content)
+
+        assert "Shadowed" in row
+        assert "Doesn’t load: DAIV has a built-in skill with this name." in row
+        assert "so yours doesn’t load. To use yours, rename it and upload it again." in page
+        assert "To use yours" not in _text(admin_client.get(reverse("skills:detail", kwargs={"pk": mine.pk})).content)
+
+    def test_the_list_names_each_owner_and_gives_only_the_owner_a_menu(self, admin_client, member_client, personal):
+        [admins] = _rows(admin_client)
+        [members] = _rows(member_client)
+
+        assert "Marta Silva" in admins
+        assert "Delete" not in admins
+        assert "You" in members
+        soup = _soup(member_client.get(LIST_URL).content)
+        replace = next(link for link in soup.select(".card__menu-item") if "Replace…" in link.get_text())
+        assert replace["href"] == UPLOAD_URL
+
+    def test_two_skills_of_one_name_have_a_dialog_each(self, admin_client, admin_user, upload):
+        upload("notes")
+        upload("notes", owner=admin_user)
+
+        dialogs = _soup(admin_client.get(LIST_URL).content).select("dialog.confirm-dialog[id^=delete-skill]")
+
+        assert len({dialog["id"] for dialog in dialogs}) == 2
+
+    def test_the_list_invites_a_person_without_one(self, member_client, skill_roots, upload, member_user):
+        invitation = "You haven’t added a skill of your own."
+        soup = _soup(member_client.get(LIST_URL).content)
+        assert invitation in soup.get_text()
+        assert soup.select_one(".skill-invite a")["href"].endswith("/customization/agent-skills/")
+
+        upload("mine", owner=member_user)
+        assert invitation not in _text(member_client.get(LIST_URL).content)
+
+    def test_the_list_says_when_the_person_has_the_most(self, member_client, member_user, fill_skills):
+        fill_skills(member_user)
+
+        assert "Delete one to upload another." in _text(member_client.get(LIST_URL).content)
+
+    def test_its_owner_deletes_it(self, member_client, personal):
+        response = member_client.post(reverse("skills:delete", kwargs={"pk": personal.pk}), follow=True)
+
+        assert "Deleted private." in _text(response.content)
+        assert not Skill.objects.exists()
 
 
 class TestCheck:
     def test_describes_the_zip_and_stores_nothing(self, admin_client, skill_roots, build_skill_zip):
         content = build_skill_zip(description="Deploys the app", extra_files={"a.md": b"x"})
 
-        answer = _post_zip(admin_client, CHECK_URL, content).json()
+        answer = _answer(_post_zip(admin_client, CHECK_URL, content))
 
         result = _text(answer["result"])
         assert answer["passed"]
@@ -287,12 +412,43 @@ class TestCheck:
         assert (answer["notices"], answer["button"], answer["failure"]) == ("", "Upload", "")
         assert not Skill.objects.exists()
 
+    def test_answers_an_admin_for_each_scope_and_a_member_for_theirs(
+        self, admin_client, member_client, skill_roots, upload, build_skill_zip
+    ):
+        write_skill(skill_roots[0], "demo", "built-in")
+        shared = upload()
+
+        admin = _post_zip(admin_client, CHECK_URL, build_skill_zip()).json()["answers"]
+        member = _post_zip(member_client, CHECK_URL, build_skill_zip(), scope="user").json()["answers"]
+
+        assert (admin["user"]["button"], admin["global"]["button"]) == ("Upload anyway", "Replace for everyone")
+        assert str(shared.pk) in admin["global"]["notices"]
+        assert "replaces_skill" not in admin["user"]["notices"]
+        assert member == {"user": admin["user"]}
+
+    def test_a_limit_refuses_the_person_s_own_and_not_the_one_for_everyone(
+        self, admin_client, admin_user, skill_roots, build_skill_zip, fill_skills
+    ):
+        fill_skills(admin_user, size_bytes=1024**2)
+
+        answers = _post_zip(admin_client, CHECK_URL, build_skill_zip()).json()["answers"]
+
+        assert not answers["user"]["passed"]
+        assert not answers["user"]["zip_at_fault"]
+        alert = _soup(answers["user"]["result"]).select_one('[role="alert"]')
+        assert "You have 50 skills, the most one person can have." in alert.get_text()
+        assert (answers["user"]["notices"], answers["global"]["passed"]) == ("", True)
+
+        Skill.objects.filter(name="own-2").update(size_bytes=2 * 1024**2)
+        replacing = _post_zip(admin_client, CHECK_URL, build_skill_zip(skill_name="own-1")).json()["answers"]
+        assert "over 50 MB in total" in _text(replacing["user"]["result"])
+
     def test_a_refusal_is_an_alert_that_escapes_the_zip_s_names(self, admin_client, skill_roots):
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w") as archive:
             archive.writestr("demo/<img src=x onerror=alert(1)>.exe", b"x")
 
-        answer = _post_zip(admin_client, CHECK_URL, buffer.getvalue()).json()
+        answer = _answer(_post_zip(admin_client, CHECK_URL, buffer.getvalue()))
 
         alert = _soup(answer["result"]).select_one('[role="alert"]')
         assert not answer["passed"]
@@ -301,7 +457,7 @@ class TestCheck:
 
     @pytest.mark.parametrize("content", [b"", b"not a zip"])
     def test_refuses_what_is_no_zip(self, admin_client, content):
-        answer = _post_zip(admin_client, CHECK_URL, content).json()
+        answer = _answer(_post_zip(admin_client, CHECK_URL, content))
 
         assert "This isn’t a ZIP file, or it’s damaged." in _text(answer["result"])
 
@@ -309,7 +465,7 @@ class TestCheck:
         response = admin_client.post(CHECK_URL)
 
         assert response.status_code == 200
-        assert not response.json()["passed"]
+        assert not _answer(response)["passed"]
 
 
 class TestUpload:
@@ -317,6 +473,85 @@ class TestUpload:
         soup = _soup(admin_client.get(UPLOAD_URL).content)
 
         assert soup.select_one("form.zip-form button[type=submit]").has_attr("disabled")
+
+    @pytest.mark.parametrize(("query", "scope"), [("", "user"), ("?scope=global", "global"), ("?scope=x", "user")])
+    def test_the_form_asks_an_admin_whom_it_is_for(self, admin_client, query, scope):
+        soup = _soup(admin_client.get(UPLOAD_URL + query).content)
+
+        assert [radio["value"] for radio in soup.select('input[name="scope"]')] == ["user", "global"]
+        assert [radio["value"] for radio in soup.select('input[name="scope"][checked]')] == [scope]
+        assert f"'{scope}')" in soup.select_one("form.zip-form")["x-data"]
+
+    def test_the_form_tells_a_member_whose_runs_load_it(self, member_client):
+        soup = _soup(member_client.get(f"{UPLOAD_URL}?scope=global").content)
+
+        assert not soup.select('input[name="scope"]')
+        assert "'user')" in soup.select_one("form.zip-form")["x-data"]
+        assert "Only your runs load the ones you upload." in soup.get_text()
+
+    @pytest.mark.parametrize("scope", [{}, {"scope": "user"}])
+    def test_a_member_s_is_their_own(self, member_client, member_user, skill_roots, build_skill_zip, scope):
+        response = member_client.post(UPLOAD_URL, {"zip": SimpleUploadedFile("demo.zip", build_skill_zip()), **scope})
+
+        skill = Skill.objects.get()
+        assert (skill.scope, skill.user) == (SkillScope.USER, member_user)
+        assert response.json() == {"url": reverse("skills:detail", kwargs={"pk": skill.pk})}
+        assert [str(message) for message in get_messages(response.wsgi_request)] == [
+            "Uploaded demo. Runs that start from now on load it."
+        ]
+
+    def test_one_whose_name_is_taken_is_stored_and_says_it_does_not_load(
+        self, member_client, skill_roots, build_skill_zip
+    ):
+        write_skill(skill_roots[0], "demo", "built-in")
+
+        response = _post_zip(member_client, UPLOAD_URL, build_skill_zip(), scope="user")
+
+        assert "url" in response.json()
+        assert [str(message) for message in get_messages(response.wsgi_request)] == [
+            "Uploaded demo. It doesn’t load, because its name is taken."
+        ]
+
+    def test_a_person_s_own_is_replaced_as_the_check_showed_and_the_namesake_stays(
+        self, member_client, member_user, admin_user, upload, build_skill_zip
+    ):
+        mine, theirs = upload(owner=member_user), upload(owner=admin_user)
+        content = build_skill_zip(description="v2")
+
+        answer = _answer(_post_zip(member_client, CHECK_URL, content, scope="user"), "user")
+        shown = {field["name"]: field["value"] for field in _soup(answer["notices"]).select("input[type=hidden]")}
+        unseen = _answer(_post_zip(member_client, UPLOAD_URL, content, scope="user"), "user")
+        member_client.post(UPLOAD_URL, {"zip": SimpleUploadedFile("demo.zip", content), "scope": "user", **shown})
+
+        assert answer["button"] == "Replace demo"
+        assert "Someone changed demo" in _text(unseen["failure"])
+        assert Skill.objects.get(pk=mine.pk).description == "v2"
+        assert Skill.objects.get(pk=theirs.pk).description == theirs.description
+
+    def test_over_a_limit_reached_since_the_check_stores_nothing_and_says_so(
+        self, member_client, member_user, skill_roots, build_skill_zip, fill_skills
+    ):
+        fill_skills(member_user)
+
+        answer = _answer(_post_zip(member_client, UPLOAD_URL, build_skill_zip(), scope="user"), "user")
+
+        assert not answer["passed"]
+        assert "You have 50 skills" in answer["result"]
+        assert Skill.objects.count() == 50
+
+    @pytest.mark.parametrize("scope", ["user", "global"])
+    def test_a_link_in_the_zip_is_refused_for_either_scope(self, admin_client, skill_roots, scope):
+        link = zipfile.ZipInfo("demo/link.md")
+        link.external_attr = 0o120777 << 16
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr(link, "/etc/passwd")
+
+        answer = _answer(_post_zip(admin_client, UPLOAD_URL, buffer.getvalue(), scope=scope), scope)
+
+        assert answer["zip_at_fault"]
+        assert "demo/link.md is a link or points outside the folder." in _text(answer["result"])
+        assert not Skill.objects.exists()
 
     def test_stores_the_skill_and_leads_to_its_page(self, admin_client, skill_roots, build_skill_zip):
         response = _post_zip(admin_client, UPLOAD_URL, build_skill_zip())
@@ -332,9 +567,11 @@ class TestUpload:
         Skill.objects.update(uploaded_by=User.objects.create_user("ana", "ana@x.test", "x", name="Ana Reis"))
         content = build_skill_zip(description="v2")
 
-        answer = _post_zip(admin_client, CHECK_URL, content).json()
+        answer = _answer(_post_zip(admin_client, CHECK_URL, content))
         shown = {field["name"]: field["value"] for field in _soup(answer["notices"]).select("input[type=hidden]")}
-        response = admin_client.post(UPLOAD_URL, {"zip": SimpleUploadedFile("demo.zip", content), **shown})
+        response = admin_client.post(
+            UPLOAD_URL, {"zip": SimpleUploadedFile("demo.zip", content), "scope": "global", **shown}
+        )
 
         assert answer["button"] == "Replace for everyone"
         assert "Ana Reis uploaded the current version on" in _text(answer["notices"])
@@ -352,9 +589,11 @@ class TestUpload:
             Skill.objects.all().delete()
         before = list(Skill.objects.values())
 
-        answer = _post_zip(
-            admin_client, UPLOAD_URL, build_skill_zip(description="v3"), None if change == "unnamed" else seen
-        ).json()
+        answer = _answer(
+            _post_zip(
+                admin_client, UPLOAD_URL, build_skill_zip(description="v3"), None if change == "unnamed" else seen
+            )
+        )
 
         assert answer["passed"]
         assert "Someone changed demo while you were here." in _text(answer["failure"])
@@ -367,14 +606,14 @@ class TestUpload:
         self, admin_client, skill_roots, build_skill_zip, caplog, error
     ):
         with patch("skills.services.SkillArchive.store", side_effect=error):
-            answer = _post_zip(admin_client, UPLOAD_URL, build_skill_zip()).json()
+            answer = _answer(_post_zip(admin_client, UPLOAD_URL, build_skill_zip()))
 
         assert answer["passed"]
         assert answer["failure"] == "Couldn’t save the skill. Try again."
         assert [record.levelname for record in caplog.records if record.name == "daiv.skills"] == ["ERROR"]
 
     def test_of_a_refused_zip_answers_like_the_check(self, admin_client):
-        answer = _post_zip(admin_client, UPLOAD_URL, b"not a zip").json()
+        answer = _answer(_post_zip(admin_client, UPLOAD_URL, b"not a zip"))
 
         assert not answer["passed"]
         assert "damaged" in answer["result"]
@@ -382,10 +621,11 @@ class TestUpload:
     def test_over_a_members_personal_skill_makes_a_shared_one_beside_it(self, admin_client, personal, build_skill_zip):
         before = Skill.objects.filter(pk=personal.pk).values().get()
 
-        check = _post_zip(admin_client, CHECK_URL, build_skill_zip(skill_name="private")).json()
+        check = _answer(_post_zip(admin_client, CHECK_URL, build_skill_zip(skill_name="private")))
         _post_zip(admin_client, UPLOAD_URL, build_skill_zip(skill_name="private"))
 
         assert check["button"] == "Upload"
+        assert "1 member has their own private" in _text(check["notices"])
         assert Skill.objects.shared().get(name="private").pk != personal.pk
         assert Skill.objects.filter(pk=personal.pk).values().get() == before
 

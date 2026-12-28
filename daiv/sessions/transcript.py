@@ -22,7 +22,7 @@ from uuid import UUID
 from django.urls import reverse
 from django.utils.translation import gettext
 
-from skills.models import Skill, SkillInvocation
+from skills.models import SkillInvocation
 
 from automation.agent.artifacts import PUBLISH_ARTIFACT_TOOL_NAME
 from automation.agent.constants import SKILLS_TOOL_NAME
@@ -54,6 +54,7 @@ from sessions.turns import tool_call_segment
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
 
+    from accounts.models import User
     from sessions.delegation import Delegations
     from sessions.models import InboxEvent
 
@@ -518,11 +519,12 @@ def _skill_name(segment: dict[str, Any]) -> str | None:
     return name if isinstance(name, str) and name else None
 
 
-def mark_skill_links(turns: list[dict[str, Any]], thread_id: str | UUID) -> None:
-    """Set ``skill_url`` on skill tool calls whose skill has a Skills page (built-in or global).
+def mark_skill_links(turns: list[dict[str, Any]], thread_id: str | UUID, viewer: User) -> None:
+    """Set ``skill_url`` on skill tool calls whose skill has a Skills page that ``viewer`` may open.
 
-    One query for the whole transcript, plus one when a global skill is named, which must still exist; the latest
-    invocation in the thread decides the source. Sync only.
+    A call is matched to its use by its id. A use from before calls were recorded is matched by name, to the shared
+    skill of that name, and the latest such use in the thread decides. One query for the whole transcript, plus one when
+    an uploaded or personal skill is named, which must still exist. Sync only.
     """
     named = [(segment, name) for segment in _tool_calls(turns, SKILLS_TOOL_NAME) if (name := _skill_name(segment))]
     if not named:
@@ -531,19 +533,13 @@ def mark_skill_links(turns: list[dict[str, Any]], thread_id: str | UUID) -> None
         UUID(str(thread_id))
     except ValueError:
         return
-    latest: dict[str, str] = {}
-    rows = SkillInvocation.objects.filter(thread_id=thread_id, name__in={n for _, n in named})
-    for name, source in rows.order_by("created").values_list("name", "source"):
-        latest[name] = source
-    addresses: dict[str, dict[str, int | str]] = {
-        name: {"name": name} for name, source in latest.items() if source == SkillInvocation.Source.BUILTIN
-    }
-    if global_names := [name for name, source in latest.items() if source == SkillInvocation.Source.GLOBAL]:
-        uploads = Skill.objects.shared().filter(name__in=global_names).values_list("name", "pk")
-        addresses.update({name: {"pk": pk} for name, pk in uploads})
+    uses = SkillInvocation.objects.filter(thread_id=thread_id, name__in={name for _, name in named})
+    addresses = uses.page_addresses(viewer)
     for segment, name in named:
-        if name in addresses:
-            segment["skill_url"] = reverse("skills:detail", kwargs=addresses[name])
+        call = (name, segment.get("id") or "")
+        address = addresses.get(call if call in addresses else (name, ""))
+        if address is not None:
+            segment["skill_url"] = reverse("skills:detail", kwargs=address)
 
 
 def _batch_id(segment: dict[str, Any]) -> UUID | None:

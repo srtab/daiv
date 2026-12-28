@@ -922,8 +922,8 @@ def test_retry_message_offers_nothing_without_runs():
     assert retry_message([], []) == ""
 
 
-def skill_segment(name, key="skill"):
-    return tool_call_segment({"id": "t1", "name": "skill", "args": {key: name}})
+def skill_segment(name, key="skill", call_id="t1"):
+    return tool_call_segment({"id": call_id, "name": "skill", "args": {key: name}})
 
 
 @pytest.mark.django_db
@@ -948,23 +948,68 @@ def test_skill_calls_link_to_their_skills_page(source, scope, linked, member_use
         address = {"name": "systematic-debugging"}
     turns = [{"role": "assistant", "segments": [skill_segment("systematic-debugging")]}]
 
-    mark_skill_links(turns, thread_id)
+    mark_skill_links(turns, thread_id, member_user)
 
     url = turns[0]["segments"][0].get("skill_url")
     assert (url == reverse("skills:detail", kwargs=address)) if linked else url is None
 
 
 @pytest.mark.django_db
-def test_a_skill_without_an_invocation_gets_no_link():
+def test_a_personal_skill_links_for_those_who_may_open_it(member_user, admin_user, other_user):
+    thread_id = uuid.uuid4()
+    skill = Skill.objects.create(name="notes", scope=SkillScope.USER, user=member_user, size_bytes=1, file_count=1)
+    SkillInvocation.objects.create(
+        name="notes", source="personal", repo_slug="a/b", thread_id=thread_id, tool_call_id="t1", skill=skill
+    )
+
+    def link(viewer) -> str | None:
+        turns = [{"role": "assistant", "segments": [skill_segment("notes")]}]
+        mark_skill_links(turns, thread_id, viewer)
+        return turns[0]["segments"][0].get("skill_url")
+
+    page = reverse("skills:detail", kwargs={"pk": skill.pk})
+    assert [link(viewer) for viewer in (member_user, admin_user, other_user)] == [page, page, None]
+
+    skill.delete()
+    Skill.objects.create(name="notes", size_bytes=1, file_count=1)
+    assert link(admin_user) is None
+
+
+@pytest.mark.django_db
+def test_each_call_links_to_the_skill_it_used(member_user, admin_user):
+    """Two people's skills of one name, and a repository's, in one session."""
+    thread_id = uuid.uuid4()
+    turns = [{"role": "assistant", "segments": [skill_segment("notes", call_id=f"t{n}") for n in range(3)]}]
+    skills = [
+        Skill.objects.create(name="notes", scope=SkillScope.USER, user=owner, size_bytes=1, file_count=1)
+        for owner in (member_user, admin_user)
+    ]
+    for n, (source, skill) in enumerate([("personal", skills[0]), ("personal", skills[1]), ("repo", None)]):
+        SkillInvocation.objects.create(
+            name="notes", source=source, repo_slug="a/b", thread_id=thread_id, tool_call_id=f"t{n}", skill=skill
+        )
+
+    mark_skill_links(turns, thread_id, admin_user)
+
+    assert [segment.get("skill_url") for segment in turns[0]["segments"]] == [
+        *(reverse("skills:detail", kwargs={"pk": skill.pk}) for skill in skills),
+        None,
+    ]
+
+
+@pytest.mark.django_db
+def test_a_skill_without_an_invocation_gets_no_link(member_user):
     turns = [{"role": "assistant", "segments": [skill_segment("x")]}]
 
-    mark_skill_links(turns, uuid.uuid4())
+    mark_skill_links(turns, uuid.uuid4(), member_user)
 
     assert "skill_url" not in turns[0]["segments"][0]
 
 
 @pytest.mark.django_db
-def test_skill_links_read_the_name_key_and_ignore_other_threads_and_unparseable_args(django_assert_num_queries):
+def test_skill_links_read_the_name_key_and_ignore_other_threads_and_unparseable_args(
+    member_user, django_assert_num_queries
+):
     thread_id = uuid.uuid4()
     SkillInvocation.objects.create(name="a-skill", source="builtin", repo_slug="a/b", thread_id=thread_id)
     SkillInvocation.objects.create(name="other", source="builtin", repo_slug="a/b", thread_id=uuid.uuid4())
@@ -972,7 +1017,7 @@ def test_skill_links_read_the_name_key_and_ignore_other_threads_and_unparseable_
     turns = [{"role": "assistant", "segments": [skill_segment("a-skill", key="name"), skill_segment("other"), broken]}]
 
     with django_assert_num_queries(1):
-        mark_skill_links(turns, thread_id)
+        mark_skill_links(turns, thread_id, member_user)
 
     linked, other, unparsed = turns[0]["segments"]
     assert linked["skill_url"] == reverse("skills:detail", kwargs={"name": "a-skill"})
@@ -981,23 +1026,23 @@ def test_skill_links_read_the_name_key_and_ignore_other_threads_and_unparseable_
 
 
 @pytest.mark.django_db
-def test_the_latest_invocation_decides_whether_a_skill_links():
+def test_the_latest_invocation_decides_whether_a_skill_links(member_user):
     thread_id = uuid.uuid4()
     SkillInvocation.objects.create(name="a-skill", source="builtin", repo_slug="a/b", thread_id=thread_id)
     SkillInvocation.objects.create(name="a-skill", source="repo", repo_slug="a/b", thread_id=thread_id)
     turns = [{"role": "assistant", "segments": [skill_segment("a-skill")]}]
 
-    mark_skill_links(turns, thread_id)
+    mark_skill_links(turns, thread_id, member_user)
 
     assert "skill_url" not in turns[0]["segments"][0]
 
 
 @pytest.mark.django_db
-def test_a_thread_id_that_is_not_a_uuid_gets_no_skill_links(django_assert_num_queries):
+def test_a_thread_id_that_is_not_a_uuid_gets_no_skill_links(member_user, django_assert_num_queries):
     turns = [{"role": "assistant", "segments": [skill_segment("a-skill")]}]
 
     with django_assert_num_queries(0):
-        mark_skill_links(turns, "not-a-uuid")
+        mark_skill_links(turns, "not-a-uuid", member_user)
 
     assert "skill_url" not in turns[0]["segments"][0]
 

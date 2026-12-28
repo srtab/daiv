@@ -222,8 +222,8 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
 
     An invoked skill sets ``active_skill_model``, the model spec (``slug:model``), and ``active_skill_thinking_level``
     its calls run at until the user's next follow-up: each its ``configured_models`` entry's, else the
-    ``metadata.model`` / ``metadata.thinking_level`` of a built-in or global skill (see
-    ``ConfiguredModels.skill_choice``); ``None`` when unset or, for the model, when it cannot be built. A repository's
+    ``metadata.model`` / ``metadata.thinking_level`` of a skill DAIV placed (see ``ConfiguredModels.skill_choice``);
+    ``None`` when unset or, for the model, when it cannot be built. A personal skill takes no entry. A repository's
     skill files come from the branch the run works on, which anyone who opens a merge request controls, so their
     ``metadata.model`` and ``metadata.thinking_level`` are ignored. ``SkillModelMiddleware`` serves the calls on them.
 
@@ -405,7 +405,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         return False
 
     def _file_choice(self, loaded_skill: SkillMetadata) -> ModelChoice:
-        """The ``metadata`` model and thinking level of a built-in or global skill, which live under ``SKILLS_PATH``."""
+        """The ``metadata`` model and thinking level of a skill DAIV placed, which live under ``SKILLS_PATH``."""
         metadata = loaded_skill.get("metadata", {})
         if not loaded_skill["path"].startswith(f"{SKILLS_PATH}/"):
             if metadata.keys() & {"model", "thinking_level"}:
@@ -481,7 +481,9 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
             )
 
             skill_mode = loaded_skill.get("metadata", {}).get("mode")
-            choice = self._models.skill_choice(skill, self._file_choice(loaded_skill))
+            placed = runtime.context.skills.placed(skill, loaded_skill["path"])
+            is_personal = placed is not None and placed.is_personal
+            choice = self._models.skill_choice(skill, self._file_choice(loaded_skill), is_personal=is_personal)
             update: dict = {
                 "messages": [ToolMessage(content=body, tool_call_id=runtime.tool_call_id)],
                 "active_skill_model": choice.model or None,

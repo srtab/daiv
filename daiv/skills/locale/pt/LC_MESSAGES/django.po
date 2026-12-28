@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 01:24+0000\n"
+"POT-Creation-Date: 2026-12-28 02:59+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -38,6 +38,12 @@ msgstr[1] "%(count)s utilizações em 30 dias"
 msgid "Doesn’t load: its files are missing."
 msgstr "Não é carregada: faltam os seus ficheiros."
 
+msgid "Doesn’t load: DAIV has a built-in skill with this name."
+msgstr "Não é carregada: o DAIV tem uma competência integrada com este nome."
+
+msgid "Doesn’t load: everyone has a skill with this name."
+msgstr "Não é carregada: há uma competência para todos com este nome."
+
 msgid "Doesn’t load: the one installed on the server replaces it."
 msgstr "Não é carregada: a que está instalada no servidor substitui-a."
 
@@ -57,6 +63,25 @@ msgstr "A competência de um administrador com o nome {name} substitui esta."
 
 msgid "It loads again if that one is disabled or deleted."
 msgstr "Volta a ser carregada se essa for desativada ou eliminada."
+
+#, python-brace-format
+msgid "DAIV has a built-in skill named {name}, so {owner}’s doesn’t load."
+msgstr "O DAIV tem uma competência integrada com o nome {name}, por isso a de {owner} não é carregada."
+
+#, python-brace-format
+msgid "Everyone has a skill named {name}, so {owner}’s doesn’t load."
+msgstr "Há uma competência para todos com o nome {name}, por isso a de {owner} não é carregada."
+
+#, python-brace-format
+msgid "DAIV has a built-in skill named {name}, so yours doesn’t load."
+msgstr "O DAIV tem uma competência integrada com o nome {name}, por isso a sua não é carregada."
+
+#, python-brace-format
+msgid "Everyone has a skill named {name}, so yours doesn’t load."
+msgstr "Há uma competência para todos com o nome {name}, por isso a sua não é carregada."
+
+msgid "To use yours, rename it and upload it again."
+msgstr "Para usar a sua, mude-lhe o nome e volte a carregá-la."
 
 msgid "This skill’s files are missing, so no run loads it."
 msgstr "Os ficheiros desta competência não foram encontrados, por isso nenhuma execução a carrega."
@@ -214,6 +239,10 @@ msgstr "{path} está a mais de 8 pastas de profundidade."
 msgid "{path} is over 1 MB, the most one file can be."
 msgstr "{path} tem mais de 1 MB, o máximo que um ficheiro pode ter."
 
+#, python-brace-format
+msgid "{path} is compressed in a way DAIV can’t read. Zip the folder again."
+msgstr "{path} está comprimido de uma forma que o DAIV não consegue ler. Volte a comprimir a pasta."
+
 msgid "Put the skill in one folder, then zip that folder."
 msgstr "Coloque a competência numa única pasta e comprima essa pasta."
 
@@ -236,6 +265,12 @@ msgstr "O SKILL.md não define <code>description</code>. O agente precisa dela p
 
 msgid "The description is over 1,024 characters. Shorten it."
 msgstr "A descrição tem mais de 1024 caracteres. Encurte-a."
+
+msgid "You have 50 skills, the most one person can have. Delete one first, or replace one by uploading a ZIP with its name."
+msgstr "Tem 50 competências, o máximo por pessoa. Elimine uma primeiro ou substitua uma carregando um ZIP com o nome dela."
+
+msgid "With this ZIP, your skills would take over 50 MB in total, the most one person can have. Delete one first, or make this ZIP smaller."
+msgstr "Com este ZIP, as suas competências ocupariam mais de 50 MB no total, o máximo por pessoa. Elimine uma primeiro ou reduza este ZIP."
 
 msgid "Runs that start from now on won’t load it. Download it first if you may need it."
 msgstr "As execuções que começarem a partir de agora não a carregam. Transfira-a primeiro se ainda puder precisar dela."
@@ -289,6 +324,9 @@ msgstr "Cada competência ensina uma tarefa ao agente. Escreva o nome dela a seg
 msgid "Upload skill"
 msgstr "Carregar competência"
 
+msgid "You have 50 skills, the most one person can have. Delete one to upload another."
+msgstr "Tem 50 competências, o máximo por pessoa. Elimine uma para carregar outra."
+
 #, python-format
 msgid "%(counter)s skill"
 msgid_plural "%(counter)s skills"
@@ -301,6 +339,12 @@ msgid "%(counter)s shadowed"
 msgid_plural "%(counter)s shadowed"
 msgstr[0] "%(counter)s sobreposta"
 msgstr[1] "%(counter)s sobrepostas"
+
+msgid "You haven’t added a skill of your own."
+msgstr "Ainda não adicionou nenhuma competência sua."
+
+msgid "How to write one"
+msgstr "Como escrever uma"
 
 #, python-format
 msgid "Are you sure you want to delete <strong>%(name)s</strong>?"
@@ -330,8 +374,16 @@ msgstr "Carregada por"
 msgid "(unknown)"
 msgstr "(desconhecido)"
 
+#, python-format
+msgid "%(owner)s’s own skill. Only %(owner)s can change it."
+msgstr "Competência pessoal de %(owner)s. Só %(owner)s pode alterá-la."
+
 msgid "Upload its ZIP again"
 msgstr "Carregue o ZIP novamente"
+
+#, python-format
+msgid "%(owner)s can upload it again."
+msgstr "%(owner)s pode voltar a carregá-la."
 
 msgid "An admin can upload it again."
 msgstr "Um administrador pode voltar a carregá-la."
@@ -341,6 +393,21 @@ msgstr "Competência"
 
 msgid "A skill teaches the agent one task."
 msgstr "Uma competência ensina uma tarefa ao agente."
+
+msgid "A skill teaches the agent one task. Only your runs load the ones you upload."
+msgstr "Uma competência ensina uma tarefa ao agente. Só as suas execuções carregam as que adicionar."
+
+msgid "Who it’s for"
+msgstr "Para quem é"
+
+msgid "Just me"
+msgstr "Só para mim"
+
+msgid "Only your runs load it."
+msgstr "Só as suas execuções a carregam."
+
+msgid "Every member’s runs load it."
+msgstr "As execuções de todos os membros carregam-na."
 
 msgid "Skill ZIP"
 msgstr "ZIP da competência"
@@ -373,6 +440,32 @@ msgid "Upload"
 msgstr "Carregar"
 
 #, python-brace-format
+msgid "DAIV has a built-in skill named {name}, and built-in skills come first. To use yours, rename its folder and the name in SKILL.md, then zip it again."
+msgstr "O DAIV tem uma competência integrada com o nome {name}, e as integradas têm prioridade. Para usar a sua, mude o nome da pasta e o nome no SKILL.md e volte a comprimi-la."
+
+#, python-brace-format
+msgid "Everyone has a skill named {name}, and skills for everyone come first. To use yours, rename its folder and the name in SKILL.md, then zip it again."
+msgstr "Há uma competência para todos com o nome {name}, e as que são para todos têm prioridade. Para usar a sua, mude o nome da pasta e o nome no SKILL.md e volte a comprimi-la."
+
+msgid "Yours won’t load"
+msgstr "A sua não será carregada"
+
+#, python-format
+msgid "Uploading replaces the version from %(date)s. It keeps its status and its model."
+msgstr "O carregamento substitui a versão de %(date)s. A competência mantém o estado e o modelo."
+
+#, python-brace-format
+msgid "You already have a skill named {name}"
+msgstr "Já tem uma competência com o nome {name}"
+
+#, python-format
+msgid "Replace %(name)s"
+msgstr "Substituir %(name)s"
+
+msgid "Upload anyway"
+msgstr "Carregar mesmo assim"
+
+#, python-brace-format
 msgid "This replaces {name} for everyone"
 msgstr "Isto substitui a {name} para todos"
 
@@ -385,6 +478,20 @@ msgstr "Isto substitui a {name} do próprio DAIV para todos"
 
 msgid "The built-in one loads again if you disable or delete yours."
 msgstr "A integrada volta a ser carregada se desativar ou eliminar a sua."
+
+#, python-format, python-brace-format
+msgid "%(count)s member has their own {name}"
+msgid_plural "%(count)s members have their own {name}"
+msgstr[0] "%(count)s membro tem a sua própria {name}"
+msgstr[1] "%(count)s membros têm a sua própria {name}"
+
+msgid "Theirs stops loading, and their Skills page says why."
+msgid_plural "Theirs stop loading, and their Skills page says why."
+msgstr[0] "A dele deixa de ser carregada, e a respetiva página Competências explica porquê."
+msgstr[1] "As deles deixam de ser carregadas, e a respetiva página Competências explica porquê."
+
+msgid "Replace for everyone"
+msgstr "Substituir para todos"
 
 #, python-format
 msgid "The current version is from %(date)s."
@@ -401,8 +508,9 @@ msgstr "Alguém alterou a {name} enquanto estava aqui. Verifique o que este carr
 msgid "Couldn’t save the skill. Try again."
 msgstr "Não foi possível guardar a competência. Tente novamente."
 
-msgid "Replace for everyone"
-msgstr "Substituir para todos"
+#, python-format
+msgid "Uploaded %(name)s. It doesn’t load, because its name is taken."
+msgstr "%(name)s carregada para o DAIV. As execuções não a carregam, porque o nome já está ocupado."
 
 #, python-format
 msgid "Uploaded %(name)s. Runs that start from now on load it."

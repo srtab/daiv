@@ -4,6 +4,7 @@ import zipfile
 from django.urls import reverse
 
 import pytest
+from skills.models import SkillScope
 from skills.services import SkillPackage, SkillService, skill_subagents
 
 from core.models import Provider, SiteConfiguration
@@ -215,7 +216,9 @@ def _skill_zip(skill_md: str) -> bytes:
 @pytest.mark.django_db
 def test_a_skill_without_detectors_names_the_model_its_skill_md_declares(admin_client, admin_user, skill_roots):
     data = _skill_zip("---\nname: notes\ndescription: Takes notes\nmetadata:\n  model: zai:glm-5.2\n---\n\nBody.\n")
-    skill = SkillService(admin_user).upload(SkillPackage.inspect(io.BytesIO(data)), replaces=None)
+    skill = SkillService(admin_user).upload(
+        SkillPackage.inspect(io.BytesIO(data)), scope=SkillScope.GLOBAL, replaces=None
+    )
 
     response = admin_client.get(reverse("skills:models", kwargs={"pk": skill.pk}))
 

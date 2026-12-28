@@ -391,6 +391,23 @@ async def test_a_fallback_clone_is_timed_across_both_attempts():
     assert repo_client.load_repo.call_count == 2
 
 
+@pytest.mark.parametrize(
+    ("scope", "replies_on_platform", "is_public"),
+    [
+        (RepoScope.ISSUE, False, True),
+        (RepoScope.MERGE_REQUEST, False, True),
+        (RepoScope.GLOBAL, True, True),
+        (RepoScope.GLOBAL, False, False),
+    ],
+)
+def test_a_reply_is_public_when_it_is_posted_on_the_platform(scope, replies_on_platform, is_public):
+    ctx = RuntimeCtx(
+        bot_username="daiv", repos=(make_repo_handle("g/app"),), scope=scope, replies_on_platform=replies_on_platform
+    )
+
+    assert ctx.has_public_reply is is_public
+
+
 def test_runtime_ctx_accepts_exactly_one_repo():
     handle = make_repo_handle("acme/api")
     ctx = RuntimeCtx(bot_username="daiv", repos=(handle,))

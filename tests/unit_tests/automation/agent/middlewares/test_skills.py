@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -681,6 +682,7 @@ _SKILLS_METADATA = [
         "path": f"{SKILLS_PATH}/cheap/SKILL.md",
         "metadata": {"model": "fake:cheap"},
     },
+    {"name": "demo-own", "description": "Own demo", "path": f"{SKILLS_PATH}/demo-own/SKILL.md"},
     {"name": "repo-cheap", "description": "Repo cheap", "path": REPO_CHEAP_PATH, "metadata": {"model": "fake:cheap"}},
     {
         "name": "leveled",
@@ -703,6 +705,7 @@ _BODIES = {
     "demo": "Run this.",
     "review": "Review it.",
     "cheap": "Run cheap.",
+    "demo-own": "Run own demo.",
     "repo-cheap": "Run repo cheap.",
     "leveled": "Run leveled.",
     "repo-leveled": "Run repo leveled.",
@@ -724,6 +727,10 @@ def _skills_backend() -> Mock:
         return [Mock(error=None, content=_SKILL_FILES[path].encode()) for path in paths]
 
     return Mock(als=AsyncMock(side_effect=ls), adownload_files=AsyncMock(side_effect=download))
+
+
+# What the skill tool reads of a run's context: the skills resolved for it, none of them personal.
+NO_SKILLS = SimpleNamespace(skills=SkillCatalog())
 
 
 def _skills_agent(
@@ -775,7 +782,7 @@ async def _run_turns_with_skills_middleware(turns: list[list[dict]], tools: list
     replies = [*(AIMessage(content="", tool_calls=tool_calls) for tool_calls in turns), AIMessage(content="done")]
     agent = _skills_agent(replies, tools)
     with patch("automation.agent.middlewares.skills.record_invocation", new_callable=AsyncMock):
-        return await agent.ainvoke({"messages": [HumanMessage(content="go")]})
+        return await agent.ainvoke({"messages": [HumanMessage(content="go")]}, context=NO_SKILLS)
 
 
 def _tool_result(result: dict, tool_call_id: str) -> ToolMessage:
@@ -864,8 +871,8 @@ async def test_user_follow_up_clears_the_mode_set_by_a_skill():
     config = {"configurable": {"thread_id": "thread-1"}}
 
     with patch("automation.agent.middlewares.skills.record_invocation", new_callable=AsyncMock):
-        await agent.ainvoke({"messages": [HumanMessage(content="/plan")]}, config)
-        result = await agent.ainvoke({"messages": [HumanMessage(content="proceed")]}, config)
+        await agent.ainvoke({"messages": [HumanMessage(content="/plan")]}, config, context=NO_SKILLS)
+        result = await agent.ainvoke({"messages": [HumanMessage(content="proceed")]}, config, context=NO_SKILLS)
 
     write_result = _tool_result(result, "call_write")
     assert write_result.status == "success"
@@ -894,7 +901,7 @@ class TestSkillModel:
             patch("automation.agent.middlewares.skills.record_invocation", new_callable=AsyncMock),
             patch("automation.agent.configured_models.get_model", get_model),
         ):
-            return await agent.ainvoke({"messages": [HumanMessage(content="go")]})
+            return await agent.ainvoke({"messages": [HumanMessage(content="go")]}, context=NO_SKILLS)
 
     async def test_the_skill_model_answers_once_the_skill_is_invoked(self):
         skill_model = _ToolModel(messages=iter([AIMessage(content="from the skill model")]))
@@ -1071,8 +1078,8 @@ class TestSkillModel:
             patch("automation.agent.middlewares.skills.record_invocation", new_callable=AsyncMock),
             patch("automation.agent.configured_models.get_model", Mock(return_value=skill_model)),
         ):
-            await agent.ainvoke({"messages": [HumanMessage(content="/cheap")]}, config)
-            result = await agent.ainvoke({"messages": [HumanMessage(content="proceed")]}, config)
+            await agent.ainvoke({"messages": [HumanMessage(content="/cheap")]}, config, context=NO_SKILLS)
+            result = await agent.ainvoke({"messages": [HumanMessage(content="proceed")]}, config, context=NO_SKILLS)
 
         assert [m.content for m in result["messages"] if isinstance(m, AIMessage)][-2:] == [
             "the plan",
@@ -1176,8 +1183,8 @@ class TestSkillModel:
             patch("automation.agent.middlewares.skills.record_invocation", new_callable=AsyncMock),
             patch("automation.agent.configured_models.get_model", get_model),
         ):
-            await agent.ainvoke({"messages": [HumanMessage(content="/leveled")]}, config)
-            result = await agent.ainvoke({"messages": [HumanMessage(content="proceed")]}, config)
+            await agent.ainvoke({"messages": [HumanMessage(content="/leveled")]}, config, context=NO_SKILLS)
+            result = await agent.ainvoke({"messages": [HumanMessage(content="proceed")]}, config, context=NO_SKILLS)
 
         assert result["messages"][-1].content == "from the run model"
         get_model.assert_called_once_with(model="fake:cheap", thinking_level="xhigh")
@@ -1188,13 +1195,35 @@ REPO_CHEAP_SKILL_CALL = {"name": "skill", "args": {"skill": "repo-cheap"}, "id":
 
 
 class TestConfiguredSkillModel:
-    async def _run(self, run_replies: list[AIMessage], get_model, *, configured: dict) -> dict:
+    async def _run(self, run_replies: list[AIMessage], get_model, *, configured: dict, context=NO_SKILLS) -> dict:
         agent = _skills_agent(run_replies, [], configured=configured)
         with (
             patch("automation.agent.middlewares.skills.record_invocation", new_callable=AsyncMock),
             patch("automation.agent.configured_models.get_model", get_model),
         ):
-            return await agent.ainvoke({"messages": [HumanMessage(content="go")]})
+            return await agent.ainvoke({"messages": [HumanMessage(content="go")]}, context=context)
+
+    @pytest.mark.parametrize(
+        ("name", "served"),
+        [("cheap", "fake:cheap"), ("demo-own", ""), ("repo-cheap", "fake:configured")],
+        ids=["its-files-model", "the-runs-model", "a-repositorys-of-that-name-takes-the-entry"],
+    )
+    async def test_an_entry_never_applies_to_a_persons_own_skill(self, name, served):
+        personal = SkillCatalog(
+            (CatalogSkill(name, SkillOrigin.PERSONAL, "Own", Mock(), skill_id=1, owner_id=7),), person_id=7
+        )
+        specs = ("fake:cheap", "fake:configured")
+        models = {spec: _ToolModel(messages=iter([AIMessage(content=spec)])) for spec in specs}
+        call = {"name": "skill", "args": {"skill": name}, "id": "call-1"}
+
+        result = await self._run(
+            [AIMessage(content="", tool_calls=[call]), AIMessage(content="")],
+            FakeModels(models=models),
+            configured={name: "fake:configured"},
+            context=SimpleNamespace(skills=personal),
+        )
+
+        assert result["messages"][-1].content == served
 
     async def test_a_configured_model_beats_the_skill_files_model(self):
         configured_model = _ToolModel(messages=iter([AIMessage(content="from the configured model")]))

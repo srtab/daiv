@@ -7,7 +7,7 @@ from django.core.files.base import ContentFile
 import pytest
 from skills.catalog import FolderSkills, SkillCatalog, SkillOrigin
 from skills.constants import BUILTIN_SKILLS_PATH
-from skills.models import Skill, SkillScope
+from skills.models import Skill
 from skills.storage import SkillArchive
 
 from core.model_choice import EMPTY_CHOICE, ModelChoice
@@ -82,16 +82,92 @@ def test_a_disabled_skill_is_named_only_when_nothing_takes_its_name(skill_roots,
     assert catalog.disabled("deploy").name == "deploy"
 
 
-def test_a_personal_row_is_in_nobodys_catalog(skill_roots, member_user, upload):
-    own = upload("private")
-    Skill.objects.filter(pk=own.pk).update(scope=SkillScope.USER, user=member_user)
+def test_a_personal_skill_loads_only_in_the_runs_of_its_owner(skill_roots, admin_user, member_user, upload):
+    mine = upload("release-notes", owner=member_user, description="the member's")
+    theirs = upload("release-notes", owner=admin_user, description="the admin's")
 
-    for catalog in (
-        SkillCatalog.for_user(None),
-        SkillCatalog.for_user(member_user.pk),
-        SkillCatalog.for_page(member_user),
-    ):
-        assert catalog.entries == ()
+    assert SkillCatalog.for_user(None).entries == ()
+    assert _loading(SkillCatalog.for_user(member_user.pk)) == {"release-notes": (SkillOrigin.PERSONAL, "the member's")}
+    [skill] = SkillCatalog.for_user(member_user.pk).entries
+    assert (skill.skill_id, skill.owner_id, skill.address) == (mine.pk, member_user.pk, {"pk": mine.pk})
+    assert _loading(SkillCatalog.for_user(admin_user.pk)) == {"release-notes": (SkillOrigin.PERSONAL, "the admin's")}
+    assert {skill.skill_id for skill in SkillCatalog.for_page(member_user).entries} == {mine.pk}
+    page = SkillCatalog.for_page(admin_user)
+    assert {skill.skill_id for skill in page.entries} == {mine.pk, theirs.pk}
+    assert all(skill.taken_by is None for skill in page.entries)
+    assert page.loading["release-notes"].skill_id == theirs.pk
+
+
+@pytest.mark.parametrize(
+    ("shared", "taken_by", "loads"),
+    [
+        ("builtin", SkillOrigin.BUILTIN, SkillOrigin.BUILTIN),
+        ("mounted", SkillOrigin.MOUNTED, SkillOrigin.MOUNTED),
+        ("uploaded", SkillOrigin.UPLOADED, SkillOrigin.UPLOADED),
+        ("disabled", SkillOrigin.UPLOADED, None),
+        ("lost", SkillOrigin.UPLOADED, None),
+        ("lost over a built-in", SkillOrigin.BUILTIN, SkillOrigin.BUILTIN),
+    ],
+)
+def test_any_shared_skill_of_the_name_keeps_a_personal_one_from_loading(
+    skill_roots, member_user, upload, lose_files, shared, taken_by, loads
+):
+    upload("plan", owner=member_user, description="mine")
+    if shared in ("builtin", "lost over a built-in"):
+        write_skill(skill_roots[0], "plan", "x")
+    elif shared == "mounted":
+        write_skill(skill_roots[1], "plan", "x")
+    if shared not in ("builtin", "mounted"):
+        row = upload("plan")
+        if shared == "disabled":
+            Skill.objects.filter(pk=row.pk).update(status=LoadStatus.DISABLED)
+        elif shared != "uploaded":
+            lose_files(row)
+
+    catalog = SkillCatalog.for_user(member_user.pk)
+
+    [mine] = [skill for skill in catalog.entries if skill.origin == SkillOrigin.PERSONAL]
+    assert (mine.taken_by, mine.loads) == (taken_by, False)
+    assert catalog.holder("plan").origin == taken_by
+    loading = catalog.loading.get("plan")
+    assert (loading and loading.origin) == loads
+
+
+def test_what_is_lost_or_disabled_of_someone_else_is_no_matter_of_the_person_s(
+    skill_roots, admin_user, member_user, upload, lose_files
+):
+    lose_files(upload("notes", owner=member_user, description="lost"))
+    off = upload("report", owner=member_user)
+    Skill.objects.filter(pk=off.pk).update(status=LoadStatus.DISABLED)
+
+    own, page = SkillCatalog.for_user(member_user.pk), SkillCatalog.for_page(admin_user)
+
+    assert [skill.name for skill in own.lost] == ["notes"]
+    assert own.disabled("report").skill_id == off.pk
+    assert page.lost == ()
+    assert page.disabled("report") is None
+    assert page.loading == {}
+
+
+def test_a_lost_personal_skill_whose_name_is_taken_is_not_missed(skill_roots, member_user, upload, lose_files):
+    write_skill(skill_roots[0], "plan", "built-in")
+    lose_files(upload("plan", owner=member_user))
+
+    assert SkillCatalog.for_user(member_user.pk).lost == ()
+
+
+def test_a_personal_skill_never_counts_as_what_an_upload_replaces(skill_roots, admin_user, upload):
+    upload("plan", owner=admin_user)
+
+    assert SkillCatalog.for_page(admin_user).without_upload("plan") is None
+
+
+def test_a_repositorys_skill_is_not_the_runs_one_of_its_name(skill_roots, member_user, upload):
+    upload("notes", owner=member_user)
+    catalog = SkillCatalog.for_user(member_user.pk)
+
+    assert catalog.placed("notes", "/workspace/skills/notes/SKILL.md").origin == SkillOrigin.PERSONAL
+    assert catalog.placed("notes", "/workspace/repo/.agents/skills/notes/SKILL.md") is None
 
 
 def test_an_old_uploads_folder_never_loads_as_mounted(skill_roots):
@@ -207,3 +283,14 @@ def test_every_built_in_skill_has_a_summary_that_fits_its_row():
 
     assert len(skills) >= 5
     assert {skill.name: len(skill.summary) for skill in skills if not 1 <= len(skill.summary) <= 160} == {}
+
+
+def test_a_page_of_one_name_reads_no_stored_skill_of_another(skill_roots, admin_user, member_user, upload):
+    write_skill(skill_roots[0], "plan", "built-in")
+    mine = upload("plan", owner=member_user)
+    upload("notes", owner=member_user)
+
+    page = SkillCatalog.for_page(admin_user, name="plan")
+
+    assert [skill.skill_id for skill in page.entries] == [None, mine.pk]
+    assert page.entries == tuple(skill for skill in SkillCatalog.for_page(admin_user).entries if skill.name == "plan")

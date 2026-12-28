@@ -18,6 +18,7 @@ from django.utils.translation import gettext
 import yaml
 from yaml.reader import ReaderError
 
+from accounts.models import User
 from core.model_choice import EMPTY_CHOICE, parse_model_choice
 from core.site_settings import site_settings
 from skills.constants import (
@@ -29,10 +30,11 @@ from skills.constants import (
     MAX_PATH_DEPTH,
     MAX_PATH_SEGMENT_BYTES,
     MAX_PER_FILE_BYTES,
+    MAX_PERSONAL_SKILLS,
+    MAX_PERSONAL_ZIPS_BYTES,
     MAX_UNPACKED_BYTES,
     MAX_ZIP_BYTES,
     SKILL_NAME_RE,
-    SKILLS_PATH,
 )
 from skills.files import SKILL_MD, SkillDocument, SkillFile
 from skills.models import Skill, SkillInvocation, SkillScope
@@ -42,7 +44,6 @@ if TYPE_CHECKING:
     from deepagents.middleware.skills import SkillsState
     from langchain.tools import ToolRuntime
 
-    from accounts.models import User
     from core.model_choice import ModelChoice
     from core.site_settings import SiteSettings, SiteSnapshot
     from skills.catalog import CatalogSkill
@@ -51,6 +52,17 @@ if TYPE_CHECKING:
 logger = logging.getLogger("daiv.skills")
 
 ENCRYPTED_FLAG = 0x1
+# ``zipfile`` bounds what one read unpacks for these alone: a tiny bzip2 or LZMA member can fill the memory.
+READABLE_COMPRESSION = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
+
+
+class FrontmatterLoader(yaml.SafeLoader):
+    """``SafeLoader`` without aliases: a few nested ones make a value whose text fills the memory."""
+
+    def compose_node(self, parent: yaml.Node | None, index: Any) -> yaml.Node | None:
+        if self.check_event(yaml.AliasEvent):
+            raise yaml.MarkedYAMLError(problem="aliases are refused", problem_mark=self.peek_event().start_mark)
+        return super().compose_node(parent, index)
 
 
 class SkillValidationError(Exception):
@@ -74,6 +86,14 @@ class SkillValidationError(Exception):
 
 class SkillChangedError(Exception):
     """The skill that now has the name isn't the one the upload was meant to replace; nothing was stored."""
+
+
+class SkillLimitError(Exception):
+    """The upload would take a person's own skills over a limit; nothing was stored. ``reason`` is for that person."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 class BundledSubagent(NamedTuple):
@@ -268,6 +288,13 @@ class SkillPackage:
                 gettext("{path} is over 1 MB, the most one file can be."), code="per_file_too_large", path=name
             )
 
+        if info.compress_type not in READABLE_COMPRESSION:
+            raise SkillValidationError(
+                gettext("{path} is compressed in a way DAIV can’t read. Zip the folder again."),
+                code="unsupported_compression",
+                path=name,
+            )
+
     @classmethod
     def _check_unpacks(cls, zf: zipfile.ZipFile, infos: list[zipfile.ZipInfo]) -> None:
         """Refuse what a run could not unpack, since the ZIP is stored without unpacking it."""
@@ -277,7 +304,7 @@ class SkillPackage:
                 raise cls._damaged("path_conflict")
             try:
                 SkillArchive.read_member(zf, info)
-            # Damage and unsupported compression each raise their own unrelated type.
+            # Each kind of damage raises its own unrelated type.
             except Exception as err:
                 logger.warning("Refused a skill ZIP over %r, which can't be unpacked", info.filename, exc_info=True)
                 raise cls._damaged("unreadable_file") from err
@@ -297,7 +324,7 @@ class SkillPackage:
         if not match:
             raise cls._bad_frontmatter("missing_frontmatter")
         try:
-            data = yaml.safe_load(match.group(1))
+            data = yaml.load(match.group(1), Loader=FrontmatterLoader)  # noqa: S506
         # A value PyYAML can't convert raises more than ``YAMLError``: ``ValueError``, ``KeyError``, ``AttributeError``.
         except Exception as err:
             line = cls._yaml_error_line(err, match.group(1))
@@ -379,7 +406,7 @@ async def record_invocation(
     """
     try:
         context = runtime.context
-        skill = context.skills.loading.get(name) if skill_path.startswith(f"{SKILLS_PATH}/") else None
+        skill = context.skills.placed(name, skill_path)
         use = {
             "name": name,
             "source": source or _source_of(name, skill_path, skill),
@@ -417,7 +444,7 @@ def _source_of(name: str, skill_path: str, skill: CatalogSkill | None) -> SkillI
 
 
 class SkillService:
-    """What ``user`` may do to uploaded skills; nothing else writes their rows and ZIPs.
+    """What ``user`` may do to stored skills; nothing else writes their rows and ZIPs.
 
     Raises :class:`PermissionDenied` when they may not.
     """
@@ -425,17 +452,51 @@ class SkillService:
     def __init__(self, user: User) -> None:
         self.user = user
 
-    def upload(self, package: SkillPackage, *, replaces: SkillVersion | None) -> Skill:
-        """Store ``package`` as the skill of its name for everyone, in place of ``replaces``, the version the person
-        saw, or ``None`` when they saw none.
+    @property
+    def scopes(self) -> tuple[SkillScope, ...]:
+        """Whom ``user`` may upload for: themselves; an admin, everyone too."""
+        return (SkillScope.USER, SkillScope.GLOBAL) if self.user.is_admin else (SkillScope.USER,)
 
-        Raises :class:`SkillChangedError` when another one has the name by now.
+    def require_scope(self, scope: SkillScope) -> None:
+        """Refuse a skill for everyone to anyone but an admin."""
+        if scope not in self.scopes:
+            raise PermissionDenied("Only an admin can change the skills for everyone")
+
+    def check_limits(self, package: SkillPackage) -> None:
+        """Raise :class:`SkillLimitError` when ``package``, as the person's own skill, would pass one of the limits on
+        them. It counts in place of the one it replaces."""
+        sizes = dict(Skill.objects.of_owner(self.user, SkillScope.USER).values_list("name", "size_bytes"))
+        if package.name not in sizes and len(sizes) >= MAX_PERSONAL_SKILLS:
+            raise SkillLimitError(
+                gettext(
+                    "You have 50 skills, the most one person can have. Delete one first, or replace one by uploading a "
+                    "ZIP with its name."
+                )
+            )
+        if sum((sizes | {package.name: package.zip_size_bytes}).values()) > MAX_PERSONAL_ZIPS_BYTES:
+            raise SkillLimitError(
+                gettext(
+                    "With this ZIP, your skills would take over 50 MB in total, the most one person can have. Delete "
+                    "one first, or make this ZIP smaller."
+                )
+            )
+
+    def upload(self, package: SkillPackage, *, scope: SkillScope, replaces: SkillVersion | None) -> Skill:
+        """Store ``package`` as the skill of its name of ``scope``'s owner, in place of ``replaces``, the version the
+        person saw, or ``None`` when they saw none.
+
+        Raises :class:`SkillChangedError` when another one has the name by now, and :class:`SkillLimitError` when the
+        person has no room for it.
         """
-        self._require_admin()
+        self.require_scope(scope)
+        if replaces is not None:
+            seen = Skill.objects.visible_to(self.user).filter(pk=replaces.skill_id).first()
+            if seen is not None and not seen.is_owned_by(self.user):
+                raise PermissionDenied("Only the skill's owner can replace it")
         archive = SkillArchive(package.zip_bytes)
         try:
             with transaction.atomic():
-                skill = self._write(package, archive, replaces)
+                skill = self._write(package, archive, scope, replaces)
         except Exception:
             SkillArchive.delete_unused(archive.digest)
             raise
@@ -443,32 +504,35 @@ class SkillService:
 
     def delete(self, skill: Skill) -> None:
         """Delete ``skill``, and its ZIP once no other row holds it."""
-        self._require_admin()
-        if skill.scope != SkillScope.GLOBAL:
-            raise PermissionDenied("Only its owner can delete a personal skill")
+        if not skill.is_owned_by(self.user):
+            raise PermissionDenied("Only the skill's owner can delete it")
         with transaction.atomic():
             # Read again: a replacement since ``skill`` was loaded has another ZIP.
-            stored = Skill.objects.shared().select_for_update().filter(pk=skill.pk).first()
+            stored = Skill.objects.select_for_update().filter(pk=skill.pk).first()
             if stored is not None:
                 stored.delete()
-            transaction.on_commit(OldUpload(skill.name).remove)
+            self._remove_old_upload(skill)
 
-    def _require_admin(self) -> None:
-        if not self.user.is_admin:
-            raise PermissionDenied("Only an admin can change the skills for everyone")
-
-    def _write(self, package: SkillPackage, archive: SkillArchive, replaces: SkillVersion | None) -> Skill:
-        skill = Skill.objects.shared().select_for_update().filter(name=package.name).first()
+    def _write(
+        self, package: SkillPackage, archive: SkillArchive, scope: SkillScope, replaces: SkillVersion | None
+    ) -> Skill:
+        is_personal = scope == SkillScope.USER
+        if is_personal:
+            # Two uploads at once would each see room for one more.
+            User.objects.select_for_update(no_key=True).get(pk=self.user.pk)
+        skill = Skill.objects.of_owner(self.user, scope).select_for_update().filter(name=package.name).first()
         if (skill.version if skill is not None else None) != replaces:
             raise SkillChangedError(package.name)
+        if is_personal:
+            self.check_limits(package)
         archive.store()
         if skill is None:
-            skill = Skill(name=package.name, scope=SkillScope.GLOBAL)
+            skill = Skill(name=package.name, scope=scope, user=self.user if is_personal else None)
         elif skill.archive_digest and skill.archive_digest != archive.digest:
             transaction.on_commit(partial(SkillArchive.delete_unused, skill.archive_digest))
         skill.description = package.description
         skill.summary = package.summary
-        skill.uploaded_by = self.user
+        skill.uploaded_by = None if is_personal else self.user
         skill.uploaded_at = timezone.now()
         skill.archive_digest = archive.digest
         skill.size_bytes = package.zip_size_bytes
@@ -478,5 +542,11 @@ class SkillService:
                 skill.save()
         except IntegrityError as err:
             raise SkillChangedError(package.name) from err
-        transaction.on_commit(OldUpload(package.name).remove)
+        self._remove_old_upload(skill)
         return skill
+
+    @staticmethod
+    def _remove_old_upload(skill: Skill) -> None:
+        """On commit. Only skills for everyone were ever uploaded to the mounted folder."""
+        if skill.scope == SkillScope.GLOBAL:
+            transaction.on_commit(OldUpload(skill.name).remove)

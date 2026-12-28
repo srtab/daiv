@@ -83,10 +83,11 @@ class ConfiguredModels:
         logger.error("Configured %s model '%s' failed a call", self.target, spec, exc_info=error)
         self.builds[(spec, self.resolve_level(thinking_level))] = None
 
-    def skill_choice(self, name: str, declared: ModelChoice) -> ModelChoice:
+    def skill_choice(self, name: str, declared: ModelChoice, *, is_personal: bool = False) -> ModelChoice:
         """Skill ``name``'s model and level: each the entry's, else ``declared``'s; a model that cannot be built is
-        dropped (``""`` keeps the run's)."""
-        entry = self.entries.get(name, EMPTY_CHOICE)
+        dropped (``""`` keeps the run's). An entry goes by name and was set for a shared or a repository's skill, so a
+        personal one has ``declared``'s alone."""
+        entry = EMPTY_CHOICE if is_personal else self.entries.get(name, EMPTY_CHOICE)
         level = entry.over(declared).thinking_level
         for spec in (entry.model, declared.model):
             if spec and self.build(spec, level, name) is not None:
