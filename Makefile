@@ -1,6 +1,6 @@
 # Makefile
 
-.PHONY: help setup test test-ci lint lint-check lint-format lint-fix lint-imports lint-design lint-typing check-translations evals eval-prompts tailwind-build tailwind-watch up db-reset
+.PHONY: help setup test test-ci lint lint-check lint-format lint-fix lint-imports lint-design lint-typing check-translations test-layout evals eval-prompts tailwind-build tailwind-watch up db-reset
 
 help:
 	@echo "Available commands:"
@@ -16,6 +16,7 @@ help:
 	@echo "  make lint-fix       - Fix linting and formatting issues"
 	@echo "  make lint-typing    - Run type checking with ty"
 	@echo "  make check-translations - Refresh the catalogs in a temporary copy; fail on any stale, conflicting or broken entry"
+	@echo "  make test-layout    - Check that every page and menu fits a phone (needs Chrome)"
 	@echo "  make lock           - Update uv lock"
 	@echo "  make integration-tests          - Run integration tests"
 	@echo "  make eval-prompts SUITES=... OUT=...  - Run eval suites DAIV_EVAL_REPEATS times, appending metrics to OUT"
@@ -179,6 +180,16 @@ tailwind-build:
 
 tailwind-watch:
 	docker compose exec app tailwindcss -i daiv/static_src/css/input.css -o daiv/static/css/styles.css --watch
+
+TAILWIND := .venv/bin/tailwindcss
+
+$(TAILWIND): docker/install-tailwind
+	sh docker/install-tailwind $@
+
+test-layout: $(TAILWIND)
+	$(TAILWIND) -i daiv/static_src/css/input.css -o daiv/static/css/styles.css --minify
+	DAIV_LAYOUT_TESTS=1 SENTRY_DSN=https://tests@sentry.invalid/1 \
+		uv run pytest --no-cov tests/unit_tests/test_pages.py tests/unit_tests/test_page_layout.py
 
 langsmith-fetch:
 	uv run langsmith-fetch traces --project-uuid 00d1a04e-0087-4813-9a18-5995cd5bee5c --limit 7 --include-metadata ./daiv-traces

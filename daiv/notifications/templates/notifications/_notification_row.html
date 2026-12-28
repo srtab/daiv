@@ -1,5 +1,5 @@
-{% load i18n icon_tags %}
-<div data-notification-row="{{ notification.id }}"
+{% load i18n icon_tags l10n %}
+<div data-notification-row="{{ notification.id|unlocalize }}"
      class="flex items-start border-b border-border transition last:border-b-0 hover:bg-surface-3 {% if not notification.read_at %}bg-surface-3/50{% endif %}">
   <a href="{{ notification.link_url }}"
      hx-post="{% url 'notifications:mark_read' notification.id %}"

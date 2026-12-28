@@ -15,12 +15,12 @@
     </button>
     {% endwith %}
     {% else %}
-    <button type="button" class="sa-pop__opt" aria-disabled="true" aria-describedby="subscriber-why-{{ user.pk }}"
+    <button type="button" class="sa-pop__opt" aria-disabled="true" aria-describedby="subscriber-why-{{ user.pk|unlocalize }}"
             data-testid="subscriber-option">
       {% include "accounts/_avatar.html" %}
       <span class="sa-pop__body">
         <span class="sa-pop__name">{{ user }}</span>
-        <span class="sa-pop__why" id="subscriber-why-{{ user.pk }}">{{ candidate.reason }}</span>
+        <span class="sa-pop__why" id="subscriber-why-{{ user.pk|unlocalize }}">{{ candidate.reason }}</span>
       </span>
     </button>
     {% endif %}

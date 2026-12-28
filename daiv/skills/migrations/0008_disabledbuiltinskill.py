@@ -7,7 +7,7 @@ import django_extensions.db.fields
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("skills", "0006_import_uploaded_skills"),
+        ("skills", "0007_import_uploaded_skills"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

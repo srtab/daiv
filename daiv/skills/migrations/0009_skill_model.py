@@ -5,7 +5,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    dependencies = [("skills", "0007_disabledbuiltinskill"), migrations.swappable_dependency(settings.AUTH_USER_MODEL)]
+    dependencies = [("skills", "0008_disabledbuiltinskill"), migrations.swappable_dependency(settings.AUTH_USER_MODEL)]
 
     operations = [
         migrations.AddField(

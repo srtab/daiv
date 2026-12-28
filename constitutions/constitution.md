@@ -122,11 +122,16 @@ A change MUST NOT merge until its gates pass:
   import-linter. Every change
 - **`make lint-typing`:** ty over `daiv/` in the full environment; warnings fail too. Every
   change
-- **`make test`:** the unit suite with a coverage report, including the check that templates and
-  scripts mark the text they show. Every change
+- **`make test`:** the unit suite with a coverage report, including the checks that hold the whole
+  repository to a rule ([tests](patterns/tests.md), rule 6). Every change
+- **`make test-layout`:** every page opened under Sentry's patches, then shown by Chrome at phone
+  width with each menu it opens. Every change
 - **`make check-translations`:** the catalogs of every shipped language, refreshed in a temporary
   copy of `daiv/`: no untranslated, fuzzy or conflicting entry, no broken placeholder and no
   extraction warning. Every change
+- **Image boot:** `docker/production/boot-test` starts the production image on an empty database,
+  opens a page, runs its worker and stops it. Changes to the image, the settings, a migration or
+  the dependencies
 - **Docs build:** `mkdocs build --strict`, run by CI on pull requests that touch the docs. A
   new page is in both the `mkdocs.yml` `nav` and the `llmstxt` sections, with a
   `description` in its front matter. Pages follow [user documentation](patterns/user-docs.md)
@@ -208,9 +213,6 @@ documents when the answer changes their rules.
 
 - **TODO(EVAL_GATE):** no pipeline runs the evals, which need LLM credentials and a GitLab
   instance. Principle V rests on the author and the reviewer.
-- **TODO(TYPE_CHECKING):** the files `[[tool.ty.overrides]]` in `pyproject.toml` lists are
-  exempt from every ty rule, so a new error in one of them passes the gate. Each fix removes
-  its file and nothing is added; closed when the list is empty.
 - **TODO(LOG_LEVELS):** nothing fails an operator-actionable failure logged below ERROR.
   Until something does, review checks it.
 - **TODO(CODE_ORGANIZATION):** nothing checks code-organization rule 1, and much of `daiv/`,

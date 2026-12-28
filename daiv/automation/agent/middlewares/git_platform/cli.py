@@ -163,11 +163,12 @@ async def run_cli(
     same dir when it is too large.
     """
     env = {
-        "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
-        "HOME": os.environ.get("HOME", "/tmp"),  # noqa: S108
+        "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),  # noqa: TID251
+        "HOME": os.environ.get("HOME", "/tmp"),  # noqa: S108, TID251
         **invocation.env,
     }
 
+    process = None
     try:
         process = await asyncio.create_subprocess_exec(
             cli.executable, *invocation.args, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
@@ -176,8 +177,9 @@ async def run_cli(
         stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=DEFAULT_CLI_TIMEOUT)
     except TimeoutError:
         try:
-            process.kill()
-            await process.wait()
+            if process is not None:
+                process.kill()
+                await process.wait()
         except Exception as e:
             logger.warning("[%s] Failed to kill %s process: %s", cli.tool_name, cli.display_name, e)
         return (
@@ -189,7 +191,7 @@ async def run_cli(
         return f"error: Failed to execute {cli.display_name} command. Details: {e}"
 
     if process.returncode != 0:
-        return _cli_failure_message(cli.display_name, process.returncode, stdout, stderr)
+        return _cli_failure_message(cli.display_name, process.returncode, stdout, stderr)  # ty: ignore[invalid-argument-type]
 
     output = stdout.decode("utf-8").strip()
     if not output:

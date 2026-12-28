@@ -80,7 +80,7 @@ _PUBLISHING_TEMPLATE = """\
 **Nothing you change is committed or pushed.** This merge request comes from a fork, and the harness never pushes to a merge request from a fork.
 
 - Answer questions and review, but don't edit files to make changes. If a task asks for code changes, say that changes to a merge request from a fork aren't pushed, and describe the change in your reply instead.
-- The checked-out branch is the merge request's target, not its changes. Its changes are at `{{merge_request_head_ref}}`: read them with `git diff HEAD...{{merge_request_head_ref}}` and `git show {{merge_request_head_ref}}:<path>`. If that ref is missing, fetch it with `git fetch origin {{merge_request_head_ref}}:{{merge_request_head_ref}}`.
+- The checked-out branch is the merge request's target, not its changes. Its changes are at `{{{merge_request_head_ref}}}`: read them with `git diff HEAD...{{{merge_request_head_ref}}}` and `git show {{{merge_request_head_ref}}}:<path>`. If that ref is missing, fetch it with `git fetch origin {{{merge_request_head_ref}}}:{{{merge_request_head_ref}}}`.
 - Nothing is committed or pushed in this session's submodules or other repositories either.
 {{/merge_request_from_fork}}
 """  # noqa: E501
@@ -88,13 +88,13 @@ _PUBLISHING_TEMPLATE = """\
 _WORK_ITEM_TEMPLATE = """\
 {{#issue_iid}}
 
-You're currently working on issue #{{issue_iid}}.
+You're currently working on issue #{{{issue_iid}}}.
 
 The user will interact with you through the issue comments that will be automatically provided to you as messages. You should respond to the user's comments with the appropriate actions and tools.
 {{/issue_iid}}
 
 {{#merge_request_iid}}
-You're currently working on merge request #{{merge_request_iid}}.
+You're currently working on merge request #{{{merge_request_iid}}}.
 
 The user will interact with you through the merge request comments that will be automatically provided to you as messages. You should respond to the user's comments with the appropriate actions and tools.
 {{/merge_request_iid}}
@@ -107,7 +107,7 @@ _OTHER_REPOSITORIES_TEMPLATE = """\
 
 The repository above is the main one, checked out at `/workspace/repo`. This session also has:
 {{#other_repositories}}
-- `{{repository}}` at `{{path}}` (current branch: `{{current_branch}}`, default branch: `{{default_branch}}`)
+- `{{{repository}}}` at `{{{path}}}` (current branch: `{{{current_branch}}}`, default branch: `{{{default_branch}}}`)
 {{/other_repositories}}
 
 - Each is its own git repository: run git in it with `git -C <path> …`.
@@ -123,10 +123,10 @@ GIT_SYSTEM_PROMPT = SystemMessagePromptTemplate.from_template(
     """\
 ## Git context
 
-- Git platform: {{git_platform}}
-- Repository ID: {{repository}}
-- Current branch: {{current_branch}}
-- Default branch: {{default_branch}}
+- Git platform: {{{git_platform}}}
+- Repository ID: {{{repository}}}
+- Current branch: {{{current_branch}}}
+- Default branch: {{{default_branch}}}
 - Git status: nothing to commit, working tree clean (This is the git status at the start of the conversation. Note that this status is a snapshot in time, and will not update during the conversation.)
 
 """  # noqa: E501

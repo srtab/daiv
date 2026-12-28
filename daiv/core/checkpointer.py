@@ -47,7 +47,7 @@ logger = logging.getLogger("daiv.checkpointer")
 try:
     from langgraph.checkpoint.serde.types import _DeltaSnapshot
 except ImportError:  # pragma: no cover - defensive against langgraph beta churn
-    _DeltaSnapshot = None  # ty: ignore[invalid-assignment]
+    _DeltaSnapshot = None
     logger.error(
         "langgraph._DeltaSnapshot is no longer importable from langgraph.checkpoint.serde.types; "
         "_unwrap_delta_snapshot will fall back to its lossy-legacy heuristic instead of unwrapping "
@@ -204,7 +204,7 @@ class DAIVRedisSaver(AsyncRedisSaver):
             key = self._make_redis_checkpoint_key_cached(thread_id, checkpoint_ns, chain_id)
             for channel in channels:
                 pipeline.json().get(key, f'$.checkpoint.channel_values["{channel}"]')
-            pipeline.zrange(self._key_registry.make_write_keys_zset_key(thread_id, checkpoint_ns, chain_id), 0, -1)
+            pipeline.zrange(self._key_registry.make_write_keys_zset_key(thread_id, checkpoint_ns, chain_id), 0, -1)  # ty: ignore[missing-union-attribute]
         if cursor:
             pipeline.exists(self._make_redis_checkpoint_key_cached(thread_id, checkpoint_ns, cursor))
         replies = await pipeline.execute()
@@ -242,14 +242,14 @@ class DAIVRedisSaver(AsyncRedisSaver):
     async def _aload_pending_writes(
         self, thread_id: str, checkpoint_ns: str = "", checkpoint_id: str = ""
     ) -> list[PendingWrite]:
-        write_keys = await self._key_registry.get_write_keys(thread_id, checkpoint_ns, checkpoint_id)
+        write_keys = await self._key_registry.get_write_keys(thread_id, checkpoint_ns, checkpoint_id)  # ty: ignore[missing-union-attribute]
         return self._load_ordered_writes((await self._aread_writes(write_keys)).values())
 
     async def _aread_writes(self, write_keys: Sequence[bytes | str]) -> dict[bytes | str, dict[str, Any]]:
         """The stored writes behind ``write_keys``, without the expired ones."""
         pipeline = self._redis.pipeline(transaction=False)
         for write_key in write_keys:
-            pipeline.json().get(write_key)
+            pipeline.json().get(write_key)  # ty: ignore[no-matching-overload]
         documents = zip(write_keys, await pipeline.execute(), strict=True)
         return {write_key: document for write_key, document in documents if document}
 
@@ -271,7 +271,7 @@ class DAIVRedisSaver(AsyncRedisSaver):
             key = self._make_redis_checkpoint_key_cached(thread_id, checkpoint_ns, checkpoint_id)
         elif not (key := await self._redis.get(self._make_redis_checkpoint_latest_key(thread_id, checkpoint_ns))):
             return None
-        document = await self._redis.json().get(key, "$.parent_checkpoint_id", "$.checkpoint_ts", "$.metadata")
+        document = await self._redis.json().get(key, "$.parent_checkpoint_id", "$.checkpoint_ts", "$.metadata")  # ty: ignore[no-matching-overload]
         if not document or not document.get("$.parent_checkpoint_id"):
             return None
         metadata = (document.get("$.metadata") or [None])[0]

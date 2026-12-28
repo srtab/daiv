@@ -115,7 +115,7 @@ async def address_mr_comments_task(
         merge_request_id=merge_request_id,
         thread_id=thread_id,
         use_max=use_max,
-        request_key=SourceKey.note(mention_note_id),
+        request_key=SourceKey.note(mention_note_id),  # ty: ignore[invalid-argument-type]
         mention_comment_id=mention_comment_id,
         mention_note_id=mention_note_id,
         sandbox_environment_id=sandbox_environment_id,

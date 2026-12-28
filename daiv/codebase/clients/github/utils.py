@@ -83,7 +83,7 @@ def get_github_integration() -> GithubIntegration:
         base_url = str(settings.GITHUB_URL)
 
     return GithubIntegration(
-        auth=Auth.AppAuth(settings.GITHUB_APP_ID, settings.GITHUB_PRIVATE_KEY.get_secret_value()),
+        auth=Auth.AppAuth(settings.GITHUB_APP_ID, settings.GITHUB_PRIVATE_KEY.get_secret_value()),  # ty: ignore[invalid-argument-type, missing-union-attribute]
         base_url=base_url,
         user_agent=USER_AGENT,
     )

@@ -87,6 +87,7 @@ class ScheduledJobCreateForm(AgentRunFieldsMixin, forms.ModelForm):
             "time": TIME_INPUT,
             "run_at": RUN_AT_INPUT,
         }
+        help_texts = {"time": "", "run_at": ""}
 
     def __init__(self, *args, owner=None, **kwargs):
         super().__init__(*args, owner=owner, **kwargs)
@@ -95,7 +96,7 @@ class ScheduledJobCreateForm(AgentRunFieldsMixin, forms.ModelForm):
             qs = User.objects.people().filter(is_active=True)
             if owner is not None:
                 qs = qs.exclude(pk=owner.pk)
-            self.fields["subscribers"].queryset = qs
+            self.fields["subscribers"].queryset = qs  # ty: ignore[missing-attribute]
             self.fields["subscribers"].required = False
 
     def clean_subscribers(self):
@@ -163,9 +164,10 @@ class ScheduleTemplateForm(forms.ModelForm):
             "intent",
         ]
         widgets = {"time": TIME_INPUT}
+        help_texts = {"time": ""}
 
     def clean(self):
-        return _clear_irrelevant_frequency_fields(super().clean())
+        return _clear_irrelevant_frequency_fields(super().clean())  # ty: ignore[invalid-argument-type]
 
 
 class CadenceForm(forms.Form):
@@ -178,7 +180,7 @@ class CadenceForm(forms.Form):
     run_at = forms.DateTimeField(required=False)
 
     def clean(self):
-        cleaned_data = _clear_irrelevant_frequency_fields(super().clean())
+        cleaned_data = _clear_irrelevant_frequency_fields(super().clean())  # ty: ignore[invalid-argument-type]
         if "frequency" in cleaned_data:
             try:
                 _validate_frequency_fields(

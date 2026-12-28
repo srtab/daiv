@@ -55,7 +55,7 @@ Parameters:
     {% if tools_count > 8 %}
     <div class="tools-menu__filter">
       {% icon "magnifying-glass" "tools-menu__filter-icon" %}
-      <input type="search"
+      <input type="search" autocomplete="off"
              x-ref="toolsFilter"
              x-model="toolsQuery"
              @keydown.enter.prevent

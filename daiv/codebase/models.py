@@ -264,7 +264,7 @@ class ServiceAccountRepositoryQuerySet(models.QuerySet):
         return self.on_platform().filter(service_account=account)
 
 
-class ServiceAccountRepositoryManager(models.Manager.from_queryset(ServiceAccountRepositoryQuerySet)):
+class ServiceAccountRepositoryManager(models.Manager.from_queryset(ServiceAccountRepositoryQuerySet)):  # ty: ignore[unsupported-base]
     def add(self, account: User, repo_id: str) -> ServiceAccountRepository:
         """List ``repo_id`` on ``account``; listing it again keeps the one row.
 
@@ -272,7 +272,7 @@ class ServiceAccountRepositoryManager(models.Manager.from_queryset(ServiceAccoun
             RepositoryNotCataloguedError: no fresh catalog row on the connected platform holds ``repo_id``.
         """
         provider = codebase_settings.CLIENT.value
-        if not RepositoryCatalog.objects.fresh().filter(provider=provider, slug=repo_id).exists():
+        if not RepositoryCatalog.objects.fresh().filter(provider=provider, slug=repo_id).exists():  # ty: ignore[missing-attribute]
             raise RepositoryNotCataloguedError(repo_id)
         row, _created = self.get_or_create(service_account=account, provider=provider, repo_id=repo_id)
         return row
