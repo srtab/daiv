@@ -47,6 +47,7 @@ def _make_agent_runtime(repo_working_dir: str | Path, *, spec: SandboxSpec | Non
     runtime.context.repos = (Mock(repo_id="owner/repo"),)
     runtime.context.skills = SkillCatalog()
     runtime.context.extra_repos = ()
+    runtime.context.acting_user_id = 1
     runtime.context.sandbox = spec or sandbox_spec()
     runtime.context.adownload_deferred_lfs = AsyncMock(return_value=runtime.context)
     return runtime
@@ -832,5 +833,18 @@ class TestPinnedSessionLifecycle:
         state = await _turn(client, legacy, changed)
 
         assert state["session_id"] == legacy["session_id"]
-        assert client.method_names()[mark:] == ["session_exists", "run_commands", "run_commands", "close_session"]
+        assert client.method_names()[mark:] == ["session_exists", *["run_commands"] * 3, "close_session"]
         assert state["sandbox_fingerprint"] == changed.context.sandbox.fingerprint
+
+    async def test_a_kept_session_is_cleared_once_for_each_change_of_person(self, repo_dir: Path):
+        client = FakeSandboxClient.opened()
+        runtime = _make_agent_runtime(repo_dir)
+        state, cleared = {}, []
+        for person in (1, 1, 2, 2, None, None, 1):
+            runtime.context.acting_user_id = person
+            mark = len(client.commands)
+            state = await _turn(client, state, runtime)
+            cleared.append(any("rm -rf /workspace/large_tool_results/skills" in c for c in client.commands[mark:]))
+
+        assert cleared == [False, False, True, False, True, False, True]
+        assert len(client.sessions) == 1

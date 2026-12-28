@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 import shlex
 from pathlib import Path
@@ -21,7 +20,6 @@ from langgraph.errors import GraphBubbleUp
 from langgraph.runtime import Runtime  # noqa: TC002
 from langgraph.types import Command
 from plugins.runs import PLUGINS_PATH
-from skills.bundle import SkillText
 from skills.constants import SKILLS_PATH
 from skills.models import SkillInvocation
 from skills.services import record_invocation
@@ -29,7 +27,7 @@ from skills.services import record_invocation
 from automation.agent.configured_models import ConfiguredModels
 from automation.agent.constants import SKILLS_TOOL_NAME
 from automation.agent.context import RuntimeCtx, message_language  # noqa: TC001
-from automation.agent.memory_marks import leave_out_of_memory, names_skill, result_messages
+from automation.agent.memory_marks import SkillMarks, leave_out_of_memory
 from automation.agent.middlewares.file_system import WRITE_TOOL_NAMES
 from automation.agent.middlewares.summarization import COMPACTION_WINDOW_FRACTION
 from automation.agent.plugin_skills import PluginSkills
@@ -48,6 +46,7 @@ if TYPE_CHECKING:
     from langchain.chat_models import BaseChatModel
     from langchain_core.runnables import RunnableConfig
     from langchain_core.tools import BaseTool
+    from skills.bundle import SkillText
     from skills.catalog import CatalogSkill
 
     from core.model_choice import ModelChoice
@@ -217,13 +216,29 @@ AVAILABLE_SKILLS_TEMPLATE = PromptTemplate.from_template(
 )
 
 
+class SkillMarksMiddleware(AgentMiddleware):
+    """Marks a subagent's results that hold a skill, as ``SkillsMiddleware`` does the main agent's. It sits inside the
+    filesystem middleware, which saves a long result by its mark."""
+
+    def __init__(self, skill_text: SkillText | None = None) -> None:
+        super().__init__()
+        self._marks = SkillMarks(skill_text)
+
+    async def awrap_tool_call(
+        self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]]
+    ) -> ToolMessage | Command:
+        result = await handler(request)
+        await self._marks.amark(request.tool_call, result)
+        return result
+
+
 class SkillsMiddleware(DeepAgentsSkillsMiddleware):
     """
     Middleware that loads, at every run, the metadata of the skills in the workspace: the run's own, which the workspace
     placed in ``/workspace/skills``, and the repository's. ``provisioning_errors`` is what the workspace left out.
 
-    It marks the skill calls' results, and every other result that names ``/workspace/skills`` or holds ``skill_text``,
-    the text of the files placed there, so that repository memory leaves them out.
+    It marks the results that hold a skill (``SkillMarks``), given ``skill_text``, so that repository memory leaves them
+    out.
 
     An invoked skill sets ``active_skill_model``, the model spec (``slug:model``), and ``active_skill_thinking_level``
     its calls run at until the user's next follow-up: each its ``configured_models`` entry's, or, for a personal skill,
@@ -255,7 +270,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         self._models = configured_models or ConfiguredModels("skill")
         self.system_prompt_template = SKILLS_SYSTEM_PROMPT
         self.tools = [self._skill_tool_generator()]
-        self._skill_text = SkillText() if skill_text is None else skill_text
+        self._marks = SkillMarks(skill_text)
         self._provisioning_errors = tuple(provisioning_errors)
 
     @hook_config(can_jump_to=["end"])
@@ -397,15 +412,8 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
                 status="error",
             )
         result = await handler(request)
-        if await self._holds_skill(request, result):
-            leave_out_of_memory(result)
+        await self._marks.amark(request.tool_call, result)
         return result
-
-    async def _holds_skill(self, request: ToolCallRequest, result: ToolMessage | Command) -> bool:
-        if names_skill(request.tool_call):
-            return True
-        text = "\n".join(extract_text_content(message.content) for message in result_messages(result))
-        return SKILLS_PATH in text or await asyncio.to_thread(self._skill_text.appears_in, text)
 
     def _calls_read_only_skill_this_turn(self, state: dict) -> bool:
         """Whether the turn being executed also calls a read-only skill.

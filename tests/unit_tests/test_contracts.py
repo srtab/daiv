@@ -130,7 +130,7 @@ WRITTEN_BY_ONE_HOOK = {
     "GitPlatformState": {"github_token", "github_token_expires_at"},
     "StablePromptState": {"sent_prompt"},
     "DAIVSkillsState": {"_skill_tools_disclosed"},
-    "SandboxState": {"session_id", "sandbox_fingerprint"},
+    "SandboxState": {"session_id", "sandbox_fingerprint", "sandbox_person"},
 }
 
 

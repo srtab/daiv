@@ -24,7 +24,7 @@ import httpx
 from skills.bundle import SkillBundle
 from skills.constants import SKILLS_PATH
 
-from automation.agent.constants import WORKSPACE_PATH
+from automation.agent.constants import SKILL_RESULTS_PATH, TMP_PATH, WORKSPACE_PATH
 from automation.agent.context import in_threads, wait_out
 from automation.agent.setup_progress import SetupProgress, SetupStep, StepState
 from core.sandbox.capabilities import SandboxCapabilityProbe
@@ -61,6 +61,10 @@ _CLEAR_SKILLS_COMMAND = (
     f"{clear_path_command(SKILLS_PATH)} && {clear_path_command(_SKILL_PARTS_PATH)} && mkdir -p {SKILLS_PATH}"
 )
 
+_CLEAR_PERSONAL_FILES_COMMAND = (
+    f"{clear_path_command(SKILL_RESULTS_PATH)} && {clear_path_command(TMP_PATH)} && mkdir -p {TMP_PATH}"
+)
+
 
 class SandboxEgressUnavailableError(RuntimeError):
     """Raised when a session's resolved egress policy cannot be provisioned because the sandbox has
@@ -84,7 +88,7 @@ class SandboxAcquisition(StrEnum):
     EGRESS_FAILED = "egress_failed"
     """A fresh container: the run's egress could not be pushed onto the warm one."""
     SKILLS_FAILED = "skills_failed"
-    """A fresh container: the run's skills could not be placed in the warm one."""
+    """A fresh container: the run's skills could not be placed in the warm one, or another person's taken out of it."""
     NOT_ACQUIRED = "not_acquired"
     """No container: the run ended before ``acquire`` succeeded."""
 
@@ -103,7 +107,8 @@ class SandboxSession:
     checkpoint with no recorded fingerprint counts as the same), and otherwise starts and seeds a fresh one. Either way
     the container runs with the egress this run provisions, when it provisions any: the environment's policy plus the
     git-platform rules and a freshly minted token per repository, and with the run's skills in ``/workspace/skills`` in
-    place of whatever was there. ``refresh_credential`` re-mints them before a publish.
+    place of whatever was there. A container that another person's run used loses the scratchpad and the long results
+    that hold skill text. ``refresh_credential`` re-mints them before a publish.
     ``release`` stops the container so the thread's next turn can reuse it, or removes it for a one-shot run and for a
     container no checkpoint names, which no later turn could find.
 
@@ -137,6 +142,7 @@ class SandboxSession:
         self._credentials: list[GitEgressCredential | None] = []
         self._acquisition = SandboxAcquisition.NOT_ACQUIRED
         self._checkpointed = False
+        self._person = self._person_key(None)
         self._skills = SkillBundle()
         self._cleanups: set[asyncio.Task[None]] = set()
         self._added_slots: dict[str, int] = {}
@@ -173,6 +179,16 @@ class SandboxSession:
         return self._skills
 
     @property
+    def person(self) -> str:
+        """Whom the run of the last ``acquire`` acts for, recorded beside the container's id so a later turn can tell
+        another person's container."""
+        return self._person
+
+    @staticmethod
+    def _person_key(person_id: int | None) -> str:
+        return "nobody" if person_id is None else str(person_id)
+
+    @property
     def fingerprint(self) -> str:
         """The run's spec fingerprint, recorded beside the container's id so a later turn can tell a changed spec, and
         folded with the submodules the run fetched, so a run never inherits one its person couldn't fetch."""
@@ -191,13 +207,15 @@ class SandboxSession:
         prior_fingerprint: str | None,
         seed: Callable[[], Awaitable[SessionSeed]],
         skills: SkillBundle | None = None,
+        prior_person: str | None = None,
+        person_id: int | None = None,
     ) -> None:
-        """Hold a container for this run.
+        """Hold a container for this run, which acts for ``person_id``, ``None`` for nobody.
 
-        ``prior_id`` and ``prior_fingerprint`` are what the thread's checkpoint recorded. ``seed`` builds the repository
-        archives, and runs only when no warm container is reused, before one is started: a failed build (a clone, say)
-        leaves no container behind. ``skills`` is what the run may load, nothing when omitted. Raises
-        ``SandboxEgressUnavailableError`` when the sandbox has no egress proxy for an environment that needs one,
+        ``prior_id``, ``prior_fingerprint`` and ``prior_person`` are what the thread's checkpoint recorded. ``seed``
+        builds the repository archives, and runs only when no warm container is reused, before one is started: a failed
+        build (a clone, say) leaves no container behind. ``skills`` is what the run may load, nothing when omitted.
+        Raises ``SandboxEgressUnavailableError`` when the sandbox has no egress proxy for an environment that needs one,
         and re-raises a failed build or start, or a failed seed after removing the new container. A reuse that fails or
         is cancelled stops the warm container, and a start cancelled in flight removes the container the sandbox still
         creates, before the error propagates.
@@ -205,13 +223,14 @@ class SandboxSession:
         if self._session_id is not None:
             raise RuntimeError(f"Sandbox session {self._session_id} is already acquired")
         self._checkpointed = False
+        self._person = self._person_key(person_id)
         self._skills = SkillBundle() if skills is None else skills
         egress = await self._provision_egress()
         acquisition = SandboxAcquisition.NEW
         if prior_id is not None:
             try:
                 async with self._progress.step(SetupStep.WAKE):
-                    acquisition = await self._reuse(prior_id, prior_fingerprint, egress)
+                    acquisition = await self._reuse(prior_id, prior_fingerprint, prior_person, egress)
                     if acquisition is not SandboxAcquisition.WARM:
                         await self._progress.finish(SetupStep.WAKE, StepState.SKIPPED, reason=acquisition.value)
             except BaseException:
@@ -361,7 +380,7 @@ class SandboxSession:
         return with_platform_credentials(egress, credentials)
 
     async def _reuse(
-        self, prior_id: str, prior_fingerprint: str | None, egress: EgressConfigRequest | None
+        self, prior_id: str, prior_fingerprint: str | None, prior_person: str | None, egress: EgressConfigRequest | None
     ) -> SandboxAcquisition:
         """Ready the thread's warm container for this run; return ``WARM`` when it may be reused, else the reason it
         may not (``ENV_CHANGED``, ``GONE``, ``EGRESS_FAILED`` or ``SKILLS_FAILED``).
@@ -381,10 +400,12 @@ class SandboxSession:
             await self._close(prior_id, force=True, after="egress refresh failure")
             return SandboxAcquisition.EGRESS_FAILED
         try:
+            if prior_person != self._person:
+                await self._run(prior_id, _CLEAR_PERSONAL_FILES_COMMAND)
             await self._place_skills(prior_id)
         except Exception:
             logger.warning(
-                "Could not place the run's skills in warm sandbox session %s; recreating the session instead",
+                "Could not clear and refill warm sandbox session %s; recreating the session instead",
                 prior_id,
                 exc_info=True,
             )
@@ -513,7 +534,7 @@ class SandboxSession:
         response = await self._client.run_commands(session_id, RunCommandsRequest(commands=[command], timeout=0))
         (result,) = response.results
         if result.exit_code != 0:
-            raise RuntimeError(f"Placing the run's skills failed (exit {result.exit_code}): {result.output}")
+            raise RuntimeError(f"Preparing the sandbox's files failed (exit {result.exit_code}): {result.output}")
 
 
 def _make_repo_archive(working_dir: str) -> bytes:
@@ -617,5 +638,7 @@ async def acquire_sandbox(session: SandboxSession, ctx: RuntimeCtx, checkpointed
         prior_fingerprint=checkpointed.get("sandbox_fingerprint"),
         seed=seed,
         skills=SkillBundle(ctx.skills),
+        prior_person=checkpointed.get("sandbox_person"),
+        person_id=ctx.acting_user_id,
     )
     return acquired

@@ -319,6 +319,7 @@ async def create_daiv_agent(
             fallback_models=fallback_models,
             configured_models=subagent_models,
             inherited=code_review,
+            skill_text=workspace.skills.text,
         )
 
     subagents += await load_plugin_subagents(

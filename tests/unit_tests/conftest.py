@@ -4,6 +4,7 @@ import json
 import os
 import re
 import socket
+import subprocess  # noqa: S404
 import tarfile
 import threading
 import uuid
@@ -444,6 +445,28 @@ class FakeSandboxClient:
         for path in [path for path in session.skill_parts if f"gzip -dc {path} " in command]:
             with tarfile.open(fileobj=io.BytesIO(session.skill_parts.pop(path)), mode="r:gz") as tar:
                 session.skills |= {member.name: tar.extractfile(member).read() for member in tar.getmembers()}
+
+
+class ShellSandboxClient(FakeSandboxClient):
+    """A ``FakeSandboxClient`` whose commands really run, in ``workspace`` in place of ``/workspace``."""
+
+    def __init__(self, workspace: Path) -> None:
+        super().__init__()
+        self.is_open = True
+        self._workspace = workspace
+
+    async def run_commands(self, session_id: str, request: RunCommandsRequest) -> RunCommandsResponse:
+        self._record("run_commands", session_id, tuple(request.commands))
+        results = []
+        for command in request.commands:
+            shell = ["sh", "-c", command.replace("/workspace", str(self._workspace))]
+            done = await asyncio.to_thread(  # noqa: S603
+                subprocess.run, shell, capture_output=True, text=True, check=False
+            )
+            results.append(
+                RunCommandResult(command=command, output=done.stdout + done.stderr, exit_code=done.returncode)
+            )
+        return RunCommandsResponse(results=results)
 
 
 @dataclass

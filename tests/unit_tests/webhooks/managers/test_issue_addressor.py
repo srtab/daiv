@@ -73,6 +73,7 @@ def _sandbox_ctx(client: FakeSandboxClient) -> SimpleNamespace:
         "sandbox_client": client,
         "bot_username": "daiv",
         "scope": Scope.ISSUE,
+        "acting_user_id": None,
     }
     return SimpleNamespace(**(vars(_ctx()) | sandbox | {"credential_source": None}))
 
