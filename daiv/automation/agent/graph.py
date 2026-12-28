@@ -293,7 +293,7 @@ async def create_daiv_agent(
     skill_models = ConfiguredModels("skill", settings.skill_models, chain=chain, builds=subagent_models.builds)
     review_skill = ctx.skills.loading.get(CODE_REVIEW_SKILL)
     declared = await asyncio.to_thread(lambda: review_skill.declared_choice) if review_skill else EMPTY_CHOICE
-    code_review = skill_models.skill_choice(CODE_REVIEW_SKILL, declared)
+    code_review = skill_models.skill_choice(CODE_REVIEW_SKILL, skill_models.entry(CODE_REVIEW_SKILL), declared)
     general_purpose_model = subagent_models.for_subagent(GENERAL_PURPOSE_NAME, EMPTY_CHOICE, model)
     explore_model = subagent_models.for_subagent(
         EXPLORE_NAME, ModelChoice(model=EXPLORE_MODEL_NAME), model, never_skip=True

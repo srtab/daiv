@@ -1,0 +1,6 @@
+{% load i18n %}
+{% comment %}Whose runs load the skill, which a switch renders again. Context: `skill`, a `skills.pages.SkillPage`.{% endcomment %}
+<div id="skill-loads-in" data-part>
+    <dt>{% translate "Loads in" %}</dt>
+    <dd>{{ skill.facts.loads_in }}</dd>
+</div>

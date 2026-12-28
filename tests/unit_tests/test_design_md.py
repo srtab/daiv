@@ -5,8 +5,8 @@ from __future__ import annotations
 import re
 
 import yaml
-from skills.constants import FRONTMATTER_RE
 
+from core.constants import FRONTMATTER_RE
 from tests.unit_tests.test_surface_contrast import theme_colours
 from tests.unit_tests.test_template_comments import REPO_ROOT
 

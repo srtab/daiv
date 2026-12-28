@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import DatabaseError
-from django.http import FileResponse, Http404, HttpResponseBadRequest, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.decorators import method_decorator
@@ -16,8 +16,10 @@ from django.views import View
 from django.views.decorators.vary import vary_on_headers
 from django.views.generic import ListView, TemplateView
 
+from core.file_viewer import UnreadableFilesError
 from core.mixins import BreadcrumbMixin
 from core.models import LoadStatus
+from core.untrusted_files import InertFileResponse
 from core.utils import is_htmx
 from skills.catalog import SkillCatalog
 from skills.constants import MAX_ZIP_BYTES
@@ -26,13 +28,13 @@ from skills.filters import SkillFilter, SkillState
 from skills.forms import SkillUploadForm
 from skills.listing import SkillList
 from skills.models import Skill, SkillScope
-from skills.pages import SkillPage, SkillPageMixin
+from skills.pages import SkillPage
 from skills.services import AlwaysOnError, SkillChangedError, SkillLimitError, SkillService
 from skills.storage import SkillArchive
 from skills.uploads import UploadAnswer
 
 if TYPE_CHECKING:
-    from django.http import HttpRequest, HttpResponse
+    from django.http import HttpRequest
 
 logger = logging.getLogger("daiv.skills")
 
@@ -87,7 +89,7 @@ class SkillStatusView(LoginRequiredMixin, View):
             rows = skills.named(name if skill is None else skill.name)
             return render(request, "skills/_switched_rows.html", {"skills": skills, "rows": rows})
         page = SkillPage.of(request.user, **request.resolver_match.kwargs)
-        return render(request, "skills/_skill_head.html", {"skill": page})
+        return render(request, "skills/_switched_page.html", {"skill": page})
 
 
 class SkillUploadView(LoginRequiredMixin, BreadcrumbMixin, TemplateView):
@@ -146,23 +148,27 @@ class SkillUploadCheckView(LoginRequiredMixin, View):
         return JsonResponse(UploadAnswer(request.user, form).as_dict())
 
 
-class SkillDetailView(SkillPageMixin, TemplateView):
-    """The skill page's SKILL.md tab."""
+class SkillRawFileView(LoginRequiredMixin, View):
+    """One of a skill's files as it is, which can be anything a member uploaded."""
 
-    template_name = "skills/skill_md.html"
-    skill_tab = "instructions"
+    http_method_names = ["get", "head"]
 
-
-class SkillFilesView(SkillPageMixin, TemplateView):
-    """The skill page's Files tab."""
-
-    template_name = "skills/skill_files.html"
-    skill_tab = "files"
+    def get(self, request: HttpRequest, path: str, pk: int | None = None, name: str | None = None) -> HttpResponse:
+        page = SkillPage.of(request.user, pk=pk, name=name)
+        files = page.files
+        try:
+            if not page.has_files or not files.has(path):
+                raise Http404("the skill has no such file")
+            content = files.read(path)
+        except UnreadableFilesError as err:
+            logger.exception("Could not serve %r of a skill", path)
+            raise Http404("the file can't be read") from err
+        return InertFileResponse(content, path)
 
 
 class OldSkillAddressView(LoginRequiredMixin, View):
     """A skill's address from when it held only the name: leads to the uploaded skill of that name, else the built-in
-    one."""
+    one. ``tab`` is the page's name in the ``skills`` URLs; a skill without a Models tab has its model on its page."""
 
     http_method_names = ["get", "head"]
     tab = "detail"
@@ -172,7 +178,8 @@ class OldSkillAddressView(LoginRequiredMixin, View):
         skill = next((skill for skill in shared if skill.name == name), None)
         if skill is None:
             raise Http404("skill not found")
-        return redirect(f"skills:{self.tab}", **skill.address)
+        has_tab = self.tab != "models" or SkillPage.of(request.user, **skill.address).has_models_tab
+        return redirect(f"skills:{self.tab if has_tab else 'detail'}", **skill.address)
 
 
 class SkillDeleteView(LoginRequiredMixin, View):

@@ -13,7 +13,6 @@ import pytest
 from allauth.socialaccount.models import SocialAccount
 from django_tasks_db.models import DBTaskResult, get_date_max
 from langchain_core.messages import AIMessage, ToolMessage
-from sessions.artifacts import guess_content_type
 from sessions.models import (
     MergeRequestOwnership,
     Run,
@@ -33,6 +32,7 @@ from codebase.base import User as PlatformUser
 from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryAccess, ServiceAccountRepository
 from core.site_settings import site_settings
+from core.untrusted_files import guess_content_type
 from tests.unit_tests.conftest import site_snapshot
 
 if TYPE_CHECKING:

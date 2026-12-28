@@ -144,7 +144,7 @@ metadata:
 ---
 ```
 
-The [**Skills** page](#find-a-skill-in-the-dashboard) shows the summary in place of the description, and cuts it at 160 characters in the list. Without a summary, the list shows the first sentence of the description. The summary never reaches the agent, so keep in the description what the agent needs to match a request.
+The [**Skills** page](#find-a-skill-in-the-dashboard) lists the summary in place of the description, cut at 160 characters. The skill's own page shows it whole, with the description behind **Show what the agent reads**, and lists the phrases that the description puts in quotes under **Ask for it with**. Without a summary, the list shows the first sentence of the description, and the page shows the description. The summary never reaches the agent, so keep in the description what the agent needs to match a request.
 
 ### Write specific instructions
 
@@ -328,10 +328,19 @@ Two other things keep a skill from loading, whatever its status, and its row the
 - **Shadowed**: another skill has its name. An uploaded or mounted skill loads in place of the built-in one, and any skill for everyone, a disabled one included, keeps a skill of your own from loading. Each keeps its row and its page. The list and the **Status** filter show such a skill as **Shadowed** even when it is disabled too; its page shows both.
 - **Its files are missing**: the uploaded skill's archive is gone from the media volume, so no run loads it. For a skill for everyone, the mounted or built-in skill of its name loads instead. Whoever may replace the skill can upload the archive again to restore it: an admin for a skill for everyone, its owner for a personal one.
 
-Select a skill to open its page:
+### Read what a skill does
 
-- **SKILL.md**: the skill's instructions.
-- **Files**: the files in the skill.
+Select a skill in the list to open its page. It starts with the facts that apply to you:
+
+- **Run it**: the command that runs the skill, with **Copy**. It's left out when typing the command would not run this skill.
+- **Loads in**: whose runs load it, or **No runs**.
+- **Added by**: who uploaded it and when, or **DAIV, built in**.
+- **Model**: what the skill runs on, for whoever can [change it](#run-a-skill-on-another-model).
+- **Used**: how often your runs used your own skill in the last 30 days. Admins have the **Usage** tab instead.
+
+**What it does** follows, then **Files**, with `SKILL.md` open. Select a file to open it beside the list; on a phone, the list folds into a menu above the file. The open file is in the page's address, so you can link to it.
+
+A Markdown file is shown formatted, and one over 60 lines with several second-level headings is folded into its parts. HTML in it is shown as text, and an image from another site as its description. DAIV never runs a skill's files in your browser.
 
 ### Turn a skill off or on
 
@@ -354,10 +363,11 @@ A skill that only exists in repositories, or that you only mounted, has no switc
 
 ### Manage global skills in the dashboard
 
-Admins see more on the same pages. A row also shows the skill's model, when its entry names one, how many times the skill was used in the last 30 days, and, on an uploaded skill, which built-in or mounted one it replaces. A skill's page also shows its lifetime invocation count and two more tabs:
+Admins see more on the same pages. A row also shows the skill's model, when one is set, how many times the skill was used in the last 30 days, and, on an uploaded skill, which built-in or mounted one it replaces. A skill's page also has tabs:
 
-- **Models**: the model and thinking level the skill runs on (see [Run a skill on another model](#run-a-skill-on-another-model)).
-- **Usage**: the invocations over the last 30 days, and the latest runs that invoked the skill, each linking to its run in its session.
+- **Overview**: the page every member sees, with the skill's model among its facts.
+- **Models**: the models of `/code-review` and of each of its detectors. No other skill has this tab.
+- **Usage**: the lifetime count of invocations, those over the last 30 days, and the latest runs that invoked the skill, each linking to its run in its session.
 
 Only admins can upload, replace, disable, download or delete a skill for everyone. To download an uploaded skill's original ZIP archive, select **Download zip** in its row's **⋯** menu or on its page. To replace it, select **Replace…** in that menu and [upload the new archive](#upload-a-global-skill).
 
@@ -378,7 +388,7 @@ Every member can upload skills that only their own runs load. No admin has to ad
 
 DAIV loads your skills in each run that acts for you, on any repository: your chats, your scheduled jobs, the jobs you start through the API or MCP, and the runs you trigger from an issue or a merge or pull request. A run that acts for someone else, for a [service account](../getting-started/accounts.md#service-accounts) or for nobody doesn't load them. In a session you share with other people, a later run for someone else goes without your skills, but the conversation and the working files keep what your run left there.
 
-Only you can replace, disable, download or delete your skill. Other members can't see it. Admins can open it, read its files and see how often it's used, but can't change it.
+Only you can replace, disable, download or delete your skill. Other members can't see it. Admins can open it, read its files, see how often it's used and set its model, but can't change anything else.
 
 ### Upload a skill for your own runs
 
@@ -405,7 +415,7 @@ If someone later adds a skill with the same name for everyone, yours stops loadi
 3. Choose the new ZIP archive. Its folder must have the same name as the skill.
 4. Check that DAIV says you already have a skill with that name, and select **Replace** followed by the skill's name.
 
-A disabled skill stays disabled.
+A disabled skill stays disabled, and the skill keeps the model set on its page.
 
 ### Delete your skill
 
@@ -420,13 +430,23 @@ A run already under way keeps the skill until it ends. DAIV also deletes your sk
 
 ### Set the model of your skill
 
-Only the skill's own file sets its model and thinking level, in [`metadata.model` and `metadata.thinking_level`](#run-a-skill-on-another-model). Its page has no **Models** tab, and an entry for its name in `.daiv.yml` or `DAIV_AGENT_SKILL_MODELS` doesn't apply to it. Without them, the skill runs on the run's model.
+Your skill runs on the run's model, unless you or its file set another. You can set a model, a thinking level or both:
+
+1. On the **Skills** page, select your skill.
+2. Under **Model**, open the picker.
+3. Pick the model and the **Effort**, and close the picker.
+
+DAIV says **Model saved.**, and your runs that start from then on use it. To go back, pick the first option, **Use the run’s model**. When the file declares a model that DAIV can use, that option reads **Use the file’s model** and names it.
+
+The model and the level each come from the first of these that sets the field: the skill's page, the file's [`metadata.model` and `metadata.thinking_level`](#run-a-skill-on-another-model), then the run. The choice belongs to this skill alone: no other skill of its name takes it, and an entry for its name in `.daiv.yml` or `DAIV_AGENT_SKILL_MODELS` doesn't apply to yours. An admin can set the model of your skill too, for your runs.
+
+When the chosen model is no longer available, the page says so and names what the skill uses until you pick another.
 
 ## Run a skill on another model
 
-Once the agent invokes a skill, its model calls run on the skill's model and thinking level until your next message. The model and the level each come from the first of these that sets the field: the skill's `models.skills` entry in the repository's `.daiv.yml`, its entry on the **Models** tab or in `DAIV_AGENT_SKILL_MODELS`, the skill file's `metadata.model` and `metadata.thinking_level`, then the run's. A skill with only a level runs the run's model at that level. [Skill and subagent models](repository-config.md#skill-and-subagent-models) gives the order and the entry format.
+Once the agent invokes a skill, its model calls run on the skill's model and thinking level until your next message. The model and the level each come from the first of these that sets the field: the skill's `models.skills` entry in the repository's `.daiv.yml`, its entry in the dashboard or in `DAIV_AGENT_SKILL_MODELS`, the skill file's `metadata.model` and `metadata.thinking_level`, then the run's. A skill with only a level runs the run's model at that level. [Skill and subagent models](repository-config.md#skill-and-subagent-models) gives the order and the entry format. A skill someone uploaded for their own runs takes no entry: [its model is set on its page](#set-the-model-of-your-skill).
 
-The **Models** tab of a skill's page, which only admins see, changes a skill's model and thinking level for every repository, built-in skills included, without copying or editing the skill file. On `/code-review` it also sets the model and level of each detector the skill ships, and a detector without its own setting inherits the skill's (see [Subagent model precedence](../features/subagents.md#subagent-model-precedence)). A skill that exists only in repositories, or that you only mounted, has no page: give it a model or thinking level with `DAIV_AGENT_SKILL_MODELS`, or with a `models.skills` entry in each repository's `.daiv.yml`.
+Admins set the entry under **Model** on the skill's page, for every repository, built-in skills included, without copying or editing the skill file. For `/code-review`, it's on the **Models** tab, which also sets the model and level of each detector the skill ships. A detector without its own setting inherits the skill's (see [Subagent model precedence](../features/subagents.md#subagent-model-precedence)). A skill that exists only in repositories, or that you only mounted, has no page: give it a model or thinking level with `DAIV_AGENT_SKILL_MODELS`, or with a `models.skills` entry in each repository's `.daiv.yml`.
 
 A built-in, global or personal skill file can name its own model in `metadata.model`, as a model spec (`provider-slug:model`, as in [subagents](../features/subagents.md)), and its thinking level in `metadata.thinking_level`: one of `minimal`, `low`, `medium`, `high`, `xhigh` or `off`. `off` turns thinking off.
 

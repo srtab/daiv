@@ -240,7 +240,7 @@ class TestSkillsMiddleware:
         middleware = SkillsMiddleware(backend=backend, sources=["/skills"])
         tool = middleware._skill_tool_generator()
 
-        runtime = Mock()
+        runtime = Mock(context=NO_SKILLS)
         runtime.state = {"skills_metadata": [{"name": "demo", "path": "/workspace/skills/demo/SKILL.md"}]}
         runtime.tool_call_id = "call_1"
 
@@ -261,7 +261,7 @@ class TestSkillsMiddleware:
         middleware = SkillsMiddleware(backend=backend, sources=["/skills"])
         tool = middleware._skill_tool_generator()
 
-        runtime = Mock()
+        runtime = Mock(context=NO_SKILLS)
         runtime.state = {"skills_metadata": [{"name": "demo", "path": "/skills/demo/SKILL.md"}]}
         runtime.tool_call_id = "call_1"
 
@@ -282,7 +282,7 @@ class TestSkillsMiddleware:
         middleware = SkillsMiddleware(backend=backend, sources=["/skills", "/myrepo/.agents/skills"])
         tool = middleware._skill_tool_generator()
 
-        runtime = Mock()
+        runtime = Mock(context=NO_SKILLS)
         runtime.state = {"skills_metadata": [{"name": "demo", "path": "/myrepo/.agents/skills/demo/SKILL.md"}]}
         runtime.tool_call_id = "call_1"
 
@@ -299,7 +299,7 @@ class TestSkillsMiddleware:
         middleware = SkillsMiddleware(backend=backend, sources=["/skills"])
         tool = middleware._skill_tool_generator()
 
-        runtime = Mock()
+        runtime = Mock(context=NO_SKILLS)
         runtime.state = {"skills_metadata": [{"name": "demo", "path": "/workspace/skills/demo/SKILL.md"}]}
         runtime.tool_call_id = "call_1"
 
@@ -317,7 +317,7 @@ class TestSkillsMiddleware:
         )
         tool_ = SkillsMiddleware(backend=backend, sources=["/skills"])._skill_tool_generator()
 
-        runtime = Mock()
+        runtime = Mock(context=NO_SKILLS)
         runtime.state = {
             "skills_metadata": [
                 {"name": "plan", "path": "/skills/plan/SKILL.md", "metadata": {"mode": SKILL_MODE_READ_ONLY}}
@@ -1208,15 +1208,30 @@ class TestConfiguredSkillModel:
             return await agent.ainvoke({"messages": [HumanMessage(content="go")]}, context=context)
 
     @pytest.mark.parametrize(
-        ("name", "served"),
-        [("cheap", "fake:cheap"), ("demo-own", ""), ("repo-cheap", "fake:configured")],
-        ids=["its-files-model", "the-runs-model", "a-repositorys-of-that-name-takes-the-entry"],
+        ("name", "own", "served"),
+        [
+            ("cheap", "fake:own", "fake:own"),
+            ("cheap", "", "fake:cheap"),
+            ("cheap", "nosuch:model", "fake:cheap"),
+            ("demo-own", "fake:own", "fake:own"),
+            ("demo-own", "", ""),
+            ("repo-cheap", "fake:own", "fake:configured"),
+        ],
+        ids=[
+            "own-over-its-file",
+            "its-files",
+            "its-files-when-own-is-gone",
+            "own",
+            "the-runs",
+            "a-repositorys-of-that-name-takes-the-entry",
+        ],
     )
-    async def test_an_entry_never_applies_to_a_persons_own_skill(self, name, served):
-        personal = SkillCatalog(
-            (CatalogSkill(name, SkillOrigin.PERSONAL, "Own", Mock(), skill_id=1, owner_id=7),), person_id=7
+    async def test_a_persons_own_skill_takes_the_model_set_on_its_page_and_never_an_entry(self, name, own, served):
+        skill = CatalogSkill(
+            name, SkillOrigin.PERSONAL, "Own", Mock(), skill_id=1, owner_id=7, choice=ModelChoice(model=own)
         )
-        specs = ("fake:cheap", "fake:configured")
+        personal = SkillCatalog((skill,), person_id=7)
+        specs = ("fake:cheap", "fake:configured", "fake:own")
         models = {spec: _ToolModel(messages=iter([AIMessage(content=spec)])) for spec in specs}
         call = {"name": "skill", "args": {"skill": name}, "id": "call-1"}
 

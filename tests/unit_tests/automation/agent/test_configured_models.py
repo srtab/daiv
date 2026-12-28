@@ -34,7 +34,7 @@ def _for_subagent(
 def _skill_choice(models: FakeModels, *, configured: dict, declared: ModelChoice = EMPTY_CHOICE):
     configured_models = ConfiguredModels("skill", _choices(configured), chain=CHAIN)
     with patch("automation.agent.configured_models.get_model", models):
-        return configured_models.skill_choice("code-review", declared)
+        return configured_models.skill_choice("code-review", configured_models.entry("code-review"), declared)
 
 
 class TestFallbacks:
@@ -233,12 +233,12 @@ class TestSkillChoice:
 
         assert choice.model == "fake:configured"
 
-    @pytest.mark.parametrize("declared", [ModelChoice("fake:file", "low"), EMPTY_CHOICE], ids=["declared", "none"])
-    def test_a_personal_skill_takes_no_entry(self, declared):
-        configured_models = ConfiguredModels("skill", _choices({"code-review": "fake:configured"}), chain=CHAIN)
+    def test_model_and_level_each_come_from_the_first_that_sets_one(self):
+        configured_models = ConfiguredModels("skill", _choices({"notes": "fake:configured"}), chain=CHAIN)
+        choices = (ModelChoice(thinking_level="low"), ModelChoice("nosuch:model", "high"), ModelChoice("fake:file"))
 
         with patch("automation.agent.configured_models.get_model", FakeModels("fake:file", "fake:configured")):
-            assert configured_models.skill_choice("code-review", declared, is_personal=True) == declared
+            assert configured_models.skill_choice("notes", *choices) == ModelChoice("fake:file", "low")
 
     def test_without_an_entry_the_files_model_serves(self):
         choice = _skill_choice(FakeModels("fake:file"), configured={}, declared=ModelChoice(model="fake:file"))
@@ -270,7 +270,8 @@ class TestSkillChoice:
             patch("automation.agent.configured_models.get_model", models),
         ):
             for _ in range(2):
-                assert configured_models.skill_choice("code-review", EMPTY_CHOICE) == EMPTY_CHOICE
+                entry = configured_models.entry("code-review")
+                assert configured_models.skill_choice("code-review", entry) == EMPTY_CHOICE
 
         assert (models.calls, len(caplog.records)) == ([("nosuch:model", "high")], 1)
 

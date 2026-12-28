@@ -22,7 +22,6 @@ from skills.controls import SkillDialogs, SkillSwitch
 from skills.filters import SkillFilter, SkillState
 from skills.load_problems import LoadProblem
 from skills.models import SkillInvocation
-from skills.services import site_model_entries
 from skills.wording import SkillWording
 
 if TYPE_CHECKING:
@@ -30,13 +29,12 @@ if TYPE_CHECKING:
 
     from django.utils.safestring import SafeString
 
-    from core.site_settings import SiteSnapshot
     from skills.catalog import CatalogSkill
 
 
 @dataclass(frozen=True)
 class SkillRow:
-    """One skill's row. What only admins read is empty for a member."""
+    """One skill's row. What its viewer may not read is empty."""
 
     SUMMARY_MAX: ClassVar[int] = 160
     # A full stop in "e.g. GitHub", "vs. main" or "U.S. English" ends no sentence.
@@ -157,14 +155,17 @@ class SkillList:
     def _all_rows(self) -> tuple[SkillRow, ...]:
         skills = sorted(self._catalog.with_page, key=lambda skill: not self._is_own(skill))
         if not self._viewer.is_admin:
-            return tuple(self._row(skill) for skill in skills)
+            return tuple(
+                self._row(skill, model=short_model_name(skill.choice.model) if self._is_own(skill) else "")
+                for skill in skills
+            )
         uses = SkillInvocation.recent().counts(skills)
         site = site_settings.snapshot()
         return tuple(
             self._row(
                 skill,
                 replaces=self._replaces(skill),
-                model=self._model(skill, site),
+                model=short_model_name(skill.chosen(site.agent_skill_models).model),
                 uses=self._uses_label(uses.get(skill.skill_id or skill.name, 0)),
             )
             for skill in skills
@@ -187,7 +188,7 @@ class SkillList:
     def has_editable(self) -> bool:
         return any(row.is_editable for row in self._all_rows)
 
-    def _row(self, skill: CatalogSkill, **for_admins: Any) -> SkillRow:
+    def _row(self, skill: CatalogSkill, **more: Any) -> SkillRow:
         is_editable = skill.skill_id is not None and skill.is_owned_by(self._viewer)
         return SkillRow(
             skill,
@@ -197,7 +198,7 @@ class SkillList:
             dialogs=SkillDialogs(skill, self._catalog) if is_editable else None,
             switch=None if skill.is_shadowed else SkillSwitch.of(skill, self._catalog, self._viewer),
             is_always_on=skill.is_always_on and self._viewer.is_admin and not skill.is_shadowed,
-            **for_admins,
+            **more,
         )
 
     def _is_own(self, skill: CatalogSkill) -> bool:
@@ -207,13 +208,6 @@ class SkillList:
     def _owners(self) -> Mapping[int, User]:
         others = {skill.owner_id for skill in self._catalog.entries} - {None, self._viewer.pk}
         return {self._viewer.pk: self._viewer} | (User.objects.in_bulk(others) if others else {})
-
-    @staticmethod
-    def _model(skill: CatalogSkill, site: SiteSnapshot) -> str:
-        """The model someone set for ``skill``. The site's entries go by name, so none is a personal skill's."""
-        if skill.is_personal:
-            return ""
-        return short_model_name(site_model_entries(skill.name, site)[0].model)
 
     def _replaces(self, skill: CatalogSkill) -> SafeString | str:
         """What ``skill`` loads in place of."""

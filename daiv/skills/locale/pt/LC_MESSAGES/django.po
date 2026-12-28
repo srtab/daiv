@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 05:26+0000\n"
+"POT-Creation-Date: 2026-12-28 08:03+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -186,6 +186,12 @@ msgstr "número de ficheiros"
 msgid "uploaded at"
 msgstr "carregada em"
 
+msgid "model"
+msgstr "modelo"
+
+msgid "thinking level"
+msgstr "nível de raciocínio"
+
 msgid "skill"
 msgstr "competência"
 
@@ -238,17 +244,50 @@ msgstr "id da chamada de ferramenta"
 msgid "plugin id"
 msgstr "id do plugin"
 
-msgid "SKILL.md"
-msgstr "SKILL.md"
-
-msgid "Files"
-msgstr "Ficheiros"
+msgid "Overview"
+msgstr "Resumo"
 
 msgid "Models"
 msgstr "Modelos"
 
 msgid "Usage"
 msgstr "Utilização"
+
+msgctxt "whose runs load it"
+msgid "No runs"
+msgstr "Nenhuma execução"
+
+msgid "Everyone’s runs"
+msgstr "Execuções de todos"
+
+#, python-format
+msgid "%(owner)s’s runs"
+msgstr "Execuções de %(owner)s"
+
+msgid "Your runs"
+msgstr "As suas execuções"
+
+msgid "DAIV, built in"
+msgstr "DAIV, integrada"
+
+msgid "An admin"
+msgstr "Um administrador"
+
+#, python-format
+msgid "%(person)s, %(date)s"
+msgstr "%(person)s, %(date)s"
+
+#, python-format
+msgid "%(count)s time in 30 days"
+msgid_plural "%(count)s times in 30 days"
+msgstr[0] "%(count)s vez em 30 dias"
+msgstr[1] "%(count)s vezes em 30 dias"
+
+msgid "Not in 30 days"
+msgstr "Nenhuma em 30 dias"
+
+msgid "Never"
+msgstr "Nunca"
 
 msgid "Skills"
 msgstr "Competências"
@@ -343,6 +382,9 @@ msgstr "Sempre ativa"
 msgid "Delete"
 msgstr "Eliminar"
 
+msgid "Loads in"
+msgstr "Carrega em"
+
 msgid "You haven’t added a skill of your own."
 msgstr "Ainda não adicionou nenhuma competência sua."
 
@@ -388,36 +430,19 @@ msgid_plural "%(counter)s shadowed"
 msgstr[0] "%(counter)s sobreposta"
 msgstr[1] "%(counter)s sobrepostas"
 
-msgid "Lifetime invocations"
-msgstr "Invocações totais"
-
-#, python-format
-msgid "%(counter)s invocation"
-msgid_plural "%(counter)s invocations"
-msgstr[0] "%(counter)s invocação"
-msgstr[1] "%(counter)s invocações"
-
-msgid "Show more"
-msgstr "Mostrar mais"
-
-msgid "Show less"
-msgstr "Mostrar menos"
-
-msgid "Uploaded by"
-msgstr "Carregada por"
-
-msgid "(unknown)"
-msgstr "(desconhecido)"
-
 msgid "Download zip"
 msgstr "Transferir zip"
 
-msgid "Delete skill"
-msgstr "Eliminar competência"
+msgid "Replace…"
+msgstr "Substituir…"
 
 #, python-format
-msgid "%(owner)s’s own skill. Only %(owner)s can change it."
-msgstr "Competência pessoal de %(owner)s. Só %(owner)s pode alterá-la."
+msgid "More actions for %(name)s"
+msgstr "Mais ações para %(name)s"
+
+#, python-format
+msgid "%(owner)s’s own skill. You can change its model, and nothing else."
+msgstr "Competência pessoal de %(owner)s. Só pode alterar o modelo, e nada mais."
 
 msgid "Upload its ZIP again"
 msgstr "Carregue o ZIP novamente"
@@ -438,13 +463,6 @@ msgstr "Abrir %(name)s"
 
 msgid "Model"
 msgstr "Modelo"
-
-#, python-format
-msgid "More actions for %(name)s"
-msgstr "Mais ações para %(name)s"
-
-msgid "Replace…"
-msgstr "Substituir…"
 
 msgid "Disable"
 msgstr "Desativar"
@@ -487,6 +505,9 @@ msgstr "Pesquisar membros..."
 
 msgid "Clear all"
 msgstr "Limpar tudo"
+
+msgid "Delete skill"
+msgstr "Eliminar competência"
 
 msgid "Cancel"
 msgstr "Cancelar"
@@ -629,6 +650,33 @@ msgstr "%(name)s carregada. As execuções que começarem a partir de agora carr
 #, python-format
 msgid "Deleted %(name)s."
 msgstr "%(name)s eliminada."
+
+#~ msgid "SKILL.md"
+#~ msgstr "SKILL.md"
+
+#~ msgid "Files"
+#~ msgstr "Ficheiros"
+
+#~ msgid "Lifetime invocations"
+#~ msgstr "Invocações totais"
+
+#, python-format
+#~ msgid "%(counter)s invocation"
+#~ msgid_plural "%(counter)s invocations"
+#~ msgstr[0] "%(counter)s invocação"
+#~ msgstr[1] "%(counter)s invocações"
+
+#~ msgid "Show more"
+#~ msgstr "Mostrar mais"
+
+#~ msgid "Show less"
+#~ msgstr "Mostrar menos"
+
+#~ msgid "Uploaded by"
+#~ msgstr "Carregada por"
+
+#~ msgid "(unknown)"
+#~ msgstr "(desconhecido)"
 
 #, python-format
 #~ msgid "Are you sure you want to delete <strong>%(name)s</strong>?"

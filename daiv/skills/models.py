@@ -15,7 +15,8 @@ from django.utils.translation import pgettext_lazy
 
 from django_extensions.db.models import TimeStampedModel
 
-from core.models import LoadStatus
+from core.model_choice import ModelChoice
+from core.models import THINKING_OFF, THINKING_OFF_LABEL, LoadStatus, ThinkingLevelChoices
 from skills.constants import INVOKED_SKILL_NAME_RE, PLAN_SKILL, SKILL_NAME_RE
 
 if TYPE_CHECKING:
@@ -77,8 +78,9 @@ class Skill(TimeStampedModel):
     """An uploaded skill. Its files are the ZIP ``archive_digest`` names (:class:`skills.storage.SkillArchive`).
 
     A global skill belongs to the admins as one group: it has no ``user``, and outlives the admin who uploaded it. A
-    personal one belongs to its ``user``, and has no ``uploaded_by``. The manager is unfiltered, so that a personal
-    skill's files count as held.
+    personal one belongs to its ``user``, and has no ``uploaded_by``. ``model`` and ``thinking_level`` are a personal
+    one's; a global one takes the site entry of its name. The manager is unfiltered, so that a personal skill's files
+    count as held.
     """
 
     scope = models.CharField(_("scope"), max_length=10, choices=SkillScope.choices, default=SkillScope.GLOBAL)
@@ -101,6 +103,16 @@ class Skill(TimeStampedModel):
     size_bytes = models.PositiveIntegerField(_("size (bytes)"))
     file_count = models.PositiveIntegerField(_("file count"))
     uploaded_at = models.DateTimeField(_("uploaded at"), default=timezone.now)
+    # A database default: while a deploy rolls out, the version before it still inserts rows without them.
+    model = models.CharField(_("model"), max_length=255, blank=True, default="", db_default="")
+    thinking_level = models.CharField(
+        _("thinking level"),
+        max_length=20,
+        blank=True,
+        default="",
+        db_default="",
+        choices=[*ThinkingLevelChoices.choices, (THINKING_OFF, THINKING_OFF_LABEL)],
+    )
 
     objects: ClassVar[SkillManager] = SkillManager()
 
@@ -120,6 +132,9 @@ class Skill(TimeStampedModel):
             models.CheckConstraint(
                 condition=Q(status__in=[LoadStatus.ACTIVE, LoadStatus.DISABLED]), name="skill_status_valid"
             ),
+            models.CheckConstraint(
+                condition=Q(scope=SkillScope.USER) | Q(model="", thinking_level=""), name="skill_global_has_no_model"
+            ),
         ]
 
     def __str__(self) -> str:
@@ -128,6 +143,10 @@ class Skill(TimeStampedModel):
     @property
     def version(self) -> SkillVersion:
         return SkillVersion(self.pk, self.archive_digest)
+
+    @property
+    def choice(self) -> ModelChoice:
+        return ModelChoice(self.model, self.thinking_level)
 
     def is_owned_by(self, user: User) -> bool:
         """Whether ``user`` may replace, download or delete it."""

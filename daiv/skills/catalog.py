@@ -56,6 +56,8 @@ class CatalogSkill:
     """Whose it is, when personal."""
     has_files: bool = True
     """Whether an upload's ZIP is on the media volume."""
+    choice: ModelChoice = EMPTY_CHOICE
+    """The model and thinking level set for a personal one. A shared one's are the site entry of its name."""
 
     @property
     def is_personal(self) -> bool:
@@ -64,6 +66,14 @@ class CatalogSkill:
     def is_owned_by(self, user: User) -> bool:
         """Whether ``user`` may change it: ``Skill.is_owned_by``, for one without a row too."""
         return self.owner_id == user.pk if self.is_personal else user.is_admin
+
+    def lets_set_model(self, user: User) -> bool:
+        """Whether ``user`` may choose its model: whoever may change it, and an admin on a member's."""
+        return user.is_admin or self.is_owned_by(user)
+
+    def chosen(self, site_entries: Mapping[str, ModelChoice]) -> ModelChoice:
+        """What someone set for it. ``site_entries`` go by name, so none is a personal skill's."""
+        return self.choice if self.is_personal else site_entries.get(self.name, EMPTY_CHOICE)
 
     @property
     def is_shadowed(self) -> bool:
@@ -243,6 +253,7 @@ class SkillCatalog:
                 owner_id=skill.user_id,
                 has_files=not SkillArchive.is_missing(skill.archive_digest),
                 source=StoredSkill(skill.archive_digest),
+                choice=skill.choice,
             )
 
     @classmethod

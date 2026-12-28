@@ -198,3 +198,8 @@ def test_with_no_enabled_provider_the_menu_says_who_can_enable_one(is_admin, tex
 
     assert words(empty) == text
     assert [link["href"] for link in empty.select("a")] == links
+
+
+@pytest.mark.parametrize("label", ["", "Use the run’s model"])
+def test_the_unset_option_s_label_reaches_the_script(label):
+    assert config(default=UNSET, unset_label=label)["default"]["option"] == label

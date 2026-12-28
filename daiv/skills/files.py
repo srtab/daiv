@@ -12,8 +12,9 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import yaml
 
+from core.constants import FRONTMATTER_RE
 from core.model_choice import EMPTY_CHOICE, parse_model_choice
-from skills.constants import FORBIDDEN_PATH_PARTS, FORBIDDEN_SUFFIXES, FRONTMATTER_RE
+from skills.constants import FORBIDDEN_PATH_PARTS, FORBIDDEN_SUFFIXES
 
 if TYPE_CHECKING:
     from deepagents.middleware.skills import SkillMetadata
@@ -56,6 +57,15 @@ class SkillSource(ABC):
         """The skill's files, without hygiene noise. Raises :class:`SkillFilesError` when it can't load."""
 
     @abstractmethod
+    def sizes(self) -> Mapping[str, int]:
+        """The size of each of its files by path, without hygiene noise. Raises :class:`SkillFilesError`."""
+
+    @abstractmethod
+    def read_file(self, path: str) -> bytes:
+        """The content of ``path``, one of ``sizes``. Raises :class:`SkillFilesError` when it is none, or can't be
+        read."""
+
+    @abstractmethod
     def read_skill_md(self) -> str:
         """Its SKILL.md. Raises :class:`SkillFilesError` when that can't be read."""
 
@@ -76,28 +86,55 @@ class SkillFolder(SkillSource):
     def read(self) -> SkillContent:
         files: dict[str, SkillFile] = {}
         left_out: list[str] = []
+        for path, source in self._sources(left_out).items():
+            try:
+                files[path] = SkillFile(source.read_bytes(), executable=bool(source.stat().st_mode & 0o100))
+            except OSError as exc:
+                if path == SKILL_MD:
+                    raise self._unreadable(exc) from exc
+                left_out.append(f"failed to load '{source.name}' ({self._reason(exc)})")
+        if SKILL_MD not in files:
+            raise SkillFilesError("no readable SKILL.md")
+        return SkillContent(files, tuple(left_out))
+
+    def sizes(self) -> Mapping[str, int]:
+        return {path: self._size(source) for path, source in self._sources().items()}
+
+    @classmethod
+    def _size(cls, source: Path) -> int:
+        """Zero, logged, when it can't be told, so one bad file doesn't hide the others."""
+        try:
+            return source.stat().st_size
+        except OSError as exc:
+            cls._reason(exc)
+            return 0
+
+    def read_file(self, path: str) -> bytes:
+        try:
+            return self._sources()[path].read_bytes()
+        except KeyError as err:
+            raise SkillFilesError("it has no such file") from err
+        except OSError as exc:
+            raise self._unreadable(exc) from exc
+
+    def _sources(self, left_out: list[str] | None = None) -> Mapping[str, Path]:
+        """Its files by path relative to the folder: a path someone asks for is looked up here, never joined to it.
+        What can't be listed is added to ``left_out``, worded for the agent."""
 
         def on_error(exc: OSError) -> None:
             if Path(exc.filename) == self.path:
                 raise self._unreadable(exc) from exc
-            left_out.append(f"failed to read a directory ({self._reason(exc)})")
+            reason = self._reason(exc)
+            if left_out is not None:
+                left_out.append(f"failed to read a directory ({reason})")
 
+        sources: dict[str, Path] = {}
         for root, subdirs, filenames in self.path.walk(on_error=on_error):
             subdirs[:] = sorted(subdir for subdir in subdirs if not SkillFile.is_noise(subdir))
             for filename in sorted(filenames):
-                if SkillFile.is_noise(filename):
-                    continue
-                source = root / filename
-                path = source.relative_to(self.path).as_posix()
-                try:
-                    files[path] = SkillFile(source.read_bytes(), executable=bool(source.stat().st_mode & 0o100))
-                except OSError as exc:
-                    if path == SKILL_MD:
-                        raise self._unreadable(exc) from exc
-                    left_out.append(f"failed to load '{filename}' ({self._reason(exc)})")
-        if SKILL_MD not in files:
-            raise SkillFilesError("no readable SKILL.md")
-        return SkillContent(files, tuple(left_out))
+                if not SkillFile.is_noise(filename):
+                    sources[(root / filename).relative_to(self.path).as_posix()] = root / filename
+        return sources
 
     def read_skill_md(self) -> str:
         if not (self.path / SKILL_MD).is_file():
@@ -141,10 +178,6 @@ class SkillDocument:
         except Exception:
             logger.warning("Could not parse the SKILL.md of skill '%s'", self._name, exc_info=True)
             return None
-
-    @property
-    def body(self) -> str:
-        return FRONTMATTER_RE.sub("", self.text, count=1).lstrip()
 
     @property
     def summary(self) -> str:

@@ -66,11 +66,25 @@ class SkillArchive(DigestArchive):
     def files(self) -> dict[str, bytes]:
         """Its files by path relative to the skill's folder, without hygiene noise."""
         with zipfile.ZipFile(io.BytesIO(self.content)) as archive:
-            return {
-                info.filename.partition("/")[2]: self.read_member(archive, info)
-                for info in archive.infolist()
-                if not info.is_dir() and not SkillFile.is_noise(info.filename)
-            }
+            return {path: self.read_member(archive, info) for path, info in self._members(archive).items()}
+
+    def sizes(self) -> dict[str, int]:
+        """The size each of its ``files`` declares, unpacking none."""
+        with zipfile.ZipFile(io.BytesIO(self.content)) as archive:
+            return {path: info.file_size for path, info in self._members(archive).items()}
+
+    def file(self, path: str) -> bytes:
+        """One of its ``files`` alone. Raises :class:`KeyError` when it has none at ``path``."""
+        with zipfile.ZipFile(io.BytesIO(self.content)) as archive:
+            return self.read_member(archive, self._members(archive)[path])
+
+    @staticmethod
+    def _members(archive: zipfile.ZipFile) -> dict[str, zipfile.ZipInfo]:
+        return {
+            info.filename.partition("/")[2]: info
+            for info in archive.infolist()
+            if not info.is_dir() and not SkillFile.is_noise(info.filename)
+        }
 
 
 @dataclass(frozen=True)
@@ -85,6 +99,14 @@ class StoredSkill(SkillSource):
         if SKILL_MD not in files:
             raise SkillFilesError("its files could not be read")
         return SkillContent({path: SkillFile(content) for path, content in files.items()})
+
+    def sizes(self) -> dict[str, int]:
+        with self._reading() as archive:
+            return archive.sizes()
+
+    def read_file(self, path: str) -> bytes:
+        with self._reading() as archive:
+            return archive.file(path)
 
     def read_skill_md(self) -> str:
         with self._reading() as archive:

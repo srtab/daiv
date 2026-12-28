@@ -42,12 +42,17 @@ def test_a_name_is_taken_once_for_everyone_and_once_per_person(admin_user, membe
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("shape", ["shared-with-owner", "personal-without-owner", "unknown-status"])
+@pytest.mark.parametrize(
+    "shape",
+    ["shared-with-owner", "personal-without-owner", "unknown-status", "shared-with-a-model", "shared-with-a-level"],
+)
 def test_a_row_that_fits_neither_scope_or_no_status_is_refused(shape, member_user):
     fields = {
         "shared-with-owner": {"user": member_user},
         "personal-without-owner": {"scope": SkillScope.USER},
         "unknown-status": {"status": "held"},
+        "shared-with-a-model": {"model": "openai:gpt-5.4"},
+        "shared-with-a-level": {"thinking_level": "low"},
     }[shape]
 
     with pytest.raises(IntegrityError), transaction.atomic():

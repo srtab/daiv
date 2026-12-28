@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-27 12:18+0000\n"
+"POT-Creation-Date: 2026-12-28 09:48+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -24,18 +24,6 @@ msgstr "“%(value)s” não é uma rede em notação CIDR, como 10.20.0.0/16."
 
 msgid "Choose MiB or GiB."
 msgstr "Escolha MiB ou GiB."
-
-#, python-format
-msgid "Unsupported model: %(m)s."
-msgstr "Modelo não suportado: %(m)s."
-
-#, python-format
-msgid "Provider '%(s)s' is disabled. Enable it in the Providers section."
-msgstr "O fornecedor '%(s)s' está desativado. Ative-o na secção Fornecedores."
-
-#, python-format
-msgid "Provider '%(s)s' has no API key. Set it in the Providers section."
-msgstr "O fornecedor '%(s)s' não tem chave API. Defina-a na secção Fornecedores."
 
 msgid "Memory limit of each run's browser, separate from the environment's. At least 256 MiB."
 msgstr "Limite de memória do navegador de cada execução, independente do limite do ambiente. Pelo menos 256 MiB."
@@ -101,10 +89,6 @@ msgstr "Token do bot emitido pelo @BotFather, no formato 123456:ABC-DEF."
 
 msgid "Run's model"
 msgstr "Modelo da execução"
-
-#, python-format
-msgid "Unknown thinking level: %(l)s."
-msgstr "Nível de raciocínio desconhecido: %(l)s."
 
 msgid "header value"
 msgstr "valor do cabeçalho"
@@ -206,6 +190,59 @@ msgstr "Slug duplicado: %s"
 msgid "DAIV can't use %(model)s now. Pick another model."
 msgstr "O DAIV não pode usar %(model)s agora. Escolha outro modelo."
 
+#, python-format
+msgid "Skill’s: %(model)s"
+msgstr "Da competência: %(model)s"
+
+msgid "The run’s model"
+msgstr "O modelo da execução"
+
+#, python-format
+msgid "Use the file’s model · %(model)s"
+msgstr "Usar o modelo do ficheiro · %(model)s"
+
+msgid "Use the skill’s model"
+msgstr "Usar o modelo da competência"
+
+msgid "Use the run’s model"
+msgstr "Usar o modelo da execução"
+
+msgid "the skill’s model"
+msgstr "o modelo da competência"
+
+msgid "the run’s model"
+msgstr "o modelo da execução"
+
+#, python-format
+msgid "%(model)s is no longer available. This detector uses %(next)s until you pick another."
+msgstr "%(model)s já não está disponível. Este detetor usa %(next)s até escolher outro."
+
+#, python-format
+msgid "%(model)s is no longer available. This skill uses %(next)s until you pick another."
+msgstr "%(model)s já não está disponível. Esta competência usa %(next)s até escolher outro."
+
+msgid "The skill, and every detector without a model of its own"
+msgstr "A competência e cada detetor sem modelo próprio"
+
+msgid "Every run that uses this skill"
+msgstr "Todas as execuções que usam esta competência"
+
+#, python-format
+msgid "Only %(detector)s, in every run"
+msgstr "Só %(detector)s, em todas as execuções"
+
+#, python-format
+msgid "The server’s settings fix these models. To edit them here, unset %(variables)s."
+msgstr "As definições do servidor fixam estes modelos. Para os editar aqui, remova %(variables)s."
+
+#, python-format
+msgid "The server’s settings fix the skill’s model. To edit it here, unset %(variable)s."
+msgstr "As definições do servidor fixam o modelo da competência. Para o editar aqui, remova %(variable)s."
+
+#, python-format
+msgid "The server’s settings fix the detectors’ models. To edit them here, unset %(variable)s."
+msgstr "As definições do servidor fixam os modelos dos detetores. Para os editar aqui, remova %(variable)s."
+
 msgid "Subagent models"
 msgstr "Modelos dos subagentes"
 
@@ -277,9 +314,6 @@ msgstr "Continuar a editar"
 msgid "Leave"
 msgstr "Sair"
 
-msgid "Runs use the default until you pick another model."
-msgstr "As execuções usam a predefinição até escolher outro modelo."
-
 msgid "Telegram bot username"
 msgstr "Nome de utilizador do bot do Telegram"
 
@@ -300,9 +334,6 @@ msgstr "Nenhum cabeçalho configurado através de DAIV_WEB_FETCH_AUTH_HEADERS."
 
 msgid "Add header"
 msgstr "Adicionar cabeçalho"
-
-msgid "Saved with the rest of this page"
-msgstr "Guardado com o resto desta página"
 
 msgid "Unit"
 msgstr "Unidade"
@@ -404,31 +435,11 @@ msgstr "Secções da configuração"
 msgid "Models"
 msgstr "Modelos"
 
-msgid "Applies in every repository; a repository's <code class=\"rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[12px] text-text\">.daiv.yml</code> can override any entry."
-msgstr "Aplica-se em todos os repositórios; o <code class=\"rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[12px] text-text\">.daiv.yml</code> de um repositório pode substituir qualquer entrada."
+msgid "For every repository. A repository’s <code class=\"font-mono text-[12px] text-text\">.daiv.yml</code> can set others."
+msgstr "Para todos os repositórios. O <code class=\"font-mono text-[12px] text-text\">.daiv.yml</code> de um repositório pode definir outros."
 
-#, python-format
-msgid "Skill models are set by <code class=\"font-mono text-[12px] text-text\">%(var)s</code>. Unset it to edit them here."
-msgstr "Os modelos das competências são definidos por <code class=\"font-mono text-[12px] text-text\">%(var)s</code>. Remova-a para os editar aqui."
-
-msgid "Detectors"
-msgstr "Detetores"
-
-msgid "Subagents shipped in this skill's <span class=\"font-mono text-[12px]\">agents/</span> folder. Each runs on its own model and thinking level when set, else the skill's, else the run's."
-msgstr "Subagentes incluídos na pasta <span class=\"font-mono text-[12px]\">agents/</span> desta competência. Cada um corre no seu próprio modelo e nível de raciocínio, quando definidos, senão nos da competência, senão nos da execução."
-
-#, python-format
-msgid "Subagent models are set by <code class=\"font-mono text-[12px] text-text\">%(var)s</code>. Unset it to edit them here."
-msgstr "Os modelos dos subagentes são definidos por <code class=\"font-mono text-[12px] text-text\">%(var)s</code>. Remova-a para os editar aqui."
-
-msgid "Default: what the skill or detector file declares, else the skill's for a detector, else the run's."
-msgstr "Predefinição: o que o ficheiro da competência ou do detetor declara, senão o da competência para um detetor, senão o da execução."
-
-msgid "Default: what the skill file declares, else the run's."
-msgstr "Predefinição: o que o ficheiro da competência declara, senão o da execução."
-
-msgid "Save models"
-msgstr "Guardar modelos"
+msgid "Detectors · use the skill’s model unless you pick one"
+msgstr "Detetores · usam o modelo da competência, a não ser que escolha outro"
 
 msgid "A subagent only repositories or plugins define"
 msgstr "Um subagente que só os repositórios ou os plugins definem"
@@ -454,17 +465,58 @@ msgstr "A sincronização com o Telegram falhou; consulte os registos do servido
 msgid "Configuration saved."
 msgstr "Configuração guardada."
 
-msgid "Serves the run from the moment {} is invoked until the next message."
-msgstr "Serve a execução desde o momento em que {} é invocada até à mensagem seguinte."
-
-msgid "Its SKILL.md declares {}."
-msgstr "O seu SKILL.md declara {}."
-
-msgid "Skill"
-msgstr "Competência"
-
 msgid "Models saved."
 msgstr "Modelos guardados."
+
+#, python-format
+#~ msgid "Unsupported model: %(m)s."
+#~ msgstr "Modelo não suportado: %(m)s."
+
+#, python-format
+#~ msgid "Provider '%(s)s' is disabled. Enable it in the Providers section."
+#~ msgstr "O fornecedor '%(s)s' está desativado. Ative-o na secção Fornecedores."
+
+#, python-format
+#~ msgid "Provider '%(s)s' has no API key. Set it in the Providers section."
+#~ msgstr "O fornecedor '%(s)s' não tem chave API. Defina-a na secção Fornecedores."
+
+#~ msgid "Runs use the default until you pick another model."
+#~ msgstr "As execuções usam a predefinição até escolher outro modelo."
+
+#~ msgid "Saved with the rest of this page"
+#~ msgstr "Guardado com o resto desta página"
+
+#, python-format
+#~ msgid "Skill models are set by <code class=\"font-mono text-[12px] text-text\">%(var)s</code>. Unset it to edit them here."
+#~ msgstr "Os modelos das competências são definidos por <code class=\"font-mono text-[12px] text-text\">%(var)s</code>. Remova-a para os editar aqui."
+
+#~ msgid "Detectors"
+#~ msgstr "Detetores"
+
+#~ msgid "Subagents shipped in this skill's <span class=\"font-mono text-[12px]\">agents/</span> folder. Each runs on its own model and thinking level when set, else the skill's, else the run's."
+#~ msgstr "Subagentes incluídos na pasta <span class=\"font-mono text-[12px]\">agents/</span> desta competência. Cada um corre no seu próprio modelo e nível de raciocínio, quando definidos, senão nos da competência, senão nos da execução."
+
+#, python-format
+#~ msgid "Subagent models are set by <code class=\"font-mono text-[12px] text-text\">%(var)s</code>. Unset it to edit them here."
+#~ msgstr "Os modelos dos subagentes são definidos por <code class=\"font-mono text-[12px] text-text\">%(var)s</code>. Remova-a para os editar aqui."
+
+#~ msgid "Default: what the skill or detector file declares, else the skill's for a detector, else the run's."
+#~ msgstr "Predefinição: o que o ficheiro da competência ou do detetor declara, senão o da competência para um detetor, senão o da execução."
+
+#~ msgid "Default: what the skill file declares, else the run's."
+#~ msgstr "Predefinição: o que o ficheiro da competência declara, senão o da execução."
+
+#~ msgid "Save models"
+#~ msgstr "Guardar modelos"
+
+#~ msgid "Serves the run from the moment {} is invoked until the next message."
+#~ msgstr "Serve a execução desde o momento em que {} é invocada até à mensagem seguinte."
+
+#~ msgid "Its SKILL.md declares {}."
+#~ msgstr "O seu SKILL.md declara {}."
+
+#~ msgid "Skill"
+#~ msgstr "Competência"
 
 #~ msgid "Save configuration"
 #~ msgstr "Guardar configuração"

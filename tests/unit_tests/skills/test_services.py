@@ -25,6 +25,7 @@ from skills.services import (
 from skills.storage import SkillArchive
 
 from accounts.models import Role, User
+from core.model_choice import EMPTY_CHOICE, ModelChoice
 from core.models import LoadStatus
 from tests.unit_tests.conftest import write_skill
 
@@ -198,16 +199,6 @@ async def test_record_invocation_swallows_none_config(caplog):
     await record_invocation(name="anything", skill_path="/workspace/skills/anything/SKILL.md", runtime=rt)
     assert await SkillInvocation.objects.acount() == 0
     assert any("Failed to record skill invocation" in rec.message for rec in caplog.records)
-
-
-def test_site_model_entries_counts_a_level_only_detector_entry():
-    from skills.services import site_model_entries
-
-    from core.model_choice import EMPTY_CHOICE, ModelChoice
-
-    snapshot = MagicMock(agent_skill_models={}, agent_subagent_models={"cr-tests": ModelChoice(thinking_level="low")})
-
-    assert site_model_entries("code-review", snapshot) == (EMPTY_CHOICE, 1)
 
 
 def _package(content: bytes) -> SkillPackage:
@@ -478,3 +469,52 @@ class TestStatus:
         SkillService(admin_user).set_status(upload("demo"), LoadStatus.DISABLED)
 
         assert upload("demo", description="v2").status == LoadStatus.DISABLED
+
+
+@pytest.mark.django_db
+class TestSetModel:
+    CHOICE = ModelChoice("openai:gpt-5.4", "low")
+
+    def test_its_owner_and_an_admin_set_that_of_a_personal_one_and_nothing_else(self, admin_user, member_user, upload):
+        skill = upload(owner=member_user)
+        kept = {"archive_digest": skill.archive_digest, "status": skill.status, "user": skill.user}
+
+        for user, choice in ((member_user, self.CHOICE), (admin_user, ModelChoice(thinking_level="off"))):
+            SkillService(user).set_model(skill, choice)
+            skill.refresh_from_db()
+            assert skill.choice == choice
+            assert {field: getattr(skill, field) for field in kept} == kept
+
+    def test_nobody_else_may_and_nobody_sets_a_shared_one_s(self, admin_user, member_user, other_user, upload):
+        shared, own = upload(), upload(owner=member_user)
+
+        for user, skill in ((other_user, own), (member_user, shared), (admin_user, shared)):
+            with pytest.raises(PermissionDenied):
+                SkillService(user).set_model(skill, self.CHOICE)
+        assert not Skill.objects.exclude(model="").exists()
+
+    def test_of_a_skill_deleted_meanwhile_does_not_exist(self, member_user, upload):
+        skill = upload(owner=member_user)
+        Skill.objects.all().delete()
+
+        with pytest.raises(Skill.DoesNotExist):
+            SkillService(member_user).set_model(skill, self.CHOICE)
+
+    def test_a_replacement_keeps_it_and_a_deletion_drops_it(self, member_user, upload):
+        skill = upload(owner=member_user)
+        SkillService(member_user).set_model(skill, self.CHOICE)
+
+        replaced = upload(owner=member_user, description="v2")
+        assert (replaced.pk, Skill.objects.get().choice) == (skill.pk, self.CHOICE)
+
+        SkillService(member_user).delete(replaced)
+        assert upload(owner=member_user).choice == EMPTY_CHOICE
+
+    def test_only_the_owner_s_runs_take_it(self, admin_user, member_user, other_user, upload):
+        """Namesakes: an admin's choice on one member's skill reaches no other person's."""
+        skill, _ = upload("notes", owner=member_user), upload("notes", owner=other_user)
+
+        SkillService(admin_user).set_model(skill, self.CHOICE)
+
+        choices = [SkillCatalog.for_user(user.pk).loading["notes"].choice for user in (member_user, other_user)]
+        assert choices == [self.CHOICE, EMPTY_CHOICE]

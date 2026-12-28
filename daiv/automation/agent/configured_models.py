@@ -83,15 +83,18 @@ class ConfiguredModels:
         logger.error("Configured %s model '%s' failed a call", self.target, spec, exc_info=error)
         self.builds[(spec, self.resolve_level(thinking_level))] = None
 
-    def skill_choice(self, name: str, declared: ModelChoice, *, is_personal: bool = False) -> ModelChoice:
-        """Skill ``name``'s model and level: each the entry's, else ``declared``'s; a model that cannot be built is
-        dropped (``""`` keeps the run's). An entry goes by name and was set for a shared or a repository's skill, so a
-        personal one has ``declared``'s alone."""
-        entry = EMPTY_CHOICE if is_personal else self.entries.get(name, EMPTY_CHOICE)
-        level = entry.over(declared).thinking_level
-        for spec in (entry.model, declared.model):
-            if spec and self.build(spec, level, name) is not None:
-                return ModelChoice(model=spec, thinking_level=level)
+    def entry(self, name: str) -> ModelChoice:
+        """What the site or the repository sets for ``name``; empty when neither does."""
+        return self.entries.get(name, EMPTY_CHOICE)
+
+    def skill_choice(self, name: str, *choices: ModelChoice) -> ModelChoice:
+        """Skill ``name``'s model and level: each that of the first of ``choices`` that sets one; a model that cannot be
+        built is dropped (``""`` keeps the run's). An ``entry`` goes by name and was set for a shared or a repository's
+        skill, so the caller leaves it out for a personal one."""
+        level = next((choice.thinking_level for choice in choices if choice.thinking_level), "")
+        for choice in choices:
+            if choice.model and self.build(choice.model, level, name) is not None:
+                return ModelChoice(model=choice.model, thinking_level=level)
         return ModelChoice(thinking_level=level)
 
     def for_subagent(
@@ -109,7 +112,7 @@ class ConfiguredModels:
         With no entry, building ``declared``'s model raises as is, so the caller skips the subagent, unless
         ``never_skip``. A model that cannot be built never leaves the subagent out: the next in line serves.
         """
-        entry = self.entries.get(name, EMPTY_CHOICE)
+        entry = self.entry(name)
         level = entry.over(declared).over(inherited).thinking_level
         if entry.model and (built := self.build(entry.model, level, name)) is not None:
             return built
@@ -128,7 +131,7 @@ class ConfiguredModels:
     def for_plugin_subagent(self, name: str, specs: Iterable[str], run_model: BaseChatModel) -> BaseChatModel:
         """Plugin subagent ``name``'s model: the first of ``specs`` that can be built, else the run's. The level is its
         entry's, else the run's."""
-        level = self.entries.get(name, EMPTY_CHOICE).thinking_level
+        level = self.entry(name).thinking_level
         for spec in specs:
             if (built := self.build(spec, level, name)) is not None:
                 return built

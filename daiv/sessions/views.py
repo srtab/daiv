@@ -37,9 +37,10 @@ from core.mixins import Breadcrumb, BreadcrumbMixin
 from core.responses import ThreadedFileResponse
 from core.sse import STREAM_MAX_DURATION_S, data_frame, sse_response, stream_query
 from core.ui_events import redis_connections
+from core.untrusted_files import ARTIFACT_HEADERS, ARTIFACT_SANDBOX, guess_content_type
 from core.utils import is_htmx
 from sessions.admin_notice import AdminNotice
-from sessions.artifacts import ArtifactKind, guess_content_type, open_artifact_file
+from sessions.artifacts import ArtifactKind, open_artifact_file
 from sessions.conf import settings as sessions_settings
 from sessions.delegation import LegRun
 from sessions.filters import (
@@ -738,22 +739,8 @@ class RunDownloadMarkdownView(LoginRequiredMixin, DetailView):
         return f"daiv-{repo_slug}-{date_str}.md"
 
 
-ARTIFACT_SANDBOX = "allow-scripts allow-popups"
-# connect-src 'none' stops fetch/XHR/WebSocket, but https: scripts, styles and fonts still load, so a report can
-# reach third-party hosts.
-ARTIFACT_CONTENT_SECURITY_POLICY = (
-    f"sandbox {ARTIFACT_SANDBOX}; default-src 'none'; script-src 'unsafe-inline' https:; "
-    "style-src 'unsafe-inline' https:; img-src data: blob:; font-src data: https:; "
-    "media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
-)
-ARTIFACT_RAW_HEADERS = {
-    "Content-Security-Policy": ARTIFACT_CONTENT_SECURITY_POLICY,
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-    "Cache-Control": "private, no-store",
-}
 # Unlike an artifact, which a revision rewrites at the same URL, kept tool media never changes.
-TOOL_MEDIA_RAW_HEADERS = {**ARTIFACT_RAW_HEADERS, "Cache-Control": "private, max-age=86400, immutable"}
+TOOL_MEDIA_RAW_HEADERS = {**ARTIFACT_HEADERS, "Cache-Control": "private, max-age=86400, immutable"}
 ARTIFACT_INLINE_TEXT_MAX_BYTES = 1024 * 1024
 
 
@@ -820,7 +807,7 @@ class RunArtifactRawView(RunArtifactMixin, SingleObjectMixin, View):
             content_type=content_type,
             as_attachment=request.GET.get("download") == "1",
             filename=artifact.filename,
-            headers=ARTIFACT_RAW_HEADERS,
+            headers=ARTIFACT_HEADERS,
         )
 
 

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 05:26+0000\n"
+"POT-Creation-Date: 2026-12-28 08:03+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -621,6 +621,15 @@ msgstr "Eliminar %(name)s?"
 msgid "Set by environment variable"
 msgstr "Definido por variável de ambiente"
 
+msgid "Files"
+msgstr "Ficheiros"
+
+#, python-format
+msgid "%(counter)s file"
+msgid_plural "%(counter)s files"
+msgstr[0] "%(counter)s ficheiro"
+msgstr[1] "%(counter)s ficheiros"
+
 #, python-format
 msgid "Clear %(label)s filter"
 msgstr "Limpar filtro %(label)s"
@@ -630,6 +639,15 @@ msgstr "Não foi possível carregar estas opções."
 
 msgid "Loading…"
 msgstr "A carregar…"
+
+#, python-format
+msgid "%(counter)s line"
+msgid_plural "%(counter)s lines"
+msgstr[0] "%(counter)s linha"
+msgstr[1] "%(counter)s linhas"
+
+msgid "Open all"
+msgstr "Abrir tudo"
 
 #, python-format
 msgid "Page %(number)s of %(total)s"
@@ -664,6 +682,9 @@ msgstr "Fechar"
 
 msgid "Dismiss"
 msgstr "Dispensar"
+
+msgid "Couldn’t open this file."
+msgstr "Não foi possível abrir este ficheiro."
 
 msgid "Workspace"
 msgstr "Espaço de trabalho"

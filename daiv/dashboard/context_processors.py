@@ -69,7 +69,6 @@ _SETTINGS_SECTION_URL_NAMES: dict[str, set[str]] = {
         "skills:list",
         "skills:upload",
         "skills:detail",
-        "skills:files",
         "skills:models",
         "skills:usage",
         "skills:delete",

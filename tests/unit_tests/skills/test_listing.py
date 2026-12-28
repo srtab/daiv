@@ -13,7 +13,9 @@ from skills.files import SkillFolder
 from skills.filters import SkillState
 from skills.listing import SkillList, SkillRow
 from skills.models import DisabledBuiltinSkill, Skill, SkillInvocation
+from skills.services import SkillService
 
+from core.model_choice import ModelChoice
 from core.models import LoadStatus, SiteConfiguration
 from tests.unit_tests.conftest import write_skill
 
@@ -162,6 +164,13 @@ class TestSkillList:
         config.save()
 
         assert [bool(row.model) for row in SkillList(admin_user).rows] == [False, True]
+
+    def test_a_personal_skill_s_model_shows_to_whoever_may_change_it(self, admin_user, member_user, upload):
+        skill = upload("notes", owner=member_user)
+        SkillService(member_user).set_model(skill, ModelChoice("openrouter:anthropic/claude-opus-5-5"))
+
+        for viewer in (member_user, admin_user):
+            assert [row.model for row in SkillList(viewer).rows] == ["claude-opus-5-5"]
 
     def test_says_when_the_person_has_none_and_when_they_have_the_most(self, member_user, skill_roots, fill_skills):
         assert (SkillList(member_user).has_own, SkillList(member_user).is_full) == (False, False)
