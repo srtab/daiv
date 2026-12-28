@@ -1,5 +1,5 @@
 {% extends "base_app.html" %}
-{% load humanize i18n icon_tags markdown_tags %}
+{% load humanize i18n icon_tags l10n markdown_tags %}
 
 {% block title %}{{ repo_id }} — {% translate "Memory" %} — DAIV{% endblock %}
 
@@ -87,7 +87,7 @@
       </div>
       <p class="mt-1.5 wrap-anywhere text-sm text-text">{{ obs.content }}</p>
       {% if obs.run %}
-      <a href="{% url 'session_detail' thread_id=obs.run.session_id %}#run-{{ obs.run.pk }}"
+      <a href="{% url 'session_detail' thread_id=obs.run.session_id %}#run-{{ obs.run.pk|unlocalize }}"
          class="link mt-1 inline-block text-xs">{% translate "View source run" %}</a>
       {% endif %}
     </li>

@@ -47,14 +47,14 @@ class SkillListView(LoginRequiredMixin, ListView):
 
     @cached_property
     def skills(self) -> SkillList:
-        return SkillList(self.request.user, self.request.GET)
+        return SkillList(self.request.user, self.request.GET)  # ty: ignore[invalid-argument-type]
 
     def get_queryset(self):
         return self.skills.rows
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         current = {f"current_{name}": self.skills.filter.cleaned(name) for name in SkillFilter.PARAMS}
-        current["current_status"] = self.skills.filter.state
+        current["current_status"] = self.skills.filter.state  # ty: ignore[invalid-assignment]
         states = [(state, state.label) for state in SkillState]
         return super().get_context_data(skills=self.skills, states=states, **current, **kwargs)
 
@@ -72,7 +72,7 @@ class SkillStatusView(LoginRequiredMixin, View):
         if (wanted := request.POST.get("status")) not in (LoadStatus.ACTIVE, LoadStatus.DISABLED):
             return HttpResponseBadRequest("a skill has no such status")
         status = LoadStatus(wanted)
-        service = SkillService(request.user)
+        service = SkillService(request.user)  # ty: ignore[invalid-argument-type]
         try:
             if skill is None:
                 service.set_builtin_status(name, status)
@@ -83,10 +83,10 @@ class SkillStatusView(LoginRequiredMixin, View):
         except Skill.DoesNotExist as err:
             raise Http404("skill not found") from err
         if request.POST.get("shown_in") == "list":
-            skills = SkillList(request.user, request.GET)
+            skills = SkillList(request.user, request.GET)  # ty: ignore[invalid-argument-type]
             rows = skills.named(name if skill is None else skill.name)
             return render(request, "skills/_switched_rows.html", {"skills": skills, "rows": rows})
-        page = SkillPage.of(request.user, **request.resolver_match.kwargs)
+        page = SkillPage.of(request.user, **request.resolver_match.kwargs)  # ty: ignore[invalid-argument-type, missing-union-attribute]
         return render(request, "skills/_skill_head.html", {"skill": page})
 
 
@@ -101,28 +101,28 @@ class SkillUploadView(LoginRequiredMixin, BreadcrumbMixin, TemplateView):
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         asked = SkillUploadForm.scope_of(self.request.GET.get("scope"))
-        scopes = SkillService(self.request.user).scopes
+        scopes = SkillService(self.request.user).scopes  # ty: ignore[invalid-argument-type]
         return super().get_context_data(scope=asked if asked in scopes else SkillScope.USER, **kwargs)
 
     def get_breadcrumbs(self):
         return [{"label": _("Skills"), "url": reverse("skills:list")}, {"label": _("Upload skill"), "url": None}]
 
     def post(self, request: HttpRequest) -> JsonResponse:
-        service = SkillService(request.user)
+        service = SkillService(request.user)  # ty: ignore[invalid-argument-type]
         form = SkillUploadForm(request.POST, request.FILES)
         service.require_scope(form.scope)
         if not form.is_valid():
-            return JsonResponse(UploadAnswer(request.user, form).as_dict())
+            return JsonResponse(UploadAnswer(request.user, form).as_dict())  # ty: ignore[invalid-argument-type]
         package = form.cleaned_data["zip"]
         try:
             skill = service.upload(package, scope=form.scope, replaces=form.version)
         except SkillLimitError:
-            return JsonResponse(UploadAnswer(request.user, form).as_dict())
+            return JsonResponse(UploadAnswer(request.user, form).as_dict())  # ty: ignore[invalid-argument-type]
         except SkillChangedError:
-            return JsonResponse(UploadAnswer(request.user, form, failure=UploadAnswer.changed(package.name)).as_dict())
+            return JsonResponse(UploadAnswer(request.user, form, failure=UploadAnswer.changed(package.name)).as_dict())  # ty: ignore[invalid-argument-type]
         except OSError, DatabaseError:
             logger.exception("Could not save skill %r", package.name)
-            return JsonResponse(UploadAnswer(request.user, form, failure=UploadAnswer.not_saved()).as_dict())
+            return JsonResponse(UploadAnswer(request.user, form, failure=UploadAnswer.not_saved()).as_dict())  # ty: ignore[invalid-argument-type]
         messages.success(request, self._stored_message(skill))
         return JsonResponse({"url": reverse("skills:detail", kwargs={"pk": skill.pk})})
 
@@ -142,8 +142,8 @@ class SkillUploadCheckView(LoginRequiredMixin, View):
 
     def post(self, request: HttpRequest) -> JsonResponse:
         form = SkillUploadForm(request.POST, request.FILES)
-        SkillService(request.user).require_scope(form.scope)
-        return JsonResponse(UploadAnswer(request.user, form).as_dict())
+        SkillService(request.user).require_scope(form.scope)  # ty: ignore[invalid-argument-type]
+        return JsonResponse(UploadAnswer(request.user, form).as_dict())  # ty: ignore[invalid-argument-type]
 
 
 class SkillDetailView(SkillPageMixin, TemplateView):
@@ -172,7 +172,7 @@ class OldSkillAddressView(LoginRequiredMixin, View):
         skill = next((skill for skill in shared if skill.name == name), None)
         if skill is None:
             raise Http404("skill not found")
-        return redirect(f"skills:{self.tab}", **skill.address)
+        return redirect(f"skills:{self.tab}", **skill.address)  # ty: ignore[no-matching-overload]
 
 
 class SkillDeleteView(LoginRequiredMixin, View):
@@ -192,7 +192,7 @@ class SkillDeleteView(LoginRequiredMixin, View):
         catalog = SkillCatalog.for_page(request.user, name=skill.name)
         context = {
             "object": skill,
-            "dialogs": SkillDialogs(catalog.at(pk=skill.pk), catalog),
+            "dialogs": SkillDialogs(catalog.at(pk=skill.pk), catalog),  # ty: ignore[invalid-argument-type]
             "breadcrumbs": self._breadcrumbs(skill),
         }
         return render(request, self.template_name, context)

@@ -97,6 +97,15 @@ def make_spec(**overrides) -> RunSpec:
         "trigger": "job",
         "lock": NoLock(),
         "ref": "main",
+        "agent_model": None,
+        "agent_thinking_level": None,
+        "use_max": False,
+        "sandbox_env_id": None,
+        "acting_user_id": None,
+        "mcp_overrides": {},
+        "plugin_overrides": {},
+        "references": (),
+        "run_id": None,
     }
     return RunSpec(**(fields | overrides))
 

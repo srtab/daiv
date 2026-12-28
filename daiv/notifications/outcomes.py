@@ -20,12 +20,14 @@ from notifications.policy import SOURCE_RUN
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from django_stubs_ext import StrOrPromise
+
     from notifications.models import Notification
 
 
 class Outcome(NamedTuple):
     key: str
-    label: str
+    label: StrOrPromise
     icon: str
     tone: str  # clear / found / attn / fail — the DESIGN.md status token it is painted with
 
@@ -102,4 +104,4 @@ def attach_outcomes(notifications: Iterable[Notification]) -> None:
     }
     for notification in notifications:
         envelope_status = statuses.get(notification.source_id) if notification.source_type == SOURCE_RUN else None
-        notification.outcome = outcome_for(notification, envelope_status)
+        notification.outcome = outcome_for(notification, envelope_status)  # ty: ignore[missing-attribute]

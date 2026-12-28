@@ -843,6 +843,11 @@ html {
   .page-header__actions {
     @apply flex flex-wrap items-center gap-2;
   }
+
+  /* A menu's panel opens to the left of its button, so actions that wrapped below the title keep to the right edge. */
+  .page-header :has(> .card__menu-panel), .page-header > :has(> * > .card__menu-panel) {
+    @apply ml-auto;
+  }
 }
 
 @layer components {
@@ -6737,6 +6742,9 @@ html {
       bg-surface-2 p-1 shadow-overlay;
   }
   .filter-menu--end { @apply right-0; }
+  /* On a phone the menu spans the row of filters: wherever its own control wrapped to, it stays on screen. */
+  .filter-dropdown { @apply sm:relative; }
+  .filter-dropdown .filter-menu { @apply max-sm:inset-x-0 max-sm:max-w-none; }
   .filter-menu--drill { @apply w-72 max-w-[calc(100vw-2rem)]; }
   .display-menu { @apply w-80 max-w-[calc(100vw-2rem)] p-1.5; }
   .display-row { @apply flex items-center justify-between gap-3 px-2.5 py-2 text-[13px] text-text-muted; }
@@ -7188,7 +7196,7 @@ html {
   .schedule-row__error { @apply mt-1 flex items-start gap-1.5 text-[12px] text-status-fail; }
   .schedule-row--muted .schedule-row__tile { @apply text-text-faint; }
   .schedule-row--muted .schedule-row__name { @apply text-text-muted; }
-  .schedule-row__status { @apply flex shrink-0 items-center gap-x-5; }
+  .schedule-row__status { @apply flex flex-wrap items-center gap-x-5 gap-y-2 sm:shrink-0 sm:flex-nowrap; }
   /* Fixed widths so every row's strip and slot start at the same x. */
   .schedule-row__people { @apply flex w-16 shrink-0 items-center justify-end; }
   .schedule-row__next {

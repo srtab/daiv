@@ -41,9 +41,9 @@ ALLOWED_SUFFIXES: frozenset[str] = frozenset({
 FORBIDDEN_PATH_PARTS: frozenset[str] = frozenset({".git", ".gitignore", "__pycache__"})
 FORBIDDEN_SUFFIXES: frozenset[str] = frozenset({".pyc"})
 
-SKILL_NAME_RE: re.Pattern[str] = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+SKILL_NAME_RE: re.Pattern[str] = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}\Z")
 # Wider than ``SKILL_NAME_RE``, which would refuse a plugin's ``<plugin>:<folder>:<name>``.
-INVOKED_SKILL_NAME_RE: re.Pattern[str] = re.compile(r"^[^\s@:/\\]+(:[^\s@:/\\]+)*$")
+INVOKED_SKILL_NAME_RE: re.Pattern[str] = re.compile(r"^[^\s@:/\\]+(:[^\s@:/\\]+)*\Z")
 # No ``\s*`` on the first line: it takes line breaks too, and a file of them alone would backtrack for hours.
 FRONTMATTER_RE: re.Pattern[str] = re.compile(r"^---[^\S\n]*\n(.*?)\n---\s*\n", re.DOTALL)
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 from django.db.models import Q
 from django.utils import timezone
@@ -11,9 +11,11 @@ from asgiref.sync import sync_to_async
 from ninja import Field, Query, Router, Schema
 from ninja.errors import HttpError
 from ninja.security import django_auth
+from pydantic import AfterValidator
 
 from accounts.api.security import AuthBearer
 from codebase.authorization import can_run
+from codebase.base import normalize_repo_id
 from core.api.throttling import SpendRateThrottle
 from sessions.api.schemas import SpendPageSchema
 from sessions.auto_archive import MergeArchive
@@ -63,7 +65,7 @@ class TitleIn(Schema):
 class CIWatchIn(Schema):
     on: bool
     merge_request_iid: int | None = Field(default=None, gt=0)
-    repo_id: str = ""
+    repo_id: Annotated[str, AfterValidator(normalize_repo_id)] = ""
 
 
 class ArchiveIn(Schema):
@@ -104,7 +106,7 @@ async def session_ci_watch(request: HttpRequest, thread_id: str, payload: CIWatc
         refusal = {"detail": "This session doesn't own that merge request", "reason": "not_owned"}
         return 409, refusal | await _ci(session)
     ownership = ownerships[0]
-    if ownership.repo_id != session.repo_id and not await sync_to_async(can_run)(request.auth, ownership.repo_id):
+    if ownership.repo_id != session.repo_id and not await sync_to_async(can_run)(request.auth, ownership.repo_id):  # ty: ignore[missing-attribute]
         raise HttpError(403, "You need run access to this merge request's repository")
     watch = PipelineWatch(ownership.repo_id)
     if not payload.on:
@@ -155,15 +157,15 @@ async def session_up_next(request: HttpRequest, thread_id: str):
     which poll it while a run streams to them."""
     user = request.auth  # ty: ignore[missing-attribute]
     session = await _get_visible_session(user, thread_id)
-    unfinished = session.runs.exclude(status__in=RunStatus.terminal()).select_related("user").order_by("created_at")
+    unfinished = session.runs.exclude(status__in=RunStatus.terminal()).select_related("user").order_by("created_at")  # ty: ignore[missing-attribute]
     return {"up_next": await aup_next_payload(session, [r async for r in unfinished], user)}
 
 
 @spend_router.get("/records", response={200: SpendPageSchema}, throttle=[SpendRateThrottle()], url_name="spend_records")
 async def spend_records(
     request: HttpRequest,
-    start: str = Query("", alias="from"),
-    end: str = Query("", alias="to"),
+    start: str = Query("", alias="from"),  # ty: ignore[not-callable]
+    end: str = Query("", alias="to"),  # ty: ignore[not-callable]
     scope: str = SCOPE_ALL,
     cursor: str = "",
 ):

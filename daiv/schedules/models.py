@@ -48,7 +48,7 @@ def _week_position(day: int) -> int:
     return (day - 1) % 7
 
 
-WEEKDAY_CHOICES: list[tuple[int, str]] = [(day, WEEKDAYS[_week_position(day)]) for day in (1, 2, 3, 4, 5, 6, 0)]
+WEEKDAY_CHOICES: list[tuple[int, str]] = [(day, WEEKDAYS[_week_position(day)]) for day in (1, 2, 3, 4, 5, 6, 0)]  # ty: ignore[invalid-assignment]
 ALL_WEEKDAYS = frozenset(range(7))
 WORKING_WEEKDAYS = frozenset(range(1, 6))
 
@@ -126,7 +126,7 @@ class _RepoListMixin:
     def clean_fields(self, exclude=None) -> None:
         errors = {}
         try:
-            super().clean_fields(exclude=exclude)
+            super().clean_fields(exclude=exclude)  # ty: ignore[missing-attribute]
         except ValidationError as err:
             errors = err.update_error_dict(errors)
         if "repos" not in (exclude or ()) and "repos" not in errors:
@@ -256,7 +256,7 @@ class ScheduledJobQuerySet(models.QuerySet["ScheduledJob"]):
 
     def followed_by(self, user: User) -> Self:
         """Schedules ``user`` owns or subscribes to, each once however many subscribers it has."""
-        return self.filter(models.Q(user=user) | models.Q(pk__in=user.subscribed_schedules.values("pk")))
+        return self.filter(models.Q(user=user) | models.Q(pk__in=user.subscribed_schedules.values("pk")))  # ty: ignore[missing-attribute]
 
     def current(self, *, since: datetime) -> Self:
         """Enabled schedules, and disabled ones that last ran at or after ``since``."""
@@ -295,7 +295,7 @@ class ScheduledJobQuerySet(models.QuerySet["ScheduledJob"]):
         logger.info("Moved %d schedules to the instance's time zone", moved)
 
 
-class ScheduledJobManager(models.Manager.from_queryset(ScheduledJobQuerySet)):
+class ScheduledJobManager(models.Manager.from_queryset(ScheduledJobQuerySet)):  # ty: ignore[unsupported-base]
     def by_owner(self, user: User) -> models.QuerySet[ScheduledJob]:
         """Return scheduled jobs visible to the given user.
 
@@ -323,24 +323,24 @@ class ScheduledJob(_SummaryMixin, _RepoListMixin, TimeStampedModel):
     repos = models.JSONField(
         _("repositories"),
         help_text=_("List of {repo_id, ref} entries, up to the hand-off limit. Empty ref means the default branch."),
-    )
-    frequency = models.CharField(_("frequency"), max_length=10, choices=Frequency.choices, default=Frequency.DAILY)
+    )  # ty: ignore[invalid-assignment]
+    frequency = models.CharField(_("frequency"), max_length=10, choices=Frequency.choices, default=Frequency.DAILY)  # ty: ignore[invalid-assignment]
     cron_expression = models.CharField(
         _("cron expression"),
         max_length=100,
         blank=True,
         default="",
         help_text=_("Required when frequency is Custom. Five-field cron expression."),
-    )
+    )  # ty: ignore[invalid-assignment]
     time = models.TimeField(
         _("time"), null=True, blank=True, help_text=_("Time of day (used for Daily, Weekdays, and Weekly frequencies).")
-    )
+    )  # ty: ignore[invalid-assignment]
     days_of_week = models.JSONField(
         _("days of week"),
         default=list,
         blank=True,
         help_text=_("Weekly only: cron weekdays to run on, 0 (Sunday) to 6 (Saturday)."),
-    )
+    )  # ty: ignore[invalid-assignment]
     run_at = models.DateTimeField(
         _("run at"), null=True, blank=True, help_text=_("Specific date and time for one-off schedules.")
     )
@@ -535,7 +535,7 @@ class ScheduledJob(_SummaryMixin, _RepoListMixin, TimeStampedModel):
     def clean(self) -> None:
         super().clean()
         _validate_frequency_fields(
-            frequency=self.frequency,
+            frequency=self.frequency,  # ty: ignore[invalid-argument-type]
             cron_expression=self.cron_expression,
             time=self.time,
             days_of_week=self.days_of_week,
@@ -669,11 +669,11 @@ class ScheduleTemplate(_SummaryMixin, _RepoListMixin, TimeStampedModel):
         help_text=_(
             "List of {repo_id, ref} entries that pre-fill the schedule's repo picker. Leave empty to let users choose."
         ),
-    )
-    frequency = models.CharField(_("frequency"), max_length=10, choices=Frequency.choices, default=Frequency.DAILY)
-    cron_expression = models.CharField(_("cron expression"), max_length=100, blank=True, default="")
-    time = models.TimeField(_("time"), null=True, blank=True)
-    days_of_week = models.JSONField(_("days of week"), default=list, blank=True)
+    )  # ty: ignore[invalid-assignment]
+    frequency = models.CharField(_("frequency"), max_length=10, choices=Frequency.choices, default=Frequency.DAILY)  # ty: ignore[invalid-assignment]
+    cron_expression = models.CharField(_("cron expression"), max_length=100, blank=True, default="")  # ty: ignore[invalid-assignment]
+    time = models.TimeField(_("time"), null=True, blank=True)  # ty: ignore[invalid-assignment]
+    days_of_week = models.JSONField(_("days of week"), default=list, blank=True)  # ty: ignore[invalid-assignment]
     agent_model = models.CharField(_("agent model"), max_length=255, blank=True, default="")
     agent_thinking_level = models.CharField(
         _("agent thinking level"), max_length=20, blank=True, default="", choices=ThinkingLevelChoices.choices
@@ -688,7 +688,7 @@ class ScheduleTemplate(_SummaryMixin, _RepoListMixin, TimeStampedModel):
         default=Intent.WATCH_FIND,
         help_text=_("What this schedule is for: watch & find issues, do & change, or just report."),
     )
-    created_by = models.ForeignKey(
+    created_by = models.ForeignKey(  # ty: ignore[deprecated]
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
         null=True,
@@ -717,7 +717,7 @@ class ScheduleTemplate(_SummaryMixin, _RepoListMixin, TimeStampedModel):
     def clean(self) -> None:
         super().clean()
         _validate_frequency_fields(
-            frequency=self.frequency,
+            frequency=self.frequency,  # ty: ignore[invalid-argument-type]
             cron_expression=self.cron_expression,
             time=self.time,
             days_of_week=self.days_of_week,
@@ -755,7 +755,7 @@ class ScheduleTemplate(_SummaryMixin, _RepoListMixin, TimeStampedModel):
             "description": self.description,
             "repos": self.repos,
             "repos_summary": self.repos_summary,
-            "frequency_display": self.get_frequency_display(),
+            "frequency_display": self.get_frequency_display(),  # ty: ignore[missing-attribute]
             "frequency_summary": self.frequency_summary,
             "agent_model": self.agent_model,
             "agent_model_display": self.agent_model_display,

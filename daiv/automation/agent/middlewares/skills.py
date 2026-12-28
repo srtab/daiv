@@ -261,7 +261,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
     @hook_config(can_jump_to=["end"])
     async def abefore_agent(
         self, state: DAIVSkillsState, runtime: Runtime[RuntimeCtx], config: RunnableConfig
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any]:  # ty: ignore[incompatible-method-override]
         """Load the skills' metadata anew: the checkpoint's may be another person's, or name skills that are gone. Then
         end a run that is asked for Disabled skills alone, once the repository turns out to have none of their names."""
         active = {key: state[key] for key in ACTIVE_SKILL_KEYS if state.get(key) is not None}
@@ -270,7 +270,9 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
             logger.info("[%s] Clearing active skill state %s on user follow-up", self.name, active)
 
         loaded = await super().abefore_agent(
-            cast("DAIVSkillsState", {**state, "skills_metadata": None}), runtime, config
+            cast("DAIVSkillsState", {**state, "skills_metadata": None}),
+            runtime,  # ty: ignore[invalid-argument-type]
+            config,
         )
         errors = [*(loaded or {}).get("skills_load_errors", []), *self._provisioning_errors]
         skills_update = {**(loaded or {}), "skills_load_errors": list(dict.fromkeys(errors))}
@@ -278,7 +280,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         if clear_skill_state:
             skills_update |= dict.fromkeys(ACTIVE_SKILL_KEYS)
 
-        loaded_names = {skill["name"] for skill in skills_update.get("skills_metadata") or []}
+        loaded_names = {skill["name"] for skill in skills_update.get("skills_metadata") or []}  # ty: ignore[not-iterable]
         if disabled := self._only_disabled_skills(state["messages"], runtime.context, loaded_names):
             logger.info("[%s] Ending a run asked only for disabled skills: %s", self.name, list(disabled))
             with translation.override(message_language(runtime.context)):
@@ -494,7 +496,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
                         skill_metadata["name"] for skill_metadata in self._plugin_skills.listed_with(available_skills)
                     ]
                     available = f"Available skills: {', '.join(available_skills_names)}."
-                    if (disabled := runtime.context.skills.disabled(skill)) is not None:
+                    if (disabled := runtime.context.skills.disabled(skill)) is not None:  # ty: ignore[missing-attribute]
                         remedy = "They" if disabled.is_personal else "An admin"
                         return (
                             f"error: Skill '{skill}' is disabled, so it can't run. Tell the user that it is disabled. "
@@ -507,7 +509,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
                 if responses[0].error:
                     return f"error: Failed to launch skill '{skill}': {responses[0].error}."
 
-                body = extract_body_from_frontmatter(responses[0].content.decode("utf-8").strip())
+                body = extract_body_from_frontmatter(responses[0].content.decode("utf-8").strip())  # ty: ignore[missing-union-attribute]
 
                 try:
                     # Positional args like $1, $2
@@ -536,7 +538,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
             )
 
             skill_mode = loaded_skill.get("metadata", {}).get("mode")
-            placed = runtime.context.skills.placed(skill, loaded_skill["path"])
+            placed = runtime.context.skills.placed(skill, loaded_skill["path"])  # ty: ignore[missing-attribute]
             is_personal = placed is not None and placed.is_personal
             choice = self._models.skill_choice(skill, self._file_choice(loaded_skill), is_personal=is_personal)
             update: dict = {
@@ -550,7 +552,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
             await record_invocation(
                 name=skill,
                 skill_path=loaded_skill["path"],
-                runtime=runtime,
+                runtime=runtime,  # ty: ignore[invalid-argument-type]
                 source=SkillInvocation.Source.PLUGIN if plugin_skill is not None else None,
                 plugin_id=plugin_skill.plugin.plugin_id if plugin_skill is not None else None,
             )

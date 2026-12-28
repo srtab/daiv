@@ -82,10 +82,10 @@ class Skill(TimeStampedModel):
     """
 
     scope = models.CharField(_("scope"), max_length=10, choices=SkillScope.choices, default=SkillScope.GLOBAL)
-    user = models.ForeignKey(
+    user = models.ForeignKey(  # ty: ignore[deprecated]
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True, related_name="skills"
     )
-    uploaded_by = models.ForeignKey(
+    uploaded_by = models.ForeignKey(  # ty: ignore[deprecated]
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="uploaded_skills"
     )
     name = models.SlugField(_("name"), max_length=80, validators=[RegexValidator(regex=SKILL_NAME_RE)])
@@ -138,7 +138,7 @@ class DisabledBuiltinSkill(TimeStampedModel):
     """A built-in skill an admin disabled for everyone. One without a row is Active, so a new one starts Active."""
 
     name = models.CharField(_("name"), max_length=255, unique=True)
-    disabled_by = models.ForeignKey(
+    disabled_by = models.ForeignKey(  # ty: ignore[deprecated]
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
 
