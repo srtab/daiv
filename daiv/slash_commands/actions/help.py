@@ -17,7 +17,7 @@ class HelpSlashCommand(SlashCommand):
 
     description = gettext_lazy("Shows the help message with the available slash commands.")
 
-    async def execute_for_agent(self, *, args: str, available_skills: dict[str, str], **kwargs) -> str:
+    async def execute_for_agent(self, *, args: str, available_skills: dict[str, str], **kwargs) -> str:  # ty: ignore[incompatible-method-override]
         """
         Execute help command for agent middleware.
 

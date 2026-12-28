@@ -17,8 +17,8 @@ from django_extensions.db.models import TimeStampedModel
 
 from core.models import EncryptedJSONFieldDescriptor
 
-_ENV_VAR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_REPO_ID_RE = re.compile(r"^[^\s/]+(/[^\s/]+)+$")
+_ENV_VAR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\Z")
+_REPO_ID_RE = re.compile(r"^[^\s/]+(/[^\s/]+)+\Z")
 ENV_VARS_MAX_ENTRIES = 100
 ENV_VARS_MAX_ENCRYPTED_SIZE = 32 * 1024  # 32 KiB
 EGRESS_MAX_RULES = 100
@@ -87,7 +87,7 @@ class SandboxEnvironment(TimeStampedModel):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     scope = models.CharField(max_length=10, choices=Visibility.choices, default=Visibility.USER)
-    user = models.ForeignKey(
+    user = models.ForeignKey(  # ty: ignore[deprecated]
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="sandbox_environments", null=True, blank=True
     )
     name = models.CharField(_("name"), max_length=80)

@@ -55,7 +55,7 @@ class SlashCommandMiddleware(AgentMiddleware):
         self.subagents = subagents or []
 
     @hook_config(can_jump_to=["end"])
-    async def abefore_agent(self, state: dict, runtime: Runtime[RuntimeCtx], config: RunnableConfig) -> dict | None:
+    async def abefore_agent(self, state: dict, runtime: Runtime[RuntimeCtx], config: RunnableConfig) -> dict | None:  # ty: ignore[incompatible-method-override]
         return await self._apply_builtin_slash_commands(state["messages"], runtime.context, config)
 
     async def _apply_builtin_slash_commands(
@@ -68,7 +68,7 @@ class SlashCommandMiddleware(AgentMiddleware):
         if command_class is None:
             return None
 
-        command = command_class(scope=context.scope, repo_id=context.repository.slug, bot_username=context.bot_username)
+        command = command_class(scope=context.scope, repo_id=context.repository.slug, bot_username=context.bot_username)  # ty: ignore[invalid-argument-type]
         logger.info("[%s] Executing `%s` slash command", self.name, slash_command.raw)
         language = message_language(context)
 
@@ -153,7 +153,7 @@ def _builtin_command_class(slash_command: SlashCommandCommand, context: RuntimeC
         logger.warning(
             "Multiple `%s` slash commands found for scope '%s': %r",
             slash_command.command,
-            context.scope.value,
+            context.scope.value,  # ty: ignore[missing-union-attribute]
             [c.command for c in command_classes],
         )
     return command_classes[0] if len(command_classes) == 1 else None

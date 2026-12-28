@@ -131,7 +131,7 @@ class AgentRunFieldsMixin(forms.Form):
         super().__init__(*args, **kwargs)
         self.user = user
         if "sandbox_environment" in self.fields and user is not None:
-            self.fields["sandbox_environment"].queryset = SandboxEnvironment.objects.visible_to(user)
+            self.fields["sandbox_environment"].queryset = SandboxEnvironment.objects.visible_to(user)  # ty: ignore[missing-attribute]
 
         # Pool is scoped to the run/schedule OWNER, not the editing admin, so an admin
         # editing a member's schedule sees the member's USER-scoped servers and personal plugins.

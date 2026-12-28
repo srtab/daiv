@@ -1,6 +1,6 @@
-{% load i18n icon_tags %}
+{% load i18n icon_tags l10n %}
 {% with schedule=row.schedule %}
-<div id="schedule-{{ schedule.pk }}"
+<div id="schedule-{{ schedule.pk|unlocalize }}"
      class="schedule-row{% if row.state == 'paused' or row.state == 'fired' %} schedule-row--muted{% endif %}"
      x-data="{ open: false }"
      :class="{ 'schedule-row--raised': open }">
@@ -86,7 +86,7 @@
                     {% endif %}
                 </a>
                 {% include "schedules/_schedule_duplicate_action.html" %}
-                <a href="{% url 'session_list' %}?schedule={{ schedule.pk }}" class="card__menu-item">
+                <a href="{% url 'session_list' %}?schedule={{ schedule.pk|unlocalize }}" class="card__menu-item">
                     {% icon "list-bullet" "h-4 w-4 shrink-0" %}
                     {% translate "View runs" %}
                 </a>

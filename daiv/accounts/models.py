@@ -127,7 +127,7 @@ class User(AbstractUser):
     def lists_admin_alerts(self) -> bool:
         """Whether this account puts items in the admins' Needs you while active: a failing default model, or a key in
         its last days or past its expiry."""
-        return self.default_model_failing_since is not None or self.api_keys.alerting(timezone.now()).exists()
+        return self.default_model_failing_since is not None or self.api_keys.alerting(timezone.now()).exists()  # ty: ignore[missing-attribute]
 
     @staticmethod
     def poke_active_admins() -> None:
@@ -139,7 +139,7 @@ class User(AbstractUser):
     def save(self, *args, **kwargs):
         # normalize_email turns None into "", and a second "" would break the email's unique constraint.
         if self.is_service_account and not self.email:
-            self.email = None
+            self.email = None  # ty: ignore[invalid-assignment]
         super().save(*args, **kwargs)
 
     def forget_other_addresses(self) -> None:

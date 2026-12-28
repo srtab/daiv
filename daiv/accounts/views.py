@@ -75,7 +75,7 @@ class UserPickerView(LoginRequiredMixin, TemplateView):
         users = User.objects.people() if self.request.GET.get("people") == "1" else User.objects.all()
         context["users"] = (
             users
-            .active_matching(query)
+            .active_matching(query)  # ty: ignore[missing-attribute]
             .exclude(pk__in=exclude_ids)
             .only("pk", "username", "name", "email", "kind")[:PICKER_USERS_LIMIT]
         )
@@ -113,7 +113,7 @@ class APIKeyListView(LoginRequiredMixin, FilterView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        is_admin = self.request.user.is_admin
+        is_admin = self.request.user.is_admin  # ty: ignore[missing-attribute]
         key_list = APIKeyList(self.filterset.qs)
         context.update(
             new_key=self.request.session.pop("new_api_key", None),
@@ -483,9 +483,9 @@ class SignInCodeMixin:
                 pass
         except OSError:
             logger.exception("Failed to reach the mail server to send a sign-in code")
-            messages.error(self.request, CODE_NOT_SENT)
-            return redirect(self.passthrough_next_url(reverse("account_login")))
-        return super().form_valid(form)
+            messages.error(self.request, CODE_NOT_SENT)  # ty: ignore[missing-attribute]
+            return redirect(self.passthrough_next_url(reverse("account_login")))  # ty: ignore[missing-attribute]
+        return super().form_valid(form)  # ty: ignore[missing-attribute]
 
 
 class LoginView(SignInCodeMixin, account_views.LoginView):
@@ -514,17 +514,17 @@ class CurrentAddressCodeMixin:
     request_url_name: str
 
     def form_valid(self, form):
-        user = self._process.user
-        if user and self._process.state["email"].lower() != user.email.lower():
-            self._process.abort()
+        user = self._process.user  # ty: ignore[missing-attribute]
+        if user and self._process.state["email"].lower() != user.email.lower():  # ty: ignore[missing-attribute]
+            self._process.abort()  # ty: ignore[missing-attribute]
             # Signed out, the message would tell whoever reads the old mailbox that the account moved to another.
-            if self.request.user.is_authenticated:
+            if self.request.user.is_authenticated:  # ty: ignore[missing-attribute]
                 messages.error(
-                    self.request,
+                    self.request,  # ty: ignore[missing-attribute]
                     gettext("Your account's email address changed, so that code no longer works. Get a new one."),
                 )
-            return redirect(self.passthrough_next_url(reverse(self.request_url_name)))
-        return super().form_valid(form)
+            return redirect(self.passthrough_next_url(reverse(self.request_url_name)))  # ty: ignore[missing-attribute]
+        return super().form_valid(form)  # ty: ignore[missing-attribute]
 
 
 class ConfirmLoginCodeView(CurrentAddressCodeMixin, account_views.ConfirmLoginCodeView):

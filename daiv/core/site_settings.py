@@ -35,7 +35,7 @@ def _get_docker_secret_cached(name: str) -> str | None:
     """Cached wrapper around ``get_docker_secret`` to avoid repeated file I/O."""
     cached = _docker_secret_cache.get(name, _SENTINEL)
     if cached is not _SENTINEL:
-        return cached  # type: ignore[return-value]
+        return cached  # type: ignore[return-value]  # ty: ignore[invalid-explicit-return]
     value = get_docker_secret(name, default=None)
     _docker_secret_cache[name] = value
     return value
@@ -364,7 +364,7 @@ class SiteSettings:
         """The instance's time zone, ``time_zone``, which schedules are computed in."""
         return ZoneInfo(self.time_zone)
 
-    def activation_tzinfo(self, get_config: Callable[[], SiteConfiguration | None] | None = None) -> tzinfo:
+    def activation_tzinfo(self, get_config: Callable[[], SiteConfiguration | None] | None = None) -> tzinfo:  # ty: ignore[invalid-type-form]
         """The zone pages, tasks and chat runs activate: :attr:`tzinfo`, or the process's default zone when it cannot
         be read, so an unreachable cache or database does not stop them. ``get_config`` is as :meth:`resolve` takes
         it, the cached row by default."""

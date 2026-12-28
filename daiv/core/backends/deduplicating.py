@@ -48,12 +48,12 @@ class DeduplicatingTask(Task):
 
     def get_or_enqueue(self, *args: Any, **kwargs: Any) -> tuple[TaskResult, bool]:
         """``enqueue``, also saying whether it created the task: ``False`` when ``dedup`` matched an earlier one."""
-        return self.get_backend().get_or_enqueue(self, args, kwargs)
+        return self.get_backend().get_or_enqueue(self, args, kwargs)  # ty: ignore[missing-attribute]
 
     def requeue(self, task_result: TaskResult, **overrides: Any) -> tuple[TaskResult, bool]:
         """Enqueue the task of ``task_result`` again in its place, through this task's backend
         (:meth:`DeduplicatingDatabaseBackend.requeue`)."""
-        return self.get_backend().requeue(task_result, overrides)
+        return self.get_backend().requeue(task_result, overrides)  # ty: ignore[missing-attribute]
 
 
 class DeduplicatingDatabaseBackend(DatabaseBackend):
@@ -63,7 +63,7 @@ class DeduplicatingDatabaseBackend(DatabaseBackend):
 
     task_class = DeduplicatingTask
 
-    def enqueue(self, task: DeduplicatingTask, args: tuple[Any, ...], kwargs: dict[str, Any]) -> DatabaseTaskResult:
+    def enqueue(self, task: DeduplicatingTask, args: tuple[Any, ...], kwargs: dict[str, Any]) -> DatabaseTaskResult:  # ty: ignore[incompatible-method-override]
         """
         Enqueue a task unless a matching dedup key is already queued, running or done.
 
@@ -73,7 +73,7 @@ class DeduplicatingDatabaseBackend(DatabaseBackend):
 
     async def aenqueue(
         self, task: DeduplicatingTask, args: tuple[Any, ...], kwargs: dict[str, Any]
-    ) -> DatabaseTaskResult:
+    ) -> DatabaseTaskResult:  # ty: ignore[incompatible-method-override]
         """Async twin of :meth:`enqueue`: the parent's ``aenqueue`` writes the row itself rather than calling
         ``enqueue``, so a ``dedup`` task goes through :meth:`enqueue` instead."""
         if not task.dedup:
@@ -124,10 +124,10 @@ class DeduplicatingDatabaseBackend(DatabaseBackend):
     def _dedup_key(self, task: DeduplicatingTask, args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:
         """The JSON a duplicate matches: the whole ``args_kwargs``, or only the ``dedup_on`` kwargs."""
         if task.dedup_on is None:
-            return normalize_json({"args": args, "kwargs": kwargs})
+            return normalize_json({"args": args, "kwargs": kwargs})  # ty: ignore[invalid-explicit-return]
         if args:
             raise TypeError(f"{task.module_path} dedups on {task.dedup_on}: pass its arguments by keyword")
-        return normalize_json({name: kwargs.get(name) for name in task.dedup_on})
+        return normalize_json({name: kwargs.get(name) for name in task.dedup_on})  # ty: ignore[invalid-explicit-return]
 
     def _lock_dedup_key(self, task_path: str, dedup_key: dict[str, Any]) -> None:
         """Hold a transaction-scoped advisory lock on the key, so a concurrent enqueue of the same key waits for

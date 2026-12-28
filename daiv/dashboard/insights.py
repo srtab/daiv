@@ -110,7 +110,7 @@ class Window:
     def previous(self) -> Window | None:
         if self.start is None:
             return None
-        length = timedelta(days=self.days)
+        length = timedelta(days=self.days)  # ty: ignore[invalid-argument-type]
         return Window(self.start - length, self.start - timedelta(days=1), min(self.upper, timezone.now()) - length)
 
     @property
@@ -435,7 +435,7 @@ def session_breakdown(user: User, window: Window, previous: Window | None) -> di
             "value": n,
             "change": _count_change(n, previous_counts.get(origin, 0) if previous_counts is not None else None),
             "pct": round(n / total * 100, 1),
-            "css": ORIGIN_SEGMENT_CSS[origin],
+            "css": ORIGIN_SEGMENT_CSS[origin],  # ty: ignore[invalid-argument-type]
             "url": session_list_url({**linked, "trigger": origin}),
             "spark": origin_sparks.get(origin, []),
         })
@@ -480,7 +480,7 @@ def _origin_sparks(sessions: QuerySet[Session], window: Window) -> dict[str, lis
 
 def velocity(user: User, window: Window) -> dict | None:
     """Merges into default branches of the repositories ``user`` can read; None when there were none."""
-    merges = MergeMetric.objects.visible_to(user)
+    merges = MergeMetric.objects.visible_to(user)  # ty: ignore[missing-attribute]
     stats = merges.filter(window.date_q("merged_at")).aggregate(
         total=Count("id"),
         lines_added=Sum("lines_added", default=0),

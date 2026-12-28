@@ -94,8 +94,8 @@ def latest_run_payload(runs: list[Run], retry: str) -> dict[str, str] | None:
     latest = runs[-1]
     return {
         "marker_id": marker_id(latest),
-        "label": str(SessionStatus(latest.session_status).label),
-        "variant": status_variant(latest.session_status),
+        "label": str(SessionStatus(latest.session_status).label),  # ty: ignore[missing-attribute]
+        "variant": status_variant(latest.session_status),  # ty: ignore[missing-attribute]
         "finished_at": latest.finished_at.isoformat() if latest.finished_at else "",
         "retry": retry,
     }
@@ -131,7 +131,7 @@ def _ci_item(ownership: MergeRequestOwnership, policy: WatchPolicy) -> dict[str,
     if not results or results[0].created_at < ownership.updated_at or looking:
         status = "running"
     else:
-        found = {_CI_STATUS_BY_KIND[event.kind] for event in results}
+        found = {_CI_STATUS_BY_KIND[event.kind] for event in results}  # ty: ignore[invalid-argument-type]
         status = next(status for status in ("failing", "stopped", "passing") if status in found)
     failing = [event for event in results if event.kind == EventKind.CI_FAILED] if status == "failing" else []
     gave_up = next((event for event in failing if event.reason == QuietReason.BUDGET_SPENT), None)

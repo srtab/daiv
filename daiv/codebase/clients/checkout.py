@@ -370,7 +370,7 @@ class RepoCheckout:
     ) -> dict[str, str]:
         """A command's environment: the inherited variables, no prompts, one protocol, the credential, and ``config``
         as command-scoped git config."""
-        env = {name: os.environ[name] for name in GIT_INHERITED_ENV if name in os.environ}
+        env = {name: os.environ[name] for name in GIT_INHERITED_ENV if name in os.environ}  # noqa: TID251
         env |= GIT_NO_PROMPT_ENV
         env["GIT_ALLOW_PROTOCOL"] = self.allowed_protocol
         if skip_smudge:

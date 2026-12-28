@@ -224,7 +224,7 @@ class _AgentPickerWidget(forms.Widget):
         widget_ctx["locked_title"] = merged_attrs.get("title", "")
         return context
 
-    def value_from_datadict(self, data: dict[str, Any], files: dict[str, Any], name: str) -> str:
+    def value_from_datadict(self, data: dict[str, Any], files: dict[str, Any], name: str) -> str:  # ty: ignore[incompatible-method-override]
         """The picker submits the full ``provider:model`` spec under ``name``."""
         return (data.get(name) or "").strip()
 
@@ -386,8 +386,8 @@ class SiteConfigurationForm(forms.ModelForm):
                 widget=forms.PasswordInput(attrs={"autocomplete": "off"}),
                 help_text=self._secret_help_text(name),
             )
-            field_obj.secret_hint = self.instance.get_secret_hint(name) if self.instance else None  # type: ignore[attr-defined]
-            field_obj.is_env_locked = name in self.env_locked_fields  # type: ignore[attr-defined]
+            field_obj.secret_hint = self.instance.get_secret_hint(name) if self.instance else None  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
+            field_obj.is_env_locked = name in self.env_locked_fields  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
             self.fields[name] = field_obj
 
     def _configure_widgets(self) -> None:
@@ -407,14 +407,14 @@ class SiteConfigurationForm(forms.ModelForm):
                 model_field = None
             if isinstance(model_field, models.BooleanField) and model_field.null:
                 new_field = _BooleanCheckboxField(label=field_obj.label, help_text=field_obj.help_text)
-                new_field.is_env_locked = False  # type: ignore[attr-defined]
-                new_field.secret_hint = None  # type: ignore[attr-defined]
+                new_field.is_env_locked = False  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
+                new_field.secret_hint = None  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
                 self.fields[name] = new_field
                 continue
 
             if name in SiteConfiguration.THINKING_OFF_FIELDS:
-                field_obj.choices = [("", ""), (THINKING_OFF, THINKING_OFF_LABEL), *ThinkingLevelChoices.choices]  # type: ignore[attr-defined]
-                field_obj.coerce = lambda value: "" if value == THINKING_OFF else value  # type: ignore[attr-defined]
+                field_obj.choices = [("", ""), (THINKING_OFF, THINKING_OFF_LABEL), *ThinkingLevelChoices.choices]  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
+                field_obj.coerce = lambda value: "" if value == THINKING_OFF else value  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
 
             widget = field_obj.widget
             if isinstance(widget, (forms.TextInput, forms.NumberInput)) and name in SiteConfiguration.MODEL_NAME_FIELDS:
@@ -424,7 +424,7 @@ class SiteConfigurationForm(forms.ModelForm):
                 )
                 field_obj.widget.recent_models = self._recent_models
             elif isinstance(widget, forms.NumberInput):
-                for validator in model_field.validators if model_field else ():
+                for validator in model_field.validators if model_field else ():  # ty: ignore[missing-union-attribute]
                     if isinstance(validator, MinValueValidator):
                         limit = validator.limit_value() if callable(validator.limit_value) else validator.limit_value
                         if "min" not in widget.attrs or float(widget.attrs["min"]) < limit:
@@ -436,9 +436,9 @@ class SiteConfigurationForm(forms.ModelForm):
                 widget.attrs.setdefault("min", "0")
 
             # Set template and default attributes on remaining non-secret fields
-            field_obj.template_name = "configuration/fields/default.html"  # type: ignore[attr-defined]
-            field_obj.is_env_locked = False  # type: ignore[attr-defined]
-            field_obj.secret_hint = None  # type: ignore[attr-defined]
+            field_obj.template_name = "configuration/fields/default.html"  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
+            field_obj.is_env_locked = False  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
+            field_obj.secret_hint = None  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
 
     def _apply_env_locks(self) -> None:
         """Disable fields locked by environment variables and set effective initial values."""
@@ -450,7 +450,7 @@ class SiteConfigurationForm(forms.ModelForm):
                 continue
             field_obj = self.fields[name]
             field_obj.disabled = True
-            field_obj.is_env_locked = True  # type: ignore[attr-defined]
+            field_obj.is_env_locked = True  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
             field_obj.widget.attrs["title"] = _("Locked by environment variable")
             # When a field is locked by an env var the DB typically holds NULL,
             # so the widget would appear empty without setting the effective value.
@@ -463,7 +463,7 @@ class SiteConfigurationForm(forms.ModelForm):
             # nothing. Generate a hint from the env value so the UI shows the field is set.
             if name in self.SECRET_FIELDS and effective is not None and not getattr(field_obj, "secret_hint", None):
                 raw = effective.get_secret_value() if hasattr(effective, "get_secret_value") else str(effective)
-                field_obj.secret_hint = mask_secret(raw)  # type: ignore[attr-defined]
+                field_obj.secret_hint = mask_secret(raw)  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
 
         # A locked model's picker posts no level, which an enabled field would read as cleared.
         for model_field, thinking_field in _PAIRED_THINKING_FIELDS.items():
@@ -472,7 +472,7 @@ class SiteConfigurationForm(forms.ModelForm):
 
     def _offer_shipped_languages(self) -> None:
         """Offer only the shipped languages, with no blank choice, and show English while none is saved."""
-        self.fields["language"].choices = language_choices()  # type: ignore[attr-defined]
+        self.fields["language"].choices = language_choices()  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
         if not is_shipped(self.initial.get("language")):
             self.initial["language"] = settings.LANGUAGE_CODE
 
@@ -498,10 +498,10 @@ class SiteConfigurationForm(forms.ModelForm):
             elif isinstance(widget, (forms.TextInput, forms.NumberInput)):
                 widget.attrs.setdefault("placeholder", default_str)
             elif isinstance(widget, forms.Select) and hasattr(field_obj, "choices"):
-                choices = list(field_obj.choices)
+                choices = list(field_obj.choices)  # ty: ignore[invalid-argument-type]
                 if choices and choices[0][0] == "":
                     choices[0] = ("", gettext("Default (%(value)s)") % {"value": default_str})
-                    field_obj.choices = choices
+                    field_obj.choices = choices  # ty: ignore[invalid-assignment]
             elif (
                 isinstance(widget, forms.CheckboxInput) and self.instance and getattr(self.instance, name, None) is None
             ):
@@ -541,7 +541,7 @@ class SiteConfigurationForm(forms.ModelForm):
         for model_field, thinking_field in _PAIRED_THINKING_FIELDS.items():
             if model_field not in self.fields or thinking_field not in self.fields:
                 continue
-            self.fields[thinking_field].is_rendered_inline = True  # type: ignore[attr-defined]
+            self.fields[thinking_field].is_rendered_inline = True  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
 
     def _hide_inapplicable_auth_fields(self) -> None:
         """Remove auth fields that don't apply to the current CODEBASE_CLIENT."""
@@ -566,7 +566,7 @@ class SiteConfigurationForm(forms.ModelForm):
     # ------------------------------------------------------------------
 
     def clean(self) -> dict[str, Any]:
-        cleaned_data = super().clean()
+        cleaned_data = super().clean() or {}
         for name in self.cleared_secrets & cleaned_data.keys():
             cleaned_data[name] = ""
         self._validate_model_api_keys(cleaned_data)
@@ -711,7 +711,7 @@ class SiteConfigurationForm(forms.ModelForm):
             "auth_client_secret": _("OAuth application client secret for the configured Git platform."),
             "rocketchat_auth_token": _("The Rocket.Chat account's personal access token (X-Auth-Token)."),
             "telegram_bot_token": _("Bot token issued by @BotFather, in the form 123456:ABC-DEF."),
-        }
+        }  # ty: ignore[invalid-assignment]
         return labels.get(name, "")
 
 
@@ -852,7 +852,7 @@ class ModelEntriesForm(forms.Form):
 
 WEB_FETCH_AUTH_HEADERS_FORMSET_PREFIX = "headers"
 
-_HEADER_NAME_RE = re.compile(r"^[A-Za-z0-9-]+$")
+_HEADER_NAME_RE = re.compile(r"^[A-Za-z0-9-]+\Z")
 
 
 class WebFetchAuthHeaderForm(forms.ModelForm):
@@ -877,7 +877,7 @@ class WebFetchAuthHeaderForm(forms.ModelForm):
         self.fields["header_name"].widget.attrs.update({"placeholder": "X-API-Key", "aria-label": _("Header name")})
         self.fields["header_value"].widget.attrs.update({"aria-label": _("Header value")})
         hint = self.instance.get_secret_hint() if self.instance and self.instance.pk else None
-        self.fields["header_value"].secret_hint = hint  # type: ignore[attr-defined]
+        self.fields["header_value"].secret_hint = hint  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
 
     def has_changed(self) -> bool:
         if self.empty_permitted and not any(
@@ -956,7 +956,7 @@ def build_web_fetch_auth_header_formset():
 
 
 PROVIDERS_FORMSET_PREFIX = "providers"
-_SLUG_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+_SLUG_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}\Z")
 # Matches a leading version segment on the URL path (``/v1``, ``/v2beta``, etc.).
 # When the base_url's path doesn't start with one, openai-python appends paths
 # verbatim and the request hits the wrong route — see
@@ -1017,7 +1017,7 @@ class ProviderForm(forms.ModelForm):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         if self.instance and self.instance.pk:
-            self.fields["api_key"].secret_hint = self.instance.get_secret_hint()  # type: ignore[attr-defined]
+            self.fields["api_key"].secret_hint = self.instance.get_secret_hint()  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
             if self.instance.is_locked:
                 self.fields["slug"].disabled = True
                 self.fields["provider_type"].disabled = True
@@ -1070,7 +1070,7 @@ class ProviderForm(forms.ModelForm):
         return _(
             "Base URL looks like it is missing a version segment (e.g. '/v1'). The OpenAI"
             " SDK appends paths verbatim, so requests may hit the wrong route."
-        )
+        )  # ty: ignore[invalid-explicit-return]
 
     @cached_property
     def verify_ssl_warning(self) -> str | None:
@@ -1085,7 +1085,7 @@ class ProviderForm(forms.ModelForm):
         return _(
             "verify_ssl=False has no effect for this provider type — the SDK doesn't"
             " accept a custom HTTP client. Mount the CA into the daiv containers instead."
-        )
+        )  # ty: ignore[invalid-explicit-return]
 
     def clean_extra_headers(self) -> dict:
         raw = (self.cleaned_data.get("extra_headers") or "").strip()

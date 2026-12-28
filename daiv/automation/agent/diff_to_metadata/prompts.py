@@ -6,10 +6,15 @@ AGENT_REPORT_TAG = "agent_report"
 
 memory_section = "<agent_memory>\n{agent_memory}\n</agent_memory>"
 
-_CLOSING_TAG = re.compile(rf"</\s*{AGENT_REPORT_TAG}\s*>", re.IGNORECASE)
+_REPORT_TAG = re.compile(rf"<(/?)\s*{AGENT_REPORT_TAG}\s*>", re.IGNORECASE)
 # A fence run opens a code block that runs until its match, swallowing the field rules below the
 # report. Backslash-escaped it is no longer a fence and still reads as the tildes the agent wrote.
 _FENCE_RUN = re.compile(r"^(\s{0,3})(~{3,}|`{3,})", re.MULTILINE)
+
+
+def neutralize_report_tag(text: str) -> str:
+    """Escape the report's own tag in ``text``, so that a diff or an issue cannot pass itself off as the report."""
+    return _REPORT_TAG.sub(rf"&lt;\1{AGENT_REPORT_TAG}&gt;", text)
 
 
 def sanitize_agent_report(summary: str) -> str:
@@ -18,11 +23,11 @@ def sanitize_agent_report(summary: str) -> str:
     The text is model-authored and may quote a repo file, so a literal closing tag or a code fence
     would end the data block and put whatever follows it back among the instructions.
     """
-    return _FENCE_RUN.sub(r"\1\\\2", _CLOSING_TAG.sub(f"&lt;/{AGENT_REPORT_TAG}&gt;", summary))
+    return _FENCE_RUN.sub(r"\1\\\2", neutralize_report_tag(summary))
 
 
 system = SystemMessagePromptTemplate.from_template(
-    """You are a senior software engineer generating Pull Request metadata. Current date: {{current_date}}.
+    """You are a senior software engineer generating Pull Request metadata. Current date: {{{current_date}}}.
 
 You MUST follow these rules:
 1) Source of truth is ONLY:
@@ -80,13 +85,13 @@ human_pr_metadata = HumanMessagePromptTemplate.from_template(
 
 Diff hunks (unified diff; may include multiple files):
 ~~~diff
-{{pr_metadata_diff}}
+{{{pr_metadata_diff}}}
 ~~~
 
 {{#extra_context}}
 Additional context related to the changes:
 ~~~markdown
-{{extra_context}}
+{{{extra_context}}}
 ~~~
 {{/extra_context}}
 {{#agent_report}}
@@ -161,13 +166,13 @@ human_commit_message = HumanMessagePromptTemplate.from_template(
 
 Diff hunks (unified diff; may include multiple files):
 ~~~diff
-{{commit_message_diff}}
+{{{commit_message_diff}}}
 ~~~
 
 {{#extra_context}}
 Additional context related to the changes:
 ~~~markdown
-{{extra_context}}
+{{{extra_context}}}
 ~~~
 {{/extra_context}}
 

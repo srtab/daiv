@@ -205,7 +205,7 @@ class Session(models.Model):
 
     thread_id = models.CharField(max_length=64, primary_key=True)
     origin = models.CharField(_("origin"), max_length=20, choices=SessionOrigin.choices)
-    user = models.ForeignKey(
+    user = models.ForeignKey(  # ty: ignore[deprecated]
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
         null=True,
@@ -324,18 +324,18 @@ class Session(models.Model):
         read for callers that only need to tell "exactly one" from "several".
         """
         run_iids = (
-            self.runs
+            self.runs  # ty: ignore[missing-attribute]
             .filter(merge_request_iid__isnull=False)
             .values_list("merge_request_iid", flat=True)
             .distinct()[:limit]
         )
-        return {self.merge_request_iid, *run_iids} - {None}
+        return {self.merge_request_iid, *run_iids} - {None}  # ty: ignore[invalid-explicit-return]
 
     def merge_request_links(self) -> list[dict[str, str]]:
         """Every merge request the session's runs recorded (:meth:`Run.merge_request_links`), once per URL, newest run
         first."""
         runs = (
-            self.runs
+            self.runs  # ty: ignore[missing-attribute]
             .exclude(merge_requests=[], merge_request_web_url="")
             .order_by("-created_at", "-pk")
             .only("repo_id", "merge_request_web_url", "merge_requests")
@@ -353,10 +353,10 @@ class Session(models.Model):
 
     def repo_ids(self) -> list[str]:
         """Every repository of the session, the main one first."""
-        return [self.repo_id, *self.extra_repositories.values_list("repo_id", flat=True)]
+        return [self.repo_id, *self.extra_repositories.values_list("repo_id", flat=True)]  # ty: ignore[missing-attribute]
 
     async def arepo_ids(self) -> list[str]:
-        return [self.repo_id, *[repo_id async for repo_id in self.extra_repositories.values_list("repo_id", flat=True)]]
+        return [self.repo_id, *[repo_id async for repo_id in self.extra_repositories.values_list("repo_id", flat=True)]]  # ty: ignore[missing-attribute]
 
     def branch_unless_left(self, branch: str) -> str:
         """``branch``, or the session's own once ``branch`` was merged and the session left it. SYNC ONLY."""
@@ -372,7 +372,7 @@ class Session(models.Model):
         merge request instead of reaching the merged one; returns whether any was. SYNC ONLY, with the session row
         locked."""
         left = False
-        for repository in (self, *self.extra_repositories.all()):
+        for repository in (self, *self.extra_repositories.all()):  # ty: ignore[missing-attribute]
             if repository.ref and MergeRequestOwnership.objects.is_merged_branch(
                 repository.repo_id, repository.ref, merge_request_iid=repository.merge_request_iid
             ):
@@ -383,7 +383,7 @@ class Session(models.Model):
 
     def submodule_repo_ids(self) -> list[str]:
         """The repositories of the submodules DAIV fetched in the session (``SessionSubmodule``)."""
-        return list(self.submodules.values_list("repo_id", flat=True))
+        return list(self.submodules.values_list("repo_id", flat=True))  # ty: ignore[missing-attribute]
 
     def submodules_readable_by(self, user: User) -> bool:
         """Whether ``user`` may read every submodule DAIV fetched in the session (SC-008). SYNC ONLY."""
@@ -395,7 +395,7 @@ class Session(models.Model):
     async def aholds_other_repositories(self) -> bool:
         """Whether the session holds code from a repository besides its main one: an extra repository or a submodule
         DAIV fetched."""
-        return await self.extra_repositories.aexists() or await self.submodules.aexists()
+        return await self.extra_repositories.aexists() or await self.submodules.aexists()  # ty: ignore[missing-attribute]
 
     def touch(self) -> None:
         """Bump ``last_active_at`` (a queryset update, so no other column is written)."""
@@ -569,7 +569,7 @@ class Run(models.Model):
         related_name="run",
         verbose_name=_("task result"),
     )
-    user = models.ForeignKey(
+    user = models.ForeignKey(  # ty: ignore[deprecated]
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
         null=True,
@@ -801,7 +801,7 @@ class Run(models.Model):
     def admins_hold_question(self) -> bool:
         """Whether every active admin holds this waiting question of a service account's, as no member of its audience
         hears it now (``notifications.RunAudienceQuerySet.hearing_now``). SYNC ONLY."""
-        return not self.audience.hearing_now().exists()
+        return not self.audience.hearing_now().exists()  # ty: ignore[missing-attribute]
 
     @property
     def acting_user_id(self) -> int | None:
@@ -1073,7 +1073,7 @@ class MergeRequestOwnership(models.Model):
         related_name="owned_merge_requests",
         verbose_name=_("session"),
     )
-    owner = models.ForeignKey(
+    owner = models.ForeignKey(  # ty: ignore[deprecated]
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
         null=True,
@@ -1230,7 +1230,7 @@ class InboxEvent(models.Model):
     wake = models.BooleanField(_("wakes the agent"))
     reason = models.CharField(_("reason"), max_length=32, choices=QuietReason.choices, blank=True, default="")
     payload = models.JSONField(_("payload"), default=dict)
-    author = models.ForeignKey(
+    author = models.ForeignKey(  # ty: ignore[deprecated]
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
         null=True,
@@ -1341,7 +1341,7 @@ class SpendRecord(models.Model):
         _("trigger type"), max_length=20, choices=SessionOrigin.choices, blank=True, default=""
     )
     task = models.CharField(_("background task"), max_length=24, choices=SpendTask.choices, blank=True, default="")
-    user = models.ForeignKey(
+    user = models.ForeignKey(  # ty: ignore[deprecated]
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
         null=True,
