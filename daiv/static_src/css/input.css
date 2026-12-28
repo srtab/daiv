@@ -1449,7 +1449,7 @@ html {
 
   /* The page tile, centred on a one-line head. */
   .skill-head__tile { @apply mt-0; }
-  .skill-head__menu { @apply w-44 max-md:right-auto max-md:left-0; }
+  .skill-head__menu { @apply w-44; }
 
   .skill-overview__title { @apply text-[15px] font-semibold tracking-tight text-text-strong; }
   .skill-overview__text { @apply mt-2 max-w-[72ch] text-[16px] leading-relaxed wrap-anywhere text-text; }
@@ -1486,6 +1486,10 @@ html {
   .key-facts > div { @apply min-w-0 border-l border-border px-4.5 py-3 first:border-l-0; }
   .key-facts dt { @apply text-[12px] text-text-faint; }
   .key-facts dd { @apply mt-0.5 text-[14px] font-medium wrap-anywhere text-text-strong; }
+  .key-facts :is(.composer-sheet-anchor, .agent-pill) { @apply max-w-full; }
+  .key-facts .agent-pill { @apply shrink; }
+  .key-facts .agent-pill__name { @apply min-w-0; }
+  .key-facts .agent-pill > :not(.agent-pill__name) { @apply shrink-0; }
   .key-facts__command { @apply flex flex-wrap items-baseline gap-x-2.5; }
   .key-facts__command code { @apply font-mono text-[13px]; }
   @media (width < theme(--breakpoint-md)) {
