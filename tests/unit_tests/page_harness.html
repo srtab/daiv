@@ -99,8 +99,8 @@ async function check(path) {
   await load(frame, path);
   const view = frame.contentWindow;
   try {
-    if (!view.Alpine) return ["did not load Alpine"];
-    const errors = [...new Set(view.scriptErrors)].slice(0, 3).map((message) => `raises ${message}`);
+    const errors = [...new Set(view.scriptErrors)].slice(0, 3);
+    if (!view.Alpine) return [...errors, "did not load Alpine"];
     return [...errors, ...overflowing(view), ...scrollingShell(view), ...(await popovers(frame, path))];
   } catch (error) {
     return [`could not be checked: ${error}`];

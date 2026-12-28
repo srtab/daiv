@@ -28,6 +28,7 @@ INCLUDED = re.compile(rf"(?:include|extends)\s+{QUOTED}")
 COMPONENT = re.compile(r"""Alpine\.data\(\s*["'](\w+)["']|\bfunction (\w+)\(|\bconst (\w+) = (?:async )?\(""")
 CALL = re.compile(r"\s*([A-Za-z_]\w*)\s*(\((.*)\))?\s*\Z", re.DOTALL)
 OPENING, CLOSING = "([{", ")]}"
+BUILT_BY_TAILWIND = "css/styles.css"
 
 
 def html_templates() -> list[Path]:
@@ -50,7 +51,19 @@ def test_every_template_compiles():
     assert not broken, "\n".join(broken)
 
 
-@pytest.mark.parametrize(("pattern", "exists"), [(STATIC, finders.find), (INCLUDED, lambda name: _template(name))])
+def static_file(name: str) -> bool:
+    return name == BUILT_BY_TAILWIND or finders.find(name) is not None
+
+
+def template(name: str) -> bool:
+    try:
+        engines["django"].engine.find_template(name)
+    except TemplateDoesNotExist:
+        return False
+    return True
+
+
+@pytest.mark.parametrize(("pattern", "exists"), [(STATIC, static_file), (INCLUDED, template)])
 def test_every_file_a_template_names_exists(pattern, exists):
     missing = [
         f"{path.relative_to(DAIV_DIR)}: {name}"
@@ -61,14 +74,6 @@ def test_every_file_a_template_names_exists(pattern, exists):
     ]
 
     assert not missing, "\n".join(missing)
-
-
-def _template(name: str) -> bool:
-    try:
-        engines["django"].engine.find_template(name)
-    except TemplateDoesNotExist:
-        return False
-    return True
 
 
 def test_a_page_takes_scripts_that_go_together_from_their_partial():

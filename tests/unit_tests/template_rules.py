@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from bs4 import Tag
 
 UNLOCALIZING = {"unlocalize", "stringformat", "escapejs", "urlencode"}
-UNLOCALIZED_NAME = re.compile(r"\b(\w+)=[\w.]+(?:\|\w+(?::\S+)?)*\|(?:unlocalize|stringformat)\b")
+UNLOCALIZED_NAME = re.compile(r"\b(\w+)=[\w.]+(?:\|\w+(?::[^\s|]+)?)*\|(?:unlocalize|stringformat)\b")
 TRIGGER = re.compile(
     r"\s*(?:every\s+\S+|[\w:.-]+)(?:\[.*\])?"
     r"(?:\s+(?:once|changed|consume|(?:delay|throttle|queue|threshold|from|target|root):\S+))*\s*"
@@ -97,6 +97,7 @@ RULES = (
             "{{ schedule.pk|unlocalize }}",
             "{% with pk=schedule.pk|unlocalize %}{{ pk }}{% endwith %}",
             "{% blocktranslate with iid=mr.iid|unlocalize %}!{{ iid }}{% endblocktranslate %}",
+            "{% with pk=run.pk|default:0|add:1|unlocalize %}{{ pk }}{% endwith %}",
             "{{ row.pk|stringformat:'s' }} {{ session.thread_id }}",
         ),
         reviewed={

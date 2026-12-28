@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import os
 import re
+from functools import cache
 
+import httpx
 import pytest
 
 from tests.unit_tests.page_browser import measure
@@ -19,19 +21,29 @@ pytestmark = [
 ]
 
 PHONE_WIDTH = 320
+VIEW_SCRIPT = re.compile(r'<script[^>]* src="(/(?!static/)[^"?]+)')
+FROM_ANOTHER_HOST = re.compile(r'<(?:script|link)[^>]* (?:src|href)="(https://[^"]+\.(?:js|css))"')
+
+
+@cache
+def download(url: str) -> bytes:
+    with httpx.Client(transport=httpx.HTTPTransport(retries=3), timeout=30) as client:
+        return client.get(url).raise_for_status().content
 
 
 def test_every_page_fits_a_phone(page_visitors, page_objects):
-    shown, scripts = {}, {}
+    shown, files = {}, {}
     for page in pages(page_objects):
         for visitor in ("anonymous", "admin"):
             response = page_visitors[visitor].get(page.url)
             if response.status_code == 200 and not response.streaming and b"<html" in response.content[:2000]:
                 shown[f"{page.url} as {visitor}"] = response.content
-                for path in set(re.findall(r'<script[^>]* src="(/(?!static/)[^"?]+)', response.content.decode())):
-                    scripts[path] = scripts.get(path) or page_visitors[visitor].get(path).content
+                html = response.content.decode()
+                for path in set(VIEW_SCRIPT.findall(html)) - files.keys():
+                    files[path] = page_visitors[visitor].get(path).content
+                files |= {url: download(url) for url in FROM_ANOTHER_HOST.findall(html)}
 
-    found = measure(shown, scripts, width=PHONE_WIDTH)
+    found = measure(shown, files, width=PHONE_WIDTH)
 
     assert found.keys() == shown.keys()
     problems = [f"{page} {problem}" for page, page_problems in found.items() for problem in page_problems]
@@ -59,8 +71,12 @@ def test_the_measurement_tells_what_fits_from_what_does_not():
             "main scrolls": (PAGE % f"{MAIN}<p style='height: 2000px'>Long</p></main>").encode(),
             "document scrolls": (PAGE % f"{MAIN}</main><p style='height: 2000px'>Long</p>").encode(),
             "script error": (PAGE % "<script>missing()</script>").encode(),
+            "missing script": (PAGE % "<script src='/none.js'></script>").encode(),
+            "script from another host": (PAGE % '<script src="https://cdn.test/a.js"></script>').encode(),
+            "unknown host": (PAGE % '<script src="https://cdn.test/b.js"></script>').encode(),
             "no scripts": b"<!doctype html><html><body></body></html>",
         },
+        {"https://cdn.test/a.js": b"handedOver()"},
         width=PHONE_WIDTH,
     )
 
@@ -74,6 +90,9 @@ def test_the_measurement_tells_what_fits_from_what_does_not():
         "main scrolls": [],
         "document scrolls": [found["document scrolls"][0]],
         "script error": ["raises Uncaught ReferenceError: missing is not defined"],
+        "missing script": ["could not load /none.js"],
+        "script from another host": ["raises Uncaught ReferenceError: handedOver is not defined"],
+        "unknown host": ["could not load https://cdn.test/b.js"],
         "no scripts": ["did not load Alpine"],
     }
     assert "scrolls the document behind main" in found["document scrolls"][0]
