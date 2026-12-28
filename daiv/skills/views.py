@@ -63,7 +63,7 @@ class SkillListView(AdminRequiredMixin, TemplateView):
         builtin_skills = [entry for entry in builtin_skills if entry["name"] not in custom_names]
         for entry in builtin_skills:
             entry["invocations_count"] = counts.get((entry["name"], SkillInvocation.Source.BUILTIN), 0)
-            choice, entry["subagent_models"] = site_model_entries(entry["name"], snapshot)
+            choice, entry["subagent_models"] = site_model_entries(entry["name"], snapshot)  # ty: ignore[invalid-assignment]
             entry["model"] = _choice_label(choice)
 
         ctx["custom_skills"] = custom_skills

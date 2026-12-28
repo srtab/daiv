@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n l10n %}
 {% comment %}
 A chart column's hover card: the bucket's total, its cost per model, its runs and its prompt cache hit rate.
 
@@ -6,7 +6,7 @@ Context:
 - column: the chart column, for its label and total.
 - card: the column's ``card`` from ``dashboard.spend.SpendReport.chart``.
 {% endcomment %}
-<div id="{{ card.id }}" role="tooltip" x-show="open" x-cloak data-testid="chart-card"
+<div id="{{ card.id|unlocalize }}" role="tooltip" x-show="open" x-cloak data-testid="chart-card"
      class="chart-card chart-card--{{ card.side }}">
     <div class="flex items-baseline justify-between gap-2 text-[13px] font-semibold text-text-strong">
         <span>{{ column.label }}</span>

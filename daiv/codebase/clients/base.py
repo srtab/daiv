@@ -314,7 +314,7 @@ class RepoClient(abc.ABC):
         pass
 
     @abc.abstractmethod
-    @contextmanager
+    @contextmanager  # ty: ignore[deprecated]
     def load_repo(self, repository: Repository, sha: str) -> Iterator[Repo]:
         pass
 
@@ -726,7 +726,7 @@ class RepoClient(abc.ABC):
 
             return GitLabClient(
                 auth_token=settings.GITLAB_AUTH_TOKEN.get_secret_value(),
-                url=settings.GITLAB_URL and str(settings.GITLAB_URL) or None,
+                url=settings.GITLAB_URL and str(settings.GITLAB_URL) or None,  # ty: ignore[invalid-argument-type]
             )
 
         assert settings.GITHUB_PRIVATE_KEY is not None, "GitHub private key is not set"

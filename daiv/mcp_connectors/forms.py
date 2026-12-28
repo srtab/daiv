@@ -16,7 +16,7 @@ from mcp_connectors.models import MCPServer
 _URL_CHECK_TIMEOUT_SECONDS = 5
 
 # RFC 7230 token grammar for header names.
-_HEADER_NAME_RE = re.compile(r"^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$")
+_HEADER_NAME_RE = re.compile(r"^[A-Za-z0-9!#$%&'*+\-.^_`|~]+\Z")
 
 
 class MultiValueTextarea(forms.Textarea):
@@ -112,7 +112,7 @@ def name_problem(name: str, *, scope: str, user) -> str | None:
         return gettext("Use lowercase letters, digits and dashes, starting with a letter or digit.")
     if name in RESERVED_MCP_NAMES:
         return gettext("'%(name)s' is a reserved name and cannot be used.") % {"name": name}
-    global_taken = MCPServer.objects.global_servers().filter(name=name).exists()
+    global_taken = MCPServer.objects.global_servers().filter(name=name).exists()  # ty: ignore[missing-attribute]
     if scope == MCPServer.Visibility.USER and global_taken:
         return gettext("'%(name)s' is already used by a global MCP server. Choose a different name.") % {"name": name}
     if scope == MCPServer.Visibility.GLOBAL:
@@ -208,7 +208,7 @@ class MCPServerForm(forms.ModelForm):
         return self.has_error("url", self._ADDRESS_BLOCKED)
 
     def clean(self):
-        cleaned = super().clean()
+        cleaned = super().clean() or {}
         mode = cleaned.get("tool_filter_mode")
         items = cleaned.get("tool_filter_items")
         all_off = _("Switch on at least one tool, or set the server to Disabled.")
@@ -220,13 +220,13 @@ class MCPServerForm(forms.ModelForm):
             else:
                 message = _("At least one item is required when a filter mode other than 'none' is set.")
             self.add_error("tool_filter_items", message)
-        elif mode and self._leaves_every_discovered_tool_off(mode, items):
+        elif mode and self._leaves_every_discovered_tool_off(mode, items):  # ty: ignore[invalid-argument-type]
             self.add_error("tool_filter_items", all_off)
         return cleaned
 
     def _leaves_every_discovered_tool_off(self, mode: str, items: list[str]) -> bool:
         discovered = [tool["name"] for tool in self.instance.discovered_tools or []]
-        tool_filter = ToolFilter(mode=mode, items=items)
+        tool_filter = ToolFilter(mode=mode, items=items)  # ty: ignore[invalid-argument-type]
         return bool(discovered) and not any(tool_filter.allows(name) for name in discovered)
 
     def save(self, commit: bool = True) -> MCPServer:
@@ -248,7 +248,7 @@ class MCPServerHeaderForm(forms.Form):
     def __init__(self, *args, literal_only=False, **kwargs):
         super().__init__(*args, **kwargs)
         if literal_only:
-            self.fields["mode"].choices = [(MCPServer.HeaderMode.LITERAL.value, MCPServer.HeaderMode.LITERAL.label)]
+            self.fields["mode"].choices = [(MCPServer.HeaderMode.LITERAL.value, MCPServer.HeaderMode.LITERAL.label)]  # ty: ignore[missing-attribute]
             self.fields["mode"].initial = MCPServer.HeaderMode.LITERAL
         # A stored literal value is blanked on edit (see _existing_headers_for_formset),
         # so an empty box would read as "unset". The per-row ``value_stored`` initial flag
@@ -274,7 +274,7 @@ class MCPServerHeaderForm(forms.Form):
         return name
 
     def clean(self):
-        cleaned = super().clean()
+        cleaned = super().clean() or {}
         mode = cleaned.get("mode")
         value = (cleaned.get("value") or "").strip()
         # An env_ref with an empty value is invalid (no var name). A literal

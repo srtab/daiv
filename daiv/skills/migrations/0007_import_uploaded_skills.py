@@ -118,6 +118,6 @@ def delete_personal_skills(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [("skills", "0005_skill")]
+    dependencies = [("skills", "0006_skill")]
 
     operations = [migrations.RunPython(import_uploads, delete_personal_skills)]

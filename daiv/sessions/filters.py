@@ -17,14 +17,16 @@ from sessions.models import Run, RunArtifact, Session, SessionOrigin, SessionSta
 if TYPE_CHECKING:
     from django.db.models import QuerySet
 
-RANGE_CHOICES: list[tuple[str, str]] = [
+    from django_stubs_ext import StrOrPromise
+
+RANGE_CHOICES: list[tuple[str, StrOrPromise]] = [
     ("today", _("Today")),
     ("2d", _("Last 2 days")),
     ("7d", _("Last 7 days")),
     ("30d", _("Last 30 days")),
 ]
 
-STATUS_CHOICES: list[tuple[str, str]] = [
+STATUS_CHOICES: list[tuple[str, StrOrPromise]] = [
     (status.value, status.label)
     for status in (
         SessionStatus.WAITING_INPUT,
@@ -39,7 +41,7 @@ STATUS_CHOICES: list[tuple[str, str]] = [
 
 SCOPE_MINE = "mine"
 SCOPE_ALL = "all"
-SCOPE_CHOICES: list[tuple[str, str]] = [(SCOPE_MINE, _("Mine")), (SCOPE_ALL, _("Everyone"))]
+SCOPE_CHOICES: list[tuple[str, StrOrPromise]] = [(SCOPE_MINE, _("Mine")), (SCOPE_ALL, _("Everyone"))]
 
 ARCHIVED_ONLY = "true"
 ARCHIVED_INCLUDED = "all"
@@ -51,12 +53,15 @@ DEEP_LINK_PARAMS = ("repo", "mr", "schedule", "batch", *SPEND_PARAMS)
 
 SORT_RECENT = "recent"
 SORT_COST = "cost"
-SORT_CHOICES: list[tuple[str, str]] = [(SORT_RECENT, _("Most recent")), (SORT_COST, _("Cost"))]
+SORT_CHOICES: list[tuple[str, StrOrPromise]] = [(SORT_RECENT, _("Most recent")), (SORT_COST, _("Cost"))]
 
 GROUP_DATE = ""
 GROUP_STATUS = "status"
 GROUP_NONE = "none"
-GROUP_CHOICES: list[tuple[str, str]] = [(GROUP_STATUS, _("Status")), (GROUP_NONE, pgettext_lazy("grouping", "None"))]
+GROUP_CHOICES: list[tuple[str, StrOrPromise]] = [
+    (GROUP_STATUS, _("Status")),
+    (GROUP_NONE, pgettext_lazy("grouping", "None")),
+]
 
 
 CLEARED_WITH: dict[str, tuple[str, ...]] = {"repo": ("mr",)}

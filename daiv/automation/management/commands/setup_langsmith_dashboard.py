@@ -380,7 +380,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument(
             "--project",
-            default=os.environ.get("LANGCHAIN_PROJECT", os.environ.get("LANGSMITH_PROJECT", "default")),
+            default=os.environ.get("LANGCHAIN_PROJECT", os.environ.get("LANGSMITH_PROJECT", "default")),  # noqa: TID251
             help="LangSmith project name (default: from LANGCHAIN_PROJECT or LANGSMITH_PROJECT env var)",
         )
         parser.add_argument(
@@ -437,13 +437,13 @@ class Command(BaseCommand):
         for group in CHART_GROUPS:
             prefix = group["prefix"]
             for chart_def in group["charts"]:
-                title = f"{prefix}: {chart_def['title']}"
-                series = _inject_session_id(chart_def["series"], session_id)
+                title = f"{prefix}: {chart_def['title']}"  # ty: ignore[invalid-argument-type]
+                series = _inject_session_id(chart_def["series"], session_id)  # ty: ignore[invalid-argument-type]
                 try:
                     self._create_chart(
                         client,
                         title=title,
-                        chart_type=chart_def["chart_type"],
+                        chart_type=chart_def["chart_type"],  # ty: ignore[invalid-argument-type]
                         section_id=section_id,
                         session_id=session_id,
                         series=series,

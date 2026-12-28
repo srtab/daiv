@@ -30,7 +30,7 @@ Context:
                 {% endfor %}
             </span>
             {% if column.url %}
-            <a href="{{ column.url }}" class="absolute inset-0 rounded-md transition-colors hover:bg-surface-3/40" aria-label="{{ column.title }}"{% if column.card %} aria-describedby="{{ column.card.id }}" @mouseenter="open = true" @mouseleave="open = false" @focus="open = true" @blur="open = false"{% endif %}></a>
+            <a href="{{ column.url }}" class="absolute inset-0 rounded-md transition-colors hover:bg-surface-3/40" aria-label="{{ column.title }}"{% if column.card %} aria-describedby="{{ column.card.id|unlocalize }}" @mouseenter="open = true" @mouseleave="open = false" @focus="open = true" @blur="open = false"{% endif %}></a>
             {% if column.card %}{% include "dashboard/_chart_card.html" with card=column.card %}{% endif %}
             {% else %}
             <span class="sr-only">{{ column.title }}</span>

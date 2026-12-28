@@ -60,7 +60,7 @@ class UserChannelsView(LoginRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        is_admin = self.request.user.is_admin
+        is_admin = self.request.user.is_admin  # ty: ignore[missing-attribute]
         bindings_by_type = {b.channel_type: b for b in UserChannelBinding.objects.filter(user=self.request.user)}
         rows = []
         for cls in registered_channels():
@@ -167,7 +167,7 @@ class UpdateRocketChatBindingView(LoginRequiredMixin, View):
         if not form.is_valid():
             for errors in form.errors.values():
                 for msg in errors:
-                    messages.error(request, msg)
+                    messages.error(request, msg)  # ty: ignore[invalid-argument-type]
             return HttpResponseRedirect(redirect_url)
 
         UserChannelBinding.objects.update_or_create(

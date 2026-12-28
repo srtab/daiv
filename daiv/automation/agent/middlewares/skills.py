@@ -255,7 +255,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
 
     async def abefore_agent(
         self, state: DAIVSkillsState, runtime: Runtime[RuntimeCtx], config: RunnableConfig
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any]:  # ty: ignore[incompatible-method-override]
         """Load the skills' metadata anew: the checkpoint's may be another person's, or name skills that are gone."""
         active = {key: state[key] for key in ACTIVE_SKILL_KEYS if state.get(key) is not None}
         clear_skill_state = bool(active) and self._has_user_followup(state["messages"])
@@ -263,7 +263,9 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
             logger.info("[%s] Clearing active skill state %s on user follow-up", self.name, active)
 
         loaded = await super().abefore_agent(
-            cast("DAIVSkillsState", {**state, "skills_metadata": None}), runtime, config
+            cast("DAIVSkillsState", {**state, "skills_metadata": None}),
+            runtime,  # ty: ignore[invalid-argument-type]
+            config,
         )
         errors = [*(loaded or {}).get("skills_load_errors", []), *self._provisioning_errors]
         skills_update = {**(loaded or {}), "skills_load_errors": list(dict.fromkeys(errors))}
@@ -452,7 +454,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
                 if responses[0].error:
                     return f"error: Failed to launch skill '{skill}': {responses[0].error}."
 
-                body = extract_body_from_frontmatter(responses[0].content.decode("utf-8").strip())
+                body = extract_body_from_frontmatter(responses[0].content.decode("utf-8").strip())  # ty: ignore[missing-union-attribute]
 
                 try:
                     # Positional args like $1, $2
@@ -493,7 +495,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
             await record_invocation(
                 name=skill,
                 skill_path=loaded_skill["path"],
-                runtime=runtime,
+                runtime=runtime,  # ty: ignore[invalid-argument-type]
                 source=SkillInvocation.Source.PLUGIN if plugin_skill is not None else None,
                 plugin_id=plugin_skill.plugin.plugin_id if plugin_skill is not None else None,
             )

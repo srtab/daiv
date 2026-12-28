@@ -43,7 +43,7 @@ class RedisCache(DJRedisCache):
         blocking: bool = True,
         blocking_timeout: Number | None = None,
     ):
-        return self._cache.lock(key, timeout=timeout, sleep=sleep, blocking=blocking, blocking_timeout=blocking_timeout)
+        return self._cache.lock(key, timeout=timeout, sleep=sleep, blocking=blocking, blocking_timeout=blocking_timeout)  # ty: ignore[missing-attribute]
 
     async def alock(
         self,

@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from sessions.titling import (
     MAX_HEURISTIC_LENGTH,
+    MAX_TITLE_LENGTH,
     GeneratedTitle,
     TitlerNotConfiguredError,
     _ref_is_informative,
@@ -76,6 +77,10 @@ def _generate(chain, prompt: str = "add login", **context) -> str:
 
 def test_returns_the_generated_title():
     assert _generate(_fake_chain(title="Add login feature")) == "Add login feature"
+
+
+def test_a_title_that_runs_long_is_cut_rather_than_refused():
+    assert len(GeneratedTitle(title="word " * 60).title) == MAX_TITLE_LENGTH
 
 
 def test_user_text_includes_branch_when_informative():

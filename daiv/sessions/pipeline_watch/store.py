@@ -148,7 +148,7 @@ class WatchStore:
         and forgets the last pipeline judged so it is judged anew."""
         updates = {"watch_enabled": enabled}
         if enabled:
-            updates |= {"attempts": 0, "last_pipeline_id": None, "last_pipeline_status": ""}
+            updates |= {"attempts": 0, "last_pipeline_id": None, "last_pipeline_status": ""}  # ty: ignore[unsupported-operator]
         if await MergeRequestOwnership.objects.filter(pk=ownership.pk).aupdate(**updates):
             await asession_changed(ownership.session_id)
 

@@ -364,7 +364,7 @@ class WebSearchMiddleware(AgentMiddleware):
         """
         current_year = timezone.localdate().year
         web_search_prompt = WEB_SEARCH_SYSTEM_PROMPT.format(current_year=current_year, previous_year=current_year - 1)
-        request = request.override(system_prompt=request.system_prompt + "\n\n" + web_search_prompt)
+        request = request.override(system_prompt=request.system_prompt + "\n\n" + web_search_prompt)  # ty: ignore[unsupported-operator]
         return await handler(request)
 
     async def prompt_facts(self, request: ModelRequest) -> list[Fact]:

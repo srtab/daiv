@@ -33,3 +33,11 @@
    `pytest -n auto`.
 5. **Evidence is what ran.** A change reports the commands it ran and their results; a check
    that did not run is reported as not run. _Prevents_: a passing claim no run supports.
+6. **A mistake that can recur elsewhere gets a repository-wide check.** Beside the test of the
+   fix, a bug whose cause is a pattern rather than one feature's behaviour ships with the
+   cheapest check that finds every instance: a type, then a Ruff rule, then an entry in
+   `source_rules.py` or `template_rules.py`, then a test in `test_contracts.py`,
+   `test_deployment.py`, `test_pages.py` or `test_page_layout.py`. The check finds its subjects
+   by itself, so new code is covered without being listed; it has a self-test showing what it
+   catches and what it leaves alone; and each exemption names its reason and fails once it is no
+   longer needed. _Prevents_: the same bug in the next file.

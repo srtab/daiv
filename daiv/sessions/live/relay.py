@@ -118,7 +118,7 @@ class RunRelay:
         async with self._redis.pipeline(transaction=False) as pipe:
             # ty: redis' ``xadd`` stub types ``fields`` as an invariant ``Dict[FieldT, EncodableT]``,
             # so a ``dict[str, str]`` variable (unlike an inline literal) is rejected — a stub gap, not a real mismatch.
-            pipe.xadd(key, fields, maxlen=self.EVENTS_MAXLEN, approximate=True)  # ty: ignore[invalid-argument-type]
+            pipe.xadd(key, fields, maxlen=self.EVENTS_MAXLEN, approximate=True)  # ty: ignore[no-matching-overload]
             pipe.expire(key, self.EVENTS_TTL_S)
             await pipe.execute()
 
@@ -144,8 +144,8 @@ class RunRelay:
         if not entries:
             return []
         return [
-            StreamEntry(id=entry_id, is_end=self.END_FIELD in fields, data=fields.get(self.DATA_FIELD))
-            for entry_id, fields in entries[0][1]
+            StreamEntry(id=entry_id, is_end=self.END_FIELD in fields, data=fields.get(self.DATA_FIELD))  # ty: ignore[invalid-argument-type, missing-union-attribute, unsupported-operator]
+            for entry_id, fields in entries[0][1]  # ty: ignore[invalid-argument-type, not-iterable]
         ]
 
     async def request_cancel(self) -> None:
