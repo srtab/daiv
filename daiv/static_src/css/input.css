@@ -967,6 +967,91 @@ html {
   }
 }
 
+/* A Usage tab: its totals, the chart of its uses, the ranked lists and the latest runs. */
+@layer components {
+  .usage-title {
+    @apply text-[15px] font-semibold tracking-tight text-text-strong;
+  }
+  .usage-title > span {
+    @apply font-normal text-text-muted;
+  }
+
+  .usage-tiles {
+    @apply mt-4 grid grid-cols-4 gap-4 max-[1100px]:grid-cols-2 max-md:gap-2.5;
+  }
+  .usage-tiles--3 {
+    @apply grid-cols-3 max-[1100px]:grid-cols-3 max-md:grid-cols-2;
+  }
+  .usage-tiles .stat-tile {
+    @apply max-md:p-3.5;
+  }
+  .usage-tiles--3 > :first-child {
+    @apply max-md:col-span-2;
+  }
+  .usage-tiles__change {
+    @apply mt-1.5 text-[13px] tabular-nums text-text-muted;
+  }
+
+  .usage-chart {
+    @apply mt-5.5 flex h-42.5 gap-0.5 border-b border-border pt-5;
+  }
+  .usage-chart__col {
+    @apply relative flex min-w-0 flex-1 items-end justify-center rounded-t hover:bg-surface-3/50;
+  }
+  .usage-chart__bar {
+    @apply min-h-[3px] w-full max-w-6 rounded-t bg-series-1;
+  }
+  /* `.chart-card`'s surface, above its bar; near the chart's ends it opens inwards. */
+  .usage-chart__card {
+    @apply top-auto bottom-[calc(100%+6px)] left-1/2 hidden w-auto -translate-x-1/2 px-3 py-1.5 text-[12px]
+      whitespace-nowrap text-text-muted;
+  }
+  .usage-chart__card > b {
+    @apply font-semibold tabular-nums text-text-strong;
+  }
+  .usage-chart__col--start .usage-chart__card {
+    @apply left-0 translate-x-0;
+  }
+  .usage-chart__col--end .usage-chart__card {
+    @apply right-0 left-auto translate-x-0;
+  }
+  .usage-chart__col:is(:hover, :focus-visible) .usage-chart__card {
+    @apply block;
+  }
+  .usage-chart__axis {
+    @apply mt-2 flex justify-between font-mono text-[11px] text-text-faint;
+  }
+
+  .ranked-lists {
+    @apply mt-5 grid auto-cols-fr grid-flow-col gap-4 max-[1100px]:grid-flow-row max-[1100px]:grid-cols-1;
+  }
+  .ranked-list {
+    @apply mt-4 grid grid-cols-1 gap-3 text-[13px];
+  }
+  .ranked-list__row {
+    @apply flex justify-between gap-3 text-text;
+  }
+  .ranked-list__count {
+    @apply font-mono font-semibold tabular-nums text-text-strong;
+  }
+  .ranked-list__bar {
+    @apply mt-1.5 block h-1.5 min-w-[3px] rounded-r bg-series-1;
+  }
+  .ranked-list__more {
+    @apply text-text-faint;
+  }
+
+  .usage-run__text {
+    @apply flex min-w-0 flex-1 items-baseline gap-x-3 max-md:flex-col max-md:gap-y-0.5;
+  }
+  .usage-run__title {
+    @apply max-w-full truncate text-[14px] font-medium text-text-strong;
+  }
+  .usage-run__meta {
+    @apply max-w-full truncate text-[12px] text-text-muted;
+  }
+}
+
 /* A fold of reference material, e.g. Home's Ways to use DAIV. Unfilled and dashed so it never
    reads as one of the data cards around it. */
 @layer components {
@@ -6804,17 +6889,6 @@ html {
                              hover:bg-surface-3 hover:text-text; }
   .card__menu-item--danger {
     @apply text-status-fail hover:text-status-fail;
-  }
-
-  .skill-usage-chart {
-    @apply relative w-full;
-    min-height: 140px;
-  }
-  .skill-usage-chart canvas {
-    @apply block w-full;
-  }
-  .skill-usage-chart-fallback {
-    @apply mt-3 text-sm text-text-muted;
   }
 
   .empty-state {

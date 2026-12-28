@@ -1,0 +1,19 @@
+{% load i18n icon_tags nav_tags session_tags %}
+{% comment %}
+A run on a Usage tab; the row opens the run in its session. Context: `usage_run`, a `dashboard.skill_usage.UsageRun`.
+{% endcomment %}
+{% with run=usage_run.run %}
+<div class="session-row px-6 max-md:px-4{% if run.session_status == 'FAILED' %} session-row--failed{% endif %}">
+    <a href="{% url 'session_detail' thread_id=run.session_id %}#run-{{ run.pk }}" class="absolute inset-0" aria-labelledby="usage-run-{{ run.pk }}"></a>
+    <span class="status-dot status-dot-{{ run.session_status|status_variant }}"></span>
+    <span class="sr-only">{{ run.session_status|session_status_label }}</span>
+    <span class="session-row__hint flex shrink-0 text-text-faint" title="{{ run.get_trigger_type_display }}">{% icon run.trigger_type|origin_icon "h-4 w-4" %}</span>
+    <span class="sr-only">{{ run.get_trigger_type_display }}</span>
+    <div class="usage-run__text">
+        <span id="usage-run-{{ run.pk }}" class="usage-run__title">{% if usage_run.title %}{{ usage_run.title }}{% else %}<em class="text-text-faint">{% translate "generating title…" %}</em>{% endif %}</span>
+        <span class="usage-run__meta"><span class="font-mono">{{ run.repo_id }}</span> · {{ usage_run.person }}</span>
+    </div>
+    <time datetime="{{ usage_run.used_at|date:'c' }}" title="{{ usage_run.used_at|date:'DATETIME_FORMAT' }}"
+          class="session-row__hint shrink-0 whitespace-nowrap font-mono text-[12px] tabular-nums text-text-faint">{{ usage_run.used_at|short_timestamp }}</time>
+</div>
+{% endwith %}

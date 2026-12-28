@@ -37,7 +37,7 @@
             {% if row.is_builtin %}{% translate "Built in" context "skill owner" %}{% else %}{% translate "Everyone" %}{% endif %}
             {% endif %}
         </div>
-        {% if row.uses %}<div class="skill-row__uses">{{ row.uses }}</div>{% endif %}
+        {% if skills.shows_uses %}<div class="skill-row__uses">{{ row.uses }}</div>{% endif %}
         <div class="skill-row__state">
             {% if row.switch %}
             {% include "skills/_switch.html" with switch=row.switch shown_in="list" %}

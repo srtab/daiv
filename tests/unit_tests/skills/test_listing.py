@@ -154,7 +154,19 @@ class TestSkillList:
             other_user: "3 uses in 30 days",
         }
         assert sum('FROM "accounts_user"' in query["sql"] for query in queries) == 1
-        assert all(row.uses == "" for row in SkillList(member_user).rows)
+
+    def test_a_member_reads_the_uses_of_their_own_skills_only(self, member_user, skill_roots, upload):
+        write_skill(skill_roots[0], "plan", "built-in")
+        self._use("plan", "builtin")
+        assert not SkillList(member_user).shows_uses
+
+        mine = upload("notes", owner=member_user)
+        self._use("notes", "personal", skill=mine)
+        self._use("notes", "personal", skill=mine, days_ago=30)
+
+        skills = SkillList(member_user)
+        assert [(row.skill.name, row.uses) for row in skills.rows] == [("notes", "1 use in 30 days"), ("plan", "")]
+        assert skills.shows_uses
 
     def test_a_model_entry_for_the_name_is_not_a_personal_skill_s(self, admin_user, skill_roots, upload):
         write_skill(skill_roots[0], "notes", "built-in")

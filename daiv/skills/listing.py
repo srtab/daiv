@@ -154,22 +154,22 @@ class SkillList:
     @cached_property
     def _all_rows(self) -> tuple[SkillRow, ...]:
         skills = sorted(self._catalog.with_page, key=lambda skill: not self._is_own(skill))
-        if not self._viewer.is_admin:
-            return tuple(
-                self._row(skill, model=short_model_name(skill.choice.model) if self._is_own(skill) else "")
-                for skill in skills
-            )
-        uses = SkillInvocation.recent().counts(skills)
+        managed = skills if self._viewer.is_admin else [skill for skill in skills if self._is_own(skill)]
+        uses = SkillInvocation.recent().counts(managed)
         site = site_settings.snapshot()
-        return tuple(
-            self._row(
-                skill,
-                replaces=self._replaces(skill),
-                model=short_model_name(skill.chosen(site.agent_skill_models).model),
-                uses=self._uses_label(uses.get(skill.skill_id or skill.name, 0)),
-            )
-            for skill in skills
-        )
+        details = {
+            skill.key: {
+                "replaces": self._replaces(skill),
+                "model": short_model_name(skill.chosen(site.agent_skill_models).model),
+                "uses": self._uses_label(uses.get(skill.skill_id or skill.name, 0)),
+            }
+            for skill in managed
+        }
+        return tuple(self._row(skill, **details.get(skill.key, {})) for skill in skills)
+
+    @property
+    def shows_uses(self) -> bool:
+        return any(row.uses for row in self._all_rows)
 
     @cached_property
     def _own_count(self) -> int:

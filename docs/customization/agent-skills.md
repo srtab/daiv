@@ -314,7 +314,7 @@ DAIV rejects an archive with a password, files compressed with a method other th
 
 ### Find a skill in the dashboard
 
-Anyone who signs in can see which skills DAIV has and read them: in the sidebar, select **Settings** → **Skills**. The page lists your own skills first, then the ones for everyone and the built-in ones by name. Each row shows what the skill does, whose it is and its status. The owner is **You** for your own, **Everyone** for one uploaded for everyone, **Built in** for one that DAIV ships. A skill that is only mounted has no row and no page.
+Anyone who signs in can see which skills DAIV has and read them: in the sidebar, select **Settings** → **Skills**. The page lists your own skills first, then the ones for everyone and the built-in ones by name. Each row shows what the skill does, whose it is and its status, and on your own skills how many times they were used in the last 30 days. The owner is **You** for your own, **Everyone** for one uploaded for everyone, **Built in** for one that DAIV ships. A skill that is only mounted has no row and no page.
 
 To find a skill, type part of its name, summary or description in **Search skills**, or filter the list by **Status** or **Owner**. The filters combine, and stay in the page's address, so you can bookmark or share them. The **Owner** filter lists the other members with a skill to admins only.
 
@@ -367,9 +367,27 @@ Admins see more on the same pages. A row also shows the skill's model, when one 
 
 - **Overview**: the page every member sees, with the skill's model among its facts.
 - **Models**: the models of `/code-review` and of each of its detectors. No other skill has this tab.
-- **Usage**: the lifetime count of invocations, those over the last 30 days, and the latest runs that invoked the skill, each linking to its run in its session.
+- **Usage**: [how often the skill is used](#see-how-a-skill-is-used), where and by whom.
 
 Only admins can upload, replace, disable, download or delete a skill for everyone. To download an uploaded skill's original ZIP archive, select **Download zip** in its row's **⋯** menu or on its page. To replace it, select **Replace…** in that menu and [upload the new archive](#upload-a-global-skill).
+
+#### See how a skill is used
+
+The **Usage** tab counts the uses of one skill over the last 7, 30 or 90 days, starting at 30. The period is in the page's address, so you can bookmark or share it. The tab shows:
+
+- **Totals**: the uses, the people and the repositories of the period, each compared with the same number of days before, then all the uses since the skill was added.
+- **Uses**: a bar per day, or per seven days when the period is 90. Point at a bar, or move to it with the keyboard, to read its dates and its count.
+- **Started from**, **Repositories** and **People**: the five with the most uses, then how many more there are and their uses together.
+- **Recent runs**: the last eight runs that used the skill, whatever the period. Select one to open it in its session.
+
+Each use counts for the person whose run made it and for what started that run, such as a chat or a schedule, not for whoever started the session. A skill someone uploaded for their own runs has one person, so its tab leaves the people total and the **People** list out.
+
+**Not known** stands for what DAIV can't tell:
+
+- Who made a use and what started its run, when the run was deleted or the use was recorded before you upgraded to a version that stores the run with each use.
+- The person of a run that no DAIV user started, such as one from a mention by an account that nobody has linked, or whose user was deleted.
+
+The people total leaves **Not known** out. An uploaded, a built-in and a personal skill of the same name each have their own counts, and a repository's own skill counts for none of them.
 
 #### Delete an uploaded skill
 

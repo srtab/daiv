@@ -42,7 +42,7 @@ from dashboard.schedule_list import DONE, STOPPED, ScheduleBoard
 from dashboard.service_accounts import ServiceAccountPage
 from dashboard.sidebar import SESSIONS_PAGE, Sidebar
 from dashboard.skill_model import SkillModelFact
-from dashboard.skill_usage import RECENT_RUNS, match_runs, skill_usage
+from dashboard.skill_usage import SkillUsage
 from schedules.cadence import countdown_formats
 from schedules.models import ScheduleTemplate
 from schedules.views import ScheduleUpdateView
@@ -350,15 +350,16 @@ class SkillModelView(LoginRequiredMixin, View):
 
 
 class SkillUsageView(SkillPageMixin, TemplateView):
-    """The skill page's Usage tab."""
+    """The skill page's Usage tab, over the days ``?period=`` names."""
 
     template_name = "dashboard/skill_usage.html"
     skill_tab = "usage"
 
     def get_context_data(self, **kwargs):
-        skill = self.skill_page.skill
-        recent = list(SkillInvocation.objects.of(skill).order_by("-created")[:RECENT_RUNS])
-        return super().get_context_data(usage=skill_usage(skill), recent_runs=match_runs(recent), **kwargs)
+        page = self.skill_page
+        uses = SkillInvocation.objects.of(page.skill)
+        usage = SkillUsage(uses, self.request.GET.get("period", ""), shows_people=not page.is_personal)
+        return super().get_context_data(usage=usage, **kwargs)
 
 
 class SidebarListsView(LoginRequiredMixin, TemplateView):

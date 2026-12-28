@@ -127,6 +127,19 @@ class TestList:
         assert "claude-opus-5-5" in _rows(admin_client)[0]
         assert "claude-opus-5-5" not in _rows(member_client)[0]
 
+    def test_a_row_without_a_count_keeps_the_column_when_another_has_one(
+        self, member_client, member_user, skill_roots, upload
+    ):
+        write_skill(skill_roots[0], "plan", "Plans a change")
+
+        def counts() -> list[str]:
+            rows = _soup(member_client.get(LIST_URL).content)
+            return [cell.get_text(strip=True) for cell in rows.select(".skill-row__uses")]
+
+        assert counts() == []
+        upload("notes", owner=member_user)
+        assert counts() == ["Not used in 30 days", ""]
+
     def test_a_page_holds_twenty_skills(self, member_client, skill_roots):
         for number in range(21):
             write_skill(skill_roots[0], f"skill-{number:02}", "x")

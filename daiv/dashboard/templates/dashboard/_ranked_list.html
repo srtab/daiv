@@ -1,0 +1,20 @@
+{% load humanize l10n %}
+{% comment %}
+A card with the highest rows of one kind, each over a bar, then the rest in one line. Context: `list`, a
+`dashboard.skill_usage.RankedList`.
+{% endcomment %}
+<section class="panel">
+    <h2 class="usage-title">{{ list.title }}</h2>
+    <ul class="ranked-list">
+        {% for row in list.rows %}
+        <li>
+            <div class="ranked-list__row">
+                <span class="truncate" title="{{ row.label }}">{{ row.label }}</span>
+                <span class="ranked-list__count">{{ row.count|intcomma }}</span>
+            </div>
+            <span class="ranked-list__bar" style="width: {{ row.share|unlocalize }}%"></span>
+        </li>
+        {% endfor %}
+        {% if list.more %}<li class="ranked-list__more">{{ list.more }}</li>{% endif %}
+    </ul>
+</section>
