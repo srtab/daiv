@@ -5,7 +5,7 @@ import tempfile
 from contextlib import contextmanager
 from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from git import GitCommandError, Repo
 from github import Consts, Github, GithubIntegration, Installation
@@ -59,7 +59,7 @@ _GITHUB_CONCLUSION_TO_STATUS = {
     "action_required": "manual",
 }
 
-_CHECK_RUN_FIELDS: dict[ReviewCheckState, dict[str, str]] = {
+_CHECK_RUN_FIELDS: dict[ReviewCheckState, dict[str, Any]] = {
     ReviewCheckState.QUEUED: {"status": "queued"},
     ReviewCheckState.IN_PROGRESS: {"status": "in_progress"},
     ReviewCheckState.SUCCESS: {"status": "completed", "conclusion": "success"},
@@ -83,7 +83,7 @@ class GitHubClient(RepoClient):
     GitHub client to interact with GitHub repositories.
     """
 
-    client: Github
+    client: Github  # ty: ignore[incompatible-mutable-override]
     client_installation: Installation.Installation
     git_platform = GitPlatform.GITHUB
 
@@ -321,7 +321,7 @@ class GitHubClient(RepoClient):
                 hook.edit("web", config, events, active=True)
                 return WebhookSetupResult.UPDATED
 
-        repo.create_hook("web", config, events, active=True)
+        repo.create_hook("web", config, events, active=True)  # ty: ignore[invalid-argument-type]
         return WebhookSetupResult.CREATED
 
     @contextmanager
@@ -451,10 +451,10 @@ class GitHubClient(RepoClient):
             title=issue.title,
             description=issue.body,
             state=issue.state,
-            assignee=User(id=issue.assignee.id, username=issue.assignee.login, name=issue.assignee.name)
-            if issue.assignee
+            assignee=User(id=issue.assignee.id, username=issue.assignee.login, name=issue.assignee.name)  # ty: ignore[deprecated]
+            if issue.assignee  # ty: ignore[deprecated]
             else None,
-            author=User(id=issue.user.id, username=issue.user.login, name=issue.user.name) if issue.user else None,
+            author=User(id=issue.user.id, username=issue.user.login, name=issue.user.name) if issue.user else None,  # ty: ignore[invalid-argument-type]
             labels=[label.name for label in issue.labels],
         )
 
@@ -540,7 +540,7 @@ class GitHubClient(RepoClient):
         Returns:
             The comment ID.
         """
-        return self.client.get_repo(repo_id, lazy=True).get_issue(issue_id).create_comment(body).id
+        return self.client.get_repo(repo_id, lazy=True).get_issue(issue_id).create_comment(body).id  # ty: ignore[invalid-explicit-return]
 
     def create_issue_emoji(self, repo_id: str, issue_id: int, emoji: Emoji, note_id: int | None = None):
         """
@@ -635,7 +635,7 @@ class GitHubClient(RepoClient):
             pr.add_to_labels(*labels)
 
         if assignee_id and not any(assignee.login == assignee_id for assignee in pr.assignees):
-            pr.add_to_assignees(assignee_id)
+            pr.add_to_assignees(assignee_id)  # ty: ignore[invalid-argument-type]
 
         return self._serialize_pull_request(repo_id, pr)
 
@@ -710,13 +710,13 @@ class GitHubClient(RepoClient):
             edit_fields["body"] = description
 
         if edit_fields:
-            pr.edit(**edit_fields)
+            pr.edit(**edit_fields)  # ty: ignore[invalid-argument-type]
 
         if labels is not None and not any(label.name in labels for label in pr.labels):
             pr.add_to_labels(*labels)
 
         if assignee_id is not None and not any(assignee.login == assignee_id for assignee in pr.assignees):
-            pr.add_to_assignees(assignee_id)
+            pr.add_to_assignees(assignee_id)  # ty: ignore[invalid-argument-type]
 
         return self._serialize_pull_request(repo_id, pr)
 
@@ -737,8 +737,8 @@ class GitHubClient(RepoClient):
         """
         pr = self.client.get_repo(repo_id, lazy=True).get_pull(merge_request_id)
         if reply_to and reply_to.on_diff:
-            return pr.create_review_comment_reply(int(reply_to.id), body).id
-        return pr.create_issue_comment(body).id
+            return pr.create_review_comment_reply(int(reply_to.id), body).id  # ty: ignore[invalid-explicit-return]
+        return pr.create_issue_comment(body).id  # ty: ignore[invalid-explicit-return]
 
     def _workflow_run_to_pipeline(self, run, *, with_jobs: bool = True) -> Pipeline:
         jobs = run.jobs() if with_jobs else []
@@ -754,7 +754,7 @@ class GitHubClient(RepoClient):
                 Job(
                     id=job.id,
                     name=job.name,
-                    status=github_conclusion_to_status(job.conclusion),
+                    status=github_conclusion_to_status(job.conclusion),  # ty: ignore[invalid-argument-type]
                     stage="",
                     # The Actions API does not expose per-job required-ness, so a
                     # continue-on-error job's failure counts as real.
@@ -780,7 +780,7 @@ class GitHubClient(RepoClient):
         repo = self.client.get_repo(repo_id, lazy=True)
         # ``totalCount`` costs its own request without populating the list, so take the first
         # item straight off the iterator instead of counting and then indexing.
-        run = next(iter(repo.get_workflow_runs(branch=ref)), None)
+        run = next(iter(repo.get_workflow_runs(branch=ref)), None)  # ty: ignore[invalid-argument-type]
         return self._workflow_run_to_pipeline(run) if run is not None else None
 
     def get_latest_pipelines_for_ref(self, repo_id: str, ref: str) -> list[Pipeline]:
@@ -794,7 +794,7 @@ class GitHubClient(RepoClient):
                 return []
             raise
         newest: dict[int, WorkflowRun] = {}
-        for run in repo.get_workflow_runs(branch=ref, head_sha=head_sha):
+        for run in repo.get_workflow_runs(branch=ref, head_sha=head_sha):  # ty: ignore[invalid-argument-type]
             newest.setdefault(run.workflow_id, run)
         return [self._workflow_run_to_pipeline(run, with_jobs=False) for run in newest.values()]
 
@@ -897,8 +897,8 @@ class GitHubClient(RepoClient):
             fields["details_url"] = check.details_url
         try:
             if platform_id is None:
-                return repo.create_check_run(name=REVIEW_CHECK_NAME, head_sha=check.sha, **fields).id
-            repo.get_check_run(platform_id).edit(**fields)
+                return repo.create_check_run(name=REVIEW_CHECK_NAME, head_sha=check.sha, **fields).id  # ty: ignore[invalid-argument-type]
+            repo.get_check_run(platform_id).edit(**fields)  # ty: ignore[invalid-argument-type]
         except GithubException as err:
             if err.status == 403:
                 raise ReviewCheckRefused(f"GitHub refused the review check on {repo_id}") from err

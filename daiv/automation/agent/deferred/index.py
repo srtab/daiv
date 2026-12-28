@@ -120,7 +120,7 @@ class DeferredToolsIndex:
         arg_text = ""
         if tool.args_schema is not None and hasattr(tool.args_schema, "model_json_schema"):
             try:
-                schema = tool.args_schema.model_json_schema()
+                schema = tool.args_schema.model_json_schema()  # ty: ignore[not-callable]
             except PydanticInvalidForJsonSchema:
                 # Tools whose args reference non-pydantic types (e.g. git.Repo) can't emit a JSON
                 # schema; fall back to name+description for indexing.

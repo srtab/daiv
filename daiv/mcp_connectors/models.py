@@ -135,7 +135,7 @@ class MCPServer(TimeStampedModel):
     description = models.CharField(_("description"), max_length=1024, blank=True, default="")
     source = models.CharField(_("source"), max_length=10, choices=Source.choices, default=Source.CUSTOM)
     scope = models.CharField(_("scope"), max_length=10, choices=Visibility.choices, default=Visibility.GLOBAL)
-    user = models.ForeignKey(
+    user = models.ForeignKey(  # ty: ignore[deprecated]
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True, related_name="owned_mcp_servers"
     )
     transport = models.CharField(_("transport"), max_length=10, choices=Transport.choices)
@@ -154,7 +154,7 @@ class MCPServer(TimeStampedModel):
     discovered_tools = models.JSONField(_("discovered tools"), default=list, blank=True, editable=False)
     icon = models.TextField(_("icon"), blank=True, default="", editable=False)
     tools_synced_at = models.DateTimeField(_("tools synced at"), null=True, blank=True, editable=False)
-    created_by = models.ForeignKey(
+    created_by = models.ForeignKey(  # ty: ignore[deprecated]
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="mcp_servers"
     )
 
@@ -254,7 +254,7 @@ class MCPServer(TimeStampedModel):
         """What the names of its tools start with in a run; for a plugin's server, as Claude Code starts them."""
         if not self.is_from_plugin:
             return f"{self.name}_"
-        plugin, server = map(PluginMcpServer.tool_name_part, (self.plugin.name, self.plugin_server))
+        plugin, server = map(PluginMcpServer.tool_name_part, (self.plugin.name, self.plugin_server))  # ty: ignore[missing-union-attribute]
         return f"{PluginMcpServer.TOOL_PREFIX}{plugin}_{server}__"
 
     @property
@@ -275,7 +275,7 @@ class MCPServer(TimeStampedModel):
         """Whether the row participates at runtime at all — anything but ``disabled``, its plugin included.
         The single predicate behind the list-page dimming and health/shadow decoration; queries use
         ``MCPServerQuerySet.loadable``."""
-        if self.is_from_plugin and self.plugin.status == self.Status.DISABLED:
+        if self.is_from_plugin and self.plugin.status == self.Status.DISABLED:  # ty: ignore[missing-union-attribute]
             return False
         return self.status != self.Status.DISABLED
 
@@ -291,7 +291,7 @@ class MCPServer(TimeStampedModel):
         the list page flags them 'Shadowed'. ``global_names`` is the set of existing
         global-server names. A plugin's server is never shadowed alone: its whole plugin is."""
         if self.is_from_plugin:
-            return self.plugin.is_shadowed
+            return self.plugin.is_shadowed  # ty: ignore[missing-union-attribute]
         return self.is_user_scoped and self.name in global_names
 
     @classmethod
@@ -306,7 +306,7 @@ class MCPServer(TimeStampedModel):
     def is_shadowed(self) -> bool:
         """``is_shadowed_by`` for one server, read from the database."""
         if self.is_from_plugin:
-            return self.plugin.is_shadowed
+            return self.plugin.is_shadowed  # ty: ignore[missing-union-attribute]
         return self.is_user_scoped and self.shadowing_servers().filter(name=self.name).exists()
 
     def header_counts(self) -> dict[str, int]:
@@ -353,10 +353,10 @@ class MCPServer(TimeStampedModel):
         """Who sees the URL, the headers and the switched-off tools: whoever may manage the server, or its plugin's
         owner and the admins. A plugin's server holds no option value there, only what the plugin writes."""
         if self.is_from_plugin:
-            return bool(user.is_admin) or self.plugin.is_owned_by(user)
+            return bool(user.is_admin) or self.plugin.is_owned_by(user)  # ty: ignore[missing-union-attribute]
         return self.manageable_by(user)
 
     def problem_visible_to(self, user) -> bool:
         """Who reads why it can't load, which can name env vars, headers and options: whoever can fix it there or on
         its plugin's page."""
-        return self.plugin.is_owned_by(user) if self.is_from_plugin else self.editable_by(user)
+        return self.plugin.is_owned_by(user) if self.is_from_plugin else self.editable_by(user)  # ty: ignore[missing-union-attribute]

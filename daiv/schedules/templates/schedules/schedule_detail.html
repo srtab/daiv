@@ -1,5 +1,5 @@
 {% extends "base_app.html" %}
-{% load avatar_tags i18n icon_tags static %}
+{% load avatar_tags i18n icon_tags l10n static %}
 
 {% block title %}{% if object %}{{ object.name }}{% else %}{% translate "New schedule" %}{% endif %} — DAIV{% endblock %}
 
@@ -126,7 +126,7 @@
                     {% if not is_fired %}
                     {% include "schedules/_schedule_duplicate_action.html" with schedule=object %}
                     {% endif %}
-                    <a href="{% url 'session_list' %}?schedule={{ object.pk }}" class="card__menu-item">
+                    <a href="{% url 'session_list' %}?schedule={{ object.pk|unlocalize }}" class="card__menu-item">
                         {% icon "list-bullet" "h-4 w-4 shrink-0" %}
                         {% translate "View runs" %}
                     </a>
@@ -222,7 +222,7 @@
                 </li>
                 {% endfor %}
             </ul>
-            <a href="{% url 'session_list' %}?schedule={{ object.pk }}" class="link recent-runs__all">{% translate "View all runs" %} &rarr;</a>
+            <a href="{% url 'session_list' %}?schedule={{ object.pk|unlocalize }}" class="link recent-runs__all">{% translate "View all runs" %} &rarr;</a>
         </section>
         {% endif %}
 

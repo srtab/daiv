@@ -8,7 +8,10 @@ on:
       - "v*.*.*"
   pull_request:
     paths:
-      - 'docker/production/app/**'
+      - 'docker/production/**'
+      - 'daiv/daiv/settings/**'
+      - 'daiv/*/migrations/**'
+      - 'pyproject.toml'
       - 'docker/install-tailwind'
       - 'uv.lock'
       - '.github/workflows/docker.yml'
@@ -53,6 +56,22 @@ jobs:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          file: docker/production/app/Dockerfile
+          load: true
+          tags: daiv:boot-test
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            BUILD_DATE=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.created'] }}
+            REPO_URL=${{ github.server_url }}/${{ github.repository }}
+
+      - name: Boot the image
+        run: docker/production/boot-test daiv:boot-test
 
       - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

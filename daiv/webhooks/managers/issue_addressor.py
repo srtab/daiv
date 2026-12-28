@@ -157,7 +157,7 @@ class IssueAddressorManager(BaseManager):
         acting_user_id: int | None = None,
     ) -> AgentResult:
         issue_message = issue_context_message(self.issue)
-        prompt_message, triggered_by = self._input_message(issue_message_id=issue_message.id)
+        prompt_message, triggered_by = self._input_message(issue_message_id=issue_message.id)  # ty: ignore[invalid-argument-type]
         outcome = await execute_run(
             RunSpec(
                 thread_id=self.thread_id,
@@ -171,6 +171,11 @@ class IssueAddressorManager(BaseManager):
                 fallback_ref_on_missing=True,
                 use_max=use_max,
                 sandbox_env_id=sandbox_env_id,
+                agent_model=None,
+                agent_thinking_level=None,
+                mcp_overrides={},
+                plugin_overrides={},
+                references=(),
                 acting_user_id=acting_user_id,
                 run_id=run_id,
                 persist_ref=True,
@@ -190,7 +195,7 @@ class IssueAddressorManager(BaseManager):
     def _input_message(self, *, issue_message_id: str) -> tuple[HumanMessage, str]:
         """The turn's message and who triggered it: the mention comment, or the prompt the bot label implies."""
         if self.mention_comment_id:
-            comment = self.client.get_issue_note(self.repo_id, self.issue.iid, self._require_mention_note_id())
+            comment = self.client.get_issue_note(self.repo_id, self.issue.iid, self._require_mention_note_id())  # ty: ignore[invalid-argument-type]
             return (
                 HumanMessage(name=comment.author.username, id=comment.id, content=comment.body),
                 comment.author.username,
@@ -254,5 +259,8 @@ class IssueAddressorManager(BaseManager):
             reply_to_id: The ID of the comment to reply to. This is not supported for GitHub.
         """
         return self.client.create_issue_comment(
-            self.repo_id, self.issue.iid, repo_relative_text(body), reply_to_id=reply_to_id
+            self.repo_id,
+            self.issue.iid,  # ty: ignore[invalid-argument-type]
+            repo_relative_text(body),
+            reply_to_id=reply_to_id,
         )

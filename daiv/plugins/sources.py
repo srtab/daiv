@@ -723,7 +723,7 @@ class PluginFetcher(SourceFetcher[GitSource]):
         home = work / "home"
         home.mkdir()
         return {
-            **{name: os.environ[name] for name in GIT_INHERITED_ENV if name in os.environ},
+            **{name: os.environ[name] for name in GIT_INHERITED_ENV if name in os.environ},  # noqa: TID251
             **GIT_NO_PROMPT_ENV,
             # After the inherited ones, which name the worker's own home and git config.
             "HOME": str(home),

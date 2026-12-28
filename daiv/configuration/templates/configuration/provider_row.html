@@ -101,12 +101,13 @@
       </div>
 
       <div>
-        <label class="field-label mb-1.5" for="id_{{ row.slug.html_name }}">{% translate "Slug" %}</label>
         {% if is_saved %}
+          <p class="field-label mb-1.5">{% translate "Slug" %}</p>
           <p class="font-mono text-sm text-text">{{ row.instance.slug }}</p>
           <input type="hidden" name="{{ row.slug.html_name }}" value="{{ row.instance.slug }}">
           <p class="field-help">{% translate "Slug is set at creation; delete and re-add to change." %}</p>
         {% else %}
+          <label class="field-label mb-1.5" for="id_{{ row.slug.html_name }}">{% translate "Slug" %}</label>
           {{ row.slug }}
         {% endif %}
         {% if row.errors.slug %}<p class="field-error">{{ row.errors.slug.0 }}</p>{% endif %}

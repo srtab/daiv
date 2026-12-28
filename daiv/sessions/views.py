@@ -104,7 +104,7 @@ def _visible_run_ids(user, run_ids: list[uuid.UUID]) -> set[uuid.UUID]:
 
 @stream_query
 def _run_statuses(run_ids: set[uuid.UUID]) -> list[tuple[uuid.UUID, str]]:
-    runs = Run.objects.filter(id__in=run_ids).with_session_status()  # ty: ignore[missing-attribute]
+    runs = Run.objects.filter(id__in=run_ids).with_session_status()
     return list(runs.values_list("id", "session_status"))
 
 
@@ -112,11 +112,11 @@ class SessionStreamView(View):
     """SSE endpoint that streams Run status updates for in-flight sessions."""
 
     async def get(self, request: HttpResponseBase) -> HttpResponseBase:
-        user = await request.auser()
+        user = await request.auser()  # ty: ignore[missing-attribute]
         if not user.is_authenticated:
             return HttpResponse(status=403)
 
-        ids_param = request.GET.get("ids", "")
+        ids_param = request.GET.get("ids", "")  # ty: ignore[missing-attribute]
         uuids: list[uuid.UUID] = []
         for part in ids_param.split(","):
             try:
@@ -205,7 +205,7 @@ class SessionListView(LoginRequiredMixin, FilterView):
     def get_queryset(self) -> QuerySet[Session]:
         # ``session_status`` drives the status FILTER; a row DISPLAYS ``latest_runs`` (the SSE dot keys on its
         # ``Run.id``) and the ``linked_mr_*`` annotations, so a row must not read ``session.runs``.
-        return self._listed(archived=self.archived).with_row_runs()
+        return self._listed(archived=self.archived).with_row_runs()  # ty: ignore[missing-attribute]
 
     def get_filterset(self, filterset_class):
         """The filterset over sessions carrying their run spend in the spend period, in the chosen order."""
@@ -218,10 +218,10 @@ class SessionListView(LoginRequiredMixin, FilterView):
         self.group = cleaned.get("group") or GROUP_DATE
         sessions = filterset.queryset.with_run_spend(cleaned.get("spend_from"), cleaned.get("spend_to"))
         ordering = [F("run_spend").desc(nulls_last=True)] if self.sort == SORT_COST else []
-        ordering.append("-last_active_at")
+        ordering.append("-last_active_at")  # ty: ignore[invalid-argument-type]
         if self.group == GROUP_STATUS:
             sessions = sessions.with_status_rank()
-            ordering.insert(0, "status_rank")
+            ordering.insert(0, "status_rank")  # ty: ignore[invalid-argument-type]
         filterset.queryset = sessions.order_by(*ordering)
         return filterset
 
@@ -382,8 +382,8 @@ class SessionListView(LoginRequiredMixin, FilterView):
         totals = dict(sessions.order_by().values_list("session_status").annotate(total=Count("pk")))
         order = SessionStatus.attention_order()
         groups = [(status, SessionStatus(status).label, totals.get(status, 0)) for status in order]
-        groups.append((None, _("No runs"), totals.get(None, 0)))
-        return [group for group in groups if group[2]]
+        groups.append((None, _("No runs"), totals.get(None, 0)))  # ty: ignore[invalid-argument-type]
+        return [group for group in groups if group[2]]  # ty: ignore[invalid-explicit-return]
 
     def _spend_context(self, cleaned: dict[str, Any]) -> dict[str, Any]:
         """The Spent by, Model and Provider controls and the Spend banner.
@@ -587,7 +587,7 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
     def _agent_picker(self, session: Session | None) -> AgentPicker:
         if session is None:
             user = self.request.user
-            return AgentPicker(recent_models=Session.objects.recent_agent_models(user), is_admin=user.is_admin)
+            return AgentPicker(recent_models=Session.objects.recent_agent_models(user), is_admin=user.is_admin)  # ty: ignore[missing-attribute]
         return AgentPicker(
             model=session.agent_model,
             thinking_level=session.agent_thinking_level,
@@ -602,7 +602,7 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
         env_id = session.sandbox_environment_id if session is not None else None
         ctx["selected_sandbox_env_id"] = str(env_id) if env_id else ""
         ctx["selected_sandbox_env"] = (
-            SandboxEnvironment.objects.visible_to(self.request.user).filter(pk=env_id).first() if env_id else None
+            SandboxEnvironment.objects.visible_to(self.request.user).filter(pk=env_id).first() if env_id else None  # ty: ignore[missing-attribute]
         )
         if session is None:
             chat = self.request.GET.get("mode") != "handoff"
@@ -611,7 +611,7 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
             ctx["workspace_mode"] = "chat" if chat else "handoff"
             ctx["workspace_is_chat"] = chat
             ctx["workspace_max_repos"] = ctx["max_chat_repos"] if chat else ctx["max_handoff_repos"]
-            ctx["sandbox_envs"] = list(SandboxEnvironment.objects.visible_to(self.request.user))
+            ctx["sandbox_envs"] = list(SandboxEnvironment.objects.visible_to(self.request.user))  # ty: ignore[missing-attribute]
 
         ctx["agent_picker"] = self._agent_picker(session)
 
@@ -623,7 +623,7 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
             )
         )
 
-        ctx["slash_command_rows"] = composer_command_rows(self.request.user)
+        ctx["slash_command_rows"] = composer_command_rows(self.request.user)  # ty: ignore[invalid-argument-type]
         show_raw = sessions_settings.SHOW_RAW_TOOL_DATA
         ctx["transcript_labels_payload"] = {
             "icons": transcript_icons(),
@@ -656,7 +656,7 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
             })
             return ctx
 
-        state = async_to_sync(aload_session_state)(session, self.request.user, always_look_up_merge_request=True)
+        state = async_to_sync(aload_session_state)(session, self.request.user, always_look_up_merge_request=True)  # ty: ignore[invalid-argument-type]
         runs, is_in_flight, live = state.runs, state.activity.in_flight, state.live_run
         waiting_since = state.activity.waiting_since
         ctx["session_revision"] = state.revision
@@ -684,7 +684,7 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
         ctx["live_run_stoppable"] = bool(live and live.stoppable)
         non_terminal = [r for r in runs if r.status not in RunStatus.terminal()]
         ctx["in_flight_ids"] = ",".join(str(r.id) for r in non_terminal) if is_in_flight else ""
-        ctx["admin_notice"] = AdminNotice.for_viewer(session, runs, self.request.user)
+        ctx["admin_notice"] = AdminNotice.for_viewer(session, runs, self.request.user)  # ty: ignore[invalid-argument-type]
 
         return ctx
 
@@ -697,7 +697,7 @@ class RunDownloadMarkdownView(LoginRequiredMixin, DetailView):
     def get_queryset(self) -> QuerySet[Run]:
         return (
             Run.objects
-            .visible_to(self.request.user)
+            .visible_to(self.request.user)  # ty: ignore[invalid-argument-type]
             .filter(status=RunStatus.SUCCESSFUL, session_id=self.kwargs["thread_id"])
             .select_related("session")
         )
@@ -750,8 +750,8 @@ class RunArtifactMixin(LoginRequiredMixin):
     def get_queryset(self) -> QuerySet[RunArtifact]:
         return (
             RunArtifact.objects
-            .visible_to(self.request.user)
-            .filter(run__session_id=self.kwargs["thread_id"])
+            .visible_to(self.request.user)  # ty: ignore[missing-attribute]
+            .filter(run__session_id=self.kwargs["thread_id"])  # ty: ignore[missing-attribute]
             .select_related("run")
         )
 
@@ -816,7 +816,7 @@ class ToolResultMediaRawView(LoginRequiredMixin, SingleObjectMixin, View):
     """Stream an image or file a tool result carried, for the session transcript, under the artifact headers."""
 
     def get_queryset(self) -> QuerySet[ToolResultMedia]:
-        return ToolResultMedia.objects.visible_to(self.request.user).filter(run__session_id=self.kwargs["thread_id"])
+        return ToolResultMedia.objects.visible_to(self.request.user).filter(run__session_id=self.kwargs["thread_id"])  # ty: ignore[invalid-argument-type]
 
     def get(self, request, *args, **kwargs):
         media: ToolResultMedia = self.get_object()
@@ -829,13 +829,13 @@ class ToolResultMediaRawView(LoginRequiredMixin, SingleObjectMixin, View):
                 media.file.name,
             )
             raise Http404("Tool media file is missing.") from None
-        content_type = guess_content_type(media.file.name)
+        content_type = guess_content_type(media.file.name)  # ty: ignore[invalid-argument-type]
         # The sandbox CSP stops browsers' PDF and media viewers, so only images open inline.
         return ThreadedFileResponse(
             fh,
             content_type=content_type,
             as_attachment=not content_type.startswith("image/"),
-            filename=PurePosixPath(media.file.name).name,
+            filename=PurePosixPath(media.file.name).name,  # ty: ignore[invalid-argument-type]
             headers=TOOL_MEDIA_RAW_HEADERS,
         )
 
@@ -855,7 +855,7 @@ class ArtifactListView(LoginRequiredMixin, FilterView):
 
     @cached_property
     def visible_artifacts(self) -> QuerySet[RunArtifact]:
-        return RunArtifact.objects.visible_to(self.request.user)
+        return RunArtifact.objects.visible_to(self.request.user)  # ty: ignore[invalid-argument-type]
 
     def get_queryset(self) -> QuerySet[RunArtifact]:
         return self.visible_artifacts.select_related("run__session").order_by("-created_at", "-id")

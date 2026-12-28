@@ -29,7 +29,9 @@ def _is_empty(response: ModelResponse) -> bool:
     return not last_msg.text and not getattr(last_msg, "tool_calls", None)
 
 
-@wrap_model_call(name="EnsureNonEmptyResponseMiddleware")  # ty: ignore[invalid-argument-type]  # async is supported at runtime; the protocol only types the sync form
+@wrap_model_call(
+    name="EnsureNonEmptyResponseMiddleware"
+)  # async is supported at runtime; the protocol only types the sync form
 async def ensure_non_empty_response(
     request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
 ) -> ModelCallResult:

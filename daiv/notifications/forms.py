@@ -18,7 +18,7 @@ class RocketChatBindingForm(forms.Form):
         return username
 
     def clean(self):
-        cleaned = super().clean()
+        cleaned = super().clean() or {}
         username = cleaned.get("username")
         if not username:
             return cleaned

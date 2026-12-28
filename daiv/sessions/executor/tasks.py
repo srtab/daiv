@@ -141,6 +141,7 @@ async def run_job_task(
             agent_model=agent_model,
             agent_thinking_level=agent_thinking_level,
             sandbox_env_id=sandbox_environment_id,
+            use_max=False,
             acting_user_id=acting_user_id,
             mcp_overrides=options.mcp_overrides,
             plugin_overrides=session_row.plugin_overrides if plugin_switches else {},

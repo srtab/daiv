@@ -970,7 +970,8 @@ async def test_the_unpack_command_places_the_files_and_removes_the_part(tmp_path
     [part] = skills.parts()
     (workspace / ".skills" / "0.tar.gz").write_bytes(part)
 
-    subprocess.run(["sh", "-c", unpack.replace("/workspace", str(workspace))], check=True)  # noqa: S603, S607
+    command = ["sh", "-c", unpack.replace("/workspace", str(workspace))]
+    await asyncio.to_thread(subprocess.run, command, check=True)
 
     placed = workspace / "skills" / "deploy"
     assert "Deploys" in (placed / "SKILL.md").read_text()

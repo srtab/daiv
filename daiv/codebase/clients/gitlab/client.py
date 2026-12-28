@@ -201,7 +201,7 @@ class GitLabClient(RepoClient):
     GitLab client to interact with GitLab repositories.
     """
 
-    client: Gitlab
+    client: Gitlab  # ty: ignore[incompatible-mutable-override]
     git_platform = GitPlatform.GITLAB
     reacts_while_reviewing = True
     _skips_unsupported: ClassVar[bool] = False
@@ -335,7 +335,7 @@ class GitLabClient(RepoClient):
             if exc.response_code in (403, 404):
                 return {}
             raise
-        return {name: round(float(share), 1) for name, share in languages.items()}
+        return {name: round(float(share), 1) for name, share in languages.items()}  # ty: ignore[missing-union-attribute]
 
     def list_repository_members(self, repo_id: str) -> list[RepoMember]:
         """
@@ -488,7 +488,7 @@ class GitLabClient(RepoClient):
         project = self.client.projects.get(repo_id, lazy=True)
         for hook in project.hooks.list(get_all=True, iterator=True):
             if hook.name == name:
-                return cast("ProjectHook", hook)
+                return cast("ProjectHook", hook)  # ty: ignore[redundant-cast]
         return None
 
     @contextmanager
@@ -555,7 +555,7 @@ class GitLabClient(RepoClient):
             git = Git()
             if auth_env is not None:
                 git.update_environment(**auth_env.as_env())
-            return git.ls_remote("--heads", repository.clone_url, f"refs/heads/{branch}")
+            return git.ls_remote("--heads", repository.clone_url, f"refs/heads/{branch}")  # ty: ignore[invalid-explicit-return]
 
         try:
             listing = self.with_git_auth(repository, heads)
@@ -1215,12 +1215,12 @@ class GitLabClient(RepoClient):
         project = self.client.projects.get(repo_id, lazy=True)
         changes = project.mergerequests.get(merge_request_id, lazy=True).changes()
 
-        if changes.get("overflow"):
+        if changes.get("overflow"):  # ty: ignore[missing-union-attribute]
             logger.warning("Diff changes overflow for %s!%d — stats will be incomplete", repo_id, merge_request_id)
 
         lines_added = 0
         lines_removed = 0
-        file_changes = changes.get("changes", [])
+        file_changes = changes.get("changes", [])  # ty: ignore[missing-union-attribute]
         for change in file_changes:
             diff_text = change.get("diff", "")
             for line in diff_text.splitlines():
@@ -1298,7 +1298,7 @@ class GitLabClient(RepoClient):
 
     def is_ancestor(self, repo_id: str, ancestor: str, descendant: str) -> bool:
         merge_base = self.client.projects.get(repo_id, lazy=True).repository_merge_base([ancestor, descendant])
-        return merge_base.get("id") == ancestor
+        return merge_base.get("id") == ancestor  # ty: ignore[missing-union-attribute]
 
     def set_review_check(
         self, repo_id: str, merge_request_id: int, check: ReviewCheck, *, platform_id: int | None

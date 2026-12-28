@@ -117,7 +117,7 @@ class ComparisonView(LandingPageView):
         )
 
 
-_PROJECT_DOMAIN, _PROJECT_TLD = landing.PROJECT_HOST.rsplit(".", 1)
+_PROJECT_DOMAIN, _PROJECT_TLD = landing.PROJECT_HOST.rsplit(".", 1)  # ty: ignore[missing-union-attribute]
 
 
 class PrivacyView(LandingPageView):
@@ -172,12 +172,12 @@ class DashboardView(LoginRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         user = self.request.user
-        has_started_runs = home.has_started_runs(user)
+        has_started_runs = home.has_started_runs(user)  # ty: ignore[invalid-argument-type]
         context.update({
             "needs_you": home.needs_you_panel(NeedsYou.of_request(self.request)),
             "has_started_runs": has_started_runs,
-            "your_week": home.your_week(user) if has_started_runs else None,
-            "ways": home.ways_to_use(user),
+            "your_week": home.your_week(user) if has_started_runs else None,  # ty: ignore[invalid-argument-type]
+            "ways": home.ways_to_use(user),  # ty: ignore[invalid-argument-type]
         })
         return context
 
@@ -201,9 +201,9 @@ class InsightsView(LoginRequiredMixin, TemplateView):
             "current_period": period,
             "window": window,
             "previous_window": previous,
-            "activity": insights.activity(user, window, previous),
-            "breakdown": insights.session_breakdown(user, window, previous),
-            "velocity": insights.velocity(user, window),
+            "activity": insights.activity(user, window, previous),  # ty: ignore[invalid-argument-type]
+            "breakdown": insights.session_breakdown(user, window, previous),  # ty: ignore[invalid-argument-type]
+            "velocity": insights.velocity(user, window),  # ty: ignore[invalid-argument-type]
         })
         return context
 
@@ -214,11 +214,11 @@ class SpendScopeMixin:
     default_period = "30d"
 
     def spend_period(self) -> str:
-        return _period(self.request, self.default_period)
+        return _period(self.request, self.default_period)  # ty: ignore[missing-attribute]
 
     def spend_scope(self) -> str:
-        default = SCOPE_ALL if self.request.user.is_admin else SCOPE_MINE
-        scope = self.request.GET.get("scope", default)
+        default = SCOPE_ALL if self.request.user.is_admin else SCOPE_MINE  # ty: ignore[missing-attribute]
+        scope = self.request.GET.get("scope", default)  # ty: ignore[missing-attribute]
         return scope if scope in dict(SCOPE_CHOICES) else default
 
 
@@ -234,7 +234,7 @@ class InsightsSpendView(LoginRequiredMixin, SpendScopeMixin, TemplateView):
         scope = self.spend_scope()
         window = insights.window_for(period)
         previous = window.previous()
-        report = spend.SpendReport(user, window, previous, scope)
+        report = spend.SpendReport(user, window, previous, scope)  # ty: ignore[invalid-argument-type]
         totals = report.totals()
         context.update({
             "periods": [{"key": key, "label": label} for key, label, _days in insights.PERIOD_CHOICES],
@@ -396,7 +396,7 @@ class ServiceAccountDetailView(BreadcrumbMixin, AdminRequiredMixin, DetailView):
         return User.objects.service_accounts()
 
     def get_context_data(self, **kwargs):
-        self.request.nav_view_name = "user_list"
+        self.request.nav_view_name = "user_list"  # ty: ignore[missing-attribute]
         context = super().get_context_data(**kwargs)
         account = self.object
         session = self.request.session
@@ -404,7 +404,7 @@ class ServiceAccountDetailView(BreadcrumbMixin, AdminRequiredMixin, DetailView):
         if just_created:
             del session[ServiceAccountCreateView.created_session_key]
         live_name = format_html('<span x-text="saved">{}</span>', account.name)
-        page_view = ServiceAccountPage(account, viewer=self.request.user)
+        page_view = ServiceAccountPage(account, viewer=self.request.user)  # ty: ignore[invalid-argument-type]
         page = page_view.context()
         context.update(
             just_created=just_created,
@@ -450,7 +450,7 @@ class ScheduleListView(LoginRequiredMixin, ListView):
 
     @cached_property
     def board(self) -> ScheduleBoard:
-        return ScheduleBoard(self.request.user)
+        return ScheduleBoard(self.request.user)  # ty: ignore[invalid-argument-type]
 
     def get_queryset(self):
         return self.board.queryset()
@@ -475,7 +475,7 @@ class ScheduleDetailView(ScheduleUpdateView):
 
     @cached_property
     def board(self) -> ScheduleBoard:
-        return ScheduleBoard(self.request.user)
+        return ScheduleBoard(self.request.user)  # ty: ignore[invalid-argument-type]
 
     def get_queryset(self):
         return self.board.queryset().select_related("source_template")
@@ -483,12 +483,12 @@ class ScheduleDetailView(ScheduleUpdateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         schedule = self.object
-        [row] = self.board.rows([schedule])
+        [row] = self.board.rows([schedule])  # ty: ignore[invalid-argument-type]
         is_fired = row.state == "fired"
         context.update(
             row=row,
             recent_firings=[firing for firing in reversed(row.firings) if firing is not None][:RECENT_FIRINGS],
-            firings_count=self.board.firings_count(schedule),
+            firings_count=self.board.firings_count(schedule),  # ty: ignore[invalid-argument-type]
             is_fired=is_fired,
         )
         if is_fired:

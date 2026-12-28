@@ -212,6 +212,7 @@ class CommentsAddressorManager(BaseManager):
                 acting_user_id=acting_user_id,
                 mcp_overrides=mcp_overrides or {},
                 references=references,
+                plugin_overrides={},
                 run_id=run_id,
                 recover_draft=True,
                 context_options={"requests": requests},

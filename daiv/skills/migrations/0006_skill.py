@@ -8,10 +8,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    dependencies = [
-        migrations.swappable_dependency(settings.AUTH_USER_MODEL),
-        ("skills", "0004_plugin_skill_invocations"),
-    ]
+    dependencies = [migrations.swappable_dependency(settings.AUTH_USER_MODEL), ("skills", "0005_names_end_the_string")]
 
     operations = [
         # Reversing adds the column back, which needs a default for the rows there are.
@@ -30,7 +27,7 @@ class Migration(migrations.Migration):
             name="name",
             field=models.SlugField(
                 max_length=80,
-                validators=[django.core.validators.RegexValidator(regex=re.compile("^[a-z0-9][a-z0-9-]{0,62}$"))],
+                validators=[django.core.validators.RegexValidator(regex=re.compile("^[a-z0-9][a-z0-9-]{0,62}\\Z"))],
                 verbose_name="name",
             ),
         ),

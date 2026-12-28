@@ -565,8 +565,8 @@ async def _abandon_turn(thread_id: str, run_id: str, *, chat_run: Run | None) ->
 
 
 async def _waiting_to_start(session: Session) -> bool:
-    unfinished = [run async for run in session.runs.exclude(status__in=RunStatus.terminal())]
-    return session_activity(session, unfinished).waiting
+    unfinished = [run async for run in session.runs.exclude(status__in=RunStatus.terminal())]  # ty: ignore[missing-attribute]
+    return session_activity(session, unfinished).waiting  # ty: ignore[invalid-explicit-return]
 
 
 async def _queue_message(thread_id: str, *, user, prompt: str, message_id: str, tools_selection: dict) -> dict:
