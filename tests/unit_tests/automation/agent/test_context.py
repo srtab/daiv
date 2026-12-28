@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
 from git import Repo
+from skills.catalog import SkillCatalog
 
 from automation.agent.context import ExtraRepo, RuntimeCtx, WorkerClone, in_threads, set_runtime_ctx
 from automation.agent.middlewares.sandbox import SandboxMiddleware
@@ -30,6 +31,17 @@ async def test_set_runtime_ctx_reads_no_sandbox_environment():
     with _context_deps():
         async with set_runtime_ctx("repo-1", scope=RepoScope.GLOBAL, sandbox_spec=spec) as ctx:
             assert ctx.sandbox is spec
+
+
+async def test_set_runtime_ctx_carries_the_runs_skills_and_id():
+    skills = SkillCatalog()
+
+    with _context_deps():
+        async with set_runtime_ctx(
+            "repo-1", scope=RepoScope.GLOBAL, sandbox_spec=sandbox_spec(base_image=None), skills=skills, run_id="run-42"
+        ) as ctx:
+            assert ctx.skills is skills
+            assert ctx.run_id == "run-42"
 
 
 def _repo_client(credential: GitEgressCredential | None = None, working_dir: str = "/tmp/repo"):  # noqa: S108

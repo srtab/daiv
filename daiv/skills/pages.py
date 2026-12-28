@@ -8,24 +8,27 @@ template that extends ``skills/skill_page.html``.
 from __future__ import annotations
 
 import logging
-import stat
 from dataclasses import dataclass
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from django.http import Http404
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
 from core.mixins import BreadcrumbMixin
-from skills.constants import FRONTMATTER_RE, MAX_FILES
-from skills.models import GlobalSkill, SkillInvocation
-from skills.services import BUILTIN_SKILL_DIRS, SkillStorage, declared_skill_choice, list_builtins, site_model_entries
+from core.model_choice import EMPTY_CHOICE
+from skills.catalog import SkillCatalog, SkillOrigin
+from skills.files import SKILL_MD, SkillContent, SkillDocument, SkillFilesError
+from skills.models import Skill, SkillInvocation
+from skills.services import site_model_entries
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from django.http import HttpRequest
 
+    from accounts.models import User
     from core.model_choice import ModelChoice
+    from skills.catalog import CatalogSkill
 
 logger = logging.getLogger("daiv.skills")
 
@@ -39,43 +42,65 @@ SKILL_TABS = (
 
 @dataclass(frozen=True)
 class SkillPage:
-    """The skill the agent invokes as ``name``: a custom global skill, else the built-in skill it would shadow."""
+    """The skill the agent invokes as ``name``: the uploaded one, else the built-in skill it would replace.
+
+    An uploaded one keeps its page without its files; ``replacement`` is then what runs load instead, if anything.
+    """
 
     name: str
     description: str
     source: SkillInvocation.Source
-    root: Path
-    skill_md: str
-    global_skill: GlobalSkill | None = None
+    content: SkillContent
+    upload: Skill | None = None
+    has_files: bool = True
+    replacement: CatalogSkill | None = None
+
+    @classmethod
+    def of(cls, name: str, viewer: User) -> SkillPage:
+        """``name``'s page for ``viewer``; ``Http404`` when no such skill exists or its files can't be read."""
+        catalog = SkillCatalog.for_page(viewer)
+        origins = (SkillOrigin.UPLOADED, SkillOrigin.BUILTIN)
+        skill = next((s for s in catalog.entries if s.name == name and s.origin in origins), None)
+        if skill is None:
+            raise Http404("skill not found")
+        upload = Skill.objects.shared().select_related("uploaded_by").filter(pk=skill.skill_id).first()
+        try:
+            content = skill.source.read() if skill.has_files else SkillContent({})
+        except SkillFilesError as err:
+            logger.exception("The files of skill %r can't be read for its page", name)
+            raise Http404("skill files unreadable") from err
+        return cls(
+            name=name,
+            description=skill.description,
+            source=SkillInvocation.Source(skill.origin.value),
+            content=content,
+            upload=upload,
+            has_files=skill.has_files,
+            replacement=None if skill.has_files else catalog.loading.get(name),
+        )
+
+    @cached_property
+    def document(self) -> SkillDocument:
+        skill_md = self.content.files.get(SKILL_MD)
+        return SkillDocument(skill_md.content.decode("utf-8", errors="replace") if skill_md else "", name=self.name)
 
     @property
     def body(self) -> str:
-        return FRONTMATTER_RE.sub("", self.skill_md, count=1).lstrip()
+        return self.document.body
 
     @cached_property
     def declared_choice(self) -> ModelChoice:
         """The model and thinking level SKILL.md declares under ``metadata``, as the agent reads them."""
-        return declared_skill_choice(self.root)
+        return self.document.declared_choice if self.has_files else EMPTY_CHOICE
 
     @cached_property
     def files(self) -> list[dict[str, object]]:
-        """The skill's regular files, relative to its folder; symlinks are not followed."""
-        entries: list[dict[str, object]] = []
-        for path in sorted(self.root.rglob("*")):
-            if len(entries) >= MAX_FILES:
-                break
-            try:
-                st = path.lstat()
-            except FileNotFoundError:
-                continue
-            if stat.S_ISREG(st.st_mode):
-                entries.append({"path": str(path.relative_to(self.root)), "size": st.st_size})
-        return entries
+        """The skill's files, relative to its folder."""
+        return [{"path": path, "size": len(file.content)} for path, file in sorted(self.content.files.items())]
 
     @property
-    def file_count(self) -> int:
-        """How many files the skill has: an upload's recorded count, which spares walking its folder."""
-        return self.global_skill.file_count if self.global_skill is not None else len(self.files)
+    def runs_builtin_instead(self) -> bool:
+        return self.replacement is not None and self.replacement.origin == SkillOrigin.BUILTIN
 
     def model_entry_count(self) -> int:
         """How many of the skill's model entries are set: its own, and those of the subagents it ships."""
@@ -83,46 +108,20 @@ class SkillPage:
         return bool(choice) + subagents
 
 
-def get_skill_page(name: str) -> SkillPage:
-    """``name``'s skill page; ``Http404`` when no such skill exists or its SKILL.md can't be read."""
-    global_skill = GlobalSkill.objects.select_related("uploaded_by").filter(name=name).first()
-    if global_skill is not None:
-        root = SkillStorage().root / global_skill.name
-        try:
-            skill_md = (root / "SKILL.md").read_text(encoding="utf-8")
-        except FileNotFoundError as err:
-            raise Http404("skill files missing on disk") from err
-        except UnicodeDecodeError as err:
-            raise Http404("skill files unreadable on disk") from err
-        return SkillPage(name, global_skill.description, SkillInvocation.Source.GLOBAL, root, skill_md, global_skill)
-
-    # Looked up, never joined: a path built from the URL's name is a path-injection sink to CodeQL.
-    if (root := BUILTIN_SKILL_DIRS.get(name)) is not None:
-        try:
-            skill_md = (root / "SKILL.md").read_text(encoding="utf-8")
-        except FileNotFoundError as err:
-            # A deployment defect, not a client error: log it so Sentry sees it behind the 404.
-            logger.error("Built-in skill %r is missing SKILL.md at %s", name, root)
-            raise Http404("built-in skill files missing on disk") from err
-        description = next((entry["description"] for entry in list_builtins() if entry["name"] == name), "")
-        return SkillPage(name, description, SkillInvocation.Source.BUILTIN, root, skill_md)
-
-    raise Http404("skill not found")
-
-
 class SkillPageMixin(BreadcrumbMixin):
     """A skill page's tab view: ``skill_page`` from the URL's ``name``, and the header and tabs in its context."""
 
     skill_tab: ClassVar[str]
     kwargs: dict[str, Any]
+    request: HttpRequest
 
     @cached_property
     def skill_page(self) -> SkillPage:
-        return get_skill_page(self.kwargs["name"])
+        return SkillPage.of(self.kwargs["name"], cast("User", self.request.user))
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         page = self.skill_page
-        counts = {"files": page.file_count, "models": page.model_entry_count()}
+        counts = {"files": len(page.files), "models": page.model_entry_count()}
         return {
             **super().get_context_data(**kwargs),
             "skill": page,
@@ -135,6 +134,7 @@ class SkillPageMixin(BreadcrumbMixin):
                     "current": key == self.skill_tab,
                 }
                 for key, label, url_name in SKILL_TABS
+                if page.has_files or key != "files"
             ],
         }
 

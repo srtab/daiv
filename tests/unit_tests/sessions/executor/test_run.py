@@ -43,6 +43,7 @@ from sessions.executor.run import (
 from sessions.executor.spec import RunHooks
 from sessions.inbox.ownership import Ownerships
 from sessions.models import Run, RunStatus, Session, SessionOrigin, SpendRecord
+from skills.catalog import CatalogSkill, SkillCatalog, SkillOrigin
 
 from automation.agent.agent_settings import RunOverrides, resolve_agent_settings
 from automation.agent.events import PUBLISH_RESULT_EVENT, publish_result_payload, repo_publish_payload
@@ -74,8 +75,10 @@ from tests.unit_tests.conftest import (
     FakeWorkspace,
     agent_settings,
     ask_user_question_messages,
+    folder_catalog,
     sandbox_spec,
     site_snapshot,
+    write_skill,
 )
 from tests.unit_tests.plugins.helpers import plugin_json, run_plugin, skill
 from tests.unit_tests.sessions.conftest import active_holder, amake_job_session
@@ -99,9 +102,21 @@ def _session_links(thread_id: str) -> SessionLinks:
     )
 
 
+async def test_an_uploaded_skill_without_its_files_is_logged_and_the_run_goes_on(caplog):
+    lost = CatalogSkill("security-audit", SkillOrigin.UPLOADED, "Audits", Mock(), has_files=False)
+
+    with agent_stack(_agent()) as stack, caplog.at_level("ERROR", logger="daiv.sessions"):
+        stack.skills_for.return_value = SkillCatalog((lost,))
+        await execute_run(make_spec())
+
+    [record] = caplog.records
+    assert "'security-audit'" in record.getMessage()
+
+
 async def test_it_builds_the_context_and_the_agent_from_the_spec():
     agent = _agent()
     refs = (ExternalRef(key="PROJ-1", provider="jira"),)
+    run_id = str(uuid.uuid4())
     spec = make_spec(
         ref="feat/x",
         agent_model="openrouter:z-ai/glm-5.2",
@@ -111,6 +126,7 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         mcp_overrides={"sentry": "off"},
         references=refs,
         extra_metadata={"ref": "feat/x"},
+        run_id=run_id,
     )
 
     with agent_stack(agent) as stack:
@@ -129,6 +145,8 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         "sandbox_spec": stack.build_spec.return_value,
         "acting_user_id": 7,
         "plugins": stack.plugins_for.return_value,
+        "skills": stack.skills_for.return_value,
+        "run_id": run_id,
         "references": refs,
         "defer_clone": False,
     }
@@ -141,6 +159,7 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         run=RunOverrides(agent_model="openrouter:z-ai/glm-5.2", agent_thinking_level="low"),
     )
     stack.plugins_for.assert_called_once_with(7)
+    stack.skills_for.assert_called_once_with(7)
     stack.build_servers.assert_called_once_with(7, {"sentry": "off"}, stack.context_kwargs["plugins"])
     stack.list_tools.assert_awaited_once_with(stack.build_servers.return_value.servers)
     stack.create_agent.assert_awaited_once_with(
@@ -2078,7 +2097,7 @@ async def test_the_container_is_acquired_before_the_agent_is_built():
 
 @pytest.mark.parametrize("sandbox", [True, False], ids=["sandbox", "disk"])
 async def test_the_contexts_plugins_are_placed_before_the_agent_is_built(sandbox, tmp_path, monkeypatch):
-    monkeypatch.setattr("plugins.storage.default_storage", InMemoryStorage())
+    monkeypatch.setattr("core.archives.default_storage", InMemoryStorage())
     plugin = run_plugin(plugin_json(name="demo") | {"skills/hello/SKILL.md": skill("Says hello")})
     disk = disk_ctx(repo=SimpleNamespace(ref="", clone_seconds=0))
     ctx = sandbox_ctx(FakeSandboxClient.opened()) if sandbox else disk
@@ -2098,6 +2117,34 @@ async def test_the_contexts_plugins_are_placed_before_the_agent_is_built(sandbox
         await execute_run(make_spec())
 
     assert placed_at_build == [plugin]
+
+
+@pytest.mark.parametrize("sandbox", [True, False], ids=["sandbox", "disk"])
+async def test_the_runs_skills_are_placed_before_the_agent_is_built(sandbox, tmp_path):
+    line = "This line of the skill is well over forty characters long."
+    write_skill(tmp_path / "skills", "deploy", line)
+    client = FakeSandboxClient.opened()
+    ctx = sandbox_ctx(client) if sandbox else disk_ctx(repo=SimpleNamespace(ref="", clone_seconds=0), extra_repos=())
+    ctx.skills = folder_catalog(tmp_path / "skills")
+    at_build = []
+
+    with agent_stack(_agent(), ctx=ctx) as stack:
+        agent = stack.create_agent.return_value
+
+        async def _build(**kwargs):
+            workspace = kwargs["workspace"]
+            if sandbox:
+                skill_md = client.sessions[workspace.session.session_id].skills["deploy/SKILL.md"]
+            else:
+                [response] = await workspace.backend.adownload_files(["/workspace/skills/deploy/SKILL.md"])
+                skill_md = response.content
+            at_build.append((line in skill_md.decode(), workspace.skills.text.appears_in(f"description: {line}")))
+            return agent
+
+        stack.create_agent.side_effect = _build
+        await execute_run(make_spec())
+
+    assert at_build == [(True, True)]
 
 
 @pytest.mark.parametrize(

@@ -262,14 +262,22 @@ def final_text(messages: Sequence[BaseMessage]) -> str:
 async def eval_sandbox() -> AsyncGenerator[tuple[RuntimeCtx, SandboxSession]]:
     """A run context on srtab/daiv ``main`` and a container seeded from its clone, as a production sandbox run gets
     them; the container is released when the block exits."""
+    from asgiref.sync import sync_to_async
     from sandbox_envs.services import build_sandbox_spec
+    from skills.catalog import SkillCatalog
 
     from automation.agent.context import set_runtime_ctx
     from automation.agent.workspace.session import SandboxSession, acquire_sandbox
     from codebase.base import Scope
 
     spec = replace(await build_sandbox_spec(None), base_image=EVAL_SANDBOX_IMAGE)
-    async with set_runtime_ctx(repo_id="srtab/daiv", scope=Scope.GLOBAL, ref="main", sandbox_spec=spec) as ctx:
+    async with set_runtime_ctx(
+        repo_id="srtab/daiv",
+        scope=Scope.GLOBAL,
+        ref="main",
+        sandbox_spec=spec,
+        skills=await sync_to_async(SkillCatalog.for_user)(None),
+    ) as ctx:
         session = SandboxSession(ctx.sandbox_client, ctx.sandbox, credential_source=ctx.credential_source)
         try:
             await acquire_sandbox(session, ctx, {})

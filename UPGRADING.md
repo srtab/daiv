@@ -5,8 +5,8 @@ section covers one upgrade; [`CHANGELOG.md`](CHANGELOG.md) lists every change.
 
 ## Upgrade from 3.0.0
 
-Three changes need steps: the sandbox service's version, who can trigger DAIV, and which hosts
-DAIV may reach. Do each step before you upgrade, unless the step says to do it after. Update the
+Four changes need steps: the sandbox service's version, who can trigger DAIV, which hosts DAIV
+may reach, and where uploaded skills live. Do each step before you upgrade, unless the step says to do it after. Update the
 rest of the deployment together with DAIV.
 
 ### Upgrade the sandbox service to 1.0
@@ -68,6 +68,31 @@ DAIV now refuses outbound requests that members or the agent point at DAIV's own
 3. If the worker reaches the internet only through a proxy, let the worker resolve public host
    names. `web_fetch` and personal MCP servers refuse a host the worker cannot resolve, even when
    the proxy could.
+
+### Move the uploaded skills
+
+DAIV now keeps the skills uploaded on the **Skills** page in the database and on the media volume,
+instead of in the directory `DAIV_AGENT_CUSTOM_SKILLS_PATH` names (`/home/daiv/data/skills`). The
+upgrade imports the ones it finds in that directory, as the `app` container sees it.
+
+1. Back up PostgreSQL and the media volume.
+2. If you never mounted that directory into `app`, the uploaded skills exist only inside the
+   container and are gone once it is replaced. Before you upgrade, open each skill under
+   **Custom skills** and select **Download zip**. After the upgrade, upload each ZIP again.
+3. If you mounted it, keep the mount on `app` read-write for the upgrade. The import adds a ZIP
+   for each skill that has none, and replacing or deleting an imported skill later removes its
+   old files.
+4. Check that the image of every sandbox environment has `tar` and `gzip`. The image now unpacks the
+   skills itself, instead of the sandbox service, and a run on an image without them fails.
+5. After the upgrade, look in the `app` container's logs for errors that name a skill whose files
+   were not found, and upload those skills again.
+6. If you keep no skills of your own in the directory, remove the mount once no upload is
+   missing. Skills you put there yourself keep loading from it.
+
+To go back to 3.0.0, reverse the import before you change the image: with the new image still
+running, run `django-admin migrate skills 0004` in the `app` container, then deploy 3.0.0 at once.
+Uploads made or replaced since the upgrade have no files in the old directory, so download their
+ZIPs first and upload them again after.
 
 ### Bring the deployment up to date
 

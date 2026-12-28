@@ -22,7 +22,7 @@ from uuid import UUID
 from django.urls import reverse
 from django.utils.translation import gettext
 
-from skills.models import GlobalSkill, SkillInvocation
+from skills.models import Skill, SkillInvocation
 
 from automation.agent.artifacts import PUBLISH_ARTIFACT_TOOL_NAME
 from automation.agent.constants import SKILLS_TOOL_NAME
@@ -537,7 +537,7 @@ def mark_skill_links(turns: list[dict[str, Any]], thread_id: str | UUID) -> None
         latest[name] = source
     linkable = {name for name, source in latest.items() if source == SkillInvocation.Source.BUILTIN}
     if global_names := [name for name, source in latest.items() if source == SkillInvocation.Source.GLOBAL]:
-        linkable.update(GlobalSkill.objects.filter(name__in=global_names).values_list("name", flat=True))
+        linkable.update(Skill.objects.shared().filter(name__in=global_names).values_list("name", flat=True))
     for segment, name in named:
         if name in linkable:
             segment["skill_url"] = reverse("skills:detail", args=[name])

@@ -12,10 +12,12 @@ from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import pytest
+from asgiref.sync import sync_to_async
 from langchain_core.messages import ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langsmith import testing as t
 from sandbox_envs.services import build_sandbox_spec
+from skills.catalog import SkillCatalog
 
 from automation.agent.context import set_runtime_ctx
 from automation.agent.graph import create_daiv_agent
@@ -162,7 +164,13 @@ async def _serve(session: SandboxSession, directory: str, port: int, command: st
 async def browser_sandbox(*, browser: bool = True):
     """A sandbox seeded with srtab/daiv, with the run's browser when ``browser``; skips when the service has none."""
     spec = replace(await build_sandbox_spec(None), base_image=SANDBOX_IMAGE, browser=browser)
-    async with set_runtime_ctx(repo_id="srtab/daiv", scope=Scope.GLOBAL, ref="main", sandbox_spec=spec) as ctx:
+    async with set_runtime_ctx(
+        repo_id="srtab/daiv",
+        scope=Scope.GLOBAL,
+        ref="main",
+        sandbox_spec=spec,
+        skills=await sync_to_async(SkillCatalog.for_user)(None),
+    ) as ctx:
         session = SandboxSession(ctx.sandbox_client, ctx.sandbox, credential_source=ctx.credential_source)
         workspace = SandboxWorkspace(session)
         try:

@@ -11,7 +11,7 @@ import pytest
 from ag_ui.core import EventType
 
 from chat.api.streaming import ChatRunStreamer
-from tests.unit_tests.sessions.executor.conftest import agent_stack
+from tests.unit_tests.sessions.executor.conftest import agent_stack, disk_ctx
 
 MR = {"merge_request_id": 7, "source_branch": "daiv/chat-branch"}
 
@@ -49,9 +49,7 @@ async def _drive(stream_events: list, *, checkpoint: dict) -> list[dict]:
     )
 
     with (
-        agent_stack(
-            graph, ctx=MagicMock(repo=SimpleNamespace(ref="daiv/chat-branch"), sandbox=None, sandbox_client=None)
-        ) as stack,
+        agent_stack(graph, ctx=disk_ctx(repo=SimpleNamespace(ref="daiv/chat-branch"))) as stack,
         patch("chat.api.streaming.RuntimeContextLangGraphAGUIAgent", _FakeAguiAgent),
         patch("chat.api.streaming.SubagentEventFilter", _PassThroughFilter),
         patch("chat.api.streaming.finalize_chat_run", AsyncMock()),

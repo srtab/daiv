@@ -9,7 +9,7 @@ class SkillsSettings(BaseSettings):
 
     CUSTOM_SKILLS_PATH: Path | None = Field(
         default=Path.home() / "data" / "skills",
-        description="Path to custom global skills directory. Set to None to disable.",
+        description="Path to the folder of skills an operator mounts for every repository. Set to None to disable.",
     )
 
 

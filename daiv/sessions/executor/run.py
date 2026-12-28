@@ -71,6 +71,7 @@ if TYPE_CHECKING:
     from langgraph.graph.state import CompiledStateGraph
     from langgraph.types import StateSnapshot
     from plugins.runs import RunPlugin
+    from skills.catalog import SkillCatalog
 
     from automation.agent.agent_settings import AgentSettings
     from automation.agent.context import RepoHandle, RuntimeCtx
@@ -665,6 +666,19 @@ async def _run_plugins(spec: RunSpec) -> tuple[RunPlugin, ...]:
     return tuple(plugin for plugin in pool if plugin.name in selected)
 
 
+async def _run_skills(spec: RunSpec) -> SkillCatalog:
+    from skills.catalog import SkillCatalog
+
+    catalog = await sync_to_async(SkillCatalog.for_user)(spec.acting_user_id)
+    for skill in catalog.lost:
+        logger.error(
+            "executor: the files of uploaded skill %r are missing, so run_id=%s goes without it",
+            skill.name,
+            spec.run_id,
+        )
+    return catalog
+
+
 @asynccontextmanager
 async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> AsyncGenerator[AgentRun]:
     setup = RunSetup(hooks, spec.run_id)
@@ -709,6 +723,7 @@ async def _prepared_run(
     else:
         thread_id, checkpoints = spec.thread_id, open_checkpointer()
     plugins = await _run_plugins(spec)
+    skills = await _run_skills(spec)
     extra_rows = await aload_extra_repos(spec.thread_id) if spec.thread_id is not None else []
     hints = await SubmoduleHints.aload(spec, extra_rows)
     main_ref = spec.ref
@@ -748,6 +763,8 @@ async def _prepared_run(
                     sandbox_spec=sandbox_spec,
                     acting_user_id=spec.acting_user_id,
                     plugins=plugins,
+                    skills=skills,
+                    run_id=spec.run_id,
                     references=spec.references,
                     defer_clone=reuses_sandbox,
                     **spec.context_options,
@@ -777,6 +794,7 @@ async def _prepared_run(
                 ctx = await acquire_sandbox(workspace.session, ctx, checkpointed)
             else:
                 await setup.without_sandbox()
+            await workspace.aplace_skills()
             await workspace.aplace_plugins(ctx.plugins)
             await workspace.aresolve_browser(site)
             fast_forward = await setup.update(partial(_fast_forward, spec, ctx, workspace))

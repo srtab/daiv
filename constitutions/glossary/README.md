@@ -20,7 +20,7 @@ as far as the next reader is concerned.
 | Browser profile | What a session's browser keeps from one run to the next: its cookies, site storage and open tab addresses | browser state, session cookies |
 | Provider | A configured LLM provider (`Provider` row) that model specs resolve against | vendor, backend |
 | Model spec | A `provider:model` string naming one model on one provider | — |
-| Skill | A packaged set of instructions the agent loads (`SKILL.md`): built-in, or from a repository's `.agents/skills/` | — |
+| Skill | A packaged set of instructions the agent loads (`SKILL.md`): built-in, uploaded in the dashboard (`Skill`), mounted on the server by an operator, or from a repository's `.agents/skills/` | — |
 | Plugin | A package of skills, commands and other parts in Claude Code's plugin format that a person installs from a git repository or an https archive (`Plugin`); an install runs one immutable version at a time (`PluginVersion`), its active one | extension, add-on |
 | Personal plugin, global plugin | A plugin one person installed for themselves, which only the runs that act for them can load; and one an admin installed for everyone, owned by the admins as one group, which every run can load (`PluginScope`) | user plugin; admin plugin, shared plugin |
 | Status (of a plugin or an MCP server) | When it loads: Active, in every run; On-demand, only where a session or schedule switches it on; Disabled, never (`LoadStatus`). A session or schedule stores only the switches that deviate from it | state, enabled flag |

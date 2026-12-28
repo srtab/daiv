@@ -72,7 +72,7 @@ def skill_usage(name: str, source: SkillInvocation.Source) -> dict[str, Any]:
 def match_runs(invocations: list[SkillInvocation]) -> list[SkillRun]:
     """Each invocation with the run it happened in: the latest run of its session that started before it.
 
-    An invocation records only its session, and a session's runs never overlap, so the start times place it.
+    A session's runs never overlap, so the start times place an invocation, also one that records no run.
     """
     if not invocations:
         return []

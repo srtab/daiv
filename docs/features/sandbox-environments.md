@@ -61,7 +61,7 @@ If a value isn't valid, the drawer stays open and moves to the first error. If y
 | **Name** | A label of up to 80 characters, unique within its scope. Required. |
 | **Description** | Free text. Optional. |
 | **Scope** | **Personal** for a User environment, or **Shared with everyone** for a Global one. Only administrators see the second choice. |
-| **Base image** | The image the sandbox runs, for example `python:3.14`, `node:22` or `ubuntu:24.04`. Required. |
+| **Base image** | The image the sandbox runs, for example `python:3.14`, `node:22` or `ubuntu:24.04`. Required. It needs `tar` and `gzip`, which unpack the run's skills; a run on an image without them fails. |
 | **Environment variables** | Name and value pairs for the sandbox, each plain or secret. See [Environment variables](#environment-variables). |
 | **Repositories** | The repositories the environment claims, as `owner/repo` or `group/subgroup/repo`. See [Repository bindings](#repository-bindings). |
 | **Network** | **Off** (the default) or **On**. **On** shows the **Network access** section, with **Package registries** on. See [Network access and egress policy](#network-access-and-egress-policy). |

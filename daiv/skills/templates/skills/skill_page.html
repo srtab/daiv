@@ -16,7 +16,7 @@ Context comes from `skills.pages.SkillPageMixin`.
     <div class="page-header__title">
         <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <h1 class="text-2xl font-bold tracking-tight text-text-strong">{{ skill.name }}</h1>
-            {% if not skill.global_skill %}<span class="meta-pill">{% translate "Built-in" context "skill" %}</span>{% endif %}
+            {% if not skill.upload %}<span class="meta-pill">{% translate "Built-in" context "skill" %}</span>{% endif %}
             <span class="inline-flex items-center gap-1 font-mono text-[12px] tabular-nums text-text-faint" title="{% translate 'Lifetime invocations' %}">
                 {% icon "bolt" "h-3 w-3" %}
                 {% blocktranslate count counter=invocations_total %}{{ counter }} invocation{% plural %}{{ counter }} invocations{% endblocktranslate %}
@@ -32,24 +32,26 @@ Context comes from `skills.pages.SkillPageMixin`.
                 <span x-show="expanded" x-cloak>{% translate "Show less" %}</span>
             </button>
         </div>
-        {% if skill.global_skill %}
+        {% if skill.upload %}
         <div class="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-text-faint">
             <span>{% translate "Uploaded by" %}</span>
-            {% if skill.global_skill.uploaded_by %}
-            {% include "accounts/_avatar.html" with user=skill.global_skill.uploaded_by label=_("Uploaded by") %}
+            {% if skill.upload.uploaded_by %}
+            {% include "accounts/_avatar.html" with user=skill.upload.uploaded_by label=_("Uploaded by") %}
             {% else %}
             <span>{% translate "(unknown)" %}</span>
             {% endif %}
-            <span class="font-mono tabular-nums">&middot; {{ skill.global_skill.modified|date:"DATETIME_FORMAT" }} &middot; {{ skill.global_skill.size_bytes|filesizeformat }}</span>
+            <span class="font-mono tabular-nums">&middot; {{ skill.upload.uploaded_at|date:"DATETIME_FORMAT" }} &middot; {{ skill.upload.size_bytes|filesizeformat }}</span>
         </div>
         {% endif %}
     </div>
-    {% if skill.global_skill %}
+    {% if skill.upload %}
     <div class="page-header__actions" x-data>
+        {% if skill.has_files %}
         <a href="{% url 'skills:download' skill.name %}" class="btn-secondary btn-sm">
             {% icon "arrow-down-tray" "h-4 w-4 shrink-0" %}
             {% translate "Download zip" %}
         </a>
+        {% endif %}
         <a href="{% url 'skills:delete' skill.name %}" class="btn-danger-outline btn-sm"
            @click.prevent="$refs.confirmDialog.showModal()">
             {% icon "trash" "h-4 w-4 shrink-0" %}
@@ -59,6 +61,21 @@ Context comes from `skills.pages.SkillPageMixin`.
     </div>
     {% endif %}
 </div>
+
+{% if not skill.has_files %}
+<div class="notice notice--found mt-6">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    <p>
+        {% translate "This skill’s files are missing, so no run loads it." %}
+        {% if skill.runs_builtin_instead %}
+        {% blocktranslate with name=skill.name %}Runs load DAIV’s built-in <code>{{ name }}</code> instead.{% endblocktranslate %}
+        {% elif skill.replacement %}
+        {% blocktranslate with name=skill.name %}Runs load the <code>{{ name }}</code> installed on the server instead.{% endblocktranslate %}
+        {% endif %}
+        <a href="{% url 'skills:upload' %}" class="link">{% translate "Upload its ZIP again" %}</a>
+    </p>
+</div>
+{% endif %}
 
 <nav aria-label="{% translate 'Skill' %}" class="segmented-nav mt-6">
     {% for tab in skill_tabs %}

@@ -2,17 +2,20 @@ import threading
 from unittest.mock import MagicMock
 
 import pytest
+from skills.catalog import SkillCatalog
 
 from automation.agent.workspace.backends import WORKSPACE_FENCE_PERMISSIONS
 from automation.agent.workspace.disk import DiskWorkspace
 from automation.agent.workspace.git_runners import LocalGitRunner
 from codebase.clients.base import GitAuthEnv
+from tests.unit_tests.conftest import folder_catalog, write_skill
 
 
-def _ctx(clone) -> MagicMock:
+def _ctx(clone, skills=None) -> MagicMock:
     ctx = MagicMock()
     ctx.gitrepo.working_dir = str(clone)
     ctx.extra_repos = ()
+    ctx.skills = SkillCatalog() if skills is None else skills
     return ctx
 
 
@@ -21,8 +24,6 @@ def test_a_disk_workspace_is_fenced_has_no_shell_and_is_always_ready(tmp_path):
 
     assert (workspace.bash, workspace.session, workspace.is_ready) == (None, None, True)
     assert workspace.fs_permissions is WORKSPACE_FENCE_PERMISSIONS
-    assert workspace.provisions_skills is False
-    assert workspace.skills_provisioning_errors == ()
 
 
 async def test_its_files_are_the_clone_under_workspace_repo(tmp_path):
@@ -33,6 +34,24 @@ async def test_its_files_are_the_clone_under_workspace_repo(tmp_path):
     [response] = await DiskWorkspace(_ctx(clone)).backend.adownload_files(["/workspace/repo/README.md"])
 
     assert response.content == b"hello\n"
+
+
+async def test_it_holds_the_skills_of_its_own_run_whatever_another_run_beside_it_has(tmp_path):
+    workspaces = []
+    for run in ("before", "after"):
+        clone = tmp_path / run / "repo"
+        clone.mkdir(parents=True)
+        write_skill(tmp_path / f"skills-{run}", "deploy", run)
+        (tmp_path / f"skills-{run}" / "broken").mkdir()
+        workspace = DiskWorkspace(_ctx(clone, folder_catalog(tmp_path / f"skills-{run}")))
+        await workspace.aplace_skills()
+        workspaces.append(workspace)
+
+    for run, workspace in zip(("before", "after"), workspaces, strict=True):
+        [response] = await workspace.backend.adownload_files(["/workspace/skills/deploy/SKILL.md"])
+
+        assert f"description: {run}".encode() in response.content
+        assert workspace.skills_provisioning_errors == ["Cannot load skill 'broken': no readable SKILL.md"]
 
 
 def test_its_git_runs_over_the_clone_without_a_credential(tmp_path):

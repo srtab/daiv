@@ -248,7 +248,7 @@ services:
       - "8000:8000" # (16)!
     volumes:
       - media-volume:/home/daiv/data/media # (10)!
-      # - ./custom-skills:/home/daiv/data/skills  (9)
+      # - ./custom-skills:/home/daiv/data/skills:ro  (9)
     deploy:
       <<: *deploy_defaults
 
@@ -404,8 +404,8 @@ secrets:
 6.   **Required**: the sandbox needs Docker socket access to create isolated containers.
 7.   **Optional**: remove this volume if you don't need private registry access. The sandbox reads only the file's `auths` entries to pull session images: it runs no credential helper (`credsStore`, `credHelpers`).
 8.   **Scaling**: increase `replicas` to handle more concurrent agent runs (for example `replicas: 3`). A worker runs one task to completion before it claims the next, so concurrency is the number of worker containers. Each claims independently from the queues named in its command.
-9.   **Optional**: uncomment all three lines to mount [custom global skills](../customization/agent-skills.md#custom-global-skills) that are available across all repositories. `app` receives uploads from the dashboard, so it mounts the directory read-write; `worker` and `worker-interactive` run the agent, so they can mount it read-only.
-10.  **Required**: the web and worker containers must share this directory. It holds the [artifacts](../features/sessions.md#artifacts) (reports and other files) the agent publishes: `app` writes them for chat turns and serves them, and `worker` writes them for jobs and webhook runs. Any shared filesystem works; on a multi-node swarm, use a network-backed volume driver.
+9.   **Optional**: uncomment all three lines to add [skills that you mount](../customization/agent-skills.md#mount-a-directory-of-global-skills) for all repositories. The directory is only for those: the skills an admin uploads in the dashboard need no mount. DAIV only reads it.
+10.  **Required**: the web and worker containers must share this directory. It holds the [artifacts](../features/sessions.md#artifacts) (reports and other files) the agent publishes and the skills admins upload: `app` writes artifacts for chat turns, writes the skills and serves both, and `worker` writes artifacts for jobs and webhook runs. Any shared filesystem works; on a multi-node swarm, use a network-backed volume driver.
 11.  Redis 8 or later; see [Requirements](#requirements).
 12.  **Required**: the egress CA you stored as secrets in step 3 of [Deploy with Docker Swarm](#deploy-with-docker-swarm). The sandbox's egress proxy signs with it; without it, runs that need egress fail.
 13.  The SMTP user. DAIV sends the `email_host_password` secret only when this is set; delete the line if your relay needs no authentication. Without an SMTP server, replace the `EMAIL_*` lines with `EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend` and read the sign-in code from `docker service logs daiv_app`.
@@ -534,7 +534,7 @@ services:
       - "127.0.0.1:8000:8000" # (21)!
     # volumes:  (15)
     #   - media-volume:/home/daiv/data/media
-    #   - ./custom-skills:/home/daiv/data/skills
+    #   - ./custom-skills:/home/daiv/data/skills:ro
     depends_on:
       db:
         condition: service_healthy
@@ -641,7 +641,7 @@ volumes:
 12. Generate a random API key for the sandbox service, such as the output of `openssl rand -hex 32`.
 13. Use the same password as in annotation 6.
 14. Redis 8 or later; see [Requirements](#requirements).
-15. **Optional**: uncomment the `volumes:` block of `app`, `worker` and `worker-interactive` to mount [custom global skills](../customization/agent-skills.md#custom-global-skills) that are available across all repositories. `app` receives uploads from the dashboard, so it mounts the directory read-write; the workers run the agent, so they can mount it read-only. A service-level `volumes:` replaces the anchor's list instead of merging with it, so keep the `media-volume` line.
+15. **Optional**: uncomment the `volumes:` block of `app`, `worker` and `worker-interactive` to add [skills that you mount](../customization/agent-skills.md#mount-a-directory-of-global-skills) for all repositories. The directory is only for those: the skills an admin uploads in the dashboard need no mount. DAIV only reads it. A service-level `volumes:` replaces the anchor's list instead of merging with it, so keep the `media-volume` line.
 16. **Scaling**: increase `replicas` to handle more concurrent agent runs (for example `replicas: 3`). A worker runs one task to completion before it claims the next, so concurrency is the number of worker containers. Each claims independently from the queues named in its command.
 17. Replace `987` with the group of the Docker socket, the output of `stat -c '%g' /var/run/docker.sock`. The sandbox starts a container for each agent run through it.
 18. Use the same API key as in annotation 12.

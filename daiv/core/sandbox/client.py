@@ -133,14 +133,10 @@ class DAIVSandboxClient:
         return response.json()["session_id"]
 
     async def seed_session(
-        self,
-        session_id: str,
-        repo_archive: bytes | None = None,
-        skills_archive: bytes | None = None,
-        repos_archive: bytes | None = None,
+        self, session_id: str, repo_archive: bytes | None = None, repos_archive: bytes | None = None
     ) -> None:
         """
-        Seed a session with the initial state of /workspace/repo, /workspace/skills and /workspace/repos.
+        Seed a session with the initial state of /workspace/repo and /workspace/repos.
 
         One-shot per session: a 409 from the sandbox (already seeded) is treated
         as a no-op so retries and checkpoint replays are safe. A sandbox that does not acknowledge
@@ -148,15 +144,11 @@ class DAIVSandboxClient:
         """
         files = {
             name: (name, archive, "application/octet-stream")
-            for name, archive in (
-                ("repo_archive", repo_archive),
-                ("skills_archive", skills_archive),
-                ("repos_archive", repos_archive),
-            )
+            for name, archive in (("repo_archive", repo_archive), ("repos_archive", repos_archive))
             if archive is not None
         }
         if not files:
-            raise ValueError("seed_session requires at least one of repo_archive or skills_archive")
+            raise ValueError("seed_session requires at least one of repo_archive or repos_archive")
         response = await self._client.post(f"session/{session_id}/seed/", files=files)
         if response.status_code == 409:
             logger.info("Sandbox session %s already seeded; skipping", session_id)

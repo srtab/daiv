@@ -220,14 +220,14 @@ Without a convention, DAIV names branches `<type>/<short-kebab-summary>` and wri
 
 ## Custom global skills
 
-A custom global skill is available in **all repositories**, unlike a per-repository skill. It has the same format as a built-in skill, a directory containing a `SKILL.md` file, and DAIV loads it from a directory on the host. You put skills there in one of two ways:
+A custom global skill is available in **all repositories**, unlike a per-repository skill. It has the same format as a built-in skill, a directory containing a `SKILL.md` file. You add one in one of two ways:
 
-- [Mount a directory](#mount-a-directory-of-global-skills) of skills into the containers.
-- [Upload a ZIP archive](#upload-a-global-skill) in the dashboard, as an admin.
+- [Upload a ZIP archive](#upload-a-global-skill) in the dashboard, as an admin. An upload needs no mounted folder: DAIV keeps the archive on the media volume, which every container already shares.
+- [Mount a directory](#mount-a-directory-of-global-skills) of skills into the containers, as the operator.
 
-Both use the same directory, `DAIV_AGENT_CUSTOM_SKILLS_PATH`, once it is mounted into the `app` container and into every container that runs the agent, so you can use both. A mounted skill appears in runs but not on the **Skills** page, which lists only uploaded skills.
+You can use both. When several skills have the same name, a run loads the repository's, else the uploaded one, else the mounted one, else the built-in one. A mounted skill appears in runs but not on the **Skills** page, which lists only uploaded and built-in skills.
 
-DAIV materializes the skills at each agent invocation, so a new skill or a new file takes effect on the next task without a container restart. DAIV does not pick up an edit to a file it has already loaded, so replace the skill by upload, or recreate the containers that run the agent after editing a mounted file. A plain restart is not enough, because the cache lives in the container's `/tmp`. With Docker Compose, run `docker compose up -d --force-recreate worker worker-interactive`. With Docker Swarm, run `docker service update --force <stack>_worker` and `docker service update --force <stack>_worker-interactive`, replacing `<stack>` with your stack name.
+Each run loads the skills as they are when it starts, and keeps them until it ends. A skill you upload, replace, delete or edit in the mounted directory therefore changes from the next run on, in an open session too, without a container restart. If you replace or delete an uploaded skill while a run is still preparing its workspace, that run can go on without the skill.
 
 ### Mount a directory of global skills
 
@@ -243,12 +243,12 @@ DAIV materializes the skills at each agent invocation, so a new skill or a new f
         └── SKILL.md
     ```
 
-2. In your `docker-compose.yml` or `stack.yml`, mount the directory at `/home/daiv/data/skills` into `app`, which receives dashboard uploads and needs it read-write, and into `worker` and `worker-interactive`, which run the agent and can mount it read-only:
+2. In your `docker-compose.yml` or `stack.yml`, mount the directory at `/home/daiv/data/skills` into `worker` and `worker-interactive`, which run the agent, and into `app`, which lists the skills in the composer. DAIV only reads it:
 
     ```yaml
     app:
       volumes:
-        - ./custom-skills:/home/daiv/data/skills
+        - ./custom-skills:/home/daiv/data/skills:ro
     worker:
       volumes:
         - ./custom-skills:/home/daiv/data/skills:ro
@@ -264,7 +264,7 @@ A service-level `volumes:` replaces the list it inherits, so keep each service's
 ### Upload a global skill
 
 !!! warning "An upload replaces a skill of the same name"
-    If a custom skill with the same name exists, uploading replaces it for every repository. DAIV moves the old version to `.trash/` under `DAIV_AGENT_CUSTOM_SKILLS_PATH` and removes it on the next upload or delete after 24 hours.
+    If a custom skill with the same name exists, uploading replaces it for every repository. DAIV does not keep the old version, so download its ZIP archive first if you may need it.
 
 You need an admin account and a ZIP archive that meets the [ZIP requirements](#zip-requirements).
 
@@ -306,10 +306,12 @@ Select a skill to open its page, which has four tabs:
 
 To download a custom skill's original ZIP archive, select **Download zip** on its card menu or its page.
 
+If an uploaded skill's archive is missing from the media volume, no run loads the skill and its page says so. Upload the archive again to restore it.
+
 #### Delete a custom skill
 
 !!! warning "Deleting removes the skill from every repository"
-    DAIV moves the skill to a recycle bin for 24 hours before it removes it permanently. Download the ZIP archive first if you may need it. A custom skill that shadowed a built-in skill stops doing so: the built-in skill applies again.
+    DAIV does not keep a copy, so download the ZIP archive first if you may need it. A run already under way keeps the skill until it ends. A custom skill that shadowed a built-in or mounted skill stops doing so, and that skill applies again.
 
 You cannot delete a built-in skill.
 

@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import io
+import shutil
 import tarfile
+import tempfile
 import uuid
+import weakref
 from contextlib import asynccontextmanager, contextmanager
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -20,6 +23,7 @@ from sessions.executor.run import SubmoduleHints
 from sessions.executor.spec import RunSpec
 from sessions.inbox.ownership import Ownerships
 from sessions.models import Run
+from skills.catalog import SkillCatalog
 
 from automation.agent.agent_settings import RunOverrides
 from automation.agent.mcp.toolkits import McpListing
@@ -42,8 +46,13 @@ def resolved_to(*model_names: str, thinking_level: str | None = None) -> AgentSe
 
 
 def disk_ctx(**attrs) -> MagicMock:
-    """A ``RuntimeCtx`` stub with no sandbox, so the executor builds a disk workspace for it."""
-    return MagicMock(**{"sandbox": None, "sandbox_client": None, "bot_username": "daiv", **attrs})
+    """A ``RuntimeCtx`` stub with no sandbox, so the executor builds a disk workspace for it, in a temporary folder that
+    goes with the stub."""
+    root = tempfile.mkdtemp(prefix="daiv-test-")
+    gitrepo = MagicMock(working_dir=f"{root}/repo")
+    ctx = MagicMock(**{"sandbox": None, "sandbox_client": None, "bot_username": "daiv", "gitrepo": gitrepo, **attrs})
+    weakref.finalize(ctx, shutil.rmtree, root, ignore_errors=True)
+    return ctx
 
 
 def stub_repo(**attrs) -> SimpleNamespace:
@@ -110,6 +119,16 @@ def empty_archive() -> bytes:
 
 
 SITE_URL = "https://daiv.test"
+
+
+@contextmanager
+def _stub_pools():
+    """No plugin and no skill for whomever the run acts for."""
+    with (
+        patch.object(RunPlugin, "for_user", return_value=()) as plugins_for,
+        patch.object(SkillCatalog, "for_user", return_value=SkillCatalog()) as skills_for,
+    ):
+        yield plugins_for, skills_for
 
 
 @contextmanager
@@ -220,7 +239,7 @@ def agent_stack(
         patch.object(site_settings, "snapshot", return_value=stack.site) as snapshot,
         patch("automation.agent.agent_settings.resolve_agent_settings", stack.resolve),
         patch("automation.agent.graph.create_daiv_agent", new=AsyncMock(return_value=agent)) as create_agent,
-        patch.object(RunPlugin, "for_user", return_value=()) as plugins_for,
+        _stub_pools() as (plugins_for, skills_for),
         patch(
             "mcp_connectors.services.build_runtime_servers", return_value=RuntimeServers([("sentry", MagicMock())], [])
         ) as build_servers,
@@ -250,8 +269,7 @@ def agent_stack(
             "sessions.executor.run.build_absolute_url", side_effect=lambda path: f"{SITE_URL}{path}"
         ) as build_absolute_url,
         patch(
-            "automation.agent.workspace.session._seed_archives",
-            AsyncMock(return_value=SessionSeed(empty_archive(), None, [])),
+            "automation.agent.workspace.session._seed_archives", AsyncMock(return_value=SessionSeed(empty_archive()))
         ),
     ):
         stack.build_spec = build_spec
@@ -262,6 +280,7 @@ def agent_stack(
         stack.create_agent = create_agent
         stack.build_servers = build_servers
         stack.plugins_for = plugins_for
+        stack.skills_for = skills_for
         stack.list_tools = list_tools
         stack.langsmith = langsmith
         stack.build_result = build_result

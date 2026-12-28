@@ -28,7 +28,7 @@ from sessions.transcript import (
     retry_message,
 )
 from sessions.turns import build_turns, tool_call_segment
-from skills.models import GlobalSkill, SkillInvocation
+from skills.models import Skill, SkillInvocation, SkillScope
 
 from core.constants import (
     CANCELLED_BY_COORDINATOR_MESSAGE,
@@ -928,14 +928,21 @@ def skill_segment(name, key="skill"):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    "source,uploaded,linked",
-    [("builtin", False, True), ("global", True, True), ("global", False, False), ("repo", False, False)],
+    "source,scope,linked",
+    [
+        ("builtin", None, True),
+        ("global", SkillScope.GLOBAL, True),
+        ("global", None, False),
+        ("global", SkillScope.USER, False),
+        ("repo", None, False),
+    ],
 )
-def test_skill_calls_link_to_their_skills_page(source, uploaded, linked):
+def test_skill_calls_link_to_their_skills_page(source, scope, linked, member_user):
     thread_id = uuid.uuid4()
     SkillInvocation.objects.create(name="systematic-debugging", source=source, repo_slug="a/b", thread_id=thread_id)
-    if uploaded:
-        GlobalSkill.objects.create(name="systematic-debugging", size_bytes=1, file_count=1, checksum="c")
+    if scope is not None:
+        owner = member_user if scope == SkillScope.USER else None
+        Skill.objects.create(name="systematic-debugging", scope=scope, user=owner, size_bytes=1, file_count=1)
     turns = [{"role": "assistant", "segments": [skill_segment("systematic-debugging")]}]
 
     mark_skill_links(turns, thread_id)

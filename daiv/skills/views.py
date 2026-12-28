@@ -16,11 +16,11 @@ from core.mixins import AdminRequiredMixin
 from core.models import THINKING_OFF, THINKING_OFF_LABEL, ThinkingLevelChoices
 from core.site_settings import site_settings
 from core.utils import short_model_name
-from skills.constants import ZIPS_DIR
 from skills.forms import SkillUploadForm
-from skills.models import GlobalSkill, SkillInvocation
+from skills.models import Skill, SkillInvocation
 from skills.pages import SkillPageMixin
-from skills.services import BUILTIN_SKILL_NAMES, SkillStorage, SkillStorageError, list_builtins, site_model_entries
+from skills.services import SkillChangedError, SkillService, list_builtins, site_model_entries
+from skills.storage import SkillArchive
 
 if TYPE_CHECKING:
     from core.model_choice import ModelChoice
@@ -40,8 +40,7 @@ class SkillListView(AdminRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        custom_qs = GlobalSkill.objects.select_related("uploaded_by")
-        custom_skills = list(custom_qs)
+        custom_skills = list(Skill.objects.shared().select_related("uploaded_by"))
         # list_builtins() returns an lru_cached list of shared dicts; shallow-copy
         # each entry before annotating so we don't mutate cached state.
         builtin_skills = [dict(entry) for entry in list_builtins()]
@@ -53,9 +52,10 @@ class SkillListView(AdminRequiredMixin, TemplateView):
 
         snapshot = site_settings.snapshot()
         custom_names = {skill.name for skill in custom_skills}
+        builtin_names = {entry["name"] for entry in builtin_skills}
         for skill in custom_skills:
             skill.invocations_count = counts.get((skill.name, SkillInvocation.Source.GLOBAL), 0)
-            skill.overrides_builtin = skill.name in BUILTIN_SKILL_NAMES
+            skill.overrides_builtin = skill.name in builtin_names
             choice, skill.subagent_models = site_model_entries(skill.name, snapshot)
             skill.model = _choice_label(choice)
         # A custom upload shadows the built-in of the same name; drop the
@@ -93,6 +93,10 @@ class SkillUploadView(AdminRequiredMixin, View):
             status=status,
         )
 
+    @staticmethod
+    def _existing(name: str) -> Skill | None:
+        return Skill.objects.shared().select_related("uploaded_by").filter(name=name).first()
+
     def get(self, request):
         return self._render(request, SkillUploadForm())
 
@@ -103,23 +107,23 @@ class SkillUploadView(AdminRequiredMixin, View):
 
         package = form.cleaned_data["package"]
         force = bool(form.cleaned_data.get("force"))
-        storage = SkillStorage()
+        existing = self._existing(package.name)
+        if existing is not None and not force:
+            return self._render(request, form, package=package, existing=existing, conflict=True)
 
-        existing_row = GlobalSkill.objects.filter(name=package.name).first()
-        existing_dir = (storage.root / package.name).exists()
-        if (existing_row or existing_dir) and not force:
-            return self._render(request, form, package=package, existing=existing_row, conflict=True)
-
-        had_conflict = bool(existing_row or existing_dir)
         try:
-            storage.replace(package, uploaded_by=request.user)
-        except SkillStorageError as err:
-            form.add_error("zip", str(err))
-            return self._render(request, form, package=package, existing=existing_row, conflict=had_conflict)
+            SkillService(request.user).upload(package, replaces=existing.version if existing is not None else None)
+        except SkillChangedError:
+            existing = self._existing(package.name)
+            changed = _(
+                "Someone changed %(name)s while you were here. Check what this upload replaces, then upload again."
+            )
+            form.add_error("zip", changed % {"name": package.name})
+            return self._render(request, form, package=package, existing=existing, conflict=existing is not None)
         except OSError:
             logger.exception("Could not save skill %r", package.name)
             form.add_error("zip", _("Could not save the skill. Please try again."))
-            return self._render(request, form, package=package, existing=existing_row, conflict=had_conflict)
+            return self._render(request, form, package=package, existing=existing, conflict=existing is not None)
 
         messages.success(request, _("Skill '%(name)s' uploaded.") % {"name": package.name})
         return redirect("skills:list")
@@ -152,29 +156,12 @@ class SkillDeleteView(AdminRequiredMixin, View):
         ]
 
     def get(self, request, name):
-        skill = get_object_or_404(GlobalSkill, name=name)
+        skill = get_object_or_404(Skill.objects.shared(), name=name)
         return render(request, self.template_name, {"object": skill, "breadcrumbs": self._breadcrumbs(skill)})
 
     def post(self, request, name):
-        skill = get_object_or_404(GlobalSkill, name=name)
-        try:
-            SkillStorage().delete(skill.name)
-        except SkillStorageError as err:
-            logger.exception("Failed to delete skill %r", skill.name)
-            return render(
-                request,
-                self.template_name,
-                {"object": skill, "error": str(err), "breadcrumbs": self._breadcrumbs(skill)},
-                status=409,
-            )
-        except OSError:
-            logger.exception("Failed to delete skill %r", skill.name)
-            return render(
-                request,
-                self.template_name,
-                {"object": skill, "error": _("Could not delete the skill."), "breadcrumbs": self._breadcrumbs(skill)},
-                status=500,
-            )
+        skill = get_object_or_404(Skill.objects.shared(), name=name)
+        SkillService(request.user).delete(skill)
         messages.success(request, _("Skill '%(name)s' deleted.") % {"name": skill.name})
         return redirect("skills:list")
 
@@ -183,10 +170,12 @@ class SkillZipDownloadView(AdminRequiredMixin, View):
     http_method_names = ["get"]
 
     def get(self, request, name):
-        skill = get_object_or_404(GlobalSkill, name=name)
-        path = SkillStorage().root / ZIPS_DIR / f"{skill.name}.zip"
-        if not path.is_file():
-            raise Http404("zip not found on disk")
+        skill = get_object_or_404(Skill.objects.shared(), name=name)
+        if SkillArchive.is_missing(skill.archive_digest):
+            raise Http404("the skill's ZIP is missing")
         return FileResponse(
-            path.open("rb"), as_attachment=True, filename=f"{skill.name}.zip", content_type="application/zip"
+            SkillArchive.open(skill.archive_digest),
+            as_attachment=True,
+            filename=f"{skill.name}.zip",
+            content_type="application/zip",
         )
