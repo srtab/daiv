@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from plugins.runs import RunPlugin
 
     from automation.agent.workspace.plugin_roots import PluginRoots
+    from core.model_choice import ModelChoice
 
 logger = logging.getLogger("daiv.tools")
 
@@ -78,6 +79,11 @@ class PluginSkill(NamedTuple):
     def root(self) -> str:
         """What the relative paths in its text resolve under."""
         return str(PurePosixPath(self.path).parent) if self.part.kind == PartKind.SKILL else self.plugin.root
+
+    @property
+    def choice(self) -> ModelChoice:
+        """What its page sets for it."""
+        return self.plugin.chosen(self.part)
 
     @property
     def metadata(self) -> SkillMetadata:

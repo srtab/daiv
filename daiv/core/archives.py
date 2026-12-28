@@ -51,6 +51,22 @@ class DigestArchive(ABC):
         return f"{cls.FOLDER}/{digest}"
 
     @classmethod
+    def is_missing(cls, digest: str) -> bool:
+        """Whether the store has no such file. A store that can't be read doesn't say so, and the file counts as there.
+
+        ``Storage.exists`` would not do: it answers ``False`` for a file it may not look at.
+        """
+        if not digest:
+            return True
+        try:
+            default_storage.size(cls.key(digest))
+        except FileNotFoundError:
+            return True
+        except OSError:
+            logger.exception("Could not look up the %s archive %s", cls.KIND, digest)
+        return False
+
+    @classmethod
     @abstractmethod
     def is_held(cls, digest: str) -> bool:
         """Whether any row still holds the archive ``digest`` names."""

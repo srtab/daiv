@@ -73,8 +73,9 @@ here fails closed: when the configuration a check needs is missing, the request 
     member, and a service account's key opening a browser session or an admin page.
 11. **Run artifacts and a skill's files never run in DAIV's origin.** Their `content_type` derives
     from the file extension, never the bytes, and the raw endpoints serve them with `nosniff` and a
-    `sandbox` CSP (`daiv/core/untrusted_files.py`). A skill's files, which any member can upload and
-    an admin opens, also run no script and load nothing remote, and their Markdown is formatted by
-    `daiv/core/untrusted_markdown.py`, never by `render_markdown`. A new viewer kind or raw endpoint
-    keeps all of it. _Prevents_: HTML or SVG written by the agent or another member running script
-    with the viewer's session.
+    `sandbox` CSP (`daiv/core/untrusted_files.py`). A skill's files, which any member can upload, or
+    install in a plugin, and an admin opens, also run no script and load nothing remote, and their
+    Markdown is formatted by `daiv/core/untrusted_markdown.py`, never by `render_markdown`. A plugin
+    skill's page shows only the files under the skill's folder, and its raw endpoint serves only
+    images. A new viewer kind or raw endpoint keeps all of it. _Prevents_: HTML or SVG written by
+    the agent or another member running script with the viewer's session.

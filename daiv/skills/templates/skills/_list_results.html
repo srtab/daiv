@@ -13,6 +13,7 @@
     <div class="px-5 py-8 text-center">
         <p class="empty-state__title">{% translate "No skills match" %}</p>
         <a href="{% url 'skills:list' %}" class="link mt-1.5 inline-block text-[14px]" x-data @click.prevent="$dispatch('skills:clear')">{% translate "Clear filters" %}</a>
+        {% if current_q %}<p class="mt-3 text-[13px] text-text-muted">{% translate "Skills from plugins are on their plugin’s page." %} <a href="{% url 'plugins:list' %}" class="link">{% translate "Open Plugins" %}</a></p>{% endif %}
     </div>
     {% endfor %}
 </section>

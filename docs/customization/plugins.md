@@ -1,5 +1,5 @@
 ---
-description: Install a Claude Code plugin from a private or public git repository or an https archive, for yourself or, as an admin, for everyone, review what it adds first, use its skills, commands, agents and MCP servers in runs, and keep it up to date.
+description: Install a Claude Code plugin from a private or public git repository or an https archive, for yourself or, as an admin, for everyone, review what it adds first, use its skills, commands, agents and MCP servers in runs, set a model for each skill, and keep it up to date.
 ---
 
 # Plugins
@@ -14,6 +14,8 @@ A plugin is personal or global:
 | Which runs can load it | The runs that act for its owner | Every run |
 | Who sees it | Its owner and the admins | Everyone |
 | Who can set its status, refresh it, approve its updates and remove it | Its owner | Any admin |
+| Who can [read its skills and their files](#read-a-plugins-skill) | Its owner and the admins | Everyone |
+| Who can [set the models of its skills and commands](#set-the-model-of-a-plugins-skill) | Its owner and the admins | Any admin |
 
 ## Install a plugin
 
@@ -83,7 +85,7 @@ The review says so before you install either one.
 
 For an admin, **Settings → Plugins** lists every member's personal plugins beside the global ones, with each plugin's owner. The owner filter above the list narrows it to one person's plugins.
 
-An admin can open a member's plugin and read what it adds and where it comes from. The page shows them none of the option values the member entered. Only its owner can change the plugin's settings, refresh it, approve its updates or remove it. The list and the page show an admin the plugin's status, not that an update waits or that a refresh failed.
+An admin can open a member's plugin, read what it adds and where it comes from, [read the files of its skills](#read-a-plugins-skill), and [set the models of its skills and commands](#set-the-model-of-a-plugins-skill). The page shows them none of the option values the member entered. Only its owner can change the plugin's settings, refresh it, approve its updates or remove it. The list and the page show an admin the plugin's status, not that an update waits or that a refresh failed.
 
 ## What the review shows
 
@@ -242,6 +244,46 @@ Every other variable stays as written, `${CLAUDE_PLUGIN_DATA}` included. DAIV do
 
 When a plugin's skill and a repository's skill have the same full name, the plugin's applies.
 
+### Read a plugin's skill
+
+Each skill and command of an installed plugin has a page of its own, which shows the version of the plugin that runs load. A plugin's skills are not on the **Skills** page.
+
+!!! warning "Everyone can read a global plugin's skills"
+    Every signed-in user can read all the files in the folder of a global plugin's skill, even when the plugin comes from a private repository they have no access to. Admins can read those of every member's plugin.
+
+1. In **Settings → Plugins**, select the plugin.
+2. On the **Skills** or **Commands** tab, select the skill or command.
+
+The page starts with the facts that apply to you:
+
+- **Run it**: the command that runs it, with **Copy**. It's left out when typing the command would not run it for you.
+- **Loads in**: whose runs load it, or **No runs**, with the reason above the facts.
+- **Plugin**: the plugin it comes from, and its version.
+- **Model**: what it runs on, for whoever can [change it](#set-the-model-of-a-plugins-skill).
+- **Used**: how often your runs used it in the last 30 days, when the plugin is your own. Admins have [the **Usage** tab](#see-how-a-plugins-skill-is-used) instead.
+
+**What it does** follows, with **Who can start it** when the agent or the `/` list doesn't offer it. **Files** then shows the skill's folder with `SKILL.md` open, [as on the page of any other skill](agent-skills.md#read-what-a-skill-does). A command shows its one file, or its text when that is in `plugin.json`. The page shows only the size of a file over 1 MB, and it folds the folders of a skill with more than 50 files. Files elsewhere in the plugin are not shown, and nothing can be downloaded.
+
+### Set the model of a plugin's skill
+
+A plugin's skill or command runs on the run's model unless a model is set for it. DAIV ignores a model named in the skill's own file. You can set a model, a thinking level or both for the skills of your own plugins. An admin can do it for every plugin's.
+
+1. [Open the page of the skill or command](#read-a-plugins-skill).
+2. Under **Model**, open the picker.
+3. Pick the model and the **Effort**, and close the picker.
+
+DAIV says **Model saved.**, and the runs that start from then on use it. To go back, pick the first option: **Use the run’s model**, or **Use the site’s model** when `DAIV_AGENT_SKILL_MODELS` has an entry for the skill's full name.
+
+The model set on the page comes before an entry for the skill's full name in `.daiv.yml` or in `DAIV_AGENT_SKILL_MODELS`. [Skill and subagent models](repository-config.md#skill-and-subagent-models) gives the whole order. The choice belongs to this one plugin: a plugin of the same name that someone else installed doesn't take it. It stays when the plugin updates, as long as the new version has the skill, and is deleted when you remove the plugin.
+
+The plugin's page shows the chosen model beside each skill and command, to whoever can change it.
+
+### See how a plugin's skill is used
+
+On the plugin's page, each skill and command shows how many times it was used in the last 30 days: to you on your own plugins, and to admins on every plugin. For admins, its page also has a **Usage** tab with [the same figures as any other skill's](agent-skills.md#see-how-a-skill-is-used). On a personal plugin, the tab leaves out the people, since only its owner's runs load it.
+
+Uses are counted for each plugin apart, so two people's plugins of the same name don't share a count. A use recorded without its plugin counts for none. When there is one since the install, the last total says from which date it counts, instead of **since it was added**.
+
 ### The plugin's files in a run
 
 The agent reads the plugin's files at `/workspace/plugins/<plugin>/`, scripts and references included, and its file tools can't change them. In a run with a [sandbox](../features/sandbox.md), a command can run the plugin's scripts. A change a command makes to those files lasts until the session's next run, which restores them. A run without a sandbox reads the files but has no shell to run them.
@@ -358,7 +400,7 @@ An operator sets the limits on size, files, time and number of plugins with the 
 1. In **Settings → Plugins**, open the plugin's menu and select **Remove**. The plugin's page has the same menu.
 2. In the dialog, select **Remove**.
 
-Its option values are deleted with it. Its skills and commands are gone from the `/` list of any page opened next, and, with its agents and MCP servers, from the next run that would load it. A run that is already going keeps it. You can then install a plugin of the same name.
+Its option values, and the models set for its skills and commands, are deleted with it. Its skills and commands are gone from the `/` list of any page opened next, and, with its agents and MCP servers, from the next run that would load it. A run that is already going keeps it. You can then install a plugin of the same name.
 
 ## See also
 

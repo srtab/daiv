@@ -61,6 +61,11 @@ class PartKind(StrEnum):
     def label(self) -> _StrPromise | str:
         return _KIND_LABELS[self]
 
+    @property
+    def is_prompt(self) -> bool:
+        """Whether a run loads such a part by name."""
+        return self in (PartKind.SKILL, PartKind.COMMAND)
+
 
 _KIND_LABELS = {
     PartKind.SKILL: _("Skill"),
@@ -101,6 +106,11 @@ class Part:
     hidden_from_people: bool = False
     server: PluginMcpServer | None = None
     agent: PluginAgent | None = None
+
+    @property
+    def short_name(self) -> str:
+        """A skill's, a command's or an agent's name without the plugin's, such as ``env:promote``."""
+        return self.name.partition(":")[2]
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Self:
@@ -183,7 +193,11 @@ class Manifest:
     @property
     def prompts(self) -> list[Part]:
         """The parts a run loads by name: skills and commands."""
-        return [part for part in self.parts if part.kind in (PartKind.SKILL, PartKind.COMMAND)]
+        return [part for part in self.parts if part.kind.is_prompt]
+
+    def prompt(self, short_name: str) -> Part | None:
+        """The skill or command of that name: an agent may share it."""
+        return next((part for part in self.prompts if part.short_name == short_name), None)
 
     @property
     def servers(self) -> dict[str, PluginMcpServer]:

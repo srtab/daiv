@@ -31,6 +31,8 @@ DAIV has two roles. New users are members.
 | See how often each skill is used | No | Yes |
 | Add and change the global MCP servers every user gets | No | Yes |
 | Install, refresh and remove the global [plugins](../customization/plugins.md#install-a-plugin-for-everyone), approve their updates, and set when they load | No | Yes |
+| [Read the skills of a plugin](../customization/plugins.md#read-a-plugins-skill), with their files | Their own plugins and the global ones | Every plugin |
+| [Set the models of a plugin's skills and commands](../customization/plugins.md#set-the-model-of-a-plugins-skill) | Their own plugins | Every plugin |
 | See every member's personal plugins | No | Yes |
 | Create and change global sandbox environments | No | Yes |
 | Change the [sandbox settings](../features/sandbox.md#change-the-sandbox-settings) on the **Sandbox environments** page | No | Yes |

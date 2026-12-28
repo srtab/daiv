@@ -4,8 +4,10 @@ import pytest
 from plugins.manifest import Manifest
 from plugins.models import Plugin
 from plugins.runs import RunPlugin
+from plugins.services import PluginService
 from plugins.user_config import UnsetOptionError, UserConfig
 
+from core.model_choice import ModelChoice
 from core.models import LoadStatus
 from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json, skill
 
@@ -54,6 +56,37 @@ class TestForUser:
         shared.delete()
         [found] = RunPlugin.for_user(member_user.pk)
         assert [part.name for part in found.manifest.parts] == ["demo:hello"]
+
+    def test_holds_the_models_of_its_own_plugins_skills(self, member_user, admin_user):
+        """Two people each have a ``demo:hello``."""
+        hers, theirs = install(member_user, DEMO), install(admin_user, DEMO)
+        PluginService(member_user).set_skill_model(hers, "hello", ModelChoice("p:m", "high"))
+
+        [mine], [other] = RunPlugin.for_user(member_user.pk), RunPlugin.for_user(admin_user.pk)
+
+        assert (mine.plugin_id, other.plugin_id) == (hers.pk, theirs.pk)
+        assert mine.chosen(mine.manifest.prompt("hello")) == ModelChoice("p:m", "high")
+        assert other.chosen(other.manifest.prompt("hello")) == ModelChoice()
+
+    def test_a_new_version_keeps_the_model_of_a_skill_it_still_has(self, member_user):
+        plugin = install(member_user, DEMO | {"skills/bye/SKILL.md": skill()})
+        for name in ("hello", "bye"):
+            PluginService(member_user).set_skill_model(plugin, name, ModelChoice(f"p:{name}"))
+        plugin.active_version = install(member_user, DEMO, name="newer").active_version
+        plugin.save()
+
+        [updated] = [found for found in RunPlugin.for_user(member_user.pk) if found.plugin_id == plugin.pk]
+
+        assert {part.name: updated.chosen(part) for part in updated.manifest.prompts} == {
+            "demo:hello": ModelChoice("p:hello")
+        }
+
+    def test_reads_the_models_once_however_many_plugins(self, member_user, django_assert_num_queries):
+        for name in ("a", "b", "c"):
+            install(member_user, plugin_json(name=name))
+
+        with django_assert_num_queries(2):
+            RunPlugin.for_user(member_user.pk)
 
     def test_drops_a_removed_plugin(self, member_user):
         install(member_user, DEMO).delete()

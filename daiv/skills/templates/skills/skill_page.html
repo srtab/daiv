@@ -1,5 +1,5 @@
 {% extends "base_app.html" %}
-{% load i18n icon_tags static %}
+{% load i18n static %}
 {% comment %}
 The skill page every tab extends: the header and, for admins, the tab row, then the tab's own `skill_tab` block.
 Context comes from `skills.pages.SkillPageMixin`.
@@ -19,13 +19,7 @@ Context comes from `skills.pages.SkillPageMixin`.
 {% block app_content %}
 {% include "skills/_skill_head.html" %}
 
-{% if skill_tabs %}
-<nav aria-label="{% translate 'Skill' %}" class="segmented-nav mt-5">
-    {% for tab in skill_tabs %}
-    <a href="{{ tab.url }}" class="segmented-nav__item segmented-nav__item--icon"{% if tab.current %} aria-current="page"{% endif %}>{% icon tab.icon "h-4 w-4 shrink-0" %}{{ tab.label }}</a>
-    {% endfor %}
-</nav>
-{% endif %}
+{% include "skills/_skill_tabs.html" %}
 
 {% include "skills/_skill_notices.html" %}
 

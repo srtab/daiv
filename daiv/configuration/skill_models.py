@@ -33,10 +33,10 @@ def _is_usable(spec: str) -> bool:
 
 @dataclass(frozen=True)
 class FallbackModel:
-    """What serves while no usable model is chosen: the one its file declares, for a subagent the skill's, else the
-    run's. ``spec`` is empty for the run's, which differs from run to run."""
+    """What serves while no usable model is chosen: the one its file declares, for a subagent the skill's, for a
+    plugin's skill the site's, else the run's. ``spec`` is empty for the run's, which differs from run to run."""
 
-    source: Literal["file", "skill", "run"]
+    source: Literal["file", "skill", "site", "run"]
     spec: str = ""
     thinking_level: str = ""
 
@@ -49,6 +49,14 @@ class FallbackModel:
             return cls("skill", inherited.model, level)
         return cls("run", "", level)
 
+    @classmethod
+    def of_plugin_skill(cls, name: str) -> FallbackModel:
+        """For the skill or command of a plugin with the full ``name``: DAIV reads no model from its file."""
+        entry = site_settings.agent_skill_models.get(name, EMPTY_CHOICE)
+        if _is_usable(entry.model):
+            return cls("site", entry.model, entry.thinking_level)
+        return cls("run", "", entry.thinking_level)
+
     @property
     def model_name(self) -> str:
         return short_model_name(self.spec)
@@ -56,7 +64,7 @@ class FallbackModel:
     @property
     def label(self) -> str:
         """On the picker's button."""
-        if self.source == "file":
+        if self.source in ("file", "site"):
             return self.model_name
         return gettext("Skill’s: %(model)s") % {"model": self.model_name} if self.spec else gettext("The run’s model")
 
@@ -65,21 +73,26 @@ class FallbackModel:
         """In the picker's list, for choosing none."""
         if self.source == "file":
             return gettext("Use the file’s model · %(model)s") % {"model": self.model_name}
+        if self.source == "site":
+            return gettext("Use the site’s model · %(model)s") % {"model": self.model_name}
         return gettext("Use the skill’s model") if self.source == "skill" else gettext("Use the run’s model")
 
     @property
     def name(self) -> str:
         """Within a sentence."""
-        if self.source == "file":
+        if self.source in ("file", "site"):
             return self.model_name
         return gettext("the skill’s model") if self.source == "skill" else gettext("the run’s model")
 
-    def notice_in_place_of(self, spec: str, *, is_subagent: bool = False) -> str:
-        """That ``spec``, the chosen model, can't be used any more."""
-        if is_subagent:
-            text = gettext("%(model)s is no longer available. This detector uses %(next)s until you pick another.")
-        else:
-            text = gettext("%(model)s is no longer available. This skill uses %(next)s until you pick another.")
+    def notice_in_place_of(self, spec: str, *, kind: Literal["skill", "command", "subagent"] = "skill") -> str:
+        """That ``spec``, the chosen model of a ``kind``, can't be used any more."""
+        match kind:
+            case "subagent":
+                text = gettext("%(model)s is no longer available. This detector uses %(next)s until you pick another.")
+            case "command":
+                text = gettext("%(model)s is no longer available. This command uses %(next)s until you pick another.")
+            case _:
+                text = gettext("%(model)s is no longer available. This skill uses %(next)s until you pick another.")
         return text % {"model": short_model_name(spec), "next": self.name}
 
 
@@ -137,7 +150,9 @@ class SkillModels:
             {
                 **row,
                 "stale": row["stale"]
-                and fallback.notice_in_place_of(row["field"].initial, is_subagent=fallback is not self.fallback),
+                and fallback.notice_in_place_of(
+                    row["field"].initial, kind="skill" if fallback is self.fallback else "subagent"
+                ),
             }
             for row, fallback in zip(form.rows, fallbacks, strict=True)
         ]

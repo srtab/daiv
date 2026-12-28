@@ -15,11 +15,10 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.http import Http404
-from django.urls import NoReverseMatch, reverse
-from django.utils.formats import date_format, number_format
-from django.utils.http import urlencode
+from django.urls import reverse
+from django.utils.formats import date_format
 from django.utils.timezone import localtime
-from django.utils.translation import gettext, ngettext, pgettext
+from django.utils.translation import gettext, pgettext
 from django.utils.translation import gettext_lazy as _
 
 from core.file_viewer import FileSet, UnreadableFilesError
@@ -32,6 +31,7 @@ from skills.filters import SkillState
 from skills.load_problems import DisabledByAdmin, LoadProblem
 from skills.models import Skill, SkillInvocation
 from skills.services import skill_subagents
+from skills.wording import SkillWording
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -60,7 +60,7 @@ SINGLE_QUOTED = re.compile(r"(?<!\w)['‘](?=\S)(.+?)['’](?!\w)")
 class SkillFiles(FileSet):
     """The files of ``skill``, for its page."""
 
-    MAIN_FILE = SKILL_MD
+    main_file = SKILL_MD
 
     def __init__(self, skill: CatalogSkill) -> None:
         self._skill = skill
@@ -78,16 +78,12 @@ class SkillFiles(FileSet):
         except SkillFilesError as err:
             raise UnreadableFilesError(f"skill {self._skill.name!r}, {path!r}") from err
 
-    def page_url(self, path: str) -> str:
-        page = reverse("skills:detail", kwargs=self._skill.address)
-        return page if path == self.MAIN_FILE else f"{page}?{urlencode({'file': path})}"
+    @cached_property
+    def page_address(self) -> str:
+        return reverse("skills:detail", kwargs=self._skill.address)
 
-    def raw_url(self, path: str) -> str | None:
-        try:
-            return reverse("skills:raw", kwargs={**self._skill.address, "path": path})
-        except NoReverseMatch:
-            # A file's name can hold a line break, which the URL's ``path`` doesn't match.
-            return None
+    def _raw_address(self, path: str) -> str:
+        return reverse("skills:raw", kwargs={**self._skill.address, "path": path})
 
 
 class SkillFacts:
@@ -134,11 +130,9 @@ class SkillFacts:
         tab."""
         if not self._skill.is_personal or self._page.other_owner or self._page.viewer.is_admin:
             return ""
-        if count := SkillInvocation.recent().of(self._skill).count():
-            text = ngettext("%(count)s time in 30 days", "%(count)s times in 30 days", count)
-            return text % {"count": number_format(count)}
-        has_uses = SkillInvocation.objects.of(self._skill).exists()
-        return gettext("Not in 30 days") if has_uses else gettext("Never")
+        count = SkillInvocation.recent().of(self._skill).count()
+        has_older = not count and SkillInvocation.objects.of(self._skill).exists()
+        return SkillWording.times_used(count, has_older=has_older)
 
 
 @dataclass(frozen=True)
@@ -203,8 +197,7 @@ class SkillPage:
     @property
     def other_owner(self) -> str:
         """The name of the person whose skill it is; empty when it is the viewer's own, or shared."""
-        owner = self.upload.user if self.upload is not None else None
-        return "" if owner is None or owner == self.viewer else owner.name or owner.email
+        return SkillWording.other_owner(self.upload.user if self.upload is not None else None, self.viewer)
 
     @property
     def uploader(self) -> User | None:
@@ -241,14 +234,17 @@ class SkillPage:
         return self.skill.declared_choice if self.has_files else EMPTY_CHOICE
 
 
-class SkillPageMixin(LoginRequiredMixin, BreadcrumbMixin):
-    """A skill page's tab view: ``skill_page`` from the URL's ``pk`` or ``name``, and the header and tabs in its
-    context. A member gets no tabs.
+class SkillTabsMixin(LoginRequiredMixin, BreadcrumbMixin):
+    """A tab view of the page of a skill, ``skill_page``, with the header and tabs in its context. A member gets no
+    tabs.
 
-    Someone else's skill answers as not found at an admins' tab too, so a refusal never tells that it exists.
+    What the viewer can't open answers as not found at an admins' tab too, so a refusal never tells that it exists.
     """
 
+    TABS: ClassVar[tuple[tuple[str, Any, str, str], ...]]
+    """Each tab's key, label, URL name and icon."""
     skill_tab: ClassVar[str]
+    skill_page: Any
     kwargs: dict[str, Any]
     request: HttpRequest
 
@@ -264,24 +260,20 @@ class SkillPageMixin(LoginRequiredMixin, BreadcrumbMixin):
             raise PermissionDenied
 
     @staticmethod
-    def _missing_tabs(page: SkillPage) -> frozenset[str]:
-        return frozenset() if page.has_models_tab else frozenset({"models"})
+    def _missing_tabs(page: Any) -> frozenset[str]:
+        return frozenset()
+
+    @property
+    def tab_kwargs(self) -> dict[str, Any]:
+        """What each tab's URL takes."""
+        raise NotImplementedError
 
     @property
     def viewer(self) -> User:
         return cast("User", self.request.user)
 
-    @cached_property
-    def skill_page(self) -> SkillPage:
-        return SkillPage.of(self.viewer, **self.kwargs)
-
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        return {
-            **super().get_context_data(**kwargs),
-            "skill": self.skill_page,
-            "skill_tabs": self._tabs(),
-            "has_save_bar": self.skill_tab == "models",
-        }
+        return super().get_context_data(skill=self.skill_page, skill_tabs=self._tabs(), **kwargs)
 
     def _tabs(self) -> list[dict[str, Any]]:
         if not self.viewer.is_admin:
@@ -291,12 +283,33 @@ class SkillPageMixin(LoginRequiredMixin, BreadcrumbMixin):
             {
                 "label": label,
                 "icon": icon,
-                "url": reverse(url_name, kwargs=self.skill_page.skill.address),
+                "url": reverse(url_name, kwargs=self.tab_kwargs),
                 "current": key == self.skill_tab,
             }
-            for key, label, url_name, icon in SKILL_TABS
+            for key, label, url_name, icon in self.TABS
             if key not in missing
         ]
+
+
+class SkillPageMixin(SkillTabsMixin):
+    """A skill page's tab view: ``skill_page`` from the URL's ``pk`` or ``name``."""
+
+    TABS = SKILL_TABS
+
+    @staticmethod
+    def _missing_tabs(page: SkillPage) -> frozenset[str]:
+        return frozenset() if page.has_models_tab else frozenset({"models"})
+
+    @cached_property
+    def skill_page(self) -> SkillPage:
+        return SkillPage.of(self.viewer, **self.kwargs)
+
+    @property
+    def tab_kwargs(self) -> dict[str, Any]:
+        return self.skill_page.skill.address
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        return super().get_context_data(has_save_bar=self.skill_tab == "models", **kwargs)
 
     def get_breadcrumbs(self):
         return [{"label": _("Skills"), "url": reverse("skills:list")}, {"label": self.skill_page.name, "url": None}]

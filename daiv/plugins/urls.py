@@ -10,6 +10,7 @@ from plugins.views import (
     PluginRefreshView,
     PluginRemoveView,
     PluginReviewView,
+    PluginSkillRawFileView,
     PluginStatusView,
 )
 
@@ -26,4 +27,5 @@ urlpatterns = [
     path("<int:pk>/refreshed/", PluginRefreshedView.as_view(), name="refreshed"),
     path("<int:pk>/status/", PluginStatusView.as_view(), name="set_status"),
     path("<int:pk>/remove/", PluginRemoveView.as_view(), name="remove"),
+    path("<int:pk>/skills/<str:name>/raw/<path:path>", PluginSkillRawFileView.as_view(), name="skill_raw"),
 ]

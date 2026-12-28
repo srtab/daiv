@@ -22,6 +22,7 @@ from uuid import UUID
 from django.urls import reverse
 from django.utils.translation import gettext
 
+from plugins.skill_pages import PluginSkillLinks
 from skills.models import SkillInvocation
 
 from automation.agent.artifacts import PUBLISH_ARTIFACT_TOOL_NAME
@@ -520,11 +521,13 @@ def _skill_name(segment: dict[str, Any]) -> str | None:
 
 
 def mark_skill_links(turns: list[dict[str, Any]], thread_id: str | UUID, viewer: User) -> None:
-    """Set ``skill_url`` on skill tool calls whose skill has a Skills page that ``viewer`` may open.
+    """Set ``skill_url`` on skill tool calls whose skill has a page that ``viewer`` may open, and ``skill_in`` to
+    ``plugins`` on those of an installed plugin's skill.
 
     A call is matched to its use by its id. A use from before calls were recorded is matched by name, to the shared
     skill of that name, and the latest such use in the thread decides. One query for the whole transcript, plus one when
-    an uploaded or personal skill is named, which must still exist. Sync only.
+    an uploaded or personal skill is named, which must still exist. A plugin's skill, whose name has a colon, takes its
+    own two, and is linked only from the call its use recorded. Sync only.
     """
     named = [(segment, name) for segment in _tool_calls(turns, SKILLS_TOOL_NAME) if (name := _skill_name(segment))]
     if not named:
@@ -534,12 +537,28 @@ def mark_skill_links(turns: list[dict[str, Any]], thread_id: str | UUID, viewer:
     except ValueError:
         return
     uses = SkillInvocation.objects.filter(thread_id=thread_id, name__in={name for _, name in named})
-    addresses = uses.page_addresses(viewer)
-    for segment, name in named:
+    of_plugins = [(segment, name) for segment, name in named if ":" in name]
+    if of_plugins:
+        _mark_plugin_skill_links(of_plugins, uses.plugin_calls(), viewer)
+    others = [(segment, name) for segment, name in named if ":" not in name]
+    addresses = uses.page_addresses(viewer) if others else {}
+    for segment, name in others:
         call = (name, segment.get("id") or "")
         address = addresses.get(call if call in addresses else (name, ""))
         if address is not None:
             segment["skill_url"] = reverse("skills:detail", kwargs=address)
+
+
+def _mark_plugin_skill_links(
+    named: list[tuple[dict[str, Any], str]], plugin_of: dict[tuple[str, str], int], viewer: User
+) -> None:
+    if not plugin_of:
+        return
+    links = PluginSkillLinks(viewer, set(plugin_of.values()))
+    for segment, name in named:
+        plugin_id = plugin_of.get((name, segment.get("id") or ""))
+        if plugin_id is not None and (url := links.url(plugin_id, name)):
+            segment |= {"skill_url": url, "skill_in": "plugins"}
 
 
 def _batch_id(segment: dict[str, Any]) -> UUID | None:

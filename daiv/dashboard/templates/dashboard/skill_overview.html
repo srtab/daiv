@@ -11,17 +11,7 @@
 {% block skill_tab %}
 <dl class="key-facts">
     {% if is_run_by_name %}
-    <div>
-        <dt>{% translate "Run it" %}</dt>
-        <dd x-data="copyCommand('/{{ skill.name|escapejs }}')" class="key-facts__command">
-            <code>/{{ skill.name }}</code>
-            <button type="button" class="link text-[12px]" @click="copy()" aria-label="{% blocktranslate with name=skill.name %}Copy /{{ name }}{% endblocktranslate %}">
-                <span x-show="!copied">{% translate "Copy" %}</span>
-                <span x-show="copied" x-cloak>{% translate "Copied" %}</span>
-            </button>
-            <span class="sr-only" role="status" x-text="copied ? '{% filter escapejs %}{% translate "Copied" %}{% endfilter %}' : ''"></span>
-        </dd>
-    </div>
+    {% include "dashboard/_fact_run_it.html" with name=skill.name %}
     {% endif %}
     {% include "skills/_fact_loads_in.html" %}
     <div>
@@ -61,15 +51,7 @@
     </div>
     {% endif %}
     {% else %}
-    <div x-data="{ expanded: false, cut: false, measure() { if (!this.expanded) this.cut = this.$refs.text.scrollHeight > this.$refs.text.clientHeight + 2 } }"
-         x-init="measure(); document.fonts.ready.then(() => measure())" @resize.window.debounce="measure()">
-        <p id="skill-description" x-ref="text" class="skill-overview__text line-clamp-3" :class="{ 'line-clamp-3': !expanded }">{{ skill.skill.description }}</p>
-        <button type="button" class="link mt-2 text-[13px]" x-show="cut" x-cloak
-                @click="expanded = !expanded" :aria-expanded="expanded" aria-controls="skill-description">
-            <span x-show="!expanded">{% translate "Show more" %}</span>
-            <span x-show="expanded" x-cloak>{% translate "Show less" %}</span>
-        </button>
-    </div>
+    {% include "dashboard/_cut_description.html" with description=skill.skill.description %}
     {% endif %}
 </section>
 

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 09:48+0000\n"
+"POT-Creation-Date: 2026-12-28 19:51+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -201,6 +201,10 @@ msgstr "O modelo da execução"
 msgid "Use the file’s model · %(model)s"
 msgstr "Usar o modelo do ficheiro · %(model)s"
 
+#, python-format
+msgid "Use the site’s model · %(model)s"
+msgstr "Usar o modelo do site · %(model)s"
+
 msgid "Use the skill’s model"
 msgstr "Usar o modelo da competência"
 
@@ -216,6 +220,10 @@ msgstr "o modelo da execução"
 #, python-format
 msgid "%(model)s is no longer available. This detector uses %(next)s until you pick another."
 msgstr "%(model)s já não está disponível. Este detetor usa %(next)s até escolher outro."
+
+#, python-format
+msgid "%(model)s is no longer available. This command uses %(next)s until you pick another."
+msgstr "%(model)s já não está disponível. Este comando usa %(next)s até escolher outro."
 
 #, python-format
 msgid "%(model)s is no longer available. This skill uses %(next)s until you pick another."

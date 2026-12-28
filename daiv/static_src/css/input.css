@@ -116,6 +116,18 @@
   font-variant-ligatures: none;
 }
 
+/* The key facts two by two; an odd count gives the first the whole row. */
+@utility facts-in-pairs {
+  @apply grid-flow-row grid-cols-2;
+
+  & > div { @apply px-4; }
+  & > div:not(:first-child) { @apply border-t; }
+  & > div:nth-last-child(even):first-child ~ div:nth-child(2) { @apply border-t-0; }
+  & > div:nth-last-child(even):first-child ~ div:nth-child(odd) { @apply border-l-0; }
+  & > div:nth-last-child(odd):first-child { @apply col-span-2; }
+  & > div:nth-last-child(odd):first-child ~ div:nth-child(even) { @apply border-l-0; }
+}
+
 /* DESIGN.md's `label-caps` role: the small uppercase group labels. */
 @utility label-caps {
   @apply font-mono text-[11px] font-semibold uppercase tracking-[0.14em];
@@ -1540,6 +1552,8 @@ html {
 
   .skill-ask { @apply mt-4 border-t border-border pt-4; }
   .skill-ask__label { @apply label-caps text-text-faint; }
+  .skill-ask__start { @apply mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[14px] wrap-anywhere text-text; }
+  .skill-ask__start code { @apply font-mono text-[13px]; }
   .skill-ask__phrases { @apply mt-2.5 flex flex-wrap gap-2; }
   .skill-ask__phrase { @apply rounded-full border border-border px-3 py-1 text-[13px] wrap-anywhere text-text; }
 
@@ -1558,8 +1572,7 @@ html {
 /* -- Key facts and file viewer ------------------------------------------- */
 
 @layer components {
-  /* One bordered row of short facts, as wide as each needs. Below `md` they sit two by two, and an odd count gives the
-     first the whole row. */
+  /* One bordered row of short facts, as wide as each needs. Below `md`, or `lg` with `--lg`, they sit in pairs. */
   .key-facts {
     @apply grid grid-flow-col auto-cols-auto rounded-2xl border border-border bg-surface-2;
   }
@@ -1568,15 +1581,8 @@ html {
   .key-facts dd { @apply mt-0.5 text-[14px] font-medium wrap-anywhere text-text-strong; }
   .key-facts__command { @apply flex flex-wrap items-baseline gap-x-2.5; }
   .key-facts__command code { @apply font-mono text-[13px]; }
-  @media (width < theme(--breakpoint-md)) {
-    .key-facts { @apply grid-flow-row grid-cols-2; }
-    .key-facts > div { @apply px-4; }
-    .key-facts > div:not(:first-child) { @apply border-t; }
-    .key-facts > div:nth-last-child(even):first-child ~ div:nth-child(2) { @apply border-t-0; }
-    .key-facts > div:nth-last-child(even):first-child ~ div:nth-child(odd) { @apply border-l-0; }
-    .key-facts > div:nth-last-child(odd):first-child { @apply col-span-2; }
-    .key-facts > div:nth-last-child(odd):first-child ~ div:nth-child(even) { @apply border-l-0; }
-  }
+  .key-facts { @apply max-md:facts-in-pairs; }
+  .key-facts--lg { @apply max-lg:facts-in-pairs; }
 
   /* A file tree beside the open file. Below 900px the tree folds into a picker above it. */
   .file-viewer {
@@ -1589,6 +1595,10 @@ html {
   h2.file-viewer__title { @apply px-2.5 pb-2; }
   .file-viewer__picker { @apply hidden; }
   .file-viewer__folder { @apply flex items-center gap-2 px-2.5 pt-2.5 pb-1.5 font-mono text-[12px] text-text-faint; }
+  .file-viewer__folder--folds { @apply cursor-pointer list-none py-1.5 transition-colors hover:text-text; }
+  .file-viewer__folder--folds::-webkit-details-marker { display: none; }
+  .file-viewer__fold { @apply h-3 w-3 shrink-0 transition-transform; }
+  details[open] > summary > .file-viewer__fold { @apply rotate-90; }
   .file-viewer__file {
     @apply flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-mono text-[13px] text-text-muted
       transition-colors hover:text-text;
@@ -1607,7 +1617,8 @@ html {
     .file-viewer__picker[aria-expanded="true"] .file-viewer__caret { @apply rotate-180; }
     .file-viewer__list { @apply hidden pb-2.5; }
     .file-viewer__list--open { @apply block; }
-    .file-viewer__file { @apply py-2.5; }
+    .file-viewer__file,
+    .file-viewer__folder--folds { @apply py-2.5; }
     .file-viewer__tree ~ .file-pane .file-pane__path { @apply sr-only; }
   }
 
@@ -7584,6 +7595,15 @@ html {
   .plugin-part__head { @apply flex flex-wrap items-center gap-2; }
   .plugin-part__name { @apply min-w-0 font-mono text-[13px] break-all text-text-strong; }
   .plugin-part__desc { @apply mt-0.5 line-clamp-2 text-[13px] break-words text-text-muted; }
+  .plugin-part--link {
+    @apply relative -mx-5 flex flex-wrap items-center gap-x-4 gap-y-1.5 px-5 transition-colors hover:bg-surface-3
+      has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-accent;
+  }
+  .plugin-part--link > :first-child { @apply basis-0 max-md:basis-[calc(100%-2rem)]; }
+  .plugin-parts:last-child > .plugin-part--link:last-child { @apply -mb-5 rounded-b-2xl border-b-0; }
+  .plugin-part__open { @apply outline-none after:absolute after:inset-0; }
+  .plugin-part__uses { @apply text-[12px] whitespace-nowrap tabular-nums text-text-muted max-md:order-last max-md:basis-full; }
+  .plugin-part__chevron { @apply h-3.5 w-3.5 shrink-0 text-text-faint; }
   .plugin-agent { @apply mt-1 text-[13px] break-words text-text-muted; }
   .plugin-agent__model { @apply text-text; }
   .plugin-agent__tools { @apply font-mono text-text; }

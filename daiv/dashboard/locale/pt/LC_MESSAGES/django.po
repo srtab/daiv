@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 10:38+0000\n"
+"POT-Creation-Date: 2026-12-28 19:51+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -204,6 +204,21 @@ msgid "This skill, in your runs"
 msgstr "Esta competência, nas suas execuções"
 
 #, python-format
+msgid "This command, in every run that loads %(plugin)s"
+msgstr "Este comando, em todas as execuções que carregam %(plugin)s"
+
+#, python-format
+msgid "This skill, in every run that loads %(plugin)s"
+msgstr "Esta competência, em todas as execuções que carregam %(plugin)s"
+
+#, python-format
+msgid "This command, in %(owner)s’s runs"
+msgstr "Este comando, nas execuções de %(owner)s"
+
+msgid "This command, in your runs"
+msgstr "Este comando, nas suas execuções"
+
+#, python-format
 msgid "%(count)s use"
 msgid_plural "%(count)s uses"
 msgstr[0] "%(count)s utilização"
@@ -214,15 +229,15 @@ msgid_plural "uses"
 msgstr[0] "utilização"
 msgstr[1] "utilizações"
 
-msgid "repository"
-msgid_plural "repositories"
-msgstr[0] "repositório"
-msgstr[1] "repositórios"
-
 msgid "person"
 msgid_plural "people"
 msgstr[0] "pessoa"
 msgstr[1] "pessoas"
+
+msgid "repository"
+msgid_plural "repositories"
+msgstr[0] "repositório"
+msgstr[1] "repositórios"
 
 msgid "Started from"
 msgstr "Iniciadas a partir de"
@@ -481,6 +496,12 @@ msgstr "Clique para abrir estas sessões"
 msgid "Changes compare %(current)s with the period before, %(previous)s, up to the same time of day."
 msgstr "As variações comparam %(current)s com o período anterior, %(previous)s, até à mesma hora do dia."
 
+msgid "Show more"
+msgstr "Mostrar mais"
+
+msgid "Show less"
+msgstr "Mostrar menos"
+
 msgid "Back to the dashboard"
 msgstr "Voltar ao painel"
 
@@ -489,6 +510,19 @@ msgstr "Ler a documentação"
 
 msgid "Read the blog"
 msgstr "Ler o blogue"
+
+msgid "Run it"
+msgstr "Executar"
+
+#, python-format
+msgid "Copy /%(name)s"
+msgstr "Copiar /%(name)s"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Copied"
+msgstr "Copiado"
 
 msgid "Insights"
 msgstr "Estatísticas"
@@ -545,6 +579,9 @@ msgstr "Nada precisa de si"
 
 msgid "Questions waiting for your answer, failed runs, paused sessions and findings from jobs you started show up here."
 msgstr "As perguntas à espera da sua resposta, as execuções falhadas, as sessões em pausa e as descobertas dos trabalhos que iniciou aparecem aqui."
+
+msgid "Period"
+msgstr "Período"
 
 #, python-format
 msgid "%(counter)s repository"
@@ -657,9 +694,6 @@ msgstr "Ainda não há sessões."
 
 msgid "Start one"
 msgstr "Iniciar uma"
-
-msgid "Show more"
-msgstr "Mostrar mais"
 
 msgid "Scheduled"
 msgstr "Agendadas"
@@ -807,9 +841,6 @@ msgstr "Taxa de acertos da cache de prompts: a parte dos tokens de entrada servi
 msgid "About %(title)s"
 msgstr "Sobre %(title)s"
 
-msgid "Period"
-msgstr "Período"
-
 msgid "Uses <span>by week</span>"
 msgstr "Utilizações <span>por semana</span>"
 
@@ -827,6 +858,9 @@ msgstr "Utilizações"
 
 msgid "Recent runs"
 msgstr "Execuções recentes"
+
+msgid "Its uses, repositories and people show up here after the first one."
+msgstr "As suas utilizações, repositórios e pessoas aparecem aqui depois da primeira."
 
 msgid "Ways to use DAIV"
 msgstr "Formas de usar o DAIV"
@@ -1142,6 +1176,27 @@ msgstr "Licença"
 msgid "Privacy"
 msgstr "Privacidade"
 
+msgid "Loads in"
+msgstr "Carrega em"
+
+msgid "Plugin"
+msgstr "Plugin"
+
+msgid "Used"
+msgstr "Utilização"
+
+msgid "What it does"
+msgstr "O que faz"
+
+msgid "Who can start it"
+msgstr "Quem pode iniciar"
+
+msgid "No run has used this command yet"
+msgstr "Nenhuma execução usou ainda este comando"
+
+msgid "No run has used this skill yet"
+msgstr "Nenhuma execução usou ainda esta competência"
+
 msgid "Automate agent runs on repositories with recurring schedules."
 msgstr "Automatize execuções do agente em repositórios com agendamentos recorrentes."
 
@@ -1401,27 +1456,8 @@ msgstr "Sem servidores MCP pessoais."
 msgid "Optional. %(name)s's runs get the global servers."
 msgstr "Opcional. As execuções de %(name)s recebem os servidores globais."
 
-msgid "Run it"
-msgstr "Executar"
-
-#, python-format
-msgid "Copy /%(name)s"
-msgstr "Copiar /%(name)s"
-
-msgid "Copy"
-msgstr "Copiar"
-
-msgid "Copied"
-msgstr "Copiado"
-
 msgid "Added by"
 msgstr "Adicionada por"
-
-msgid "Used"
-msgstr "Utilização"
-
-msgid "What it does"
-msgstr "O que faz"
 
 msgid "Show what the agent reads"
 msgstr "Mostrar o que o agente lê"
@@ -1433,19 +1469,10 @@ msgstr "Peça-a com"
 msgid "+%(n)s more"
 msgstr "mais %(n)s"
 
-msgid "Show less"
-msgstr "Mostrar menos"
-
 msgid "use since it was added"
 msgid_plural "uses since it was added"
 msgstr[0] "utilização desde que foi adicionada"
 msgstr[1] "utilizações desde que foi adicionada"
-
-msgid "No run has used this skill yet"
-msgstr "Nenhuma execução usou ainda esta competência"
-
-msgid "Its uses, repositories and people show up here after the first one."
-msgstr "As suas utilizações, repositórios e pessoas aparecem aqui depois da primeira."
 
 #, python-format
 msgid "%(count)dd"

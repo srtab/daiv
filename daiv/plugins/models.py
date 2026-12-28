@@ -15,7 +15,8 @@ from django_extensions.db.models import CreationDateTimeField, TimeStampedModel
 
 from codebase.models import PlatformType
 from core.encryption import DecryptionError
-from core.models import EncryptedJSONFieldDescriptor, LoadStatus
+from core.model_choice import ModelChoice
+from core.models import THINKING_OFF, THINKING_OFF_LABEL, EncryptedJSONFieldDescriptor, LoadStatus, ThinkingLevelChoices
 from plugins.holds import UpdateHolds
 from plugins.manifest import PLUGIN_NAME_MAX_LENGTH, Manifest
 from plugins.platform import RecordedRepository
@@ -225,6 +226,10 @@ class Plugin(TimeStampedModel):
         """Whether ``user`` may change it: any admin for a global plugin, only its person for a personal one."""
         return user.is_admin if self.scope == PluginScope.GLOBAL else self.user_id == user.pk
 
+    def lets_set_models(self, user: User) -> bool:
+        """Whether ``user`` may choose its skills' models: whoever may change it, and an admin on a member's."""
+        return user.is_admin or self.is_owned_by(user)
+
     @property
     def is_default(self) -> bool:
         """Whether a run loads it without a switch."""
@@ -249,6 +254,11 @@ class Plugin(TimeStampedModel):
     def is_shadowed(self) -> bool:
         """Whether it loads nowhere because a global plugin has its name."""
         return self.scope == PluginScope.USER and self.has_namesake
+
+    @property
+    def loads(self) -> bool:
+        """Whether some run may load it, as :meth:`PluginQuerySet.pool_for` chooses."""
+        return self.status != LoadStatus.DISABLED and not self.is_shadowed
 
     @property
     def shadows(self) -> bool:
@@ -352,6 +362,38 @@ class Plugin(TimeStampedModel):
         if not self.repository_id:
             return None
         return RecordedRepository(self.repository_platform, self.repository_id, self.repository_path)
+
+
+class PluginSkillModel(TimeStampedModel):
+    """The model and thinking level set for one skill or command of a plugin, on its page. It outlives the plugin's
+    versions: a skill the active one lacks keeps its row, which no run applies."""
+
+    plugin = models.ForeignKey(Plugin, on_delete=models.CASCADE, related_name="skill_models")
+    name = models.TextField(_("name without the plugin's"))
+    model = models.CharField(_("model"), max_length=255, blank=True, default="", db_default="")
+    thinking_level = models.CharField(
+        _("thinking level"),
+        max_length=20,
+        blank=True,
+        default="",
+        db_default="",
+        choices=[*ThinkingLevelChoices.choices, (THINKING_OFF, THINKING_OFF_LABEL)],
+    )
+
+    class Meta:
+        verbose_name = _("plugin skill model")
+        verbose_name_plural = _("plugin skill models")
+        constraints = [
+            models.UniqueConstraint(fields=["plugin", "name"], name="plugin_skill_model_unique"),
+            models.CheckConstraint(condition=~Q(model="", thinking_level=""), name="plugin_skill_model_not_empty"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.plugin}:{self.name}"
+
+    @property
+    def choice(self) -> ModelChoice:
+        return ModelChoice(self.model, self.thinking_level)
 
 
 class PluginVersionQuerySet(models.QuerySet["PluginVersion"]):

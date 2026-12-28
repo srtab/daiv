@@ -1,15 +1,12 @@
 {% extends "skills/skill_page.html" %}
-{% load i18n icon_tags %}
+{% load i18n %}
 
 {% block skill_tab %}
 {% if usage.total %}
 {% blocktranslate count counter=usage.total asvar since_label %}use since it was added{% plural %}uses since it was added{% endblocktranslate %}
 {% include "dashboard/_usage.html" %}
 {% else %}
-<div class="empty-state">
-    <div class="empty-state__icon">{% icon "chart-bar" "h-6 w-6 text-text-muted" %}</div>
-    <h2 class="empty-state__title">{% translate "No run has used this skill yet" %}</h2>
-    <p class="empty-state__body">{% translate "Its uses, repositories and people show up here after the first one." %}</p>
-</div>
+{% translate "No run has used this skill yet" as title %}
+{% include "dashboard/_usage_empty.html" %}
 {% endif %}
 {% endblock skill_tab %}
