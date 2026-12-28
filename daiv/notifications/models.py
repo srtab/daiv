@@ -99,9 +99,9 @@ class Notification(TimeStampedModel):
     def fit_subject(cls, render: Callable[[dict[str, Any]], str], **values: Any) -> str:
         """The subject ``render`` gives for ``values``, its longest texts cut until the column holds it, so it still
         says what happened."""
-        limit = cls._meta.get_field("subject").max_length
+        limit = cls._meta.get_field("subject").max_length  # ty: ignore[missing-union-attribute]
         room = max(len(value) for value in values.values() if isinstance(value, str))
-        while len(subject := render(values)) > limit and room > 1:
+        while len(subject := render(values)) > limit and room > 1:  # ty: ignore[unsupported-operator]
             room -= 1
             values = {
                 key: Truncator(value).chars(room) if isinstance(value, str) else value for key, value in values.items()

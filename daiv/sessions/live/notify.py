@@ -17,7 +17,7 @@ import asyncio
 import logging
 from functools import partial
 
-from django.db import Error, close_old_connections, transaction
+from django.db import Error, close_old_connections, transaction  # noqa: TID251
 
 from core import ui_events
 

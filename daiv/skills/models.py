@@ -22,7 +22,7 @@ class GlobalSkill(TimeStampedModel):
 
     name = models.SlugField(_("name"), max_length=80, unique=True, validators=[RegexValidator(regex=SKILL_NAME_RE)])
     description = models.CharField(_("description"), max_length=1024, blank=True, default="")
-    uploaded_by = models.ForeignKey(
+    uploaded_by = models.ForeignKey(  # ty: ignore[deprecated]
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="uploaded_skills"
     )
     size_bytes = models.PositiveIntegerField(_("size (bytes)"))

@@ -157,7 +157,7 @@ class DAIVSystemPromptMiddleware(AgentMiddleware):
         # Unified across modes: repo files live under /workspace/repo regardless of sandbox.
         working_directory = f"{REPO_PATH}/"
 
-        tool_names = {tool.name for tool in request.tools}
+        tool_names = {tool.name for tool in request.tools}  # ty: ignore[missing-union-attribute]
         daiv_system_prompt = await DAIV_SYSTEM_PROMPT.aformat(
             current_date=self._today(),
             bot_name=BOT_NAME,
@@ -305,7 +305,7 @@ async def create_daiv_agent(
             web_search_enabled=settings.web_search_enabled,
             web_fetch_enabled=settings.web_fetch_enabled,
             fallback_models=fallback_models,
-            mcp_tools=mcp_tools,
+            mcp_tools=mcp_tools,  # ty: ignore[invalid-argument-type]
         ),
         create_explore_subagent(workspace, working_directory, model=explore_model, fallback_models=fallback_models),
         *load_builtin_code_review_detectors(
@@ -327,7 +327,7 @@ async def create_daiv_agent(
         web_search_enabled=settings.web_search_enabled,
         web_fetch_enabled=settings.web_fetch_enabled,
         fallback_models=fallback_models,
-        mcp_tools=mcp_tools,
+        mcp_tools=mcp_tools,  # ty: ignore[invalid-argument-type]
         configured_models=subagent_models,
         models=settings.plugin_agent_models,
     )
@@ -340,13 +340,13 @@ async def create_daiv_agent(
         web_search_enabled=settings.web_search_enabled,
         web_fetch_enabled=settings.web_fetch_enabled,
         fallback_models=fallback_models,
-        mcp_tools=mcp_tools,
+        mcp_tools=mcp_tools,  # ty: ignore[invalid-argument-type]
         configured_models=subagent_models,
         plugin_names=plugin_subagents.names,
     )
     subagents.extend(custom_subagents)
 
-    deferred_tools = deferred_tools_middleware(ALWAYS_LOADED_TOOLS, mcp_tools)
+    deferred_tools = deferred_tools_middleware(ALWAYS_LOADED_TOOLS, mcp_tools)  # ty: ignore[invalid-argument-type]
     step_budget = StepBudgetMiddleware()
 
     user_middleware: list[AgentMiddleware[Any, Any, Any]] = [
@@ -422,7 +422,7 @@ async def create_daiv_agent(
     ]
     stable_prompt.bind(user_middleware)
 
-    initial_tools = direct_mcp_tools(mcp_tools)
+    initial_tools = direct_mcp_tools(mcp_tools)  # ty: ignore[invalid-argument-type]
 
     deep_agent = create_deep_agent(
         model=model,

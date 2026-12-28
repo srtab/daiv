@@ -26,7 +26,7 @@ class SkillUploadForm(forms.Form):
             raise forms.ValidationError(str(err)) from err
 
     def clean(self):
-        cleaned = super().clean()
+        cleaned = super().clean() or {}
         # Surface the inspected package on cleaned_data so the view doesn't
         # need to know the form's internal shape.
         if "zip" in cleaned and isinstance(cleaned["zip"], SkillPackage):

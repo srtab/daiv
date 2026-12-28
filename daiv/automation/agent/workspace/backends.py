@@ -184,6 +184,7 @@ class DAIVFilesystemBackend(FilesystemBackend):
                 except OSError, RuntimeError:
                     continue
                 scanned_lines = 0
+                virt_path = str(fp)
                 try:
                     if self.virtual_mode:
                         try:
@@ -199,8 +200,6 @@ class DAIVFilesystemBackend(FilesystemBackend):
                             # of vanishing without a trace.
                             logger.warning("could not resolve grep result path: %s", fp, exc_info=True)
                             continue
-                    else:
-                        virt_path = str(fp)
                     with fp.open(encoding="utf-8", errors="strict") as handle:
                         for line_num, raw_line in enumerate(handle, 1):
                             scanned_lines = line_num

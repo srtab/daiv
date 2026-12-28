@@ -17,7 +17,7 @@ from contextlib import aclosing
 from functools import wraps
 from typing import TYPE_CHECKING, Any
 
-from django.db import close_old_connections
+from django.db import close_old_connections  # noqa: TID251
 from django.http import StreamingHttpResponse
 
 from asgiref.sync import sync_to_async

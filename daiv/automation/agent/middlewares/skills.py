@@ -251,7 +251,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
 
     async def abefore_agent(
         self, state: DAIVSkillsState, runtime: Runtime[RuntimeCtx], config: RunnableConfig
-    ) -> SkillsStateUpdate | dict | None:
+    ) -> SkillsStateUpdate | dict | None:  # ty: ignore[incompatible-method-override]
         """
         Load skill metadata and, with ``copy_global_skills``, materialize global skills into the
         ``/workspace/skills`` cache; discovery reads the bound backend via ``super().abefore_agent``.
@@ -272,7 +272,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         if self._copies_global_skills:
             local_load_errors += await self._copy_global_skills()
 
-        skills_update = await super().abefore_agent(state, runtime, config)
+        skills_update = await super().abefore_agent(state, runtime, config)  # ty: ignore[invalid-argument-type]
 
         # ``_copy_global_skills`` runs every turn now, so a SKILL.md load error can first arise on
         # a fresh-worker resume — a turn where ``super().abefore_agent`` returns ``None`` because
@@ -491,7 +491,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
                 if responses[0].error:
                     return f"error: Failed to launch skill '{skill}': {responses[0].error}."
 
-                body = extract_body_from_frontmatter(responses[0].content.decode("utf-8").strip())
+                body = extract_body_from_frontmatter(responses[0].content.decode("utf-8").strip())  # ty: ignore[missing-union-attribute]
 
                 try:
                     # Positional args like $1, $2
@@ -532,7 +532,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
             await record_invocation(
                 name=skill,
                 skill_path=loaded_skill["path"],
-                runtime=runtime,
+                runtime=runtime,  # ty: ignore[invalid-argument-type]
                 source=SkillInvocation.Source.PLUGIN if plugin_skill is not None else None,
             )
 

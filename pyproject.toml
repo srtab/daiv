@@ -123,12 +123,16 @@ format.skip-magic-trailing-comma = true
 lint.select = [
   # flake8-builtins
   "A",
+  # flake8-async
+  "ASYNC",
   # flake8-bugbear
   "B",
   # flake8-comprehensions
   "C4",
   # flake8-django
   "DJ",
+  # flake8-datetimez
+  "DTZ",
   # pycodestyle
   "E",
   # eradicate
@@ -143,8 +147,14 @@ lint.select = [
   "LOG",
   # pep8-naming
   "N",
+  # Pylint errors
+  "PLE",
   # flake8-use-pathlib
   "PTH",
+  # a task nothing holds, which can be collected mid-run
+  "RUF006",
+  # a string that was meant to be an f-string
+  "RUF027",
   # flake8-bandit
   "S",
   # flake8-simplify
@@ -153,14 +163,25 @@ lint.select = [
   "T20",
   # flake8-type-checking
   "TCH",
+  # flake8-tidy-imports: the calls banned below
+  "TID251",
   # pyupgrade
   "UP",
   # pycodestyle
   "W",
 ]
-lint.ignore = [ "N812", "S101" ]
-lint.per-file-ignores."*/migrations/*" = [ "E501" ]
-lint.per-file-ignores."scripts/*" = [ "S404", "S603", "S607", "T201" ]
+lint.ignore = [ "ASYNC109", "ASYNC119", "N812", "S101" ]
+lint.per-file-ignores."*/migrations/*" = [ "E501", "TID251" ]
+lint.per-file-ignores."docs/*" = [ "TID251" ]
+lint.per-file-ignores."evals/*" = [ "ASYNC230", "TID251" ]
+lint.per-file-ignores."scripts/*" = [ "ASYNC240", "S404", "S603", "S607", "T201", "TID251" ]
+lint.per-file-ignores."tests/*" = [ "ASYNC110", "DTZ001", "TID251" ]
+lint.flake8-tidy-imports.banned-api."asgiref.sync.ThreadSensitiveContext".msg = "Use core.database_thread"
+lint.flake8-tidy-imports.banned-api."core.checkpointer.aresolve_thread_messages".msg = "Use aread_thread_values"
+lint.flake8-tidy-imports.banned-api."django.db.close_old_connections".msg = "Use the one in core.models"
+lint.flake8-tidy-imports.banned-api."hmac.compare_digest".msg = "Use constant_time_compare, which takes non-ASCII"
+lint.flake8-tidy-imports.banned-api."os.environ".msg = "It misses Docker secrets; declare a setting"
+lint.flake8-tidy-imports.banned-api."os.getenv".msg = "It misses Docker secrets; declare a setting"
 lint.isort.known-first-party = [
   "accounts",
   "automation",
@@ -188,114 +209,8 @@ keep_full_version = true
 [tool.ty]
 src.exclude = [ "**/docs/**", "**/tests/**" ]
 environment.python-version = "3.14"
+rules.possibly-unresolved-reference = "error"
 terminal.error-on-warning = true
-
-# Files that still fail ty. Remove a file once it passes; never add one.
-[[tool.ty.overrides]]
-include = [
-  "daiv/accounts/api/security.py",
-  "daiv/accounts/forms.py",
-  "daiv/accounts/models.py",
-  "daiv/accounts/views.py",
-  "daiv/automation/agent/deferred/index.py",
-  "daiv/automation/agent/diff_to_metadata/graph.py",
-  "daiv/automation/agent/graph.py",
-  "daiv/automation/agent/middlewares/deferred_tools.py",
-  "daiv/automation/agent/middlewares/ensure_response.py",
-  "daiv/automation/agent/middlewares/git_platform/cli.py",
-  "daiv/automation/agent/middlewares/git_platform/github.py",
-  "daiv/automation/agent/middlewares/git_platform/gitlab.py",
-  "daiv/automation/agent/middlewares/git_platform/__init__.py",
-  "daiv/automation/agent/middlewares/memory.py",
-  "daiv/automation/agent/middlewares/sandbox.py",
-  "daiv/automation/agent/middlewares/skills.py",
-  "daiv/automation/agent/middlewares/slash_commands.py",
-  "daiv/automation/agent/middlewares/web_search.py",
-  "daiv/automation/agent/workspace/sandbox_backend.py",
-  "daiv/automation/management/commands/setup_langsmith_dashboard.py",
-  "daiv/chat/api/views.py",
-  "daiv/codebase/authorization.py",
-  "daiv/codebase/clients/base.py",
-  "daiv/codebase/clients/github/client.py",
-  "daiv/codebase/clients/github/utils.py",
-  "daiv/codebase/clients/gitlab/client.py",
-  "daiv/codebase/models.py",
-  "daiv/codebase/tasks.py",
-  "daiv/codebase/views.py",
-  "daiv/configuration/forms.py",
-  "daiv/core/backends/deduplicating.py",
-  "daiv/core/cache.py",
-  "daiv/core/checkpointer.py",
-  "daiv/core/migrations/0008_provider.py",
-  "daiv/core/models.py",
-  "daiv/core/sandbox/client.py",
-  "daiv/core/site_settings.py",
-  "daiv/core/utils.py",
-  "daiv/daiv/asgi.py",
-  "daiv/daiv/settings/local.py",
-  "daiv/daiv/urls.py",
-  "daiv/dashboard/home.py",
-  "daiv/dashboard/insights.py",
-  "daiv/dashboard/tasks.py",
-  "daiv/dashboard/views.py",
-  "daiv/jobs/api/views.py",
-  "daiv/mcp_api/oauth.py",
-  "daiv/mcp_api/server.py",
-  "daiv/mcp_connectors/filters.py",
-  "daiv/mcp_connectors/forms.py",
-  "daiv/mcp_connectors/models.py",
-  "daiv/mcp_connectors/selection.py",
-  "daiv/mcp_connectors/services.py",
-  "daiv/mcp_connectors/views.py",
-  "daiv/memory/consolidation.py",
-  "daiv/memory/extraction.py",
-  "daiv/memory/management/commands/backfill_memory_entries.py",
-  "daiv/memory/management/commands/consolidate_memory.py",
-  "daiv/memory/models.py",
-  "daiv/memory/tasks.py",
-  "daiv/memory/views.py",
-  "daiv/notifications/channels/email.py",
-  "daiv/notifications/channels/rocketchat.py",
-  "daiv/notifications/channels/telegram.py",
-  "daiv/notifications/forms.py",
-  "daiv/notifications/models.py",
-  "daiv/notifications/outcomes.py",
-  "daiv/notifications/services.py",
-  "daiv/notifications/tasks.py",
-  "daiv/notifications/views.py",
-  "daiv/sandbox_envs/forms.py",
-  "daiv/sandbox_envs/models.py",
-  "daiv/sandbox_envs/selection.py",
-  "daiv/sandbox_envs/services.py",
-  "daiv/sandbox_envs/views.py",
-  "daiv/schedules/forms.py",
-  "daiv/schedules/models.py",
-  "daiv/schedules/views.py",
-  "daiv/sessions/api/views.py",
-  "daiv/sessions/artifacts.py",
-  "daiv/sessions/delegation.py",
-  "daiv/sessions/filters.py",
-  "daiv/sessions/forms.py",
-  "daiv/sessions/header.py",
-  "daiv/sessions/live/agui.py",
-  "daiv/sessions/live/relay.py",
-  "daiv/sessions/managers.py",
-  "daiv/sessions/models.py",
-  "daiv/sessions/pipeline_watch/dispatch.py",
-  "daiv/sessions/pipeline_watch/store.py",
-  "daiv/sessions/queue.py",
-  "daiv/sessions/services.py",
-  "daiv/sessions/transcript.py",
-  "daiv/sessions/views.py",
-  "daiv/skills/forms.py",
-  "daiv/skills/models.py",
-  "daiv/skills/views.py",
-  "daiv/slash_commands/actions/agents.py",
-  "daiv/slash_commands/actions/help.py",
-  "daiv/webhooks/managers/issue_addressor.py",
-  "daiv/webhooks/tasks.py",
-]
-rules.all = "ignore"
 
 [tool.pytest]
 ini_options.testpaths = [ "tests" ]

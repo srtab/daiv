@@ -43,7 +43,7 @@ class _ScheduleOwnerMixin:
     """Scopes querysets to the current user."""
 
     def get_queryset(self):
-        return ScheduledJob.objects.by_owner(self.request.user)
+        return ScheduledJob.objects.by_owner(self.request.user)  # ty: ignore[missing-attribute]
 
 
 def _subscriber_initial_json(schedule) -> str:
@@ -90,8 +90,8 @@ class _SchedulePageMixin(ContextMixin):
         return AgentPicker.for_form(
             form,
             account=AgentDefault.for_account(owner) if owner.is_service_account else None,
-            recent_models=Session.objects.recent_agent_models(self.request.user),
-            is_admin=self.request.user.is_admin,
+            recent_models=Session.objects.recent_agent_models(self.request.user),  # ty: ignore[missing-attribute]
+            is_admin=self.request.user.is_admin,  # ty: ignore[missing-attribute]
         )
 
     def _cadence_preview(self, form) -> dict:
@@ -167,7 +167,7 @@ class ScheduleCreateView(
         return context
 
     def get_success_url(self):
-        return reverse("schedule_detail", args=[self.object.pk])
+        return reverse("schedule_detail", args=[self.object.pk])  # ty: ignore[missing-union-attribute]
 
     def form_valid(self, form):
         form.instance.user = self.request.user
@@ -196,7 +196,7 @@ class ScheduleUpdateView(
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
-        kwargs["owner"] = self.object.user
+        kwargs["owner"] = self.object.user  # ty: ignore[missing-union-attribute]
         kwargs["user"] = self.request.user
         return kwargs
 
@@ -206,12 +206,12 @@ class ScheduleUpdateView(
         return context
 
     def get_success_url(self):
-        return reverse("schedule_detail", args=[self.object.pk])
+        return reverse("schedule_detail", args=[self.object.pk])  # ty: ignore[missing-union-attribute]
 
     def get_breadcrumbs(self):
         return [
             {"label": _("Schedules"), "url": reverse("schedule_list")},
-            {"label": f'"{self.object.name}"', "url": None},
+            {"label": f'"{self.object.name}"', "url": None},  # ty: ignore[missing-union-attribute]
         ]
 
 
@@ -349,7 +349,7 @@ class MCPServerUsageView(LoginRequiredMixin, View):
     http_method_names = ["get"]
 
     def get(self, request, server_pk):
-        server = MCPServer.objects.viewable_get(request.user, server_pk)
+        server = MCPServer.objects.viewable_get(request.user, server_pk)  # ty: ignore[missing-attribute]
         if not server.is_loadable or server.is_shadowed():
             return HttpResponse()
         value = override_against_default(server.is_default)
@@ -417,8 +417,8 @@ class _TemplateFormMixin(ContextMixin):
         context["agent_picker"] = AgentPicker.for_form(
             context["form"],
             default=AgentDefault("each", "", ""),
-            recent_models=Session.objects.recent_agent_models(self.request.user),
-            is_admin=self.request.user.is_admin,
+            recent_models=Session.objects.recent_agent_models(self.request.user),  # ty: ignore[missing-attribute]
+            is_admin=self.request.user.is_admin,  # ty: ignore[missing-attribute]
         )
         context["max_repos"] = max_handoff_repositories()
         return context

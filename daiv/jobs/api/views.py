@@ -51,7 +51,7 @@ async def submit_job(request: HttpRequest, payload: JobSubmitRequest):
 
     A CI identity token submits one job on its own repository, once (:class:`jobs.api.ci.CISubmission`).
     """
-    ci = CISubmission(request.auth) if isinstance(request.auth, CIIdentity) else None
+    ci = CISubmission(request.auth) if isinstance(request.auth, CIIdentity) else None  # ty: ignore[missing-attribute]
     if ci is not None and (refusal := await ci.arefusal(payload)) is not None:
         return refusal
     targets = [
@@ -72,14 +72,14 @@ async def submit_job(request: HttpRequest, payload: JobSubmitRequest):
             result = await ci.asubmit(targets[0], payload, **options)
         else:
             result = await asubmit_jobs(
-                user=request.auth,
+                user=request.auth,  # ty: ignore[missing-attribute]
                 repos=targets,
                 shared=payload.shared_session,
                 thread_id=str(payload.thread_id) if payload.thread_id is not None else None,
                 muted=payload.muted,
                 trigger_type=SessionOrigin.API_JOB,
                 references=payload.references,
-                **options,
+                **options,  # ty: ignore[invalid-argument-type]
             )
     except AdmissionError as err:
         return admission_refusal(err)
@@ -109,7 +109,7 @@ async def get_job_status(request: HttpRequest, job_id: str):
         return 404, {"detail": "Job not found"}
 
     visible = (
-        CISubmission(request.auth).visible_runs() if isinstance(request.auth, CIIdentity) else Q(user=request.auth)
+        CISubmission(request.auth).visible_runs() if isinstance(request.auth, CIIdentity) else Q(user=request.auth)  # ty: ignore[missing-attribute]
     )
     try:
         run = await Run.objects.select_related("task_result").aget(visible, id=run_uuid)

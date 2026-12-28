@@ -78,7 +78,7 @@ def dispatch_notification(notification: Notification) -> None:
     """Enqueue delivery tasks for each pending delivery on ``notification``."""
     from notifications.tasks import deliver_notification_task
 
-    pending = notification.deliveries.filter(status=DeliveryStatus.PENDING).values_list("id", flat=True)
+    pending = notification.deliveries.filter(status=DeliveryStatus.PENDING).values_list("id", flat=True)  # ty: ignore[missing-attribute]
     for delivery_id in pending:
         try:
             deliver_notification_task.enqueue(str(delivery_id))

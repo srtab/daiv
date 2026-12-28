@@ -190,7 +190,7 @@ class SessionJobDelegator:
                 if refusal is not None:
                     outcomes[index] = FailedLeg(target.repo_id, target.ref, refusal, thread_id=target.thread_id)
                 else:
-                    legs[index] = leg
+                    legs[index] = leg  # ty: ignore[invalid-assignment]
         new_legs = [index for index, target in enumerate(targets) if not target.thread_id]
         repo_of = {index: targets[index].repo_id for index in new_legs} | {
             index: leg.session.repo_id for index, leg in legs.items()
@@ -198,7 +198,7 @@ class SessionJobDelegator:
         denied: set[str] = set()
         if repo_of:
             try:
-                await aassert_repo_access(user, list(repo_of.values()))
+                await aassert_repo_access(user, list(repo_of.values()))  # ty: ignore[invalid-argument-type]
             except RepoAccessError as err:
                 denied = set(err.repo_ids)
         for index, repo_id in repo_of.items():
@@ -210,7 +210,7 @@ class SessionJobDelegator:
                 legs.pop(index, None)
         new_legs = [index for index in new_legs if index not in outcomes]
         if not new_legs and not legs:
-            return DelegationResult(batch_id=None, failed=[outcomes[index] for index in sorted(outcomes)])
+            return DelegationResult(batch_id=None, failed=[outcomes[index] for index in sorted(outcomes)])  # ty: ignore[invalid-argument-type]
 
         batch_id = uuid.uuid4()
         try:
@@ -239,7 +239,11 @@ class SessionJobDelegator:
         posted: list[str] = []
         for index, leg in legs.items():
             outcomes[index] = await self._apost_follow_up(
-                targets[index], leg, batch_id=batch_id, user=user, muted=run.effective_muted
+                targets[index],
+                leg,
+                batch_id=batch_id,
+                user=user,  # ty: ignore[invalid-argument-type]
+                muted=run.effective_muted,
             )
             if isinstance(outcomes[index], StartedLeg):
                 posted.append(leg.session.pk)
@@ -346,7 +350,7 @@ class SessionJobDelegator:
             .order_by("-latest")
             .values_list("batch_id", flat=True)[:MAX_STATUS_BATCHES]
         )
-        by_batch = DelegatedBatch.group(self._legs().filter(batch_id__in=latest).with_leg_follow_up())
+        by_batch = DelegatedBatch.group(self._legs().filter(batch_id__in=latest).with_leg_follow_up())  # ty: ignore[missing-attribute]
         batches = [DelegatedBatch(by_batch[batch]) for batch in latest]
         return DelegatedBatch.statuses(batches, reply_limit=LEG_OVERVIEW_REPLY_MAX_CHARS)
 
@@ -374,7 +378,7 @@ class SessionJobDelegator:
             batch = uuid.UUID(batch_id)
         except ValueError:
             raise DelegationError(f"`{batch_id}` is not a batch id: give one delegate_jobs returned.") from None
-        runs = self._legs().select_related("task_result").filter(batch_id=batch).with_leg_follow_up()
+        runs = self._legs().select_related("task_result").filter(batch_id=batch).with_leg_follow_up()  # ty: ignore[missing-attribute]
         if legs := list(runs.order_by("created_at", "id")):
             return legs
         raise DelegationError(f"This session delegated no batch {batch_id}.")
@@ -540,7 +544,7 @@ class DelegatedBatch:
         """``runs`` by batch, each oldest first."""
         by_batch: defaultdict[uuid.UUID, list[Run]] = defaultdict(list)
         for run in runs.order_by("created_at", "id"):
-            by_batch[run.batch_id].append(run)
+            by_batch[run.batch_id].append(run)  # ty: ignore[invalid-argument-type]
         return by_batch
 
     @staticmethod
@@ -638,7 +642,7 @@ class DelegatedBatch:
             list(
                 runs
                 .select_related("user", "session__parent", "task_result")
-                .with_leg_follow_up()
+                .with_leg_follow_up()  # ty: ignore[missing-attribute]
                 .order_by("created_at", "id")
             )
         )

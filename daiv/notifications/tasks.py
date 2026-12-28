@@ -362,7 +362,7 @@ def _redrive_run(run: Run) -> bool:
     """Re-emit ``run``'s notification when a recipient it should reach has none; whether a re-emit left none missing."""
     if not within_relevance_window(run.finished_at) or run.effective_muted:
         return False
-    if not notifies(run, run.envelope.status):
+    if not notifies(run, run.envelope.status):  # ty: ignore[missing-attribute]
         return False
     # Resolve the notification key exactly as the emit did: a single-repo submit carries a
     # batch_id but is delivered per-run (the rollup needs >1 sibling). Keying it as a batch here
@@ -389,7 +389,7 @@ def _redrive_run(run: Run) -> bool:
     source_type, source_id, event_type = notification_source_for_run(run, total)
     if expected.issubset(_delivered(source_type, source_id, event_type)):
         return False
-    _notify_classified(run, run.envelope)
+    _notify_classified(run, run.envelope)  # ty: ignore[missing-attribute]
     # The notifier can't tell us whether the row landed, so re-read instead. A recipient still
     # missing after the re-emit is a genuinely stuck delivery (a persistent create failure), not
     # this tick's success; only a clean fan-out is counted.

@@ -104,7 +104,7 @@ class GitPlatformMiddleware(AgentMiddleware):
                 "you intend to post-process the result with bash. Default: false.",
             ] = False,
         ) -> str:
-            return await run_gitlab_subcommand(subcommand, runtime, output_mode, output_to_file, backend=backend)
+            return await run_gitlab_subcommand(subcommand, runtime, output_mode, output_to_file, backend=backend)  # ty: ignore[invalid-argument-type]
 
         return gitlab
 
@@ -134,7 +134,7 @@ class GitPlatformMiddleware(AgentMiddleware):
                 "when you intend to post-process the result with bash. Default: false.",
             ] = False,
         ) -> str | Command:
-            return await run_github_subcommand(subcommand, runtime, output_to_file, backend=backend)
+            return await run_github_subcommand(subcommand, runtime, output_to_file, backend=backend)  # ty: ignore[invalid-argument-type]
 
         return github
 
@@ -144,13 +144,13 @@ class GitPlatformMiddleware(AgentMiddleware):
         """
         Update the system prompt with the git platform system prompt.
         """
-        if request.runtime.context.git_platform in {GitPlatform.GITLAB, GitPlatform.GITHUB}:
+        if request.runtime.context.git_platform in {GitPlatform.GITLAB, GitPlatform.GITHUB}:  # ty: ignore[missing-attribute]
             git_platform_system_prompt = GIT_PLATFORM_SYSTEM_PROMPT.format(
-                gitlab_platform=request.runtime.context.git_platform == GitPlatform.GITLAB,
-                github_platform=request.runtime.context.git_platform == GitPlatform.GITHUB,
+                gitlab_platform=request.runtime.context.git_platform == GitPlatform.GITLAB,  # ty: ignore[missing-attribute]
+                github_platform=request.runtime.context.git_platform == GitPlatform.GITHUB,  # ty: ignore[missing-attribute]
             )
             request = request.override(
-                system_prompt=request.system_prompt + "\n\n" + git_platform_system_prompt.content
+                system_prompt=request.system_prompt + "\n\n" + git_platform_system_prompt.content  # ty: ignore[unsupported-operator]
             )
 
         return await handler(request)

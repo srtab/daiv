@@ -1,14 +1,17 @@
-from typing import NotRequired, TypedDict
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.views.generic import UpdateView
 from django.views.generic.base import ContextMixin
 
+if TYPE_CHECKING:
+    from django_stubs_ext import StrOrPromise
+
 
 class Breadcrumb(TypedDict):
-    label: str
-    url: str | None
+    label: StrOrPromise
+    url: StrOrPromise | None
     rename_event: NotRequired[str]
 
 

@@ -72,7 +72,7 @@ def deduped_pool_rows(
     # ``Visibility.GLOBAL`` ("global") sorts before ``Visibility.USER`` ("user"), so one ordered query
     # yields the documented globals-then-user-rows order and lets the shadow check run in a
     # single forward pass — every global is seen before the first user row.
-    rows = MCPServer.objects.loadable().exclude(source=MCPServer.Source.PLUGIN).filter(scoped).order_by("scope", "name")
+    rows = MCPServer.objects.loadable().exclude(source=MCPServer.Source.PLUGIN).filter(scoped).order_by("scope", "name")  # ty: ignore[missing-attribute]
 
     global_names: set[str] = set()
     pool: list[MCPServer] = []
@@ -127,7 +127,7 @@ def build_runtime_servers(
     skipped: list[str] = []
     for row in rows:
         name = row.name
-        if name not in selected or (row.is_from_plugin and row.plugin.name not in run_plugins):
+        if name not in selected or (row.is_from_plugin and row.plugin.name not in run_plugins):  # ty: ignore[missing-union-attribute]
             continue
         try:
             out.append((name, _runtime_server(row, run_plugins)))
@@ -147,16 +147,16 @@ def build_runtime_servers(
 
 def _runtime_server(row: MCPServer, run_plugins: Mapping[str, RunPlugin]) -> UserMcpServer:
     if row.is_from_plugin:
-        return PluginServer(row, run_plugins[row.plugin.name]).runtime_connection()
+        return PluginServer(row, run_plugins[row.plugin.name]).runtime_connection()  # ty: ignore[missing-union-attribute]
     raw_headers = row.headers or []
     if row.scope == MCPServer.Visibility.USER:
         raw_headers = _drop_env_refs(raw_headers, server_name=row.name)
-    headers = _resolve_header_entries(raw_headers, server_name=row.name)
+    headers = _resolve_header_entries(raw_headers, server_name=row.name)  # ty: ignore[invalid-argument-type]
     tool_filter = None
     if row.tool_filter_mode != MCPServer.FilterMode.NONE and row.tool_filter_items:
-        tool_filter = ToolFilter(mode=row.tool_filter_mode, items=list(row.tool_filter_items))
+        tool_filter = ToolFilter(mode=row.tool_filter_mode, items=list(row.tool_filter_items))  # ty: ignore[invalid-argument-type]
     return UserMcpServer(
-        type=row.transport,
+        type=row.transport,  # ty: ignore[invalid-argument-type]
         url=row.url,
         headers=headers or None,
         tool_filter=tool_filter,
@@ -208,7 +208,7 @@ def _resolve_header_entries(entries: list[HeaderEntry] | None, *, server_name: s
         if mode == MCPServer.HeaderMode.LITERAL:
             resolved[name] = value
         elif mode == MCPServer.HeaderMode.ENV_REF:
-            env_value = os.environ.get(value)
+            env_value = os.environ.get(value)  # noqa: TID251
             if env_value is None:
                 logger.warning(
                     "MCP server '%s' header '%s' references missing env var '%s'; dropping header",
@@ -235,7 +235,7 @@ def _build_client(payload: dict[str, Any]) -> StatusTrackingClient:
     url = payload.get("url")
     headers = _resolve_header_entries(payload.get("headers"), server_name=url or "test-connection")
     public_only = bool(payload.get("public_only", True))
-    return build_client(payload.get("transport"), url, headers or None, public_only=public_only)
+    return build_client(payload.get("transport"), url, headers or None, public_only=public_only)  # ty: ignore[invalid-argument-type]
 
 
 async def test_connection(payload: dict[str, Any]) -> dict[str, Any]:
@@ -302,7 +302,7 @@ def server_health(server: MCPServer) -> dict[str, Any]:
     missing = [
         entry.get("value") or gettext("(empty)")
         for entry in raw
-        if entry.get("mode") == MCPServer.HeaderMode.ENV_REF and os.environ.get(entry.get("value") or "") is None
+        if entry.get("mode") == MCPServer.HeaderMode.ENV_REF and os.environ.get(entry.get("value") or "") is None  # noqa: TID251
     ]
     if missing:
         return {"ok": False, "reason": gettext("missing env var(s): %(names)s") % {"names": ", ".join(missing)}}
@@ -331,7 +331,7 @@ def exposed_tools(server: MCPServer) -> list[dict[str, Any]]:
     discovered = server.discovered_tools or []
     if server.tool_filter_mode == MCPServer.FilterMode.NONE:
         return discovered
-    tool_filter = ToolFilter(mode=server.tool_filter_mode, items=list(server.tool_filter_items or []))
+    tool_filter = ToolFilter(mode=server.tool_filter_mode, items=list(server.tool_filter_items or []))  # ty: ignore[invalid-argument-type]
     return [tool for tool in discovered if tool_filter.allows(tool.get("name", ""))]
 
 

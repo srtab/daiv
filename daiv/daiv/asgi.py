@@ -18,7 +18,7 @@ import threading
 from typing import TYPE_CHECKING
 
 from django.core.asgi import get_asgi_application
-from django.db import close_old_connections
+from django.db import close_old_connections  # noqa: TID251
 
 from asgiref.sync import sync_to_async
 from starlette.responses import JSONResponse
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "daiv.settings.production")
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "daiv.settings.production")  # noqa: TID251
 
 logger = logging.getLogger("daiv.asgi")
 
@@ -124,7 +124,7 @@ class Application:
             # Django's request_finished can come before the view, when the client leaves as a sync middleware hands over
             # to async code, so it is not enough to close the view's connection.
             async with DatabaseThread():
-                await django_application(scope, receive, send)
+                await django_application(scope, receive, send)  # ty: ignore[invalid-argument-type]
 
     def _acting_on_lifespan(self, receive: Receive) -> Receive:
         """``receive`` for the lifespan protocol, acting on each message before the MCP app gets it: at startup, stop
