@@ -440,7 +440,7 @@ class SandboxFileBackend(BackendProtocol):
         # has to be smuggled through a synthetic match's ``path`` to survive `files_with_matches`.
         return GrepResult(error=error, matches=matches, truncated=resp.truncated or capped)
 
-    async def aglob(self, pattern: str, path: str = "/") -> GlobResult:
+    async def aglob(self, pattern: str, path: str = "/") -> GlobResult:  # ty: ignore[incompatible-method-override]
         client, session_id = self._require_bound()
         try:
             resp = await client.fs_glob(session_id, FsGlobRequest(pattern=pattern, path=self._abs(path)))
@@ -497,7 +497,7 @@ class SandboxFileBackend(BackendProtocol):
             # deepagents annotates ``error`` as the narrow ``FileOperationError`` literal but
             # documents accepting backend-specific strings; the sandbox returns its own messages.
             error = None if resp.error is None else _fs_error_text(resp.error)
-            out.append(FileUploadResponse(path=path, error=error))  # ty: ignore[invalid-argument-type]
+            out.append(FileUploadResponse(path=path, error=error))
         return out
 
     async def adownload_files(

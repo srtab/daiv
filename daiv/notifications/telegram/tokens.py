@@ -7,6 +7,7 @@ import struct
 import time
 
 from django.conf import settings
+from django.utils.crypto import constant_time_compare
 
 # Long enough to switch apps, short enough that a leaked link is mostly dead. There is no
 # row to consume, so the TTL is one of only two replay levers; the other is the state fold.
@@ -75,6 +76,6 @@ def verify_token(token: str, *, address: str, verified_at: str, now: int | None 
     if decoded is None:
         return None
     user_pk, packed, mac = decoded
-    if not hmac.compare_digest(mac, _mac(packed, address, verified_at)):
+    if not constant_time_compare(mac, _mac(packed, address, verified_at)):
         return None
     return user_pk

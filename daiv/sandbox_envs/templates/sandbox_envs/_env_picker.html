@@ -1,4 +1,4 @@
-{% load i18n icon_tags static %}
+{% load i18n icon_tags l10n static %}
 {% url 'sandbox_envs:create' as env_create_url %}
 
 {% comment %}
@@ -22,7 +22,7 @@ Parameters:
         envs: [
             {% for env in envs %}
             {
-                "id": "{{ env.id }}",
+                "id": "{{ env.id|unlocalize }}",
                 "name": "{{ env.name|escapejs }}",
                 "scope": "{{ env.scope }}",
                 "is_default": {% if env.is_default %}true{% else %}false{% endif %},
@@ -81,7 +81,7 @@ Parameters:
 
         {% include "core/_sheet_head.html" with title=_("Environment") close_expr="close()" %}
 
-        <input type="search" x-ref="search" x-model="query"
+        <input type="search" autocomplete="off" x-ref="search" x-model="query"
                @keydown.arrow-down.prevent.stop="moveHighlight(1)"
                @keydown.arrow-up.prevent.stop="moveHighlight(-1)"
                @keydown.enter.prevent.stop="selectHighlighted()"

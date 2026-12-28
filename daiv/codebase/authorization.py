@@ -86,7 +86,7 @@ def _fresh_rows(uid: str):
 
 def _fresh_rows_of(uids: Iterable[str] | QuerySet):
     """:func:`_fresh_rows` for several uids at once, or for those a subquery picks."""
-    return RepositoryAccess.objects.fresh().filter(provider=_provider(), uid__in=uids)
+    return RepositoryAccess.objects.fresh().filter(provider=_provider(), uid__in=uids)  # ty: ignore[missing-attribute]
 
 
 def _maybe_enqueue_backstop() -> None:
@@ -116,7 +116,7 @@ def _service_account_reach(user: User):
     catalog row holds. A lazy values-queryset, so building it reads no row; the one reader of the list here."""
     listed = ServiceAccountRepository.objects.listed_for(user).values("repo_id")
     return (
-        RepositoryCatalog.objects.fresh().filter(provider=_provider(), slug__in=listed).values_list("slug", flat=True)
+        RepositoryCatalog.objects.fresh().filter(provider=_provider(), slug__in=listed).values_list("slug", flat=True)  # ty: ignore[missing-attribute]
     )
 
 
@@ -310,7 +310,7 @@ def _listable_rows(user: User, *, min_level: RepoAccessLevel):
     """Fresh catalog rows ``user`` holds at least ``min_level`` on; admins get the whole fresh catalog, a service
     account its reach, a member with no linked platform identity none."""
     _maybe_enqueue_backstop()
-    rows = RepositoryCatalog.objects.fresh().filter(provider=_provider())
+    rows = RepositoryCatalog.objects.fresh().filter(provider=_provider())  # ty: ignore[missing-attribute]
     if user.is_admin:
         return rows
     if user.is_service_account:

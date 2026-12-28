@@ -14,12 +14,13 @@ from pydantic import StringConstraints
 from accounts.forms import ServiceAccountNameForm
 from accounts.models import User
 from accounts.subscribers import RepositorySubscribers
-from codebase.base import RepoId, normalize_repo_id
+from codebase.base import RepoId  # noqa: TC001 - required at runtime by Ninja
 from codebase.exceptions import RepositoryNotCataloguedError, SubscriptionRefusedError
 from codebase.models import ServiceAccountRepository
 
 if TYPE_CHECKING:
     from django.http import HttpRequest
+
 
 users_router = Router(tags=["users"], auth=django_auth)
 
@@ -111,10 +112,10 @@ def service_account_repository_add(request: HttpRequest, pk: int, payload: Servi
 @users_router.delete(
     "/service-accounts/{pk}/repositories", response={204: None}, url_name="service_account_repository_remove"
 )
-def service_account_repository_remove(request: HttpRequest, pk: int, repo_id: str):
+def service_account_repository_remove(request: HttpRequest, pk: int, repo_id: RepoId):
     """Take ``repo_id`` off a service account's list; one it doesn't list is already off."""
     account = service_account_for_admin(request, pk)
-    ServiceAccountRepository.objects.remove(account, normalize_repo_id(repo_id))
+    ServiceAccountRepository.objects.remove(account, repo_id)
     return 204, None
 
 
@@ -147,10 +148,10 @@ def service_account_subscriber_add(request: HttpRequest, pk: int, payload: Servi
 @users_router.delete(
     "/service-accounts/{pk}/subscribers", response={204: None}, url_name="service_account_subscriber_remove"
 )
-def service_account_subscriber_remove(request: HttpRequest, pk: int, repo_id: str, user_id: int):
+def service_account_subscriber_remove(request: HttpRequest, pk: int, repo_id: RepoId, user_id: int):
     """Unsubscribe a person from a repository on a service account's list; one who isn't subscribed is already off."""
     account = service_account_for_admin(request, pk)
-    row = ServiceAccountRepository.objects.listed_for(account).filter(repo_id=normalize_repo_id(repo_id)).first()
+    row = ServiceAccountRepository.objects.listed_for(account).filter(repo_id=repo_id).first()
     if row is not None:
         row.unsubscribe(user_id)
     return 204, None

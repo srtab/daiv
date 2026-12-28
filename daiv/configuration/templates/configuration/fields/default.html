@@ -12,6 +12,6 @@
     <p class="field-error">{{ field.errors.0 }}</p>
     {% endif %}
     {% if field.help_text %}
-    <p class="field-help">{{ field.help_text }}</p>
+    <p id="{{ field.auto_id }}_helptext" class="field-help">{{ field.help_text }}</p>
     {% endif %}
 </div>

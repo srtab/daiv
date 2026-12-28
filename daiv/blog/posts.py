@@ -22,7 +22,7 @@ POSTS_DIR = Path(__file__).parent / "posts"
 
 logger = logging.getLogger("daiv.blog")
 
-_SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 _FRONT_MATTER = re.compile(r"\A---\n(.*?)^---$\n?(.*)\Z", re.DOTALL | re.MULTILINE)
 _REQUIRED: dict[str, type] = {"title": str, "date": date, "summary": str, "author": str}
 _OPTIONAL: dict[str, type] = {"image": str, "draft": bool, "updated": date, "description": str}

@@ -17,7 +17,7 @@ from automation.agent.context import RuntimeCtx
 from automation.agent.middlewares.memory import AgentsMemoryMiddleware
 from automation.agent.middlewares.prompt_cache import AnthropicPromptCachingMiddleware
 
-from .prompts import human_commit_message, human_pr_metadata, memory_section, system
+from .prompts import human_commit_message, human_pr_metadata, memory_section, neutralize_report_tag, system
 from .schemas import CommitMetadata, PullRequestMetadata
 
 if TYPE_CHECKING:
@@ -89,7 +89,7 @@ def create_diff_to_metadata_graph(
                 middleware=middleware,
                 response_format=PullRequestMetadata,
                 context_schema=RuntimeCtx,
-            )
+            )  # ty: ignore[no-matching-overload]
         ).with_config(run_name="PRMetadata")
 
     if include_commit_message:
@@ -101,7 +101,7 @@ def create_diff_to_metadata_graph(
                 middleware=middleware,
                 response_format=CommitMetadata,
                 context_schema=RuntimeCtx,
-            )
+            )  # ty: ignore[no-matching-overload]
         ).with_config(run_name="CommitMessage")
 
     def _input_selector(x: dict[str, Any]) -> dict[str, str]:
@@ -112,6 +112,7 @@ def create_diff_to_metadata_graph(
             input_data["commit_message_diff"] = x.get("commit_message_diff", x.get("diff", ""))
         if extra_context := x.get("extra_context", ""):
             input_data["extra_context"] = extra_context
+        input_data = {name: neutralize_report_tag(text) for name, text in input_data.items()}
         # Only the PR-metadata template declares this, but both sub-agents are handed this one
         # dict, so a runtime key overrides that template's `partial` for whichever consumes it.
         if include_pr_metadata and (agent_report := x.get("agent_report", "")):

@@ -130,7 +130,7 @@ class DeferredToolsMiddleware(AgentMiddleware):
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
     ) -> ModelResponse:
         if self._index is None:
-            self._index = self._build_index(request.tools)
+            self._index = self._build_index(request.tools)  # ty: ignore[invalid-argument-type]
 
         loaded_names: set[str] = request.state.get(LOADED_TOOL_NAMES_KEY) or set()
         if loaded_names:
@@ -150,9 +150,9 @@ class DeferredToolsMiddleware(AgentMiddleware):
         allowed: list[BaseTool] = []
         seen_names: set[str] = set()
         for tool in request.tools:
-            if tool.name in self._always_loaded and tool.name not in seen_names:
-                allowed.append(tool)
-                seen_names.add(tool.name)
+            if tool.name in self._always_loaded and tool.name not in seen_names:  # ty: ignore[missing-union-attribute]
+                allowed.append(tool)  # ty: ignore[invalid-argument-type]
+                seen_names.add(tool.name)  # ty: ignore[missing-union-attribute]
         # Surface any always-loaded tools the request doesn't already carry (self.tools includes
         # tool_search itself and all extra_tools).
         for tool in self.tools:

@@ -58,7 +58,7 @@ class MemoryListView(LoginRequiredMixin, TemplateView):
         mem_rows = {mem.repo_id: mem for mem in RepositoryMemory.objects.all()}
 
         repo_ids = set(obs_rows) | set(mem_rows)
-        viewable = viewable_repo_ids(self.request.user, repo_ids)
+        viewable = viewable_repo_ids(self.request.user, repo_ids)  # ty: ignore[invalid-argument-type]
 
         repos = []
         for repo_id in sorted(viewable):
@@ -75,7 +75,7 @@ class MemoryListView(LoginRequiredMixin, TemplateView):
         query = self.request.GET.get("q", "").strip()
         if query:
             needle = query.lower()
-            repos = [row for row in repos if needle in row["repo_id"].lower()]
+            repos = [row for row in repos if needle in row["repo_id"].lower()]  # ty: ignore[missing-union-attribute]
 
         status = self.request.GET.get("status", "")
         if status in _STATUS_FILTERS:
@@ -84,7 +84,7 @@ class MemoryListView(LoginRequiredMixin, TemplateView):
         else:
             status = ""
 
-        documents = sum(row["has_document"] for row in repos)
+        documents = sum(row["has_document"] for row in repos)  # ty: ignore[no-matching-overload]
         ctx["summary"] = {"total": len(repos), "document": documents, "no_document": len(repos) - documents}
 
         page_obj = Paginator(repos, MEMORY_LIST_PAGE_SIZE).get_page(self.request.GET.get("page"))

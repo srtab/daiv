@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import time
 from functools import cached_property
+from typing import TYPE_CHECKING
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -34,6 +35,9 @@ from mcp_connectors.listing import ServerList
 from mcp_connectors.models import MCPServer
 from mcp_connectors.server_page import ServerPage
 
+if TYPE_CHECKING:
+    from django_stubs_ext import StrOrPromise
+
 logger = logging.getLogger("daiv.mcp_connectors")
 
 
@@ -53,7 +57,7 @@ class MCPServerListView(LoginRequiredMixin, FilterView):
     def get_context_data(self, **kwargs):
         user = self.request.user
         filterset = self.filterset
-        rows = ServerList(user)
+        rows = ServerList(user)  # ty: ignore[invalid-argument-type]
         # Every match is counted, so load only what a row's state reads; the page's rows load the rest.
         counted = filterset.qs.select_related(None).only(
             "name",
@@ -75,7 +79,7 @@ class MCPServerListView(LoginRequiredMixin, FilterView):
             summary=summary,
             server_rows=[rows.row(server) for server in ctx["page_obj"].object_list],
             scope_counts=filterset.qs_without_scope.scope_counts(),
-            is_admin=user.is_admin,
+            is_admin=user.is_admin,  # ty: ignore[missing-attribute]
             selected_scope=selected_scope,
             owner_picker=rows.owner_picker(filterset.owner_user),
             narrowed=bool(filterset.cleaned("q").strip() or selected_scope or filterset.owner_user),
@@ -158,12 +162,12 @@ class MCPServerCreateView(BreadcrumbMixin, LoginRequiredMixin, View):
         ]
 
     def _render(self, form, formset, *, scope, status=200):
-        can_pick_scope = self.request.user.is_admin and self.owner is None
+        can_pick_scope = self.request.user.is_admin and self.owner is None  # ty: ignore[missing-attribute]
         if can_pick_scope:
             _offer_every_header_mode(formset)
         list_url = reverse("mcp_connectors:list")
         if self.owner is not None:
-            self.request.nav_view_name = "user_list"
+            self.request.nav_view_name = "user_list"  # ty: ignore[missing-attribute]
             cancel_url = reverse("service_account_detail", args=[self.owner.pk])
         elif scope == MCPServer.Visibility.GLOBAL:
             cancel_url = f"{list_url}?scope=global"
@@ -176,7 +180,7 @@ class MCPServerCreateView(BreadcrumbMixin, LoginRequiredMixin, View):
             can_pick_scope=can_pick_scope,
             owner=self.owner,
             cancel_url=cancel_url,
-            **ServerPage(self.request.user, scope=scope, owner=self.owner).context(form),
+            **ServerPage(self.request.user, scope=scope, owner=self.owner).context(form),  # ty: ignore[invalid-argument-type]
         )
         return render(self.request, self.template_name, context, status=status)
 
@@ -185,7 +189,7 @@ class MCPServerGlobalRedirectView(LoginRequiredMixin, RedirectView):
     """An old global page's URL (list or create), now that page opened for global servers."""
 
     def get_redirect_url(self, *args, **kwargs):
-        return super().get_redirect_url(*args, **kwargs) + "?scope=global"
+        return super().get_redirect_url(*args, **kwargs) + "?scope=global"  # ty: ignore[unsupported-operator]
 
 
 class MCPServerNameCheckView(LoginRequiredMixin, View):
@@ -226,7 +230,7 @@ class MCPServerDetailView(BreadcrumbMixin, LoginRequiredMixin, View):
         return self._render(form, formset, headers_locked=headers_locked)
 
     def post(self, request, pk):
-        obj = MCPServer.objects.scoped_get(request.user, pk)
+        obj = MCPServer.objects.scoped_get(request.user, pk)  # ty: ignore[missing-attribute]
         try:
             existing_headers = obj.headers or []
         except DecryptionError:
@@ -266,7 +270,7 @@ class MCPServerDetailView(BreadcrumbMixin, LoginRequiredMixin, View):
             form=form,
             formset=formset,
             headers_locked=headers_locked,
-            **ServerPage(self.request.user, self.object).context(form),
+            **ServerPage(self.request.user, self.object).context(form),  # ty: ignore[invalid-argument-type]
         )
         return render(self.request, self.template_name, context, status=status)
 
@@ -290,7 +294,7 @@ class MCPServerDeleteView(LoginRequiredMixin, View):
         return None
 
     def get(self, request, pk):
-        obj = MCPServer.objects.manageable_get(request.user, pk)
+        obj = MCPServer.objects.manageable_get(request.user, pk)  # ty: ignore[missing-attribute]
         if reject := self._reject_builtin(request, obj):
             return reject
         breadcrumbs = [
@@ -301,7 +305,7 @@ class MCPServerDeleteView(LoginRequiredMixin, View):
         return render(request, "mcp_connectors/confirm_delete.html", {"object": obj, "breadcrumbs": breadcrumbs})
 
     def post(self, request, pk):
-        obj = MCPServer.objects.manageable_get(request.user, pk)
+        obj = MCPServer.objects.manageable_get(request.user, pk)  # ty: ignore[missing-attribute]
         if reject := self._reject_builtin(request, obj):
             return reject
         name = obj.name
@@ -314,7 +318,7 @@ class MCPServerStatusView(LoginRequiredMixin, View):
     http_method_names = ["post"]
 
     def post(self, request, pk):
-        obj = MCPServer.objects.manageable_get(request.user, pk)
+        obj = MCPServer.objects.manageable_get(request.user, pk)  # ty: ignore[missing-attribute]
         status = request.POST.get("status")
         if status not in MCPServer.Status.values:
             return HttpResponseBadRequest("invalid status")
@@ -331,7 +335,7 @@ class MCPServerRefreshToolsView(LoginRequiredMixin, View):
     http_method_names = ["post"]
 
     def post(self, request, pk):
-        obj = MCPServer.objects.manageable_get(request.user, pk)
+        obj = MCPServer.objects.manageable_get(request.user, pk)  # ty: ignore[missing-attribute]
         result = services.sync_discovered_tools(obj)
         if result.get("ok"):
             messages.success(
@@ -366,8 +370,8 @@ class MCPServerTestView(LoginRequiredMixin, View):
     def post(self, request):
         owner = _requested_owner(request)
         try:
-            transport = MCPServer._meta.get_field("transport").clean(request.POST.get("transport"), None)
-            url = MCPServer._meta.get_field("url").clean(request.POST.get("url", "").strip(), None)
+            transport = MCPServer._meta.get_field("transport").clean(request.POST.get("transport"), None)  # ty: ignore[missing-union-attribute]
+            url = MCPServer._meta.get_field("url").clean(request.POST.get("url", "").strip(), None)  # ty: ignore[missing-union-attribute]
         except ValidationError as exc:
             return JsonResponse({"ok": False, "error": " ".join(exc.messages)}, status=400)
         formset = MCPServerHeaderFormSet(
@@ -425,7 +429,7 @@ class MCPServerTestView(LoginRequiredMixin, View):
         global probe, else ``owner``'s user-scoped row of that name, only when ``user`` may edit it (their own, or
         a service account's for an admin). A probe never borrows across scopes, so a personal server's URL never
         receives a global secret, and no one borrows another member's."""
-        servers = MCPServer.objects.global_servers() if global_probe else MCPServer.objects.user_servers(owner)
+        servers = MCPServer.objects.global_servers() if global_probe else MCPServer.objects.user_servers(owner)  # ty: ignore[missing-attribute]
         server = servers.select_related("user").filter(name=name).first()
         return server if server is not None and server.editable_by(user) else None
 
@@ -490,7 +494,7 @@ def _requested_scope(user, requested: str | None) -> str:
     return MCPServer.Visibility.USER
 
 
-def _sync_tools_and_report(request, obj: MCPServer, success_message: str) -> None:
+def _sync_tools_and_report(request, obj: MCPServer, success_message: StrOrPromise) -> None:
     result = services.sync_discovered_tools(obj)
     messages.success(request, success_message % {"name": obj.name})
     if not result.get("ok"):

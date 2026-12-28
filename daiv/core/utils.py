@@ -125,13 +125,13 @@ def locked_task(key: str = "", blocking: bool = False, timeout: float = DEFAULT_
     def decorator(func):
         sig = signature(func) if key else None
 
-        if asyncio.iscoroutinefunction(func):
+        if asyncio.iscoroutinefunction(func):  # ty: ignore[deprecated]
 
             @wraps(func)
             async def async_wrapper(*args, **kwargs):
                 lock_key = _format_lock_key(func, sig, key, args, kwargs)
                 try:
-                    with cache.lock(lock_key, timeout=timeout, blocking=blocking):
+                    with cache.lock(lock_key, timeout=timeout, blocking=blocking):  # ty: ignore[missing-attribute]
                         return await func(*args, **kwargs)
                 # Raised on release, and must precede its LockError superclass to not read as a skip.
                 except LockNotOwnedError:
@@ -148,7 +148,7 @@ def locked_task(key: str = "", blocking: bool = False, timeout: float = DEFAULT_
             def wrapper(*args, **kwargs):
                 lock_key = _format_lock_key(func, sig, key, args, kwargs)
                 try:
-                    with cache.lock(lock_key, timeout=timeout, blocking=blocking):
+                    with cache.lock(lock_key, timeout=timeout, blocking=blocking):  # ty: ignore[missing-attribute]
                         return func(*args, **kwargs)
                 # Raised on release, and must precede its LockError superclass to not read as a skip.
                 except LockNotOwnedError:

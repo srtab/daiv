@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from codebase.clients.base import GitAuthEnv
 
 
-_SHELL_SAFE_ARG = re.compile(r"^[A-Za-z0-9_./@=:,+-]+$")
+_SHELL_SAFE_ARG = re.compile(r"^[A-Za-z0-9_./@=:,+-]+\Z")
 
 
 def _shell_quote(arg: str) -> str:
@@ -85,7 +85,7 @@ def _git_argv(working_dir: str | os.PathLike[str], args: tuple[str, ...]) -> lis
 
 
 def _git_env(auth_env: GitAuthEnv | None) -> dict[str, str]:
-    inherited = {name: os.environ[name] for name in GIT_INHERITED_ENV if name in os.environ}
+    inherited = {name: os.environ[name] for name in GIT_INHERITED_ENV if name in os.environ}  # noqa: TID251
     return {**inherited, **GIT_NO_PROMPT_ENV, **(auth_env.as_env() if auth_env else {})}
 
 

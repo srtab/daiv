@@ -5,7 +5,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Self
 
 from django.core.files.base import ContentFile
-from django.db import close_old_connections, models, transaction
+from django.db import close_old_connections, models, transaction  # noqa: TID251
 from django.db.models.functions import Coalesce
 from django.tasks import TaskResultStatus
 from django.utils import timezone
@@ -44,7 +44,7 @@ def _readable_repos_q(viewable: models.QuerySet, session_ref: str) -> models.Q:
     unreadable_extra = models.Exists(
         SessionRepository.objects.filter(session=models.OuterRef(session_ref)).exclude(repo_id__in=viewable)
     )
-    return models.Q(repo_id__in=viewable) & ~unreadable_extra
+    return models.Q(repo_id__in=viewable) & ~unreadable_extra  # ty: ignore[invalid-explicit-return]
 
 
 def _reads_fetched_submodules_q(viewable: models.QuerySet, session_ref: str) -> models.Q:
@@ -52,7 +52,7 @@ def _reads_fetched_submodules_q(viewable: models.QuerySet, session_ref: str) -> 
     from sessions.models import SessionSubmodule
 
     unreadable = SessionSubmodule.objects.filter(session=models.OuterRef(session_ref)).exclude(repo_id__in=viewable)
-    return ~models.Exists(unreadable)
+    return ~models.Exists(unreadable)  # ty: ignore[invalid-explicit-return]
 
 
 def _subscriber_q(user: User) -> models.Q:
@@ -90,12 +90,12 @@ def _started_by_q(user: User) -> models.Q:
     linked = SocialAccount.objects.filter(
         user=user, provider=models.OuterRef("external_provider"), uid=models.OuterRef("external_uid")
     )
-    return models.Q(user=user) | models.Exists(linked)
+    return models.Q(user=user) | models.Exists(linked)  # ty: ignore[invalid-explicit-return]
 
 
 def _run_owner_q(user: User) -> models.Q:
     """Rows of a run ``user`` owns: started it, or subscribe to its session's schedule."""
-    return _started_by_q(user) | models.Q(session__scheduled_job__in=user.subscribed_schedules.values("pk"))
+    return _started_by_q(user) | models.Q(session__scheduled_job__in=user.subscribed_schedules.values("pk"))  # ty: ignore[missing-attribute]
 
 
 RUN_SPEND = models.Q(task="")
@@ -123,8 +123,8 @@ class SessionQuerySet(models.QuerySet["Session"]):
         shared = models.Q(user__isnull=True) | models.Q(origin__in=SessionOrigin.webhooks())
         return (
             _started_by_q(user)
-            | models.Q(scheduled_job__in=user.subscribed_schedules.values("pk"))
-            | (shared & models.Exists(run_match))
+            | models.Q(scheduled_job__in=user.subscribed_schedules.values("pk"))  # ty: ignore[missing-attribute]
+            | (shared & models.Exists(run_match))  # ty: ignore[invalid-explicit-return]
         )
 
     def owned_by(self, user: User, *, subscribes: bool = True) -> models.QuerySet[Session]:
@@ -244,7 +244,7 @@ class SessionQuerySet(models.QuerySet["Session"]):
         sessions = self.owned_by(user, subscribes=subscribes) if mine else self.visible_to(user)
         if archived is not None:
             sessions = sessions.filter(archived_at__isnull=not archived)
-        return sessions.without_watch_placeholders().with_session_status()
+        return sessions.without_watch_placeholders().with_session_status()  # ty: ignore[missing-attribute]
 
     def archived(self) -> models.QuerySet[Session]:
         return self.filter(archived_at__isnull=False)
@@ -264,7 +264,7 @@ class SessionQuerySet(models.QuerySet["Session"]):
 
     def with_session_status(self) -> models.QuerySet[Session]:
         """Annotate ``session_status``: the ``SessionStatus`` the newest run gives the session, NULL without one."""
-        latest = _session_runs_newest_first(models.OuterRef("pk")).with_session_status()
+        latest = _session_runs_newest_first(models.OuterRef("pk")).with_session_status()  # ty: ignore[missing-attribute]
         return self.annotate(session_status=models.Subquery(latest.values("session_status")[:1]))
 
     def with_status_rank(self) -> models.QuerySet[Session]:
@@ -289,7 +289,7 @@ class SessionQuerySet(models.QuerySet["Session"]):
         newest = (
             Run.objects
             .only("id", "session_id", "agent_model", "created_at")
-            .with_session_status()  # ty: ignore[missing-attribute]
+            .with_session_status()
             .order_by(*_NEWEST_FIRST)
         )
         return (
@@ -313,7 +313,7 @@ class SessionQuerySet(models.QuerySet["Session"]):
 # ``by_owner``/``visible_to``/``with_session_status`` live on the QuerySet so they chain
 # (``Session.objects.visible_to(user).with_session_status()``); the manager re-exports
 # them for the bare ``Session.objects.by_owner(...)`` call sites.
-class SessionManager(models.Manager.from_queryset(SessionQuerySet)):
+class SessionManager(models.Manager.from_queryset(SessionQuerySet)):  # ty: ignore[unsupported-base]
     pass
 
 
@@ -337,7 +337,7 @@ class MergeRequestOwnershipQuerySet(models.QuerySet["MergeRequestOwnership"]):
         return await sync_to_async(self.is_merged_branch)(repo_id, branch, merge_request_iid=merge_request_iid)
 
 
-class MergeRequestOwnershipManager(models.Manager.from_queryset(MergeRequestOwnershipQuerySet)):
+class MergeRequestOwnershipManager(models.Manager.from_queryset(MergeRequestOwnershipQuerySet)):  # ty: ignore[unsupported-base]
     pass
 
 
@@ -458,7 +458,7 @@ class RunQuerySet(models.QuerySet["Run"]):
         return self.filter(session=session, user=owner, status__in=RunStatus.terminal()).order_by(*_NEWEST_FIRST)
 
 
-class RunManager(models.Manager.from_queryset(RunQuerySet)):
+class RunManager(models.Manager.from_queryset(RunQuerySet)):  # ty: ignore[unsupported-base]
     def visible_to(self, user: User) -> models.QuerySet[Run]:
         """Runs the user may view: ownership OR a repository they can currently read, and never one of a session that
         fetched a submodule they can't read. A service account sees only the runs it started.
@@ -679,7 +679,7 @@ def _require_terminal(status: str) -> None:
         raise ValueError(f"{status!r} is not a terminal run status")
 
 
-class SpendRecordQuerySet(models.QuerySet["SpendRecord"]):
+class SpendRecordQuerySet(models.QuerySet["SpendRecord"]):  # ty: ignore[unresolved-reference]
     def visible_to(self, user: User) -> Self:
         """Records the user may see: everything for admins, only its own for a service account, else the rule
         ``RunManager.visible_to`` applies to runs.
@@ -726,7 +726,7 @@ class SpendRecordQuerySet(models.QuerySet["SpendRecord"]):
         return self.filter(RUN_SPEND)
 
 
-class SpendRecordManager(models.Manager.from_queryset(SpendRecordQuerySet)):
+class SpendRecordManager(models.Manager.from_queryset(SpendRecordQuerySet)):  # ty: ignore[unsupported-base]
     pass
 
 

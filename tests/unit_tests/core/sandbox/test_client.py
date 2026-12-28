@@ -179,7 +179,7 @@ async def test_call_before_open_raises(fake_settings):
     from core.sandbox.schemas import RunCommandsRequest
 
     client = DAIVSandboxClient()
-    with pytest.raises(AttributeError):
+    with pytest.raises(RuntimeError, match="not open"):
         await client.run_commands("sid", RunCommandsRequest(commands=["echo"], fail_fast=True))
 
 

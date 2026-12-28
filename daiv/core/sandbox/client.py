@@ -106,6 +106,12 @@ class DAIVSandboxClient:
         )
         return self
 
+    @property
+    def _opened(self) -> httpx.AsyncClient:
+        if self._client is None:
+            raise RuntimeError("DAIVSandboxClient is not open")
+        return self._client
+
     async def close(self) -> None:
         """Close the underlying ``httpx.AsyncClient``. Safe to call when not open."""
         client, self._client = self._client, None
@@ -128,7 +134,7 @@ class DAIVSandboxClient:
         payload = request.model_dump(mode="json")
         if request.egress is not None:
             payload["egress"] = request.egress.to_wire()
-        response = await self._client.post("session/", json=payload)
+        response = await self._opened.post("session/", json=payload)
         response.raise_for_status()
         return response.json()["session_id"]
 
@@ -149,7 +155,7 @@ class DAIVSandboxClient:
         }
         if not files:
             raise ValueError("seed_session requires at least one of repo_archive or repos_archive")
-        response = await self._client.post(f"session/{session_id}/seed/", files=files)
+        response = await self._opened.post(f"session/{session_id}/seed/", files=files)
         if response.status_code == 409:
             logger.info("Sandbox session %s already seeded; skipping", session_id)
             return
@@ -171,37 +177,37 @@ class DAIVSandboxClient:
 
     async def fs_ls(self, session_id: str, request: FsLsRequest) -> FsLsResponse:
         """List a directory under ``/workspace`` on the sandbox session."""
-        response = await self._client.post(f"session/{session_id}/fs/ls", json=request.model_dump(mode="json"))
+        response = await self._opened.post(f"session/{session_id}/fs/ls", json=request.model_dump(mode="json"))
         response.raise_for_status()
         return FsLsResponse.model_validate(response.json())
 
     async def fs_read(self, session_id: str, request: FsReadRequest) -> FsReadResponse:
         """Read a file under ``/workspace`` on the sandbox session."""
-        response = await self._client.post(f"session/{session_id}/fs/read", json=request.model_dump(mode="json"))
+        response = await self._opened.post(f"session/{session_id}/fs/read", json=request.model_dump(mode="json"))
         response.raise_for_status()
         return FsReadResponse.model_validate(response.json())
 
     async def fs_grep(self, session_id: str, request: FsGrepRequest) -> FsGrepResponse:
         """Search file contents under ``/workspace`` on the sandbox session."""
-        response = await self._client.post(f"session/{session_id}/fs/grep", json=request.model_dump(mode="json"))
+        response = await self._opened.post(f"session/{session_id}/fs/grep", json=request.model_dump(mode="json"))
         response.raise_for_status()
         return FsGrepResponse.model_validate(response.json())
 
     async def fs_glob(self, session_id: str, request: FsGlobRequest) -> FsGlobResponse:
         """Glob for files under ``/workspace`` on the sandbox session."""
-        response = await self._client.post(f"session/{session_id}/fs/glob", json=request.model_dump(mode="json"))
+        response = await self._opened.post(f"session/{session_id}/fs/glob", json=request.model_dump(mode="json"))
         response.raise_for_status()
         return FsGlobResponse.model_validate(response.json())
 
     async def fs_write(self, session_id: str, request: FsWriteRequest) -> FsWriteResponse:
         """Write a file under ``/workspace`` on the sandbox session."""
-        response = await self._client.post(f"session/{session_id}/fs/write", json=request.model_dump(mode="json"))
+        response = await self._opened.post(f"session/{session_id}/fs/write", json=request.model_dump(mode="json"))
         response.raise_for_status()
         return FsWriteResponse.model_validate(response.json())
 
     async def fs_edit(self, session_id: str, request: FsEditRequest) -> FsEditResponse:
         """Edit a file under ``/workspace`` on the sandbox session."""
-        response = await self._client.post(f"session/{session_id}/fs/edit", json=request.model_dump(mode="json"))
+        response = await self._opened.post(f"session/{session_id}/fs/edit", json=request.model_dump(mode="json"))
         response.raise_for_status()
         return FsEditResponse.model_validate(response.json())
 
@@ -224,7 +230,7 @@ class DAIVSandboxClient:
             if request.timeout
             else httpx.USE_CLIENT_DEFAULT
         )
-        response = await self._client.post(
+        response = await self._opened.post(
             f"session/{session_id}/", json=request.model_dump(mode="json"), timeout=timeout
         )
         response.raise_for_status()
@@ -238,7 +244,7 @@ class DAIVSandboxClient:
         currently answers 204 for a live container, restarting it if stopped — i.e. warming it for
         reuse. Semantics are owned by daiv-sandbox (see its ``GET /session/{id}/`` handler).
         """
-        response = await self._client.get(f"session/{session_id}/")
+        response = await self._opened.get(f"session/{session_id}/")
         if response.status_code == 404:
             return False
         response.raise_for_status()
@@ -252,7 +258,7 @@ class DAIVSandboxClient:
         sandbox's reaper). Pass ``force=True`` to remove it immediately. Stop-vs-remove semantics
         are owned by daiv-sandbox (see its ``DELETE /session/{id}/`` handler).
         """
-        response = await self._client.delete(f"session/{session_id}/", params={"force": force})
+        response = await self._opened.delete(f"session/{session_id}/", params={"force": force})
         response.raise_for_status()
 
     async def update_egress(self, session_id: str, egress: EgressConfigRequest) -> None:
@@ -265,7 +271,7 @@ class DAIVSandboxClient:
         409 for a session with no egress proxy) and ``httpx.RequestError`` for a transport failure;
         callers decide whether to recreate the session on failure.
         """
-        response = await self._client.put(f"session/{session_id}/egress/", json=egress.to_wire())
+        response = await self._opened.put(f"session/{session_id}/egress/", json=egress.to_wire())
         response.raise_for_status()
 
     async def get_capabilities(self) -> SandboxCapabilities:
@@ -282,7 +288,7 @@ class DAIVSandboxClient:
 
     async def _get_report[T: BaseModel](self, path: str, missing: T) -> T:
         """What the service reports at ``path``; ``missing`` from a service without the endpoint (404)."""
-        response = await self._client.get(path, timeout=CAPABILITIES_TIMEOUT_SECONDS)
+        response = await self._opened.get(path, timeout=CAPABILITIES_TIMEOUT_SECONDS)
         if response.status_code == 404:
             return missing
         response.raise_for_status()
@@ -301,7 +307,7 @@ class DAIVSandboxClient:
         }
         if extension_archive is not None:
             files["extension_archive"] = ("extension.zip", extension_archive, "application/zip")
-        response = await self._client.post(f"session/{session_id}/browser/", files=files)
+        response = await self._opened.post(f"session/{session_id}/browser/", files=files)
         response.raise_for_status()
         return BrowserStartResponse.model_validate(response.json())
 
@@ -310,7 +316,7 @@ class DAIVSandboxClient:
 
         A session or browser that is already gone answers with empty values.
         """
-        response = await self._client.delete(f"session/{session_id}/browser/", params={"force": force})
+        response = await self._opened.delete(f"session/{session_id}/browser/", params={"force": force})
         response.raise_for_status()
         return BrowserStopResponse.model_validate(response.json())
 

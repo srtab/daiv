@@ -61,7 +61,7 @@ def seed_providers(apps, schema_editor):
         key_plaintext: str | None = None
         decrypt_failed = False
         if cfg is not None:
-            encrypted = getattr(cfg, seed["db_column"], None)
+            encrypted = getattr(cfg, seed["db_column"], None)  # ty: ignore[no-matching-overload]
             if encrypted:
                 try:
                     key_plaintext = decrypt_value(encrypted)

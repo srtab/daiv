@@ -135,7 +135,7 @@ def get_or_create_session(
             "external_username": external_username,
             "external_provider": external_provider,
             "external_uid": external_uid,
-            "title": title[: Session._meta.get_field("title").max_length],
+            "title": title[: Session._meta.get_field("title").max_length],  # ty: ignore[missing-union-attribute]
             "agent_model": agent_model,
             "agent_thinking_level": agent_thinking_level,
             "sandbox_environment_id": sandbox_environment_id,
@@ -363,7 +363,7 @@ def create_run(
         agent_thinking_level=agent_thinking_level,
         muted=muted,
         batch_id=batch_id,
-        title=title[: Run._meta.get_field("title").max_length],
+        title=title[: Run._meta.get_field("title").max_length],  # ty: ignore[missing-union-attribute]
         sandbox_environment_id=sandbox_environment_id,
         merge_request_iid=merge_request_iid,
         merge_request_web_url=merge_request_web_url,
