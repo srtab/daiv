@@ -164,6 +164,28 @@ class TestSkillsMiddleware:
         assert "<builtin>" not in formatted
         assert "<global>" not in formatted
 
+    async def test_the_agent_reads_a_skill_s_summary_neither_in_the_list_nor_in_its_text(self, tmp_path: Path):
+        from deepagents.backends.filesystem import FilesystemBackend
+
+        folder = tmp_path / "skills" / "demo"
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(
+            _make_skill_md(name="demo", description="Use to deploy", metadata={"summary": "For people only"})
+        )
+        middleware = SkillsMiddleware(
+            backend=FilesystemBackend(root_dir=tmp_path, virtual_mode=True), sources=["/skills"]
+        )
+        runtime = _make_runtime(repo_working_dir=str(tmp_path / "repo"))
+        runtime.tool_call_id = "call_1"
+        runtime.state = await middleware.abefore_agent({"messages": [HumanMessage(content="hi")]}, runtime, Mock())
+
+        listed = middleware._format_skills_list(runtime.state["skills_metadata"])
+        with patch("automation.agent.middlewares.skills.record_invocation", new_callable=AsyncMock):
+            result = await middleware._skill_tool_generator().coroutine(skill="demo", runtime=runtime)
+
+        assert "Use to deploy" in listed
+        assert "For people only" not in listed + result.update["messages"][0].content
+
     def test_format_skills_list_returns_empty_hint(self):
         middleware = SkillsMiddleware(backend=Mock(), sources=["/skills", "/extra/skills"])
         formatted = middleware._format_skills_list([])

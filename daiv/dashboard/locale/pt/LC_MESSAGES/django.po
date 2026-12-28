@@ -712,6 +712,9 @@ msgstr "Modelos de agendamento"
 msgid "Skills"
 msgstr "Competências"
 
+msgid "Tasks the agent knows how to do"
+msgstr "Tarefas que o agente sabe fazer"
+
 msgid "Open run"
 msgstr "Abrir execução"
 

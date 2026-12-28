@@ -33,7 +33,7 @@
     <form method="post" class="mt-6 flex items-center gap-3">
         {% csrf_token %}
         <button type="submit" class="btn-danger">{% translate "Delete skill" %}</button>
-        <a href="{% url 'skills:detail' object.name %}" class="btn-secondary">{% translate "Cancel" %}</a>
+        <a href="{% url 'skills:detail' pk=object.pk %}" class="btn-secondary">{% translate "Cancel" %}</a>
     </form>
 </div>
 {% endblock app_content %}

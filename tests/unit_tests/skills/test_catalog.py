@@ -5,7 +5,8 @@ import logging
 from django.core.files.base import ContentFile
 
 import pytest
-from skills.catalog import SkillCatalog, SkillOrigin
+from skills.catalog import FolderSkills, SkillCatalog, SkillOrigin
+from skills.constants import BUILTIN_SKILLS_PATH
 from skills.models import Skill, SkillScope
 from skills.storage import SkillArchive
 
@@ -42,11 +43,11 @@ def test_an_uploaded_skill_comes_before_a_mounted_one_and_that_before_the_builti
     ]
 
 
-def test_an_upload_without_its_files_makes_way_for_the_next_and_is_lost(skill_roots, upload, media):
+def test_an_upload_without_its_files_makes_way_for_the_next_and_is_lost(skill_roots, upload, lose_files):
     builtin, _ = skill_roots
     write_skill(builtin, "security-audit", "built-in")
     skill = upload("security-audit", description="uploaded")
-    media.delete(SkillArchive.key(skill.archive_digest))
+    lose_files(skill)
 
     catalog = SkillCatalog.for_user(None)
 
@@ -142,6 +143,11 @@ def test_an_unreadable_mounted_folder_is_warned_about_without_its_path(skill_roo
     [
         pytest.param(b"no frontmatter\n", "its SKILL.md has no valid name and description", id="no-frontmatter"),
         pytest.param(b"---\nname: [un\n---\n", "its SKILL.md has no valid name and description", id="malformed-yaml"),
+        pytest.param(
+            b"---\nname: broken\ndescription: d\nreleased: 2026-13-01\n---\n",
+            "its SKILL.md has no valid name and description",
+            id="impossible-date",
+        ),
         pytest.param(b"---\nname: broken\n---\n", "its SKILL.md has no valid name and description", id="undescribed"),
         pytest.param(b"\xff\xfe---\n", "its SKILL.md is not UTF-8 text", id="not-utf8"),
         pytest.param(b"---\nname: ../x\ndescription: d\n---\n", "its name can't be a folder's name", id="unsafe-name"),
@@ -186,3 +192,18 @@ def test_the_declared_model_is_the_one_of_the_skill_that_loads(skill_roots, uplo
     media.delete(key)
     media.save(key, ContentFile(b"damaged"))
     assert SkillCatalog.for_user(None).loading["code-review"].declared_choice == EMPTY_CHOICE
+
+
+def test_a_page_s_address_is_an_upload_s_row_or_a_built_in_name_and_a_mounted_skill_has_none(skill_roots, upload):
+    for root in skill_roots:
+        write_skill(root, "plan", "x")
+    skill = upload("plan")
+
+    assert [entry.address for entry in SkillCatalog.for_user(None).with_page] == [{"pk": skill.pk}, {"name": "plan"}]
+
+
+def test_every_built_in_skill_has_a_summary_that_fits_its_row():
+    skills = FolderSkills(BUILTIN_SKILLS_PATH, SkillOrigin.BUILTIN).skills
+
+    assert len(skills) >= 5
+    assert {skill.name: len(skill.summary) for skill in skills if not 1 <= len(skill.summary) <= 160} == {}

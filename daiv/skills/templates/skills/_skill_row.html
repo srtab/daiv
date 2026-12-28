@@ -1,0 +1,90 @@
+{% load i18n icon_tags l10n %}
+{% comment %}One skill of the Skills page. Context: `row`, a `skills.listing.SkillRow`.{% endcomment %}
+{% with skill=row.skill %}
+<div class="schedule-row skill-row"
+     {% if row.is_editable %}x-data="menuButton"
+     @keydown.escape="onEscape($event)"
+     :class="{ 'schedule-row--raised': open }"{% endif %}>
+    <a href="{{ row.url }}"
+       class="schedule-row__link"
+       aria-describedby="skill-owner-{{ forloop.counter|unlocalize }}"
+       aria-label="{% blocktranslate with name=skill.name %}Open {{ name }}{% endblocktranslate %}"></a>
+
+    <div class="schedule-row__main">
+        <span class="schedule-row__tile">{% icon "puzzle-piece" "h-4 w-4" %}</span>
+        <div class="min-w-0">
+            <p class="mcp-row__title">
+                <span class="schedule-row__name">{{ skill.name }}</span>
+                {% if row.model %}
+                <span class="skill-row__model" title="{% translate 'Model' %}">{% icon "cpu-chip" "h-3 w-3 shrink-0" %}<span class="truncate">{{ row.model }}</span></span>
+                {% endif %}
+            </p>
+            {% if row.problem %}
+            <p class="skill-row__text skill-row__text--warn">{{ row.problem.reason }}</p>
+            {% else %}
+            <p class="skill-row__text">{{ row.text }}</p>
+            {% if row.replaces %}<p class="skill-row__note">{{ row.replaces }}</p>{% endif %}
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="schedule-row__status">
+        <div class="skill-row__owner" id="skill-owner-{{ forloop.counter|unlocalize }}">
+            <span class="avatar avatar--md shrink-0 bg-surface-3 text-text-muted" aria-hidden="true">{% if row.is_builtin %}D{% else %}{% icon "users" "h-3 w-3" %}{% endif %}</span>
+            {% if row.is_builtin %}{% translate "Built in" context "skill owner" %}{% else %}{% translate "Everyone" %}{% endif %}
+        </div>
+        {% if row.uses %}<div class="skill-row__uses">{{ row.uses }}</div>{% endif %}
+        <div class="skill-row__state">
+            {% if row.problem.is_shadowed %}
+            {% translate "Shadowed" context "skill" as shadowed_label %}
+            {% include "core/_row_state.html" with tone="waiting" label=shadowed_label %}
+            {% endif %}
+        </div>
+    </div>
+
+    {% if user.is_admin %}
+    <div class="schedule-row__actions{% if not row.is_editable %} skill-row__no-actions{% endif %}">
+        {% if row.is_editable %}
+        <div class="relative" @click.outside="close()">
+            <button type="button"
+                    id="skill-menu-{{ skill.skill_id|unlocalize }}"
+                    x-ref="trigger"
+                    @click="toggle()"
+                    @keydown.arrow-down.prevent="show(0)"
+                    @keydown.arrow-up.prevent="show(-1)"
+                    aria-haspopup="menu"
+                    :aria-expanded="open"
+                    aria-label="{% blocktranslate with name=skill.name %}More actions for {{ name }}{% endblocktranslate %}"
+                    class="card__menu-btn">
+                {% icon "ellipsis-horizontal" "h-4 w-4" %}
+            </button>
+            <div x-ref="menu" role="menu" aria-labelledby="skill-menu-{{ skill.skill_id|unlocalize }}"
+                 x-show="open" x-cloak data-surface
+                 @keydown="onMenuKey($event)"
+                 class="card__menu-panel top-full">
+                {% if skill.has_files %}
+                <a href="{% url 'skills:download' pk=skill.skill_id %}" role="menuitem" tabindex="-1" @click="close(true)" class="card__menu-item">
+                    {% icon "arrow-down-tray" "h-4 w-4 shrink-0" %}
+                    {% translate "Download zip" %}
+                </a>
+                {% endif %}
+                <a href="{% url 'skills:upload' %}" role="menuitem" tabindex="-1" class="card__menu-item">
+                    {% icon "arrow-path" "h-4 w-4 shrink-0" %}
+                    {% translate "Replace…" %}
+                </a>
+                <a href="{% url 'skills:delete' pk=skill.skill_id %}" role="menuitem" tabindex="-1"
+                   @click.prevent="close(true); $refs.confirmDialog.showModal()"
+                   class="card__menu-item card__menu-item--danger">
+                    {% icon "trash" "h-4 w-4 shrink-0" %}
+                    {% translate "Delete" %}
+                </a>
+            </div>
+        </div>
+        {% else %}
+        <span class="card__menu-btn" aria-hidden="true">{% icon "ellipsis-horizontal" "h-4 w-4" %}</span>
+        {% endif %}
+    </div>
+    {% endif %}
+    {% if row.is_editable %}{% include "skills/_delete_dialog.html" with name=skill.name pk=skill.skill_id %}{% endif %}
+</div>
+{% endwith %}

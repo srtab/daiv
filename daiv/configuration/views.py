@@ -412,7 +412,7 @@ class SkillModelsView(AdminRequiredMixin, SkillPageMixin, TemplateView):
             return self.render_to_response(self.get_context_data(form=form))
         form.save()
         messages.success(request, _("Models saved."))
-        return redirect("skills:models", name=self.skill_page.name)
+        return redirect("skills:models", **self.kwargs)
 
     def _build_form(self, *, data) -> ModelEntriesForm:
         entries = skill_model_entries(self.skill_page)

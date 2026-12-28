@@ -942,13 +942,16 @@ def test_skill_calls_link_to_their_skills_page(source, scope, linked, member_use
     SkillInvocation.objects.create(name="systematic-debugging", source=source, repo_slug="a/b", thread_id=thread_id)
     if scope is not None:
         owner = member_user if scope == SkillScope.USER else None
-        Skill.objects.create(name="systematic-debugging", scope=scope, user=owner, size_bytes=1, file_count=1)
+        skill = Skill.objects.create(name="systematic-debugging", scope=scope, user=owner, size_bytes=1, file_count=1)
+        address = {"pk": skill.pk}
+    else:
+        address = {"name": "systematic-debugging"}
     turns = [{"role": "assistant", "segments": [skill_segment("systematic-debugging")]}]
 
     mark_skill_links(turns, thread_id)
 
     url = turns[0]["segments"][0].get("skill_url")
-    assert (url == reverse("skills:detail", args=["systematic-debugging"])) if linked else url is None
+    assert (url == reverse("skills:detail", kwargs=address)) if linked else url is None
 
 
 @pytest.mark.django_db
@@ -972,7 +975,7 @@ def test_skill_links_read_the_name_key_and_ignore_other_threads_and_unparseable_
         mark_skill_links(turns, thread_id)
 
     linked, other, unparsed = turns[0]["segments"]
-    assert linked["skill_url"] == reverse("skills:detail", args=["a-skill"])
+    assert linked["skill_url"] == reverse("skills:detail", kwargs={"name": "a-skill"})
     assert "skill_url" not in other
     assert "skill_url" not in unparsed
 

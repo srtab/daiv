@@ -28,8 +28,9 @@ oauth2_patterns = [
 # The skill page's Models and Usage tabs join the skills namespace here: their views live in apps above skills.
 skills_patterns = [
     *skills_urls.urlpatterns,
-    path("<slug:name>/models/", SkillModelsView.as_view(), name="models"),
-    path("<slug:name>/usage/", SkillUsageView.as_view(), name="usage"),
+    *(path(f"{skill}models/", SkillModelsView.as_view(), name="models") for skill in skills_urls.SKILL_PATHS),
+    *(path(f"{skill}usage/", SkillUsageView.as_view(), name="usage") for skill in skills_urls.SKILL_PATHS),
+    *skills_urls.old_address_patterns,
 ]
 
 # A plugin's page shows its MCP servers, whose app sits above plugins.

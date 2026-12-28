@@ -8,6 +8,7 @@ from django.core.files.storage import InMemoryStorage, default_storage
 
 import pytest
 from skills.services import SkillPackage, SkillService
+from skills.storage import SkillArchive
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -37,6 +38,12 @@ def upload(admin_user, skill_roots, build_skill_zip) -> Callable[..., Skill]:
         )
 
     return _upload
+
+
+@pytest.fixture
+def lose_files(media):
+    """Return a helper that drops an upload's ZIP from the media volume."""
+    return lambda skill: media.delete(SkillArchive.key(skill.archive_digest))
 
 
 @pytest.fixture

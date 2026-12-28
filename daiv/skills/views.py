@@ -1,146 +1,113 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from django.contrib import messages
-from django.db.models import Count
-from django.http import FileResponse, Http404
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db import DatabaseError
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.functional import cached_property
 from django.utils.translation import gettext_lazy as _
 from django.views import View
-from django.views.generic import TemplateView
+from django.views.generic import ListView, TemplateView
 
-from core.mixins import AdminRequiredMixin
-from core.models import THINKING_OFF, THINKING_OFF_LABEL, ThinkingLevelChoices
-from core.site_settings import site_settings
-from core.utils import short_model_name
+from core.mixins import AdminRequiredMixin, BreadcrumbMixin
+from skills.catalog import SkillCatalog
+from skills.constants import MAX_ZIP_BYTES
 from skills.forms import SkillUploadForm
-from skills.models import Skill, SkillInvocation
+from skills.listing import SkillList
+from skills.models import Skill
 from skills.pages import SkillPageMixin
-from skills.services import SkillChangedError, SkillService, list_builtins, site_model_entries
+from skills.services import SkillChangedError, SkillService
 from skills.storage import SkillArchive
+from skills.uploads import UploadAnswer
 
 if TYPE_CHECKING:
-    from core.model_choice import ModelChoice
+    from django.http import HttpRequest, HttpResponse
 
 logger = logging.getLogger("daiv.skills")
 
 
-def _choice_label(choice: ModelChoice) -> str:
-    """``"Sonnet 5.5 · High"``, or the model or level alone; empty when ``choice`` is unset."""
-    level = choice.thinking_level
-    level_label = THINKING_OFF_LABEL if level == THINKING_OFF else (ThinkingLevelChoices(level).label if level else "")
-    return " · ".join(str(part) for part in (short_model_name(choice.model), level_label) if part)
-
-
-class SkillListView(AdminRequiredMixin, TemplateView):
+class SkillListView(LoginRequiredMixin, ListView):
     template_name = "skills/list.html"
+    context_object_name = "rows"
+    paginate_by = 20
 
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        custom_skills = list(Skill.objects.shared().select_related("uploaded_by"))
-        # list_builtins() returns an lru_cached list of shared dicts; shallow-copy
-        # each entry before annotating so we don't mutate cached state.
-        builtin_skills = [dict(entry) for entry in list_builtins()]
+    @cached_property
+    def skills(self) -> SkillList:
+        return SkillList(self.request.user)
 
-        counts = {
-            (row["name"], row["source"]): row["c"]
-            for row in (SkillInvocation.objects.values("name", "source").annotate(c=Count("id")))
-        }
+    def get_queryset(self):
+        return self.skills.rows
 
-        snapshot = site_settings.snapshot()
-        custom_names = {skill.name for skill in custom_skills}
-        builtin_names = {entry["name"] for entry in builtin_skills}
-        for skill in custom_skills:
-            skill.invocations_count = counts.get((skill.name, SkillInvocation.Source.GLOBAL), 0)
-            skill.overrides_builtin = skill.name in builtin_names
-            choice, skill.subagent_models = site_model_entries(skill.name, snapshot)
-            skill.model = _choice_label(choice)
-        # A custom upload shadows the built-in of the same name; drop the
-        # shadowed entry so the list shows only the active skill.
-        builtin_skills = [entry for entry in builtin_skills if entry["name"] not in custom_names]
-        for entry in builtin_skills:
-            entry["invocations_count"] = counts.get((entry["name"], SkillInvocation.Source.BUILTIN), 0)
-            choice, entry["subagent_models"] = site_model_entries(entry["name"], snapshot)
-            entry["model"] = _choice_label(choice)
-
-        ctx["custom_skills"] = custom_skills
-        ctx["builtin_skills"] = builtin_skills
-        return ctx
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        return super().get_context_data(total=len(self.skills.rows), shadowed=self.skills.shadowed, **kwargs)
 
 
-class SkillUploadView(AdminRequiredMixin, View):
-    http_method_names = ["get", "post"]
+class SkillUploadView(AdminRequiredMixin, BreadcrumbMixin, TemplateView):
+    """The upload form. Its script posts the ZIP it checked, and shows the answer or opens the stored skill's page."""
+
     template_name = "skills/skill_upload.html"
+    extra_context = {"max_zip_bytes": MAX_ZIP_BYTES}
 
-    @staticmethod
-    def _breadcrumbs():
+    def get_breadcrumbs(self):
         return [{"label": _("Skills"), "url": reverse("skills:list")}, {"label": _("Upload skill"), "url": None}]
 
-    def _render(self, request, form, *, package=None, existing=None, conflict=False, status=200):
-        return render(
-            request,
-            self.template_name,
-            {
-                "form": form,
-                "package": package,
-                "existing": existing,
-                "conflict": conflict,
-                "breadcrumbs": self._breadcrumbs(),
-            },
-            status=status,
-        )
-
-    @staticmethod
-    def _existing(name: str) -> Skill | None:
-        return Skill.objects.shared().select_related("uploaded_by").filter(name=name).first()
-
-    def get(self, request):
-        return self._render(request, SkillUploadForm())
-
-    def post(self, request):
+    def post(self, request: HttpRequest) -> JsonResponse:
         form = SkillUploadForm(request.POST, request.FILES)
         if not form.is_valid():
-            return self._render(request, form)
-
-        package = form.cleaned_data["package"]
-        force = bool(form.cleaned_data.get("force"))
-        existing = self._existing(package.name)
-        if existing is not None and not force:
-            return self._render(request, form, package=package, existing=existing, conflict=True)
-
+            return JsonResponse(UploadAnswer(request.user, form).as_dict())
+        package = form.cleaned_data["zip"]
         try:
-            SkillService(request.user).upload(package, replaces=existing.version if existing is not None else None)
+            skill = SkillService(request.user).upload(package, replaces=form.version)
         except SkillChangedError:
-            existing = self._existing(package.name)
-            changed = _(
-                "Someone changed %(name)s while you were here. Check what this upload replaces, then upload again."
-            )
-            form.add_error("zip", changed % {"name": package.name})
-            return self._render(request, form, package=package, existing=existing, conflict=existing is not None)
-        except OSError:
+            return JsonResponse(UploadAnswer(request.user, form, failure=UploadAnswer.changed(package.name)).as_dict())
+        except OSError, DatabaseError:
             logger.exception("Could not save skill %r", package.name)
-            form.add_error("zip", _("Could not save the skill. Please try again."))
-            return self._render(request, form, package=package, existing=existing, conflict=existing is not None)
-
-        messages.success(request, _("Skill '%(name)s' uploaded.") % {"name": package.name})
-        return redirect("skills:list")
+            return JsonResponse(UploadAnswer(request.user, form, failure=UploadAnswer.not_saved()).as_dict())
+        messages.success(request, _("Uploaded %(name)s. Runs that start from now on load it.") % {"name": package.name})
+        return JsonResponse({"url": reverse("skills:detail", kwargs={"pk": skill.pk})})
 
 
-class SkillDetailView(AdminRequiredMixin, SkillPageMixin, TemplateView):
+class SkillUploadCheckView(AdminRequiredMixin, View):
+    """Says what an upload of the chosen ZIP would do, and stores nothing."""
+
+    http_method_names = ["post"]
+
+    def post(self, request: HttpRequest) -> JsonResponse:
+        return JsonResponse(UploadAnswer(request.user, SkillUploadForm(request.POST, request.FILES)).as_dict())
+
+
+class SkillDetailView(LoginRequiredMixin, SkillPageMixin, TemplateView):
     """The skill page's SKILL.md tab."""
 
     template_name = "skills/skill_md.html"
     skill_tab = "instructions"
 
 
-class SkillFilesView(AdminRequiredMixin, SkillPageMixin, TemplateView):
+class SkillFilesView(LoginRequiredMixin, SkillPageMixin, TemplateView):
     """The skill page's Files tab."""
 
     template_name = "skills/skill_files.html"
     skill_tab = "files"
+
+
+class OldSkillAddressView(LoginRequiredMixin, View):
+    """A skill's address from when it held only the name: leads to the uploaded skill of that name, else the built-in
+    one."""
+
+    http_method_names = ["get", "head"]
+    tab = "detail"
+
+    def get(self, request: HttpRequest, name: str) -> HttpResponse:
+        skills = SkillCatalog.for_page(request.user).with_page
+        skill = next((skill for skill in skills if skill.name == name), None)
+        if skill is None:
+            raise Http404("skill not found")
+        return redirect(f"skills:{self.tab}", **skill.address)
 
 
 class SkillDeleteView(AdminRequiredMixin, View):
@@ -151,26 +118,26 @@ class SkillDeleteView(AdminRequiredMixin, View):
     def _breadcrumbs(skill):
         return [
             {"label": _("Skills"), "url": reverse("skills:list")},
-            {"label": skill.name, "url": reverse("skills:detail", args=[skill.name])},
+            {"label": skill.name, "url": reverse("skills:detail", kwargs={"pk": skill.pk})},
             {"label": _("Delete"), "url": None},
         ]
 
-    def get(self, request, name):
-        skill = get_object_or_404(Skill.objects.shared(), name=name)
+    def get(self, request, pk):
+        skill = get_object_or_404(Skill.objects.shared(), pk=pk)
         return render(request, self.template_name, {"object": skill, "breadcrumbs": self._breadcrumbs(skill)})
 
-    def post(self, request, name):
-        skill = get_object_or_404(Skill.objects.shared(), name=name)
+    def post(self, request, pk):
+        skill = get_object_or_404(Skill.objects.shared(), pk=pk)
         SkillService(request.user).delete(skill)
-        messages.success(request, _("Skill '%(name)s' deleted.") % {"name": skill.name})
+        messages.success(request, _("Deleted %(name)s.") % {"name": skill.name})
         return redirect("skills:list")
 
 
 class SkillZipDownloadView(AdminRequiredMixin, View):
     http_method_names = ["get"]
 
-    def get(self, request, name):
-        skill = get_object_or_404(Skill.objects.shared(), name=name)
+    def get(self, request, pk):
+        skill = get_object_or_404(Skill.objects.shared(), pk=pk)
         if SkillArchive.is_missing(skill.archive_digest):
             raise Http404("the skill's ZIP is missing")
         return FileResponse(

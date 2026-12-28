@@ -111,7 +111,7 @@ Optional fields:
 |-------|-------------|
 | `license` | License name or reference to a bundled license file |
 | `compatibility` | Environment requirements (max 500 chars) |
-| `metadata` | Arbitrary key-value pairs for additional properties |
+| `metadata` | Arbitrary key-value pairs for additional properties. DAIV reads `summary`, which [describes the skill to people](#write-a-summary-for-people), and `model` and `thinking_level`, which [set what it runs on](#run-a-skill-on-another-model) |
 | `allowed-tools` | Space-delimited list of tool names the skill recommends using |
 
 ### Write a good description
@@ -127,6 +127,23 @@ description: >
 # Bad: too vague for the agent to match
 description: Helps with CI/CD issues.
 ```
+
+### Write a summary for people
+
+The description is written for the agent. To tell people what a built-in, uploaded or mounted skill does, set `metadata.summary` to one plain sentence:
+
+```yaml
+---
+name: changelog
+description: >
+  Update the CHANGELOG.md file when changes are made. Use when the user
+  asks to "update the changelog" or "add a changelog entry".
+metadata:
+  summary: Adds a changelog entry for the change at hand.
+---
+```
+
+The [**Skills** page](#find-a-skill-in-the-dashboard) shows the summary in place of the description, and cuts it at 160 characters in the list. Without a summary, the list shows the first sentence of the description. The summary never reaches the agent, so keep in the description what the agent needs to match a request.
 
 ### Write specific instructions
 
@@ -225,7 +242,7 @@ A custom global skill is available in **all repositories**, unlike a per-reposit
 - [Upload a ZIP archive](#upload-a-global-skill) in the dashboard, as an admin. An upload needs no mounted folder: DAIV keeps the archive on the media volume, which every container already shares.
 - [Mount a directory](#mount-a-directory-of-global-skills) of skills into the containers, as the operator.
 
-You can use both. When several skills have the same name, a run loads the repository's, else the uploaded one, else the mounted one, else the built-in one. A mounted skill appears in runs but not on the **Skills** page, which lists only uploaded and built-in skills.
+You can use both. When several skills have the same name, a run loads the repository's, else the uploaded one, else the mounted one, else the built-in one. A mounted skill loads in runs but isn't listed on the **Skills** page, which holds only uploaded and built-in skills.
 
 Each run loads the skills as they are when it starts, and keeps them until it ends. A skill you upload, replace, delete or edit in the mounted directory therefore changes from the next run on, in an open session too, without a container restart. If you replace or delete an uploaded skill while a run is still preparing its workspace, that run can go on without the skill.
 
@@ -263,22 +280,22 @@ A service-level `volumes:` replaces the list it inherits, so keep each service's
 
 ### Upload a global skill
 
-!!! warning "An upload replaces a skill of the same name"
-    If a custom skill with the same name exists, uploading replaces it for every repository. DAIV does not keep the old version, so download its ZIP archive first if you may need it.
+!!! warning "An upload replaces the uploaded skill of the same name"
+    The new version loads for everyone, in every repository, and DAIV does not keep the old one. Download its ZIP archive first if you may need it.
 
 You need an admin account and a ZIP archive that meets the [ZIP requirements](#zip-requirements).
 
 1. In the sidebar, select **Settings** → **Skills**.
 2. Select **Upload skill**.
-3. Under **Skill zip**, choose the ZIP archive.
-4. Select **Upload**.
-5. If DAIV shows **Replace existing skill**, choose the ZIP archive again and select **Replace**.
+3. Under **Skill ZIP**, select **Choose a ZIP**, or drop the archive there. DAIV checks it at once and shows the skill's name and description, or what to fix.
+4. If DAIV says that the upload replaces a skill, read which one: an uploaded skill, with who uploaded it and when, one installed on the server, or one of DAIV's own.
+5. Select **Upload**, or **Replace for everyone** when it replaces a skill.
 
-The skill appears under **Custom skills**. DAIV records which admin uploaded it.
+DAIV opens the skill's page. A replaced skill keeps its model. If someone else changes the skill between the check and your upload, DAIV stores nothing and shows what the upload would replace now, so you can decide again.
 
 #### ZIP requirements
 
-DAIV validates the archive before it stores it:
+DAIV checks the archive when you choose it, and again before it stores it. It names the first requirement the archive breaks, and the file at fault:
 
 | Constraint | Limit |
 |------------|-------|
@@ -291,39 +308,47 @@ DAIV validates the archive before it stores it:
 | Per-file size | 1 MiB max |
 | Allowed file types | `.md`, `.py`, `.json`, `.yaml`, `.yml`, `.txt`, `.sh`, `.toml`, `.png`, `.jpg`, `.jpeg`, `.svg`, `.gif` |
 
-DAIV rejects symlinks, absolute paths, `..` path traversal and hidden path segments. It drops `__pycache__`, `.pyc`, `.git` and `.gitignore` entries silently.
+DAIV rejects an archive with a password, symlinks, absolute paths, `..` path traversal, hidden files and folders, and a file or folder name over 255 bytes. It drops `__pycache__`, `.pyc`, `.git` and `.gitignore` entries silently.
 
-### Manage global skills in the dashboard
+### Find a skill in the dashboard
 
-The **Skills** page needs an admin account. **Custom skills** lists the skills uploaded in the dashboard, and **Built-in skills** lists the ones DAIV ships. Each card shows the skill's invocation count and, when its entry names one, its model. A custom skill whose name matches a built-in skill shadows it, and its card carries an **Overrides built-in** warning icon. A skill that you only mounted loads in runs but has no card or page, so it cannot be downloaded or deleted here.
+Anyone who signs in can see which skills DAIV has and read them: in the sidebar, select **Settings** → **Skills**. The page lists the uploaded and the built-in skills by name. Each row shows what the skill does and whose it is: **Everyone** for an uploaded skill, **Built in** for one that DAIV ships. A skill that is only mounted has no row and no page.
 
-Select a skill to open its page, which has four tabs:
+A row whose skill doesn't load says why:
+
+- **Shadowed**: an uploaded or mounted skill has the name of the built-in one and loads instead. Both the uploaded skill and the built-in one keep their row and their page.
+- **Its files are missing**: the uploaded skill's archive is gone from the media volume, so no run loads it, and the mounted or built-in skill of its name loads instead. An admin can upload the archive again to restore it.
+
+Select a skill to open its page:
 
 - **SKILL.md**: the skill's instructions.
 - **Files**: the files in the skill.
+
+### Manage global skills in the dashboard
+
+Admins see more on the same pages. A row also shows the skill's model, when its entry names one, how many times the skill was used in the last 30 days, and, on an uploaded skill, which built-in or mounted one it replaces. A skill's page also shows its lifetime invocation count and two more tabs:
+
 - **Models**: the model and thinking level the skill runs on (see [Run a skill on another model](#run-a-skill-on-another-model)).
 - **Usage**: the invocations over the last 30 days, and the latest runs that invoked the skill, each linking to its run in its session.
 
-To download a custom skill's original ZIP archive, select **Download zip** on its card menu or its page.
+Only admins can upload, replace, download or delete a skill. To download an uploaded skill's original ZIP archive, select **Download zip** in its row's **⋯** menu or on its page. To replace it, select **Replace…** in that menu and [upload the new archive](#upload-a-global-skill).
 
-If an uploaded skill's archive is missing from the media volume, no run loads the skill and its page says so. Upload the archive again to restore it.
-
-#### Delete a custom skill
+#### Delete an uploaded skill
 
 !!! warning "Deleting removes the skill from every repository"
-    DAIV does not keep a copy, so download the ZIP archive first if you may need it. A run already under way keeps the skill until it ends. A custom skill that shadowed a built-in or mounted skill stops doing so, and that skill applies again.
+    DAIV does not keep a copy, so download the ZIP archive first if you may need it. A run already under way keeps the skill until it ends. When the skill replaced a mounted or built-in one, that one loads again.
 
 You cannot delete a built-in skill.
 
-1. On the **Skills** page, find the skill under **Custom skills**.
-2. Open its card menu and select **Delete**.
+1. On the **Skills** page, find the skill whose owner is **Everyone**.
+2. Open its row's **⋯** menu and select **Delete**.
 3. In the dialog, select **Delete skill**.
 
 ## Run a skill on another model
 
 Once the agent invokes a skill, its model calls run on the skill's model and thinking level until your next message. The model and the level each come from the first of these that sets the field: the skill's `models.skills` entry in the repository's `.daiv.yml`, its entry on the **Models** tab or in `DAIV_AGENT_SKILL_MODELS`, the skill file's `metadata.model` and `metadata.thinking_level`, then the run's. A skill with only a level runs the run's model at that level. [Skill and subagent models](repository-config.md#skill-and-subagent-models) gives the order and the entry format.
 
-The **Models** tab changes a skill's model and thinking level for every repository, built-in skills included, without copying or editing the skill file. On `/code-review` it also sets the model and level of each detector the skill ships, and a detector without its own setting inherits the skill's (see [Subagent model precedence](../features/subagents.md#subagent-model-precedence)). A skill that exists only in repositories, or that you only mounted, has no page: give it a model or thinking level with `DAIV_AGENT_SKILL_MODELS`, or with a `models.skills` entry in each repository's `.daiv.yml`.
+The **Models** tab of a skill's page, which only admins see, changes a skill's model and thinking level for every repository, built-in skills included, without copying or editing the skill file. On `/code-review` it also sets the model and level of each detector the skill ships, and a detector without its own setting inherits the skill's (see [Subagent model precedence](../features/subagents.md#subagent-model-precedence)). A skill that exists only in repositories, or that you only mounted, has no page: give it a model or thinking level with `DAIV_AGENT_SKILL_MODELS`, or with a `models.skills` entry in each repository's `.daiv.yml`.
 
 A built-in or global skill file can name its own model in `metadata.model`, as a model spec (`provider-slug:model`, as in [subagents](../features/subagents.md)), and its thinking level in `metadata.thinking_level`: one of `minimal`, `low`, `medium`, `high`, `xhigh` or `off`. `off` turns thinking off.
 

@@ -500,8 +500,7 @@ itself a link adds `.panel--link`, which fills it `surface-3` on hover:
 
 Inside a card, rows and inset chips sit on `surface-3`, wells (code, inputs, scroll lists) on
 `ground`, and dividers are `border-border`. A card of rows is a `.panel-list`, the same shell
-without padding (add `divide-y divide-border` for ruled rows). The skills grid uses `.card`, which
-adds the overlay link and the ⋯ menu.
+without padding (add `divide-y divide-border` for ruled rows).
 
 ### Workspace card
 
@@ -810,6 +809,22 @@ the avatar, the name and the email under it. A person who can't subscribe stays 
 `aria-describedby`; the avatar dims and the name turns `text-muted`, never the whole row, so the reason stays legible.
 `.sa-pop__foot` (`sa-pop-foot`, 12px in `text-faint`) closes the list with who can appear in it.
 
+### ZIP drop box
+
+A file that the server checks before a form may be sent (`skills/skill_upload.html`, `skills/js/skill-upload.js`). One
+place in the form's card holds four states, so nothing below it jumps:
+
+- **Empty**: `.drop-box`, one dashed `<button>` that opens the file chooser, with "Choose a ZIP" in `accent`.
+  `.drop-box--over` lights its edge while a file is over it.
+- **Checking**: `.drop-box--busy`, the spinner and the file's name, announced by a `role="status"` line.
+- **Passed** and **Refused**: `.zip-result`, a `ground` well with the file, its size and **Choose another** in
+  `.zip-file`, over the `.zip-verdict`: the skill's tile, name and description, or the reason as an alert. It takes the
+  focus when the check ends.
+
+The requirements fold under it (`.zip-needs`) and open on a refusal. What the upload replaces is a `notice--found` below
+the card, and the submit stays disabled until a file passes. A failed upload keeps
+the file. So does a check that couldn't reach DAIV, and **Upload** then checks it again.
+
 ### Notices
 
 An inline message on a page — a failed save, a warning, a hint — is a `.notice` with a tone
@@ -1042,7 +1057,7 @@ wordmark and a teal New session `+`) that is the only nav entry point on a phone
 - **Settings menu.** The `<nav>` holds two menus side by side in one clipped grid row
   (`.nav-panels`, each a `.nav-panel`): the fixed rows and lists, and `_sidebar_settings.html`
   — Back, **You** — Notification channels, API keys, Passkeys, Preferences — then **Agent setup** — Sandbox
-  environments, MCP servers, Plugins, Memory, set up once, so the
+  environments, MCP servers, Skills, Plugins, Memory, set up once, so the
   heading carries a one-line "optional" hint and each item a `.nav-description` (the item takes
   `sidebar__nav-item--described`, and its `title` repeats both for the rail) — then **Admin**
   (`is_admin` only). The cog

@@ -66,6 +66,11 @@ class CatalogSkill:
         return self.status == LoadStatus.ACTIVE and self.has_files
 
     @property
+    def address(self) -> dict[str, int | str]:
+        """What the URLs of its page take: an uploaded skill's row, a built-in one's name."""
+        return {"name": self.name} if self.skill_id is None else {"pk": self.skill_id}
+
+    @property
     def declared_choice(self) -> ModelChoice:
         """The model and thinking level its SKILL.md declares; empty when none, or when it can't be read."""
         try:
@@ -98,6 +103,16 @@ class SkillCatalog:
     def loading(self) -> Mapping[str, CatalogSkill]:
         """The skill that loads, by name."""
         return {skill.name: skill for skill in self.entries if skill.loads}
+
+    def without_upload(self, name: str) -> CatalogSkill | None:
+        """The skill ``name`` that loads when no uploaded one takes it."""
+        namesakes = (skill for skill in self.entries if skill.name == name and skill.origin != SkillOrigin.UPLOADED)
+        return next((skill for skill in namesakes if skill._can_load), None)
+
+    @property
+    def with_page(self) -> tuple[CatalogSkill, ...]:
+        """The skills the Skills pages show: a mounted one has no row and no page."""
+        return tuple(skill for skill in self.entries if skill.origin != SkillOrigin.MOUNTED)
 
     @property
     def lost(self) -> tuple[CatalogSkill, ...]:
