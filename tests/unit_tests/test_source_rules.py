@@ -22,6 +22,7 @@ def parsed_modules() -> dict[str, ast.Module]:
     return {str(path.relative_to(DAIV_DIR)): ast.parse(path.read_text(encoding="utf-8")) for path in paths}
 
 
+@cache
 def uses(rule: SourceRule) -> dict[str, list[int]]:
     """Where the repository does what ``rule`` flags: ``path::function`` and the lines there."""
     found: dict[str, list[int]] = {}

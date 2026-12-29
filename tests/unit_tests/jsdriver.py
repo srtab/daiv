@@ -3,7 +3,8 @@
 Several suites assert on behaviour a source-string grep cannot see. They differ in the
 harness they run and the payload they feed it, not in how node is invoked, so the
 invocation lives here. Booting a *particular* module is a layer up: the two chat suites
-share ``chat/chat_stream_driver.py``.
+share ``chat/chat_stream_driver.py``. ``run_node`` starts a node for each harness; ``ask_node``
+keeps one for a harness that only maps a payload to a value, which hundreds of tests call.
 
 Every ``vm`` context a harness creates first runs the real JavaScript catalog of ``lang`` and
 ``core/js/date-formats.js``, as ``base.html`` loads them before any script, so modules call
@@ -15,6 +16,7 @@ plural msgid to its forms.
 
 from __future__ import annotations
 
+import atexit
 import functools
 import json
 import shutil
@@ -49,6 +51,24 @@ import __catalogVm from "node:vm";
 }
 """
 
+_ANSWER_EACH_LINE = """
+import { createInterface } from "node:readline";
+let rejected = null;
+process.on("unhandledRejection", (error) => (rejected = error));
+for await (const line of createInterface({ input: process.stdin })) {
+  let reply;
+  rejected = null;
+  try {
+    reply = { value: answer(JSON.parse(line)) };
+    await new Promise(setImmediate);
+    if (rejected) throw rejected;
+  } catch (error) {
+    reply = { error: String(error?.stack ?? error) };
+  }
+  process.stdout.write(JSON.stringify(reply) + "\\n");
+}
+"""
+
 
 @functools.cache
 def catalog_source(lang: str = "en") -> str:
@@ -60,19 +80,22 @@ def catalog_source(lang: str = "en") -> str:
     return response.content.decode()
 
 
-def run_node(harness: str, payload: dict, *, catalog: dict | None = None, lang: str = "en") -> Any:
-    """Run ``harness`` as an ES module with ``payload`` on stdin, parsing its stdout as JSON.
-
-    ``catalog`` holds the translations, and ``lang`` the catalog whose formats, every context the harness creates has.
-    """
-    prelude = (
+def _prelude(catalog: dict | None, lang: str) -> str:
+    return (
         _PRELUDE
         .replace("__CATALOG_SOURCE__", json.dumps(catalog_source(lang)))
         .replace("__DATE_FORMATS_SOURCE__", json.dumps(DATE_FORMATS_JS.read_text()))
         .replace("__CATALOG_EXTRA__", json.dumps(catalog or {}))
     )
+
+
+def run_node(harness: str, payload: dict, *, catalog: dict | None = None, lang: str = "en") -> Any:
+    """Run ``harness`` as an ES module with ``payload`` on stdin, parsing its stdout as JSON.
+
+    ``catalog`` holds the translations, and ``lang`` the catalog whose formats, every context the harness creates has.
+    """
     proc = subprocess.run(  # noqa: S603
-        [str(NODE), "--input-type=module", "-e", prelude + harness],
+        [str(NODE), "--input-type=module", "-e", _prelude(catalog, lang) + harness],
         input=json.dumps(payload),
         capture_output=True,
         text=True,
@@ -81,3 +104,26 @@ def run_node(harness: str, payload: dict, *, catalog: dict | None = None, lang: 
     )
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout)
+
+
+def ask_node(harness: str, payload: dict, *, catalog: dict | None = None, lang: str = "en") -> Any:
+    """The JSON value of ``answer(payload)``, a function ``harness`` defines, from a node process kept between calls.
+
+    ``answer`` keeps nothing from one call to the next: it loads the modules in a ``vm`` context of its own, and bounds
+    what it runs there with ``vm``'s ``timeout``. ``catalog`` and ``lang`` are ``run_node``'s.
+    """
+    process = _kept_node(_prelude(catalog, lang) + harness + _ANSWER_EACH_LINE)
+    process.stdin.write(json.dumps(payload) + "\n")
+    process.stdin.flush()
+    reply = json.loads(process.stdout.readline())
+    assert "error" not in reply, reply["error"]
+    return reply["value"]
+
+
+@functools.cache
+def _kept_node(source: str) -> subprocess.Popen:
+    process = subprocess.Popen(  # noqa: S603
+        [str(NODE), "--input-type=module", "-e", source], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+    )
+    atexit.register(process.communicate)
+    return process

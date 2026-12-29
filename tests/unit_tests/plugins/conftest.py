@@ -143,9 +143,14 @@ def limits(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _clean_stores():
-    """The cache and the in-memory storage outlive a test's transaction."""
+    """The cache and the in-memory storage outlive a test's transaction, and other apps' tests store plugins too."""
+
+    def clean() -> None:
+        cache.clear()
+        if default_storage.exists("plugins"):
+            for name in default_storage.listdir("plugins")[1]:
+                default_storage.delete(f"plugins/{name}")
+
+    clean()
     yield
-    cache.clear()
-    if default_storage.exists("plugins"):
-        for name in default_storage.listdir("plugins")[1]:
-            default_storage.delete(f"plugins/{name}")
+    clean()

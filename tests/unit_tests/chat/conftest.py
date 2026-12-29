@@ -20,10 +20,10 @@ def real_chat_inbox():
     """Opt a test out of ``chat_inbox``'s stubs, for the tests of that wiring."""
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def chat_inbox(request):
     """Stub the session inbox around a chat turn: linking the events the view took, the context they render to,
-    putting back the ones no run took over, and every drain. Most chat tests drive fake ``Run`` rows
+    putting back the ones no run took over, and every drain. Most tests that run a turn drive fake ``Run`` rows
     and no database; a test of that wiring asks for ``real_chat_inbox``."""
     if "real_chat_inbox" in request.fixturenames:
         yield None

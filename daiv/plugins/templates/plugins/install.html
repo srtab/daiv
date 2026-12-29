@@ -36,7 +36,7 @@
 {{ refusal|json_script:"plugin-refusal" }}
 <form method="post" action="{% url 'plugins:install' %}" novalidate
       class="mt-8 space-y-6"
-      x-data="pluginSource('{{ form.kind.value }}', JSON.parse(document.getElementById('plugin-refusal').textContent))"
+      x-data="pluginSource('{{ form.kind.value|escapejs }}', JSON.parse(document.getElementById('plugin-refusal').textContent))"
       @submit.prevent="start()">
     {% csrf_token %}
     {% if form.scope %}{% include "plugins/_card_who.html" %}{% endif %}

@@ -5,7 +5,7 @@ whose `run_at`, if it has one, is Once's date & time; `preview` (re-render `#nex
 <div id="schedule-cadence"
      class="schedule-cadence"
      x-data="{
-         frequency: '{{ form.frequency.value|default:'daily' }}',
+         frequency: '{{ form.frequency.value|default:'daily'|escapejs }}',
          get showTime() { return ['daily', 'weekdays', 'weekly'].includes(this.frequency){% if not form.run_at %} || this.frequency === 'once'{% endif %} },
          get nowMin() {
              const d = new Date(Date.now() + 60 * 1000);

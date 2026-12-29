@@ -1,4 +1,6 @@
 import configparser
+import functools
+import json
 import os
 import subprocess  # noqa: S404
 import sys
@@ -14,37 +16,43 @@ HEAVY_ROOTS = ("langchain", "langgraph", "deepagents", "langsmith", "anthropic",
 # deepagents or a provider SDK (~+90MB), which only a run or a model-catalog fetch needs.
 PROVIDER_SDK_ROOTS = ("deepagents", "anthropic", "openai", "google", "langchain_anthropic", "langchain_openai")
 
+# What each stage imports on top of the ones before it, and what it must not have loaded by then.
+STAGES = {
+    "setup": ((), HEAVY_ROOTS),
+    "model_spec": (("automation.agent.model_spec", "automation.agent.validators"), HEAVY_ROOTS),
+    "urlconf": (("daiv.urls",), PROVIDER_SDK_ROOTS),
+}
+
 PROBE = """
 import importlib
-import os
+import json
 import sys
 import django
 
 django.setup()
-for module in filter(None, os.environ["IMPORT_AFTER_SETUP"].split(",")):
-    importlib.import_module(module)
-heavy = tuple(os.environ["HEAVY_ROOTS"].split(","))
-roots = {m.split(".")[0] for m in sys.modules}
-offenders = sorted(r for r in roots if r.startswith(heavy))
-print("OFFENDERS:" + ",".join(offenders))
+offenders = {}
+for stage, (modules, heavy) in json.loads(sys.argv[1]).items():
+    for module in modules:
+        importlib.import_module(module)
+    roots = {m.split(".")[0] for m in sys.modules}
+    offenders[stage] = sorted(r for r in roots if r.startswith(tuple(heavy)))
+print("OFFENDERS:" + json.dumps(offenders))
 """
 
 
-def _heavy_roots_loaded(*modules: str, roots: tuple[str, ...] = HEAVY_ROOTS) -> list[str]:
-    """``roots`` found in ``sys.modules`` of a fresh process after ``django.setup()`` and importing ``modules``."""
+@functools.cache
+def _heavy_roots_loaded() -> dict[str, list[str]]:
+    """The roots each stage must not load that are in ``sys.modules`` of one fresh process once it has."""
     env = os.environ | {
         "DJANGO_SETTINGS_MODULE": "daiv.settings.test",
         "NINJA_SKIP_REGISTRY": "true",
         "DB_PASSWORD": os.environ.get("DB_PASSWORD", "unused"),
-        "HEAVY_ROOTS": ",".join(roots),
-        "IMPORT_AFTER_SETUP": ",".join(modules),
     }
-    result = subprocess.run(  # noqa: S603
-        [sys.executable, "-c", PROBE], capture_output=True, text=True, cwd=SOURCE_ROOT, env=env, timeout=120
-    )
+    command = [sys.executable, "-c", PROBE, json.dumps(STAGES)]
+    result = subprocess.run(command, capture_output=True, text=True, cwd=SOURCE_ROOT, env=env, timeout=120)  # noqa: S603
     assert result.returncode == 0, f"probe failed:\n{result.stderr}"
     offenders_line = next(line for line in result.stdout.splitlines() if line.startswith("OFFENDERS:"))
-    return [o for o in offenders_line.removeprefix("OFFENDERS:").split(",") if o]
+    return json.loads(offenders_line.removeprefix("OFFENDERS:"))
 
 
 def test_django_setup_does_not_load_agent_stack():
@@ -53,7 +61,7 @@ def test_django_setup_does_not_load_agent_stack():
     signals, api views) regresses every process back to ~+160MB RSS and shows up here as a
     non-empty offender list.
     """
-    offenders = _heavy_roots_loaded()
+    offenders = _heavy_roots_loaded()["setup"]
     assert not offenders, (
         f"django.setup() eagerly imports the agent stack via: {offenders}. "
         "Defer the offending import into the function that uses it (see sessions/executor/tasks.py)."
@@ -64,12 +72,12 @@ def test_model_spec_validation_does_not_load_agent_stack():
     """Forms, the model picker and run admission import these at URL-load time; building the chat
     model, which needs the provider SDKs, stays in ``automation.agent.base``.
     """
-    offenders = _heavy_roots_loaded("automation.agent.model_spec", "automation.agent.validators")
+    offenders = _heavy_roots_loaded()["model_spec"]
     assert not offenders, f"validating a model spec imports the agent stack via: {offenders}"
 
 
 def test_urlconf_does_not_load_provider_sdks():
-    offenders = _heavy_roots_loaded("daiv.urls", roots=PROVIDER_SDK_ROOTS)
+    offenders = _heavy_roots_loaded()["urlconf"]
     assert not offenders, (
         f"loading the URLconf imports {offenders}. Defer the import into the function that needs it "
         "(see automation/picker/model_catalog/registry.py and skills/services.py)."

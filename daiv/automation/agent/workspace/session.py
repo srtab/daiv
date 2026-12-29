@@ -24,7 +24,7 @@ import httpx
 from skills.bundle import SkillBundle
 from skills.constants import SKILLS_PATH
 
-from automation.agent.constants import SKILL_RESULTS_PATH, TMP_PATH, WORKSPACE_PATH
+from automation.agent.constants import LARGE_TOOL_RESULTS_PATH, TMP_PATH, WORKSPACE_PATH
 from automation.agent.context import in_threads, wait_out
 from automation.agent.setup_progress import SetupProgress, SetupStep, StepState
 from core.sandbox.capabilities import SandboxCapabilityProbe
@@ -62,7 +62,7 @@ _CLEAR_SKILLS_COMMAND = (
 )
 
 _CLEAR_PERSONAL_FILES_COMMAND = (
-    f"{clear_path_command(SKILL_RESULTS_PATH)} && {clear_path_command(TMP_PATH)} && mkdir -p {TMP_PATH}"
+    f"{clear_path_command(LARGE_TOOL_RESULTS_PATH)} && {clear_path_command(TMP_PATH)} && mkdir -p {TMP_PATH}"
 )
 
 
@@ -107,8 +107,8 @@ class SandboxSession:
     checkpoint with no recorded fingerprint counts as the same), and otherwise starts and seeds a fresh one. Either way
     the container runs with the egress this run provisions, when it provisions any: the environment's policy plus the
     git-platform rules and a freshly minted token per repository, and with the run's skills in ``/workspace/skills`` in
-    place of whatever was there. A container that another person's run used loses the scratchpad and the long results
-    that hold skill text. ``refresh_credential`` re-mints them before a publish.
+    place of whatever was there. A container that another person's run used loses the scratchpad and the saved long
+    results. ``refresh_credential`` re-mints them before a publish.
     ``release`` stops the container so the thread's next turn can reuse it, or removes it for a one-shot run and for a
     container no checkpoint names, which no later turn could find.
 
