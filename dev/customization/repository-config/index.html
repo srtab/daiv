@@ -2418,7 +2418,7 @@
 </tbody>
 </table>
 <h3 id="skill-and-subagent-models">Skill and subagent models</h3>
-<p>Run a skill or a subagent on a chosen model, at a chosen thinking level, in this repository, by name. An entry overrides the site's entry for the same name field by field: an entry that sets only a model keeps the site entry's level, and the other way round. Every other site entry still applies. Site entries are set in the dashboard: a skill's on the <strong>Models</strong> tab of its page, which also holds the code-review detectors', and the general-purpose and explore subagents' under <strong>Configuration</strong> → <strong>Agent</strong> → <strong>Subagent models</strong>. Each of those rows has a model picker with an <strong>Effort</strong>, including <strong>Off</strong>, and a row left on its default shows what it inherits.</p>
+<p>Run a skill or a subagent on a chosen model, at a chosen thinking level, in this repository, by name. An entry overrides the site's entry for the same name field by field: an entry that sets only a model keeps the site entry's level, and the other way round. Every other site entry still applies. Site entries are set in the dashboard: a skill's on its page, the code-review skill's and its detectors' on the <strong>Models</strong> tab there, and the general-purpose and explore subagents' under <strong>Configuration</strong> → <strong>Agent</strong> → <strong>Subagent models</strong>. Each of those rows has a model picker with an <strong>Effort</strong>, including <strong>Off</strong>, and a row left on its default shows what it inherits.</p>
 <table>
 <thead>
 <tr>
@@ -2462,12 +2462,19 @@
 <a id="__codelineno-4-8" name="__codelineno-4-8"></a><span class="w">    </span><span class="nt">cr-tests</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">thinking_level</span><span class="p">:</span><span class="w"> </span><span class="nv">off</span><span class="p p-Indicator">}</span>
 <a id="__codelineno-4-9" name="__codelineno-4-9"></a><span class="w">    </span><span class="nt">my-repo-subagent</span><span class="p">:</span><span class="w"> </span><span class="s">"openrouter:z-ai/glm-5.2"</span><span class="w">   </span><span class="c1"># a string sets the model only</span>
 </code></pre></div></td></tr></table></div>
-<p>Replace <code>&lt;name&gt;</code> with the name of a skill or subagent. For a given name, the model and the thinking level each resolve in this order, first step that sets the field wins, and a model from one step combines with a level from another:</p>
+<p>Replace <code>&lt;name&gt;</code> with the name of a skill or subagent. An entry doesn't apply to a skill of that name that someone <a href="../agent-skills/#set-the-model-of-your-skill">uploaded for their own runs</a>: <code>.daiv.yml</code> sets no model for it. A model or level <a href="../plugins/#set-the-model-of-a-plugins-skill">set on the page of a plugin's skill</a> wins over the entry for its full name here. For a given name, the model and the thinking level each resolve in this order, first step that sets the field wins, and a model from one step combines with a level from another:</p>
 <ul>
 <li><strong>A skill:</strong><ol>
 <li>this repository's entry;</li>
-<li>the site's entry (the skill page's <strong>Models</strong> tab);</li>
+<li>the site's entry (on the skill's page);</li>
 <li><code>metadata.model</code> and <code>metadata.thinking_level</code> in a built-in or global skill file (a repository skill's metadata is ignored);</li>
+<li>the run's model and thinking level.</li>
+</ol>
+</li>
+<li><strong>A plugin's skill or command</strong>, by its full name, such as <code>hookify:list</code>:<ol>
+<li>the choice on its own page, in the plugin;</li>
+<li>this repository's entry;</li>
+<li>the site's entry, in <code>DAIV_AGENT_SKILL_MODELS</code>;</li>
 <li>the run's model and thinking level.</li>
 </ol>
 </li>
@@ -2508,7 +2515,7 @@
 </li>
 </ul>
 <p>A model picked for the run, <code>daiv-max</code>, or an exact model passed to the jobs API does not override a configured model. A thinking level set at any step beats the run's level, <code>daiv-max</code>'s included. The fallback models keep the site's fallback thinking level.</p>
-<p>DAIV checks the values when a run uses them, not when the file loads, so a typo never drops the rest of <code>.daiv.yml</code>. An unknown <code>thinking_level</code> is dropped and logged as an error, and the rest of the entry still applies; so is a key other than <code>model</code> and <code>thinking_level</code>, such as a misspelled <code>thinking</code>. A model that can't be used falls back to the model the file declares (for a detector, then the <code>code-review</code> skill's model), else the run's model, not to the site entry, and DAIV logs the failure as an error. Names that match no skill or subagent are ignored. See <a href="../agent-skills/#run-a-skill-on-another-model">Agent skills</a> and <a href="../../features/subagents/#subagent-model-precedence">Subagents</a>.</p>
+<p>DAIV checks the values when a run uses them, not when the file loads, so a typo never drops the rest of <code>.daiv.yml</code>. An unknown <code>thinking_level</code> is dropped and logged as an error, and the rest of the entry still applies; so is a key other than <code>model</code> and <code>thinking_level</code>, such as a misspelled <code>thinking</code>. A model that can't be used falls back to the model the file declares (for a detector, then the <code>code-review</code> skill's model), else the run's model, not to the site entry, and DAIV logs the failure as an error. Only a model set on a plugin skill's page falls back to the entries after it. Names that match no skill or subagent are ignored. See <a href="../agent-skills/#run-a-skill-on-another-model">Agent skills</a> and <a href="../../features/subagents/#subagent-model-precedence">Subagents</a>.</p>
 
 
 
@@ -2531,7 +2538,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 27, 2026 12:46:00 UTC">December 27, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 28, 2026 21:32:40 UTC">December 28, 2026</span>
   </span>
 
     

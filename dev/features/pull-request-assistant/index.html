@@ -2177,7 +2177,7 @@ reports, the next review covers the whole pull request again.</p>
 <p>To ask about a finding or have DAIV apply a fix, reply on the pull request and mention DAIV.</p>
 <p>To review every push without a comment, run <code>/code-review</code> from CI through the jobs API's merge request target: see <a href="../jobs-api/#review-every-push-to-a-merge-request">Review every push to a merge request</a>.</p>
 <h2 id="review-status">Review status</h2>
-<p>While DAIV runs <code>/code-review</code> on a pull request, the commit it reviews shows a <code>daiv/code-review</code> entry among the pull request's checks: a commit status on GitLab, a check run on GitHub. Every <code>/code-review</code> on a pull request gets one, whether it came from the jobs API, the MCP endpoint or a mention. The entry links to the review's run on its session page, unless the repository turned <a href="../../customization/repository-config/#repository-settings"><code>session_link</code></a> off.</p>
+<p>While DAIV runs <code>/code-review</code> on a pull request, the commit it reviews shows a <code>daiv/code-review</code> entry among the pull request's checks: a commit status on GitLab, a check run on GitHub. Every <code>/code-review</code> on a pull request gets one, whether it came from the jobs API, the MCP endpoint or a mention, unless an admin <a href="../../customization/agent-skills/#turn-a-skill-off-or-on">disabled the skill</a>. The entry links to the review's run on its session page, unless the repository turned <a href="../../customization/repository-config/#repository-settings"><code>session_link</code></a> off.</p>
 <table>
 <thead>
 <tr>
@@ -2250,6 +2250,7 @@ reports, the next review covers the whole pull request again.</p>
 <li>When you push while a review waits, the entry on the older commit finishes superseded, and the review shows in progress on the commit it starts on.</li>
 <li>The entry stays on the commit DAIV reviewed. A push during the review leaves it there, and the new commit has no entry until a review of it starts.</li>
 <li>Reviews of one commit share its entry: it stays in progress until the last of them ends, then shows how that one ended.</li>
+<li>While an admin has <a href="../../customization/agent-skills/#turn-a-skill-off-or-on"><code>/code-review</code> disabled</a>, DAIV answers a request for it by saying so, and the commit gets no entry. A review that was already queued ends as one that did not start. A repository's own <code>code-review</code> skill still runs, without an entry.</li>
 </ul>
 <h3 id="review-status-on-gitlab">Review status on GitLab</h3>
 <p>The status joins the pipeline the merge request shows for the reviewed commit, whether that pipeline still runs or has finished, and DAIV never creates a pipeline for it. A merge request without a pipeline for that commit, such as one in a project without CI, gets no entry, and the review runs as usual.</p>
@@ -2312,7 +2313,7 @@ reports, the next review covers the whole pull request again.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 22, 2026 21:27:47 UTC">December 22, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 28, 2026 07:00:25 UTC">December 28, 2026</span>
   </span>
 
     

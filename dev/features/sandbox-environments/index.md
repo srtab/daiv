@@ -53,19 +53,19 @@ You need a base image for the environment, such as `python:3.14`. To let the age
 
 If a value isn't valid, the drawer stays open and moves to the first error. If you close the drawer with unsaved changes, DAIV asks before it discards them. The drawer can't be closed or edited while it saves.
 
-| Field                     | What to enter                                                                                                                                                                            |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Name**                  | A label of up to 80 characters, unique within its scope. Required.                                                                                                                       |
-| **Description**           | Free text. Optional.                                                                                                                                                                     |
-| **Scope**                 | **Personal** for a User environment, or **Shared with everyone** for a Global one. Only administrators see the second choice.                                                            |
-| **Base image**            | The image the sandbox runs, for example `python:3.14`, `node:22` or `ubuntu:24.04`. Required.                                                                                            |
-| **Environment variables** | Name and value pairs for the sandbox, each plain or secret. See [Environment variables](#environment-variables).                                                                         |
-| **Repositories**          | The repositories the environment claims, as `owner/repo` or `group/subgroup/repo`. See [Repository bindings](#repository-bindings).                                                      |
-| **Network**               | **Off** (the default) or **On**. **On** shows the **Network access** section, with **Package registries** on. See [Network access and egress policy](#network-access-and-egress-policy). |
-| **Browser**               | **Off** (the default) or **On**. **On** lets the agent use a headless browser beside the sandbox, when the site's **Browser** setting is on too. See [Browser](#browser).                |
-| **Resources**             | Expand it to set **Memory** and **CPUs**. Each is **Use default** or **Custom**.                                                                                                         |
-| **Memory**                | A whole number of at least 1, with the unit **MiB** or **GiB**.                                                                                                                          |
-| **CPUs**                  | A number of at least 0.25, in steps of 0.25.                                                                                                                                             |
+| Field                     | What to enter                                                                                                                                                                                 |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Name**                  | A label of up to 80 characters, unique within its scope. Required.                                                                                                                            |
+| **Description**           | Free text. Optional.                                                                                                                                                                          |
+| **Scope**                 | **Personal** for a User environment, or **Shared with everyone** for a Global one. Only administrators see the second choice.                                                                 |
+| **Base image**            | The image the sandbox runs, for example `python:3.14`, `node:22` or `ubuntu:24.04`. Required. It needs `tar` and `gzip`, which unpack the run's skills; a run on an image without them fails. |
+| **Environment variables** | Name and value pairs for the sandbox, each plain or secret. See [Environment variables](#environment-variables).                                                                              |
+| **Repositories**          | The repositories the environment claims, as `owner/repo` or `group/subgroup/repo`. See [Repository bindings](#repository-bindings).                                                           |
+| **Network**               | **Off** (the default) or **On**. **On** shows the **Network access** section, with **Package registries** on. See [Network access and egress policy](#network-access-and-egress-policy).      |
+| **Browser**               | **Off** (the default) or **On**. **On** lets the agent use a headless browser beside the sandbox, when the site's **Browser** setting is on too. See [Browser](#browser).                     |
+| **Resources**             | Expand it to set **Memory** and **CPUs**. Each is **Use default** or **Custom**.                                                                                                              |
+| **Memory**                | A whole number of at least 1, with the unit **MiB** or **GiB**.                                                                                                                               |
+| **CPUs**                  | A number of at least 0.25, in steps of 0.25.                                                                                                                                                  |
 
 **Use default** leaves **Memory** or **CPUs** unset, so the value comes from the global default environment. If that sets none either, the [sandbox service's defaults](https://docs.daivagent.com/dev/getting-started/deployment/#sandbox-service) apply: no memory limit and 2 CPUs. On the global default itself, the option reads **Unconstrained** for **Memory** and **Service default** for **CPUs**. **Network** never comes from the global default: each environment sets its own.
 

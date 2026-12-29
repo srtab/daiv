@@ -23,7 +23,7 @@ The agent runs commands only when it has a sandbox, and installs only when the s
 
 A sandbox session works on the repository's code and keeps its state between commands, so the agent can install a dependency in one step and use it in the next.
 
-When a run ends, whether it finished, failed or stopped, DAIV stops the sandbox session. The next turn of the same session restarts it, so what the agent installed is still there. The turn starts from a fresh sandbox instead when the session's [environment changed](https://docs.daivagent.com/dev/features/sandbox-environments/#change-an-environment) or the sandbox service no longer has the old one.
+When a run ends, whether it finished, failed or stopped, DAIV stops the sandbox session. The next turn of the same session restarts it, so what the agent installed is still there. When that turn acts for someone else, DAIV first clears the scratchpad (`/workspace/tmp`) and the long tool results that hold text of a [skill](https://docs.daivagent.com/dev/customization/agent-skills/index.md) or a [plugin](https://docs.daivagent.com/dev/customization/plugins/index.md). The turn starts from a fresh sandbox instead when the session's [environment changed](https://docs.daivagent.com/dev/features/sandbox-environments/#change-an-environment) or the sandbox service no longer has the old one.
 
 ## Command timeouts
 

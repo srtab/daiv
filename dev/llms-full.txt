@@ -535,7 +535,7 @@ services:
       - "8000:8000" # (16)!
     volumes:
       - media-volume:/home/daiv/data/media # (10)!
-      # - ./custom-skills:/home/daiv/data/skills  (9)
+      # - ./custom-skills:/home/daiv/data/skills:ro  (9)
     deploy:
       <<: *deploy_defaults
 
@@ -691,8 +691,8 @@ secrets:
 1. **Required**: the sandbox needs Docker socket access to create isolated containers.
 1. **Optional**: remove this volume if you don't need private registry access. The sandbox reads only the file's `auths` entries to pull session images: it runs no credential helper (`credsStore`, `credHelpers`).
 1. **Scaling**: increase `replicas` to handle more concurrent agent runs (for example `replicas: 3`). A worker runs one task to completion before it claims the next, so concurrency is the number of worker containers. Each claims independently from the queues named in its command.
-1. **Optional**: uncomment all three lines to mount [custom global skills](https://docs.daivagent.com/dev/customization/agent-skills/#custom-global-skills) that are available across all repositories. `app` receives uploads from the dashboard, so it mounts the directory read-write; `worker` and `worker-interactive` run the agent, so they can mount it read-only.
-1. **Required**: the web and worker containers must share this directory. It holds the [artifacts](https://docs.daivagent.com/dev/features/sessions/#artifacts) (reports and other files) the agent publishes: `app` writes them for chat turns and serves them, and `worker` writes them for jobs and webhook runs. Any shared filesystem works; on a multi-node swarm, use a network-backed volume driver.
+1. **Optional**: uncomment all three lines to add [skills that you mount](https://docs.daivagent.com/dev/customization/agent-skills/#mount-a-directory-of-global-skills) for all repositories. The directory is only for those: the skills an admin uploads in the dashboard need no mount. DAIV only reads it.
+1. **Required**: the web and worker containers must share this directory. It holds the [artifacts](https://docs.daivagent.com/dev/features/sessions/#artifacts) (reports and other files) the agent publishes and the skills admins upload: `app` writes artifacts for chat turns, writes the skills and serves both, and `worker` writes artifacts for jobs and webhook runs. Any shared filesystem works; on a multi-node swarm, use a network-backed volume driver.
 1. Redis 8 or later; see [Requirements](#requirements).
 1. **Required**: the egress CA you stored as secrets in step 3 of [Deploy with Docker Swarm](#deploy-with-docker-swarm). The sandbox's egress proxy signs with it; without it, runs that need egress fail.
 1. The SMTP user. DAIV sends the `email_host_password` secret only when this is set; delete the line if your relay needs no authentication. Without an SMTP server, replace the `EMAIL_*` lines with `EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend` and read the sign-in code from `docker service logs daiv_app`.
@@ -821,7 +821,7 @@ services:
       - "127.0.0.1:8000:8000" # (21)!
     # volumes:  (15)
     #   - media-volume:/home/daiv/data/media
-    #   - ./custom-skills:/home/daiv/data/skills
+    #   - ./custom-skills:/home/daiv/data/skills:ro
     depends_on:
       db:
         condition: service_healthy
@@ -928,7 +928,7 @@ volumes:
 1. Generate a random API key for the sandbox service, such as the output of `openssl rand -hex 32`.
 1. Use the same password as in annotation 6.
 1. Redis 8 or later; see [Requirements](#requirements).
-1. **Optional**: uncomment the `volumes:` block of `app`, `worker` and `worker-interactive` to mount [custom global skills](https://docs.daivagent.com/dev/customization/agent-skills/#custom-global-skills) that are available across all repositories. `app` receives uploads from the dashboard, so it mounts the directory read-write; the workers run the agent, so they can mount it read-only. A service-level `volumes:` replaces the anchor's list instead of merging with it, so keep the `media-volume` line.
+1. **Optional**: uncomment the `volumes:` block of `app`, `worker` and `worker-interactive` to add [skills that you mount](https://docs.daivagent.com/dev/customization/agent-skills/#mount-a-directory-of-global-skills) for all repositories. The directory is only for those: the skills an admin uploads in the dashboard need no mount. DAIV only reads it. A service-level `volumes:` replaces the anchor's list instead of merging with it, so keep the `media-volume` line.
 1. **Scaling**: increase `replicas` to handle more concurrent agent runs (for example `replicas: 3`). A worker runs one task to completion before it claims the next, so concurrency is the number of worker containers. Each claims independently from the queues named in its command.
 1. Replace `987` with the group of the Docker socket, the output of `stat -c '%g' /var/run/docker.sock`. The sandbox starts a container for each agent run through it.
 1. Use the same API key as in annotation 12.
@@ -1327,7 +1327,7 @@ The log shows `permission denied` on `/run/secrets/codebase_github_private_key`.
 
 # Accounts and roles
 
-DAIV's web dashboard requires you to sign in. Every signed-in user has one of two roles, **admin** or **member**, which decide what they can see and change. Members manage their own work: agent runs, chats, schedules and API keys. Admins also manage the deployment: users, site configuration, schedule templates, skills, and global MCP servers, plugins and sandbox environments.
+DAIV's web dashboard requires you to sign in. Every signed-in user has one of two roles, **admin** or **member**, which decide what they can see and change. Members manage their own work: agent runs, chats, schedules, API keys and the skills only their runs load. Admins also manage the deployment: users, site configuration, schedule templates, and the skills, MCP servers, plugins and sandbox environments for everyone.
 
 DAIV does not offer email-and-password signup. Signup through your Git platform is off by default: an admin turns it on with **Open social signup**, described in [Turn on OAuth login](https://docs.daivagent.com/dev/reference/site-configuration/#turn-on-oauth-login). Otherwise an admin creates each user, who then signs in with a one-time email code, a passkey, or the Git platform account when OAuth login is on.
 
@@ -1335,26 +1335,32 @@ DAIV does not offer email-and-password signup. Signup through your Git platform 
 
 DAIV has two roles. New users are members.
 
-| Capability                                                                                                                                                                                                                         | Member                                                                            | Admin                           |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------- |
-| Start and view agent runs and chats                                                                                                                                                                                                | On the repositories they can access (see [Repository access](#repository-access)) | On every repository             |
-| Create and view [scheduled jobs](https://docs.daivagent.com/dev/features/scheduled-jobs/index.md)                                                                                                                                  | Their own, on repositories they can write to                                      | Everyone's, on every repository |
-| Create API keys                                                                                                                                                                                                                    | Their own                                                                         | Their own                       |
-| Revoke API keys                                                                                                                                                                                                                    | Their own                                                                         | Any user's key                  |
-| Manage notification channels                                                                                                                                                                                                       | Their own                                                                         | Their own                       |
-| **Users**: create, edit and delete users                                                                                                                                                                                           | No                                                                                | Yes                             |
-| Decide who can sign in with the Git platform, in the **Users** page's **Sign-in** view (see [Turn on OAuth login](https://docs.daivagent.com/dev/reference/site-configuration/#turn-on-oauth-login))                               | No                                                                                | Yes                             |
-| **Service accounts**: create, rename, deactivate and delete them, and manage their API keys and personal MCP servers                                                                                                               | No                                                                                | Yes                             |
-| **Configuration**: edit the site configuration                                                                                                                                                                                     | No                                                                                | Yes                             |
-| **Schedule templates**: create, edit and delete them                                                                                                                                                                               | No                                                                                | Yes                             |
-| **Skills**: open the skills dashboard                                                                                                                                                                                              | No                                                                                | Yes                             |
-| Add and change the global MCP servers every user gets                                                                                                                                                                              | No                                                                                | Yes                             |
-| Install, refresh and remove the global [plugins](https://docs.daivagent.com/dev/customization/plugins/#install-a-plugin-for-everyone), approve their updates, and set when they load                                               | No                                                                                | Yes                             |
-| See every member's personal plugins                                                                                                                                                                                                | No                                                                                | Yes                             |
-| Create and change global sandbox environments                                                                                                                                                                                      | No                                                                                | Yes                             |
-| Change the [sandbox settings](https://docs.daivagent.com/dev/features/sandbox/#change-the-sandbox-settings) on the **Sandbox environments** page                                                                                   | No                                                                                | Yes                             |
-| Consolidate a repository's memory on demand                                                                                                                                                                                        | No                                                                                | Yes                             |
-| [Turn memory on or off](https://docs.daivagent.com/dev/features/memory/#turn-memory-on-or-off) and change the [memory settings](https://docs.daivagent.com/dev/features/memory/#change-the-memory-settings) on the **Memory** page | No                                                                                | Yes                             |
+| Capability                                                                                                                                                                                                                         | Member                                                                            | Admin                             |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------- |
+| Start and view agent runs and chats                                                                                                                                                                                                | On the repositories they can access (see [Repository access](#repository-access)) | On every repository               |
+| Create and view [scheduled jobs](https://docs.daivagent.com/dev/features/scheduled-jobs/index.md)                                                                                                                                  | Their own, on repositories they can write to                                      | Everyone's, on every repository   |
+| Create API keys                                                                                                                                                                                                                    | Their own                                                                         | Their own                         |
+| Revoke API keys                                                                                                                                                                                                                    | Their own                                                                         | Any user's key                    |
+| Manage notification channels                                                                                                                                                                                                       | Their own                                                                         | Their own                         |
+| **Users**: create, edit and delete users                                                                                                                                                                                           | No                                                                                | Yes                               |
+| Decide who can sign in with the Git platform, in the **Users** page's **Sign-in** view (see [Turn on OAuth login](https://docs.daivagent.com/dev/reference/site-configuration/#turn-on-oauth-login))                               | No                                                                                | Yes                               |
+| **Service accounts**: create, rename, deactivate and delete them, and manage their API keys and personal MCP servers                                                                                                               | No                                                                                | Yes                               |
+| **Configuration**: edit the site configuration                                                                                                                                                                                     | No                                                                                | Yes                               |
+| **Schedule templates**: create, edit and delete them                                                                                                                                                                               | No                                                                                | Yes                               |
+| **Skills**: open the list, a skill's instructions and its files                                                                                                                                                                    | Their own, the built-in ones and those for everyone                               | All, including every member's own |
+| [Upload, replace, download and delete skills for their own runs](https://docs.daivagent.com/dev/customization/agent-skills/#skills-for-your-own-runs)                                                                              | Their own                                                                         | Their own                         |
+| [Set the model of a skill someone uploaded for their own runs](https://docs.daivagent.com/dev/customization/agent-skills/#set-the-model-of-your-skill)                                                                             | Their own                                                                         | Every member's                    |
+| [Upload, replace, download and delete skills for everyone](https://docs.daivagent.com/dev/customization/agent-skills/#upload-a-global-skill), and set the models of those and of the built-in ones                                 | No                                                                                | Yes                               |
+| See how often each skill is used                                                                                                                                                                                                   | No                                                                                | Yes                               |
+| Add and change the global MCP servers every user gets                                                                                                                                                                              | No                                                                                | Yes                               |
+| Install, refresh and remove the global [plugins](https://docs.daivagent.com/dev/customization/plugins/#install-a-plugin-for-everyone), approve their updates, and set when they load                                               | No                                                                                | Yes                               |
+| [Read the skills of a plugin](https://docs.daivagent.com/dev/customization/plugins/#read-a-plugins-skill), with their files                                                                                                        | Their own plugins and the global ones                                             | Every plugin                      |
+| [Set the models of a plugin's skills and commands](https://docs.daivagent.com/dev/customization/plugins/#set-the-model-of-a-plugins-skill)                                                                                         | Their own plugins                                                                 | Every plugin                      |
+| See every member's personal plugins                                                                                                                                                                                                | No                                                                                | Yes                               |
+| Create and change global sandbox environments                                                                                                                                                                                      | No                                                                                | Yes                               |
+| Change the [sandbox settings](https://docs.daivagent.com/dev/features/sandbox/#change-the-sandbox-settings) on the **Sandbox environments** page                                                                                   | No                                                                                | Yes                               |
+| Consolidate a repository's memory on demand                                                                                                                                                                                        | No                                                                                | Yes                               |
+| [Turn memory on or off](https://docs.daivagent.com/dev/features/memory/#turn-memory-on-or-off) and change the [memory settings](https://docs.daivagent.com/dev/features/memory/#change-the-memory-settings) on the **Memory** page | No                                                                                | Yes                               |
 
 The admin-only pages are under **Admin** in the sidebar's **Settings** menu, the cog beside your account.
 
@@ -2042,7 +2048,7 @@ To review every push without a comment, run `/code-review` from CI through the j
 
 ## Review status
 
-While DAIV runs `/code-review` on a pull request, the commit it reviews shows a `daiv/code-review` entry among the pull request's checks: a commit status on GitLab, a check run on GitHub. Every `/code-review` on a pull request gets one, whether it came from the jobs API, the MCP endpoint or a mention. The entry links to the review's run on its session page, unless the repository turned [`session_link`](https://docs.daivagent.com/dev/customization/repository-config/#repository-settings) off.
+While DAIV runs `/code-review` on a pull request, the commit it reviews shows a `daiv/code-review` entry among the pull request's checks: a commit status on GitLab, a check run on GitHub. Every `/code-review` on a pull request gets one, whether it came from the jobs API, the MCP endpoint or a mention, unless an admin [disabled the skill](https://docs.daivagent.com/dev/customization/agent-skills/#turn-a-skill-off-or-on). The entry links to the review's run on its session page, unless the repository turned [`session_link`](https://docs.daivagent.com/dev/customization/repository-config/#repository-settings) off.
 
 | The review                                                           | GitLab status | GitHub check | Description                                              |
 | -------------------------------------------------------------------- | ------------- | ------------ | -------------------------------------------------------- |
@@ -2062,6 +2068,7 @@ No outcome is a failure, so the entry never fails a pipeline or a required check
 - When you push while a review waits, the entry on the older commit finishes superseded, and the review shows in progress on the commit it starts on.
 - The entry stays on the commit DAIV reviewed. A push during the review leaves it there, and the new commit has no entry until a review of it starts.
 - Reviews of one commit share its entry: it stays in progress until the last of them ends, then shows how that one ended.
+- While an admin has [`/code-review` disabled](https://docs.daivagent.com/dev/customization/agent-skills/#turn-a-skill-off-or-on), DAIV answers a request for it by saying so, and the commit gets no entry. A review that was already queued ends as one that did not start. A repository's own `code-review` skill still runs, without an entry.
 
 ### Review status on GitLab
 
@@ -2348,6 +2355,8 @@ DAIV extracts observations from every finished run, failed ones included. It ext
 - A run that failed or was cancelled before it started.
 - A run in a session where the agent has not replied yet.
 
+DAIV leaves the content of skills and plugins out of what the extraction model reads: the calls that run a skill, the tool results where it recognizes a skill's text or the path of a plugin's files, and the replies to slash commands such as `/help`, which list skills. It recognizes a skill's text by its lines of 40 characters or more, so shorter lines and text that a command changed can still reach the model, and so can what the agent itself writes about a skill.
+
 ### When a repository is consolidated
 
 A repository is due when either of these holds:
@@ -2495,7 +2504,7 @@ The sidebar lists what needs you and your sessions, so any of them is one click 
 - **Needs you**: the first 3 items of [Home's Needs you](#home), in the same order, under a number that counts them all. Past 3, the last row, such as **2 more**, opens the **Needs you** tab of the [notifications page](https://docs.daivagent.com/dev/features/notifications/#the-in-app-list). When nothing needs you, the group is not there. [What an item that needs you shows](#what-an-item-that-needs-you-shows) explains the rows.
 - **Sessions**: your own sessions, most recently active first, 8 at a time. **Show more** adds 8, up to 80; past that it opens the sessions list. The session you are viewing is always in the list, unless it shows under **Needs you**: a session there is not repeated here. Sessions a schedule started are listed under their schedule instead. The sessions a service account's jobs started are listed too when you can [answer](#who-can-answer-a-session) them as its subscriber; those its schedules started are not. [What a session's row shows](#what-a-sessions-row-shows) explains the rows.
 - **Scheduled**: up to 10 schedules you own or subscribe to that are enabled or ran in the last 14 days. Select a schedule's name to open its page, or its list of sessions when you subscribe to it and are not an admin. Select the arrow before the name for its 3 latest runs: one row per run of the schedule, with the worst status across its repositories and, past one, how many repositories it ran on. A run on one repository opens its session; a wider one opens the sessions it started. **All runs** lists every session of the schedule. A schedule whose latest run failed or is waiting for input starts expanded; otherwise this browser remembers whether you expanded it. [What a schedule's row shows](#what-a-schedules-row-shows) explains the rows.
-- **Settings**, the cog beside your account, slides in the pages you set up once: **Notification channels**, **API keys**, **Passkeys** and **Preferences** under **You**; **Sandbox environments**, **MCP servers** and **Memory** under **Agent setup**; and for admins **Users**, **Configuration**, **Schedule templates** and **Skills** under **Admin**. Nothing changes on the page until you pick one. **Back** (or Escape) slides your sessions back in, and shows the number of things that need you while they are hidden.
+- **Settings**, the cog beside your account, slides in the pages you set up once: **Notification channels**, **API keys**, **Passkeys** and **Preferences** under **You**; **Sandbox environments**, **MCP servers**, **Skills**, **Plugins** and **Memory** under **Agent setup**; and for admins **Users**, **Configuration** and **Schedule templates** under **Admin**. Nothing changes on the page until you pick one. **Back** (or Escape) slides your sessions back in, and shows the number of things that need you while they are hidden.
 - Your email, at the bottom beside the cog, opens a menu with **Help & docs**, **API documentation**, the version of DAIV and **Sign out**.
 
 Each heading is a link: **Needs you** opens the **Needs you** tab of the notifications page, **Sessions** the list of every session you can see, and **Scheduled** the [schedules page](https://docs.daivagent.com/dev/features/scheduled-jobs/#manage-schedules).
@@ -4504,7 +4513,9 @@ These commands have fixed behavior:
 @daiv /help
 ```
 
-Lists the slash commands and skills available in the current scope: the built-in commands, and the built-in and custom skills of the repository.
+Lists the slash commands and skills available in the current scope: the built-in commands, and the built-in and custom skills of the repository. It leaves out [disabled skills](#disabled-skills).
+
+Only the answer in a chat also lists [your own skills](https://docs.daivagent.com/dev/customization/agent-skills/#skills-for-your-own-runs). In issues and merge or pull requests, where everyone with access to the repository can read the answer, `/help` leaves them out, but you can still use them there.
 
 ### /agents
 
@@ -4524,7 +4535,7 @@ Starts a fresh conversation context for the current issue or merge/pull request.
 
 ### In the dashboard chat
 
-`/help` and `/agents` are also registered for the global scope, so they work in the dashboard chat too. Typing `/` in the chat composer opens a list of suggestions with those commands, the global skills, and the skills and commands of [the plugins that are on](https://docs.daivagent.com/dev/customization/plugins/#use-a-plugins-skills-and-commands). Per-repository skills do not appear there: they live in the repository's sandbox, which DAIV cannot read while the page renders.
+`/help` and `/agents` are also registered for the global scope, so they work in the dashboard chat too. Typing `/` in the chat composer opens a list of suggestions with those commands, the global skills, your own skills, and the skills and commands of [the plugins that are on](https://docs.daivagent.com/dev/customization/plugins/#use-a-plugins-skills-and-commands). Per-repository skills do not appear there: they live in the repository's sandbox, which DAIV cannot read while the page renders. Disabled skills do not appear there either.
 
 ## Built-in skills
 
@@ -4537,6 +4548,8 @@ DAIV ships with these built-in skills:
 | `/security-audit` | Audits code for security vulnerabilities, injection flaws, hardcoded secrets, and risks                                                  |
 | `/init`           | Analyzes the repository and generates or updates an `AGENTS.md` guidance file                                                            |
 | `/skill-creator`  | Guides you through creating a new custom skill                                                                                           |
+
+An admin can disable any of them except `/plan`, for everyone (see [Turn a skill off or on](https://docs.daivagent.com/dev/customization/agent-skills/#turn-a-skill-off-or-on)).
 
 ### /plan
 
@@ -4579,6 +4592,16 @@ Analyzes the repository structure and generates an `AGENTS.md` file: short, repo
 ```
 
 Walks you through creating a custom skill for your repository. See [Agent skills](https://docs.daivagent.com/dev/customization/agent-skills/index.md) for more on custom skills.
+
+## Disabled skills
+
+When you ask only for a skill that is disabled, DAIV doesn't start the agent. It answers:
+
+```
+`/code-review` is disabled, so I didn’t run it. An admin can turn it on again.
+```
+
+For a skill of your own, the answer leaves out the second sentence, because you can turn it on yourself. When one run takes several requests, DAIV handles the others and says that the skill is disabled. A skill of the same name in the repository still runs.
 
 ## Turn off slash commands
 
@@ -4768,7 +4791,7 @@ The agent runs commands only when it has a sandbox, and installs only when the s
 
 A sandbox session works on the repository's code and keeps its state between commands, so the agent can install a dependency in one step and use it in the next.
 
-When a run ends, whether it finished, failed or stopped, DAIV stops the sandbox session. The next turn of the same session restarts it, so what the agent installed is still there. The turn starts from a fresh sandbox instead when the session's [environment changed](https://docs.daivagent.com/dev/features/sandbox-environments/#change-an-environment) or the sandbox service no longer has the old one.
+When a run ends, whether it finished, failed or stopped, DAIV stops the sandbox session. The next turn of the same session restarts it, so what the agent installed is still there. When that turn acts for someone else, DAIV first clears the scratchpad (`/workspace/tmp`) and the long tool results that hold text of a [skill](https://docs.daivagent.com/dev/customization/agent-skills/index.md) or a [plugin](https://docs.daivagent.com/dev/customization/plugins/index.md). The turn starts from a fresh sandbox instead when the session's [environment changed](https://docs.daivagent.com/dev/features/sandbox-environments/#change-an-environment) or the sandbox service no longer has the old one.
 
 ## Command timeouts
 
@@ -4901,19 +4924,19 @@ You need a base image for the environment, such as `python:3.14`. To let the age
 
 If a value isn't valid, the drawer stays open and moves to the first error. If you close the drawer with unsaved changes, DAIV asks before it discards them. The drawer can't be closed or edited while it saves.
 
-| Field                     | What to enter                                                                                                                                                                            |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Name**                  | A label of up to 80 characters, unique within its scope. Required.                                                                                                                       |
-| **Description**           | Free text. Optional.                                                                                                                                                                     |
-| **Scope**                 | **Personal** for a User environment, or **Shared with everyone** for a Global one. Only administrators see the second choice.                                                            |
-| **Base image**            | The image the sandbox runs, for example `python:3.14`, `node:22` or `ubuntu:24.04`. Required.                                                                                            |
-| **Environment variables** | Name and value pairs for the sandbox, each plain or secret. See [Environment variables](#environment-variables).                                                                         |
-| **Repositories**          | The repositories the environment claims, as `owner/repo` or `group/subgroup/repo`. See [Repository bindings](#repository-bindings).                                                      |
-| **Network**               | **Off** (the default) or **On**. **On** shows the **Network access** section, with **Package registries** on. See [Network access and egress policy](#network-access-and-egress-policy). |
-| **Browser**               | **Off** (the default) or **On**. **On** lets the agent use a headless browser beside the sandbox, when the site's **Browser** setting is on too. See [Browser](#browser).                |
-| **Resources**             | Expand it to set **Memory** and **CPUs**. Each is **Use default** or **Custom**.                                                                                                         |
-| **Memory**                | A whole number of at least 1, with the unit **MiB** or **GiB**.                                                                                                                          |
-| **CPUs**                  | A number of at least 0.25, in steps of 0.25.                                                                                                                                             |
+| Field                     | What to enter                                                                                                                                                                                 |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Name**                  | A label of up to 80 characters, unique within its scope. Required.                                                                                                                            |
+| **Description**           | Free text. Optional.                                                                                                                                                                          |
+| **Scope**                 | **Personal** for a User environment, or **Shared with everyone** for a Global one. Only administrators see the second choice.                                                                 |
+| **Base image**            | The image the sandbox runs, for example `python:3.14`, `node:22` or `ubuntu:24.04`. Required. It needs `tar` and `gzip`, which unpack the run's skills; a run on an image without them fails. |
+| **Environment variables** | Name and value pairs for the sandbox, each plain or secret. See [Environment variables](#environment-variables).                                                                              |
+| **Repositories**          | The repositories the environment claims, as `owner/repo` or `group/subgroup/repo`. See [Repository bindings](#repository-bindings).                                                           |
+| **Network**               | **Off** (the default) or **On**. **On** shows the **Network access** section, with **Package registries** on. See [Network access and egress policy](#network-access-and-egress-policy).      |
+| **Browser**               | **Off** (the default) or **On**. **On** lets the agent use a headless browser beside the sandbox, when the site's **Browser** setting is on too. See [Browser](#browser).                     |
+| **Resources**             | Expand it to set **Memory** and **CPUs**. Each is **Use default** or **Custom**.                                                                                                              |
+| **Memory**                | A whole number of at least 1, with the unit **MiB** or **GiB**.                                                                                                                               |
+| **CPUs**                  | A number of at least 0.25, in steps of 0.25.                                                                                                                                                  |
 
 **Use default** leaves **Memory** or **CPUs** unset, so the value comes from the global default environment. If that sets none either, the [sandbox service's defaults](https://docs.daivagent.com/dev/getting-started/deployment/#sandbox-service) apply: no memory limit and 2 CPUs. On the global default itself, the option reads **Unconstrained** for **Memory** and **Service default** for **CPUs**. **Network** never comes from the global default: each environment sets its own.
 
@@ -5602,7 +5625,7 @@ The diff to metadata agent generates pull request titles, descriptions and commi
 
 ### Skill and subagent models
 
-Run a skill or a subagent on a chosen model, at a chosen thinking level, in this repository, by name. An entry overrides the site's entry for the same name field by field: an entry that sets only a model keeps the site entry's level, and the other way round. Every other site entry still applies. Site entries are set in the dashboard: a skill's on the **Models** tab of its page, which also holds the code-review detectors', and the general-purpose and explore subagents' under **Configuration** → **Agent** → **Subagent models**. Each of those rows has a model picker with an **Effort**, including **Off**, and a row left on its default shows what it inherits.
+Run a skill or a subagent on a chosen model, at a chosen thinking level, in this repository, by name. An entry overrides the site's entry for the same name field by field: an entry that sets only a model keeps the site entry's level, and the other way round. Every other site entry still applies. Site entries are set in the dashboard: a skill's on its page, the code-review skill's and its detectors' on the **Models** tab there, and the general-purpose and explore subagents' under **Configuration** → **Agent** → **Subagent models**. Each of those rows has a model picker with an **Effort**, including **Off**, and a row left on its default shows what it inherits.
 
 | Option                    | Type                                     | Default    | Description                                                                                        |
 | ------------------------- | ---------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------- |
@@ -5623,12 +5646,17 @@ models:
     my-repo-subagent: "openrouter:z-ai/glm-5.2"   # a string sets the model only
 ```
 
-Replace `<name>` with the name of a skill or subagent. For a given name, the model and the thinking level each resolve in this order, first step that sets the field wins, and a model from one step combines with a level from another:
+Replace `<name>` with the name of a skill or subagent. An entry doesn't apply to a skill of that name that someone [uploaded for their own runs](https://docs.daivagent.com/dev/customization/agent-skills/#set-the-model-of-your-skill): `.daiv.yml` sets no model for it. A model or level [set on the page of a plugin's skill](https://docs.daivagent.com/dev/customization/plugins/#set-the-model-of-a-plugins-skill) wins over the entry for its full name here. For a given name, the model and the thinking level each resolve in this order, first step that sets the field wins, and a model from one step combines with a level from another:
 
 - **A skill:**
   1. this repository's entry;
-  1. the site's entry (the skill page's **Models** tab);
+  1. the site's entry (on the skill's page);
   1. `metadata.model` and `metadata.thinking_level` in a built-in or global skill file (a repository skill's metadata is ignored);
+  1. the run's model and thinking level.
+- **A plugin's skill or command**, by its full name, such as `hookify:list`:
+  1. the choice on its own page, in the plugin;
+  1. this repository's entry;
+  1. the site's entry, in `DAIV_AGENT_SKILL_MODELS`;
   1. the run's model and thinking level.
 - **A code-review detector** (`cr-*`):
   1. this repository's entry;
@@ -5658,13 +5686,13 @@ Replace `<name>` with the name of a skill or subagent. For a given name, the mod
 
 A model picked for the run, `daiv-max`, or an exact model passed to the jobs API does not override a configured model. A thinking level set at any step beats the run's level, `daiv-max`'s included. The fallback models keep the site's fallback thinking level.
 
-DAIV checks the values when a run uses them, not when the file loads, so a typo never drops the rest of `.daiv.yml`. An unknown `thinking_level` is dropped and logged as an error, and the rest of the entry still applies; so is a key other than `model` and `thinking_level`, such as a misspelled `thinking`. A model that can't be used falls back to the model the file declares (for a detector, then the `code-review` skill's model), else the run's model, not to the site entry, and DAIV logs the failure as an error. Names that match no skill or subagent are ignored. See [Agent skills](https://docs.daivagent.com/dev/customization/agent-skills/#run-a-skill-on-another-model) and [Subagents](https://docs.daivagent.com/dev/features/subagents/#subagent-model-precedence).
+DAIV checks the values when a run uses them, not when the file loads, so a typo never drops the rest of `.daiv.yml`. An unknown `thinking_level` is dropped and logged as an error, and the rest of the entry still applies; so is a key other than `model` and `thinking_level`, such as a misspelled `thinking`. A model that can't be used falls back to the model the file declares (for a detector, then the `code-review` skill's model), else the run's model, not to the site entry, and DAIV logs the failure as an error. Only a model set on a plugin skill's page falls back to the entries after it. Names that match no skill or subagent are ignored. See [Agent skills](https://docs.daivagent.com/dev/customization/agent-skills/#run-a-skill-on-another-model) and [Subagents](https://docs.daivagent.com/dev/features/subagents/#subagent-model-precedence).
 
 # Agent skills
 
 Skills are modular capabilities that extend DAIV's agent with specialized knowledge and workflows. Each skill is a directory containing a `SKILL.md` file with instructions the agent follows when the skill is triggered.
 
-DAIV ships with [built-in skills](https://docs.daivagent.com/dev/features/slash-commands/#built-in-skills). You can also write your own, for one repository or for all of them.
+DAIV ships with [built-in skills](https://docs.daivagent.com/dev/features/slash-commands/#built-in-skills). You can also write your own: for one repository, for everyone in all of them, or [for your own runs](#skills-for-your-own-runs).
 
 ## How skills work
 
@@ -5706,8 +5734,9 @@ DAIV resolves a skill name in this order, highest priority first:
 1. **Per-repository skills**, committed in the repository's `.agents/skills/`, `.claude/skills/` or `.cursor/skills/`.
 1. **Custom global skills**, [mounted from the host or uploaded in the dashboard](#custom-global-skills).
 1. **Built-in skills**, shipped with DAIV.
+1. **Your own skills**, [uploaded for your own runs](#skills-for-your-own-runs).
 
-A custom global skill overrides the built-in skill of the same name, and a per-repository skill overrides both. To override a built-in skill in one repository, commit a skill with the same name to that repository.
+A custom global skill overrides the built-in skill of the same name, and a per-repository skill overrides both. A skill of your own never overrides another: when a custom global or built-in skill has its name, yours doesn't load. A skill that is [disabled](#turn-a-skill-off-or-on) overrides nothing but your own. To override a built-in skill in one repository, commit a skill with the same name to that repository.
 
 The skills and commands of [the plugins a run loads](https://docs.daivagent.com/dev/customization/plugins/#use-a-plugins-skills-and-commands) load last, under names that start with the plugin's, such as `hookify:list`, so they don't override the skills above. A plugin's skill applies over a repository skill only when that skill's own name is the same full name.
 
@@ -5766,12 +5795,12 @@ Required fields:
 
 Optional fields:
 
-| Field           | Description                                                   |
-| --------------- | ------------------------------------------------------------- |
-| `license`       | License name or reference to a bundled license file           |
-| `compatibility` | Environment requirements (max 500 chars)                      |
-| `metadata`      | Arbitrary key-value pairs for additional properties           |
-| `allowed-tools` | Space-delimited list of tool names the skill recommends using |
+| Field           | Description                                                                                                                                                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `license`       | License name or reference to a bundled license file                                                                                                                                                                                         |
+| `compatibility` | Environment requirements (max 500 chars)                                                                                                                                                                                                    |
+| `metadata`      | Arbitrary key-value pairs for additional properties. DAIV reads `summary`, which [describes the skill to people](#write-a-summary-for-people), and `model` and `thinking_level`, which [set what it runs on](#run-a-skill-on-another-model) |
+| `allowed-tools` | Space-delimited list of tool names the skill recommends using                                                                                                                                                                               |
 
 ### Write a good description
 
@@ -5786,6 +5815,23 @@ description: >
 # Bad: too vague for the agent to match
 description: Helps with CI/CD issues.
 ```
+
+### Write a summary for people
+
+The description is written for the agent. To tell people what a built-in, uploaded or mounted skill does, set `metadata.summary` to one plain sentence:
+
+```
+---
+name: changelog
+description: >
+  Update the CHANGELOG.md file when changes are made. Use when the user
+  asks to "update the changelog" or "add a changelog entry".
+metadata:
+  summary: Adds a changelog entry for the change at hand.
+---
+```
+
+The [**Skills** page](#find-a-skill-in-the-dashboard) lists the summary in place of the description, cut at 160 characters. The skill's own page shows it whole, with the description behind **Show what the agent reads**, and lists the phrases that the description puts in quotes under **Ask for it with**. Without a summary, the list shows the first sentence of the description, and the page shows the description. The summary never reaches the agent, so keep in the description what the agent needs to match a request.
 
 ### Write specific instructions
 
@@ -5883,14 +5929,14 @@ Without a convention, DAIV names branches `<type>/<short-kebab-summary>` and wri
 
 ## Custom global skills
 
-A custom global skill is available in **all repositories**, unlike a per-repository skill. It has the same format as a built-in skill, a directory containing a `SKILL.md` file, and DAIV loads it from a directory on the host. You put skills there in one of two ways:
+A custom global skill is available in **all repositories**, unlike a per-repository skill. It has the same format as a built-in skill, a directory containing a `SKILL.md` file. You add one in one of two ways:
 
-- [Mount a directory](#mount-a-directory-of-global-skills) of skills into the containers.
-- [Upload a ZIP archive](#upload-a-global-skill) in the dashboard, as an admin.
+- [Upload a ZIP archive](#upload-a-global-skill) in the dashboard, as an admin. An upload needs no mounted folder: DAIV keeps the archive on the media volume, which every container already shares.
+- [Mount a directory](#mount-a-directory-of-global-skills) of skills into the containers, as the operator.
 
-Both use the same directory, `DAIV_AGENT_CUSTOM_SKILLS_PATH`, once it is mounted into the `app` container and into every container that runs the agent, so you can use both. A mounted skill appears in runs but not on the **Skills** page, which lists only uploaded skills.
+You can use both. When several skills have the same name, a run loads the repository's, else the one uploaded for everyone, else the mounted one, else the built-in one. A mounted skill loads in runs but isn't listed on the **Skills** page.
 
-DAIV materializes the skills at each agent invocation, so a new skill or a new file takes effect on the next task without a container restart. DAIV does not pick up an edit to a file it has already loaded, so replace the skill by upload, or recreate the containers that run the agent after editing a mounted file. A plain restart is not enough, because the cache lives in the container's `/tmp`. With Docker Compose, run `docker compose up -d --force-recreate worker worker-interactive`. With Docker Swarm, run `docker service update --force <stack>_worker` and `docker service update --force <stack>_worker-interactive`, replacing `<stack>` with your stack name.
+Each run loads the skills as they are when it starts, and keeps them until it ends. A skill you upload, replace, delete or edit in the mounted directory therefore changes from the next run on, in an open session too, without a container restart. If you replace or delete an uploaded skill while a run is still preparing its workspace, that run can go on without the skill.
 
 ### Mount a directory of global skills
 
@@ -5901,11 +5947,11 @@ DAIV materializes the skills at each agent invocation, so a new skill or a new f
 custom-skills/ ├── my-workflow/ │ ├── SKILL.md │ └── scripts/ │ └── helper.py └── team-review/ └── SKILL.md
 
 ```
-2. In your `docker-compose.yml` or `stack.yml`, mount the directory at `/home/daiv/data/skills` into `app`, which receives dashboard uploads and needs it read-write, and into `worker` and `worker-interactive`, which run the agent and can mount it read-only:
+2. In your `docker-compose.yml` or `stack.yml`, mount the directory at `/home/daiv/data/skills` into `worker` and `worker-interactive`, which run the agent, and into `app`, which lists the skills in the composer. DAIV only reads it:
 
 ```
 
-app: volumes: - ./custom-skills:/home/daiv/data/skills worker: volumes: - ./custom-skills:/home/daiv/data/skills:ro worker-interactive: volumes: - ./custom-skills:/home/daiv/data/skills:ro
+app: volumes: - ./custom-skills:/home/daiv/data/skills:ro worker: volumes: - ./custom-skills:/home/daiv/data/skills:ro worker-interactive: volumes: - ./custom-skills:/home/daiv/data/skills:ro
 
 ```
 3. Recreate the three containers.
@@ -5914,23 +5960,24 @@ A service-level `volumes:` replaces the list it inherits, so keep each service's
 
 ### Upload a global skill
 
-An upload replaces a skill of the same name
+An upload replaces the uploaded skill of the same name
 
-If a custom skill with the same name exists, uploading replaces it for every repository. DAIV moves the old version to `.trash/` under `DAIV_AGENT_CUSTOM_SKILLS_PATH` and removes it on the next upload or delete after 24 hours.
+The new version loads for everyone, in every repository, and DAIV does not keep the old one. Download its ZIP archive first if you may need it.
 
 You need an admin account and a ZIP archive that meets the [ZIP requirements](#zip-requirements).
 
 1. In the sidebar, select **Settings** → **Skills**.
 2. Select **Upload skill**.
-3. Under **Skill zip**, choose the ZIP archive.
-4. Select **Upload**.
-5. If DAIV shows **Replace existing skill**, choose the ZIP archive again and select **Replace**.
+3. Under **Who it’s for**, select **Everyone**.
+4. Under **Skill ZIP**, select **Choose a ZIP**, or drop the archive there. DAIV checks it at once and shows the skill's name and description, or what to fix.
+5. If DAIV says that the upload replaces a skill, read which one: an uploaded skill, with who uploaded it and when, one installed on the server, or one of DAIV's own. DAIV also says how many members have a skill of their own with that name: theirs stop loading.
+6. Select **Upload**, or **Replace for everyone** when it replaces a skill.
 
-The skill appears under **Custom skills**. DAIV records which admin uploaded it.
+DAIV opens the skill's page. A replaced skill keeps its status and its model. If someone else changes the skill between the check and your upload, DAIV stores nothing and shows what the upload would replace now, so you can decide again.
 
 #### ZIP requirements
 
-DAIV validates the archive before it stores it:
+DAIV checks the archive when you choose it, and again before it stores it. It names the first requirement the archive breaks, and the file at fault:
 
 | Constraint | Limit |
 | --- | --- |
@@ -5943,40 +5990,166 @@ DAIV validates the archive before it stores it:
 | Per-file size | 1 MiB max |
 | Allowed file types | `.md`, `.py`, `.json`, `.yaml`, `.yml`, `.txt`, `.sh`, `.toml`, `.png`, `.jpg`, `.jpeg`, `.svg`, `.gif` |
 
-DAIV rejects symlinks, absolute paths, `..` path traversal and hidden path segments. It drops `__pycache__`, `.pyc`, `.git` and `.gitignore` entries silently.
+DAIV rejects an archive with a password, files compressed with a method other than Deflate (uncompressed files are fine), symlinks, absolute paths, `..` path traversal, hidden files and folders, a file or folder name over 255 bytes, and YAML aliases (`*name`) in the `SKILL.md` frontmatter. It drops `__pycache__`, `.pyc`, `.git` and `.gitignore` entries silently.
+
+### Find a skill in the dashboard
+
+Anyone who signs in can see which skills DAIV has and read them: in the sidebar, select **Settings** → **Skills**. The page lists your own skills first, then the ones for everyone and the built-in ones by name. Each row shows what the skill does, whose it is and its status, and on your own skills how many times they were used in the last 30 days. The owner is **You** for your own, **Everyone** for one uploaded for everyone, **Built in** for one that DAIV ships. A skill that is only mounted has no row and no page.
+
+To find a skill, type part of its name, summary or description in **Search skills**, or filter the list by **Status** or **Owner**. The filters combine, and stay in the page's address, so you can bookmark or share them. The **Owner** filter lists the other members with a skill to admins only.
+
+A skill's status says whether runs load it:
+
+- **Active**: runs load it.
+- **Disabled**: no run loads it, until someone [turns it on again](#turn-a-skill-off-or-on).
+
+Two other things keep a skill from loading, whatever its status, and its row then says which:
+
+- **Shadowed**: another skill has its name. An uploaded or mounted skill loads in place of the built-in one, and any skill for everyone, a disabled one included, keeps a skill of your own from loading. Each keeps its row and its page. The list and the **Status** filter show such a skill as **Shadowed** even when it is disabled too; its page shows both.
+- **Its files are missing**: the uploaded skill's archive is gone from the media volume, so no run loads it. For a skill for everyone, the mounted or built-in skill of its name loads instead. Whoever may replace the skill can upload the archive again to restore it: an admin for a skill for everyone, its owner for a personal one.
+
+### Read what a skill does
+
+Select a skill in the list to open its page. It starts with the facts that apply to you:
+
+- **Run it**: the command that runs the skill, with **Copy**. It's left out when typing the command would not run this skill.
+- **Loads in**: whose runs load it, or **No runs**.
+- **Added by**: who uploaded it and when, or **DAIV, built in**.
+- **Model**: what the skill runs on, for whoever can [change it](#run-a-skill-on-another-model).
+- **Used**: how often your runs used your own skill in the last 30 days. Admins have the **Usage** tab instead.
+
+**What it does** follows, then **Files**, with `SKILL.md` open. Select a file to open it beside the list; on a phone, the list folds into a menu above the file. The open file is in the page's address, so you can link to it.
+
+A Markdown file is shown formatted, and one over 60 lines with several second-level headings is folded into its parts. HTML in it is shown as text, and an image from another site as its description. DAIV never runs a skill's files in your browser.
+
+### Turn a skill off or on
+
+You can turn your own skills off and on. Only an admin can do it for the uploaded skills for everyone and the built-in ones, and it then applies to every repository and every person. Nobody can turn off the built-in `/plan`: DAIV starts every issue labelled `daiv` with it, so nothing changes before someone approves the plan.
+
+1. On the **Skills** page, find the skill. A shadowed skill has no switch in the list: select it, and use the switch on its page.
+2. Select its switch.
+3. If DAIV asks whether to disable the skill for everyone, read what loads in its place, and select **Disable**.
+
+The change applies to the runs that start from then on, in an open session too. A run already under way keeps the skills it started with.
+
+While a skill is disabled:
+
+- The suggestions after `/` in the chat composer, `/help` and the home page leave it out.
+- When someone asks for it by name, DAIV answers that it is disabled, unless another skill of that name loads. A repository's own skill of the name still runs.
+- The next skill in the [override order](#override-priority) loads instead: when you disable an uploaded `init`, the mounted one loads, else the built-in one, unless that one is disabled too. The skills people uploaded for themselves are the exception: they stay shadowed.
+- A new version of it stays disabled, and so does the built-in skill when DAIV is upgraded.
+
+A skill that only exists in repositories, or that you only mounted, has no switch: remove its folder instead. What turning off `/code-review` does to reviews is under [Review status](https://docs.daivagent.com/dev/features/pull-request-assistant/#review-status).
 
 ### Manage global skills in the dashboard
 
-The **Skills** page needs an admin account. **Custom skills** lists the skills uploaded in the dashboard, and **Built-in skills** lists the ones DAIV ships. Each card shows the skill's invocation count and, when its entry names one, its model. A custom skill whose name matches a built-in skill shadows it, and its card carries an **Overrides built-in** warning icon. A skill that you only mounted loads in runs but has no card or page, so it cannot be downloaded or deleted here.
+Admins see more on the same pages. A row also shows the skill's model, when one is set, how many times the skill was used in the last 30 days, and, on an uploaded skill, which built-in or mounted one it replaces. A skill's page also has tabs:
 
-Select a skill to open its page, which has four tabs:
+- **Overview**: the page every member sees, with the skill's model among its facts.
+- **Models**: the models of `/code-review` and of each of its detectors. No other skill has this tab.
+- **Usage**: [how often the skill is used](#see-how-a-skill-is-used), where and by whom.
 
-- **SKILL.md**: the skill's instructions.
-- **Files**: the files in the skill.
-- **Models**: the model and thinking level the skill runs on (see [Run a skill on another model](#run-a-skill-on-another-model)).
-- **Usage**: the invocations over the last 30 days, and the latest runs that invoked the skill, each linking to its run in its session.
+Only admins can upload, replace, disable, download or delete a skill for everyone. To download an uploaded skill's original ZIP archive, select **Download zip** in its row's **⋯** menu or on its page. To replace it, select **Replace…** in that menu and [upload the new archive](#upload-a-global-skill).
 
-To download a custom skill's original ZIP archive, select **Download zip** on its card menu or its page.
+#### See how a skill is used
 
-#### Delete a custom skill
+The **Usage** tab counts the uses of one skill over the last 7, 30 or 90 days, starting at 30. The period is in the page's address, so you can bookmark or share it. The tab shows:
+
+- **Totals**: the uses, the people and the repositories of the period, each compared with the same number of days before, then all the uses since the skill was added.
+- **Uses**: a bar per day, or per seven days when the period is 90. Point at a bar, or move to it with the keyboard, to read its dates and its count.
+- **Started from**, **Repositories** and **People**: the five with the most uses, then how many more there are and their uses together.
+- **Recent runs**: the last eight runs that used the skill, whatever the period. Select one to open it in its session.
+
+Each use counts for the person whose run made it and for what started that run, such as a chat or a schedule, not for whoever started the session. A skill someone uploaded for their own runs has one person, so its tab leaves the people total and the **People** list out.
+
+**Not known** stands for what DAIV can't tell:
+
+- Who made a use and what started its run, when the run was deleted or the use was recorded before you upgraded to a version that stores the run with each use.
+- The person of a run that no DAIV user started, such as one from a mention by an account that nobody has linked, or whose user was deleted.
+
+The people total leaves **Not known** out. An uploaded, a built-in and a personal skill of the same name each have their own counts, and a repository's own skill counts for none of them.
+
+#### Delete an uploaded skill
 
 Deleting removes the skill from every repository
 
-DAIV moves the skill to a recycle bin for 24 hours before it removes it permanently. Download the ZIP archive first if you may need it. A custom skill that shadowed a built-in skill stops doing so: the built-in skill applies again.
+DAIV does not keep a copy, so download the ZIP archive first if you may need it. A run already under way keeps the skill until it ends. When the skill replaced a mounted or built-in one, that one loads again, unless it is disabled.
 
-You cannot delete a built-in skill.
+To stop a skill from loading without losing it, [turn it off](#turn-a-skill-off-or-on) instead. You cannot delete a built-in skill.
 
-1. On the **Skills** page, find the skill under **Custom skills**.
-2. Open its card menu and select **Delete**.
-3. In the dialog, select **Delete skill**.
+1. On the **Skills** page, find the skill whose owner is **Everyone**.
+2. Open its row's **⋯** menu and select **Delete**.
+3. In the dialog, select **Delete**.
+
+## Skills for your own runs
+
+Every member can upload skills that only their own runs load. No admin has to add them, and no one else's runs get them.
+
+DAIV loads your skills in each run that acts for you, on any repository: your chats, your scheduled jobs, the jobs you start through the API or MCP, and the runs you trigger from an issue or a merge or pull request. A run that acts for someone else, for a [service account](https://docs.daivagent.com/dev/getting-started/accounts/#service-accounts) or for nobody doesn't load them. In a session you share with other people, a later run for someone else goes without your skills, but the conversation and the repository's files keep what your run left there. DAIV clears the scratchpad (`/workspace/tmp`) and the long tool results it saved with your skills' text before that run starts.
+
+Only you can replace, disable, download or delete your skill. Other members can't see it. Admins can open it, read its files, see how often it's used and set its model, but can't change anything else.
+
+### Upload a skill for your own runs
+
+You need a ZIP archive that meets the [ZIP requirements](#zip-requirements). You can have 50 skills at most, whose archives take up to 50 MB together.
+
+1. In the sidebar, select **Settings** → **Skills**.
+2. Select **Upload skill**.
+3. If you're an admin, leave **Who it’s for** as it is. The form starts with your own runs, not **Everyone**.
+4. Under **Skill ZIP**, select **Choose a ZIP**, or drop the archive there. DAIV checks it at once and shows the skill's name and description, or what to fix.
+5. If DAIV says that yours won't load, a skill for everyone or a built-in one has its name. To use yours, rename its folder and the `name` in `SKILL.md`, zip it again and choose the new archive.
+6. Select **Upload**. The button is **Upload anyway** when the skill won't load.
+
+DAIV opens the skill's page. Your runs that start from now on load it, and typing `/` in the chat composer offers it.
+
+If someone later adds a skill with the same name for everyone, yours stops loading, and the **Skills** page marks it **Shadowed**. It loads again when that skill is deleted. Disabling that skill doesn't bring yours back.
+
+### Replace your skill
+
+Replacing a skill removes its current version
+
+DAIV doesn't keep the old version. Download its ZIP archive first if you may need it.
+
+1. On the **Skills** page, find the skill whose owner is **You**.
+2. Open its row's **⋯** menu and select **Replace…**.
+3. Choose the new ZIP archive. Its folder must have the same name as the skill.
+4. Check that DAIV says you already have a skill with that name, and select **Replace** followed by the skill's name.
+
+A disabled skill stays disabled, and the skill keeps the model set on its page.
+
+### Delete your skill
+
+Deleting a skill can't be undone
+
+DAIV doesn't keep a copy. Download the ZIP archive first if you may need it.
+
+1. On the **Skills** page, find the skill whose owner is **You**.
+2. Open its row's **⋯** menu and select **Delete**.
+3. In the dialog, select **Delete**.
+
+A run already under way keeps the skill until it ends. DAIV also deletes your skills when an admin deletes your account.
+
+### Set the model of your skill
+
+Your skill runs on the run's model, unless you or its file set another. You can set a model, a thinking level or both:
+
+1. On the **Skills** page, select your skill.
+2. Under **Model**, open the picker.
+3. Pick the model and the **Effort**, and close the picker.
+
+DAIV says **Model saved.**, and your runs that start from then on use it. To go back, pick the first option, **Use the run’s model**. When the file declares a model that DAIV can use, that option reads **Use the file’s model** and names it.
+
+The model and the level each come from the first of these that sets the field: the skill's page, the file's [`metadata.model` and `metadata.thinking_level`](#run-a-skill-on-another-model), then the run. The choice belongs to this skill alone: no other skill of its name takes it, and an entry for its name in `.daiv.yml` or `DAIV_AGENT_SKILL_MODELS` doesn't apply to yours. An admin can set the model of your skill too, for your runs.
+
+When the chosen model is no longer available, the page says so and names what the skill uses until you pick another.
 
 ## Run a skill on another model
 
-Once the agent invokes a skill, its model calls run on the skill's model and thinking level until your next message. The model and the level each come from the first of these that sets the field: the skill's `models.skills` entry in the repository's `.daiv.yml`, its entry on the **Models** tab or in `DAIV_AGENT_SKILL_MODELS`, the skill file's `metadata.model` and `metadata.thinking_level`, then the run's. A skill with only a level runs the run's model at that level. [Skill and subagent models](https://docs.daivagent.com/dev/customization/repository-config/#skill-and-subagent-models) gives the order and the entry format.
+Once the agent invokes a skill, its model calls run on the skill's model and thinking level until your next message. The model and the level each come from the first of these that sets the field: the skill's `models.skills` entry in the repository's `.daiv.yml`, its entry in the dashboard or in `DAIV_AGENT_SKILL_MODELS`, the skill file's `metadata.model` and `metadata.thinking_level`, then the run's. A skill with only a level runs the run's model at that level. [Skill and subagent models](https://docs.daivagent.com/dev/customization/repository-config/#skill-and-subagent-models) gives the order and the entry format. A skill someone uploaded for their own runs takes no entry: [its model is set on its page](#set-the-model-of-your-skill). For a plugin's skill, [the model set on its page](https://docs.daivagent.com/dev/customization/plugins/#set-the-model-of-a-plugins-skill) comes first.
 
-The **Models** tab changes a skill's model and thinking level for every repository, built-in skills included, without copying or editing the skill file. On `/code-review` it also sets the model and level of each detector the skill ships, and a detector without its own setting inherits the skill's (see [Subagent model precedence](https://docs.daivagent.com/dev/features/subagents/#subagent-model-precedence)). A skill that exists only in repositories, or that you only mounted, has no page: give it a model or thinking level with `DAIV_AGENT_SKILL_MODELS`, or with a `models.skills` entry in each repository's `.daiv.yml`.
+Admins set the entry under **Model** on the skill's page, for every repository, built-in skills included, without copying or editing the skill file. For `/code-review`, it's on the **Models** tab, which also sets the model and level of each detector the skill ships. A detector without its own setting inherits the skill's (see [Subagent model precedence](https://docs.daivagent.com/dev/features/subagents/#subagent-model-precedence)). A skill that exists only in repositories, or that you only mounted, has no page: give it a model or thinking level with `DAIV_AGENT_SKILL_MODELS`, or with a `models.skills` entry in each repository's `.daiv.yml`.
 
-A built-in or global skill file can name its own model in `metadata.model`, as a model spec (`provider-slug:model`, as in [subagents](https://docs.daivagent.com/dev/features/subagents/index.md)), and its thinking level in `metadata.thinking_level`: one of `minimal`, `low`, `medium`, `high`, `xhigh` or `off`. `off` turns thinking off.
+A built-in, global or personal skill file can name its own model in `metadata.model`, as a model spec (`provider-slug:model`, as in [subagents](https://docs.daivagent.com/dev/features/subagents/index.md)), and its thinking level in `metadata.thinking_level`: one of `minimal`, `low`, `medium`, `high`, `xhigh` or `off`. `off` turns thinking off.
 
 ```
 
@@ -6205,12 +6378,14 @@ A Claude Code plugin packages skills, commands, agents, MCP servers and other pa
 
 A plugin is personal or global:
 
-|                                                                       | Personal plugin                 | Global plugin          |
-| --------------------------------------------------------------------- | ------------------------------- | ---------------------- |
-| Who installs it                                                       | Anyone, for themselves          | An admin, for everyone |
-| Which runs can load it                                                | The runs that act for its owner | Every run              |
-| Who sees it                                                           | Its owner and the admins        | Everyone               |
-| Who can set its status, refresh it, approve its updates and remove it | Its owner                       | Any admin              |
+|                                                                                        | Personal plugin                 | Global plugin          |
+| -------------------------------------------------------------------------------------- | ------------------------------- | ---------------------- |
+| Who installs it                                                                        | Anyone, for themselves          | An admin, for everyone |
+| Which runs can load it                                                                 | The runs that act for its owner | Every run              |
+| Who sees it                                                                            | Its owner and the admins        | Everyone               |
+| Who can set its status, refresh it, approve its updates and remove it                  | Its owner                       | Any admin              |
+| Who can [read its skills and their files](#read-a-plugins-skill)                       | Its owner and the admins        | Everyone               |
+| Who can [set the models of its skills and commands](#set-the-model-of-a-plugins-skill) | Its owner and the admins        | Any admin              |
 
 ## Install a plugin
 
@@ -6280,7 +6455,7 @@ The review says so before you install either one.
 
 For an admin, **Settings → Plugins** lists every member's personal plugins beside the global ones, with each plugin's owner. The owner filter above the list narrows it to one person's plugins.
 
-An admin can open a member's plugin and read what it adds and where it comes from. The page shows them none of the option values the member entered. Only its owner can change the plugin's settings, refresh it, approve its updates or remove it. The list and the page show an admin the plugin's status, not that an update waits or that a refresh failed.
+An admin can open a member's plugin, read what it adds and where it comes from, [read the files of its skills](#read-a-plugins-skill), and [set the models of its skills and commands](#set-the-model-of-a-plugins-skill). The page shows them none of the option values the member entered. Only its owner can change the plugin's settings, refresh it, approve its updates or remove it. The list and the page show an admin the plugin's status, not that an update waits or that a refresh failed.
 
 ## What the review shows
 
@@ -6439,6 +6614,47 @@ Every other variable stays as written, `${CLAUDE_PLUGIN_DATA}` included. DAIV do
 
 When a plugin's skill and a repository's skill have the same full name, the plugin's applies.
 
+### Read a plugin's skill
+
+Each skill and command of an installed plugin has a page of its own, which shows the version of the plugin that runs load. A plugin's skills are not on the **Skills** page.
+
+Everyone can read a global plugin's skills
+
+Every signed-in user can read all the files in the folder of a global plugin's skill, even when the plugin comes from a private repository they have no access to. Admins can read those of every member's plugin.
+
+1. In **Settings → Plugins**, select the plugin.
+1. On the **Skills** or **Commands** tab, select the skill or command.
+
+The page starts with the facts that apply to you:
+
+- **Run it**: the command that runs it, with **Copy**. It's left out when typing the command would not run it for you.
+- **Loads in**: whose runs load it, or **No runs**, with the reason above the facts.
+- **Plugin**: the plugin it comes from, and its version.
+- **Model**: what it runs on, for whoever can [change it](#set-the-model-of-a-plugins-skill).
+- **Used**: how often your runs used it in the last 30 days, when the plugin is your own. Admins have [the **Usage** tab](#see-how-a-plugins-skill-is-used) instead.
+
+**What it does** follows, with **Who can start it** when the agent or the `/` list doesn't offer it. **Files** then shows the skill's folder with `SKILL.md` open, [as on the page of any other skill](https://docs.daivagent.com/dev/customization/agent-skills/#read-what-a-skill-does). A command shows its one file, or its text when that is in `plugin.json`. The page shows only the size of a file over 1 MB, and it folds the folders of a skill with more than 50 files. Files elsewhere in the plugin are not shown, and nothing can be downloaded.
+
+### Set the model of a plugin's skill
+
+A plugin's skill or command runs on the run's model unless a model is set for it. DAIV ignores a model named in the skill's own file. You can set a model, a thinking level or both for the skills of your own plugins. An admin can do it for every plugin's.
+
+1. [Open the page of the skill or command](#read-a-plugins-skill).
+1. Under **Model**, open the picker.
+1. Pick the model and the **Effort**, and close the picker.
+
+DAIV says **Model saved.**, and the runs that start from then on use it. To go back, pick the first option: **Use the run’s model**, or **Use the site’s model** when `DAIV_AGENT_SKILL_MODELS` has an entry for the skill's full name.
+
+The model set on the page comes before an entry for the skill's full name in `.daiv.yml` or in `DAIV_AGENT_SKILL_MODELS`. [Skill and subagent models](https://docs.daivagent.com/dev/customization/repository-config/#skill-and-subagent-models) gives the whole order. The choice belongs to this one plugin: a plugin of the same name that someone else installed doesn't take it. It stays when the plugin updates, as long as the new version has the skill, and is deleted when you remove the plugin.
+
+The plugin's page shows the chosen model beside each skill and command, to whoever can change it.
+
+### See how a plugin's skill is used
+
+On the plugin's page, each skill and command shows how many times it was used in the last 30 days: to you on your own plugins, and to admins on every plugin. For admins, its page also has a **Usage** tab with [the same figures as any other skill's](https://docs.daivagent.com/dev/customization/agent-skills/#see-how-a-skill-is-used). On a personal plugin, the tab leaves out the people, since only its owner's runs load it.
+
+Uses are counted for each plugin apart, so two people's plugins of the same name don't share a count. A use recorded without its plugin counts for none. When there is one since the install, the last total says from which date it counts, instead of **since it was added**.
+
 ### The plugin's files in a run
 
 The agent reads the plugin's files at `/workspace/plugins/<plugin>/`, scripts and references included, and its file tools can't change them. In a run with a [sandbox](https://docs.daivagent.com/dev/features/sandbox/index.md), a command can run the plugin's scripts. A change a command makes to those files lasts until the session's next run, which restores them. A run without a sandbox reads the files but has no shell to run them.
@@ -6556,7 +6772,7 @@ Removing a plugin deletes it from DAIV, its stored files included unless someone
 1. In **Settings → Plugins**, open the plugin's menu and select **Remove**. The plugin's page has the same menu.
 1. In the dialog, select **Remove**.
 
-Its option values are deleted with it. Its skills and commands are gone from the `/` list of any page opened next, and, with its agents and MCP servers, from the next run that would load it. A run that is already going keeps it. You can then install a plugin of the same name.
+Its option values, and the models set for its skills and commands, are deleted with it. Its skills and commands are gone from the `/` list of any page opened next, and, with its agents and MCP servers, from the next run that would load it. A run that is already going keeps it. You can then install a plugin of the same name.
 
 ## See also
 
@@ -6999,7 +7215,7 @@ The main agent handles issue addressing, pull request assistance and all interac
 | `DAIV_AGENT_MAX_THINKING_LEVEL`      | Thinking level for `daiv-max` tasks (same values as `DAIV_AGENT_THINKING_LEVEL`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `high`                                   |
 | `DAIV_AGENT_SKILL_MODELS`            | Model and thinking level per skill name, as a JSON object whose values are a model string or `{"model", "thinking_level"}` (`{"code-review": {"thinking_level": "medium"}}`), `thinking_level` being one of `minimal`, `low`, `medium`, `high`, `xhigh` or `off`; see [Agent skills](https://docs.daivagent.com/dev/customization/agent-skills/#run-a-skill-on-another-model). An empty entry, or one with neither field set, is unset; an unknown level is dropped and logged, and a malformed value is logged and ignored.                                                                          | `{}`                                     |
 | `DAIV_AGENT_SUBAGENT_MODELS`         | Model and thinking level per subagent name, as a JSON object whose values are a model string or `{"model", "thinking_level"}` (`{"explore": "openrouter:anthropic/claude-haiku-5.5"}`), with the same `thinking_level` values. See [Subagents](https://docs.daivagent.com/dev/features/subagents/#subagent-model-precedence). An empty entry, or one with neither field set, is unset; an unknown level is dropped and logged, and a malformed value is logged and ignored. The deprecated `DAIV_AGENT_EXPLORE_MODEL_NAME` is read as the `explore` entry when there is none, and DAIV logs an error. | `{}`                                     |
-| `DAIV_AGENT_CUSTOM_SKILLS_PATH`      | Path to custom global skills directory. Set to `None` to disable.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `~/data/skills`                          |
+| `DAIV_AGENT_CUSTOM_SKILLS_PATH`      | Path to the directory of skills an operator [mounts for every repository](https://docs.daivagent.com/dev/customization/agent-skills/#mount-a-directory-of-global-skills). Uploaded skills don't use it. Set to `None` to disable.                                                                                                                                                                                                                                                                                                                                                                     | `~/data/skills`                          |
 | `DAIV_SESSION_LINK_ENABLED`          | Link back to the DAIV sessions that produced the changes, from the descriptions of merge requests DAIV opens and from a DAIV-Session trailer on every commit. Disable to keep the DAIV URL off the git platform                                                                                                                                                                                                                                                                                                                                                                                       | `true`                                   |
 
 ### Model requests

@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Install a Claude Code plugin from a private or public git repository or an https archive, for yourself or, as an admin, for everyone, review what it adds first, use its skills, commands, agents and MCP servers in runs, and keep it up to date.">
+        <meta name="description" content="Install a Claude Code plugin from a private or public git repository or an https archive, for yourself or, as an admin, for everyone, review what it adds first, use its skills, commands, agents and MCP servers in runs, set a model for each skill, and keep it up to date.">
       
       
         <meta name="author" content="Sandro Rodrigues">
@@ -1485,6 +1485,39 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#read-a-plugins-skill" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Read a plugin's skill
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#set-the-model-of-a-plugins-skill" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Set the model of a plugin's skill
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#see-how-a-plugins-skill-is-used" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        See how a plugin's skill is used
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#the-plugins-files-in-a-run" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2092,6 +2125,39 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#read-a-plugins-skill" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Read a plugin's skill
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#set-the-model-of-a-plugins-skill" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Set the model of a plugin's skill
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#see-how-a-plugins-skill-is-used" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        See how a plugin's skill is used
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#the-plugins-files-in-a-run" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2306,6 +2372,16 @@
 <td>Its owner</td>
 <td>Any admin</td>
 </tr>
+<tr>
+<td>Who can <a href="#read-a-plugins-skill">read its skills and their files</a></td>
+<td>Its owner and the admins</td>
+<td>Everyone</td>
+</tr>
+<tr>
+<td>Who can <a href="#set-the-model-of-a-plugins-skill">set the models of its skills and commands</a></td>
+<td>Its owner and the admins</td>
+<td>Any admin</td>
+</tr>
 </tbody>
 </table>
 <h2 id="install-a-plugin">Install a plugin</h2>
@@ -2371,7 +2447,7 @@
 <p>The review says so before you install either one.</p>
 <h2 id="see-what-members-installed">See what members installed</h2>
 <p>For an admin, <strong>Settings → Plugins</strong> lists every member's personal plugins beside the global ones, with each plugin's owner. The owner filter above the list narrows it to one person's plugins.</p>
-<p>An admin can open a member's plugin and read what it adds and where it comes from. The page shows them none of the option values the member entered. Only its owner can change the plugin's settings, refresh it, approve its updates or remove it. The list and the page show an admin the plugin's status, not that an update waits or that a refresh failed.</p>
+<p>An admin can open a member's plugin, read what it adds and where it comes from, <a href="#read-a-plugins-skill">read the files of its skills</a>, and <a href="#set-the-model-of-a-plugins-skill">set the models of its skills and commands</a>. The page shows them none of the option values the member entered. Only its owner can change the plugin's settings, refresh it, approve its updates or remove it. The list and the page show an admin the plugin's status, not that an update waits or that a refresh failed.</p>
 <h2 id="what-the-review-shows">What the review shows</h2>
 <p>The review reads the plugin at one commit, or one archive, and stores nothing until you select <strong>Install</strong>:</p>
 <ul>
@@ -2561,6 +2637,38 @@
 </table>
 <p>Every other variable stays as written, <code>${CLAUDE_PLUGIN_DATA}</code> included. DAIV does not run a command written as <code>!`command`</code> and does not insert a file written as <code>@path</code>: the agent reads both as text.</p>
 <p>When a plugin's skill and a repository's skill have the same full name, the plugin's applies.</p>
+<h3 id="read-a-plugins-skill">Read a plugin's skill</h3>
+<p>Each skill and command of an installed plugin has a page of its own, which shows the version of the plugin that runs load. A plugin's skills are not on the <strong>Skills</strong> page.</p>
+<div class="admonition warning">
+<p class="admonition-title">Everyone can read a global plugin's skills</p>
+<p>Every signed-in user can read all the files in the folder of a global plugin's skill, even when the plugin comes from a private repository they have no access to. Admins can read those of every member's plugin.</p>
+</div>
+<ol>
+<li>In <strong>Settings → Plugins</strong>, select the plugin.</li>
+<li>On the <strong>Skills</strong> or <strong>Commands</strong> tab, select the skill or command.</li>
+</ol>
+<p>The page starts with the facts that apply to you:</p>
+<ul>
+<li><strong>Run it</strong>: the command that runs it, with <strong>Copy</strong>. It's left out when typing the command would not run it for you.</li>
+<li><strong>Loads in</strong>: whose runs load it, or <strong>No runs</strong>, with the reason above the facts.</li>
+<li><strong>Plugin</strong>: the plugin it comes from, and its version.</li>
+<li><strong>Model</strong>: what it runs on, for whoever can <a href="#set-the-model-of-a-plugins-skill">change it</a>.</li>
+<li><strong>Used</strong>: how often your runs used it in the last 30 days, when the plugin is your own. Admins have <a href="#see-how-a-plugins-skill-is-used">the <strong>Usage</strong> tab</a> instead.</li>
+</ul>
+<p><strong>What it does</strong> follows, with <strong>Who can start it</strong> when the agent or the <code>/</code> list doesn't offer it. <strong>Files</strong> then shows the skill's folder with <code>SKILL.md</code> open, <a href="../agent-skills/#read-what-a-skill-does">as on the page of any other skill</a>. A command shows its one file, or its text when that is in <code>plugin.json</code>. The page shows only the size of a file over 1 MB, and it folds the folders of a skill with more than 50 files. Files elsewhere in the plugin are not shown, and nothing can be downloaded.</p>
+<h3 id="set-the-model-of-a-plugins-skill">Set the model of a plugin's skill</h3>
+<p>A plugin's skill or command runs on the run's model unless a model is set for it. DAIV ignores a model named in the skill's own file. You can set a model, a thinking level or both for the skills of your own plugins. An admin can do it for every plugin's.</p>
+<ol>
+<li><a href="#read-a-plugins-skill">Open the page of the skill or command</a>.</li>
+<li>Under <strong>Model</strong>, open the picker.</li>
+<li>Pick the model and the <strong>Effort</strong>, and close the picker.</li>
+</ol>
+<p>DAIV says <strong>Model saved.</strong>, and the runs that start from then on use it. To go back, pick the first option: <strong>Use the run’s model</strong>, or <strong>Use the site’s model</strong> when <code>DAIV_AGENT_SKILL_MODELS</code> has an entry for the skill's full name.</p>
+<p>The model set on the page comes before an entry for the skill's full name in <code>.daiv.yml</code> or in <code>DAIV_AGENT_SKILL_MODELS</code>. <a href="../repository-config/#skill-and-subagent-models">Skill and subagent models</a> gives the whole order. The choice belongs to this one plugin: a plugin of the same name that someone else installed doesn't take it. It stays when the plugin updates, as long as the new version has the skill, and is deleted when you remove the plugin.</p>
+<p>The plugin's page shows the chosen model beside each skill and command, to whoever can change it.</p>
+<h3 id="see-how-a-plugins-skill-is-used">See how a plugin's skill is used</h3>
+<p>On the plugin's page, each skill and command shows how many times it was used in the last 30 days: to you on your own plugins, and to admins on every plugin. For admins, its page also has a <strong>Usage</strong> tab with <a href="../agent-skills/#see-how-a-skill-is-used">the same figures as any other skill's</a>. On a personal plugin, the tab leaves out the people, since only its owner's runs load it.</p>
+<p>Uses are counted for each plugin apart, so two people's plugins of the same name don't share a count. A use recorded without its plugin counts for none. When there is one since the install, the last total says from which date it counts, instead of <strong>since it was added</strong>.</p>
 <h3 id="the-plugins-files-in-a-run">The plugin's files in a run</h3>
 <p>The agent reads the plugin's files at <code>/workspace/plugins/&lt;plugin&gt;/</code>, scripts and references included, and its file tools can't change them. In a run with a <a href="../../features/sandbox/">sandbox</a>, a command can run the plugin's scripts. A change a command makes to those files lasts until the session's next run, which restores them. A run without a sandbox reads the files but has no shell to run them.</p>
 <p>The sandbox image needs <code>tar</code>, <code>gzip</code>, <code>find</code> and <code>head</code>. When DAIV can't put a plugin in a run, the run goes on without it, the agent is told which plugin is missing, and DAIV logs the reason at ERROR.</p>
@@ -2764,7 +2872,7 @@
 <li>In <strong>Settings → Plugins</strong>, open the plugin's menu and select <strong>Remove</strong>. The plugin's page has the same menu.</li>
 <li>In the dialog, select <strong>Remove</strong>.</li>
 </ol>
-<p>Its option values are deleted with it. Its skills and commands are gone from the <code>/</code> list of any page opened next, and, with its agents and MCP servers, from the next run that would load it. A run that is already going keeps it. You can then install a plugin of the same name.</p>
+<p>Its option values, and the models set for its skills and commands, are deleted with it. Its skills and commands are gone from the <code>/</code> list of any page opened next, and, with its agents and MCP servers, from the next run that would load it. A run that is already going keeps it. You can then install a plugin of the same name.</p>
 <h2 id="see-also">See also</h2>
 <ul>
 <li><a href="../agent-skills/">Agent skills</a>: write the skills DAIV loads from a repository or for the whole site.</li>
@@ -2792,7 +2900,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 27, 2026 12:46:00 UTC">December 27, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 28, 2026 21:32:40 UTC">December 28, 2026</span>
   </span>
 
     
