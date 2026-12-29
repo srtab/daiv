@@ -170,6 +170,9 @@ DAIV uses pytest for testing:
    make test
    ```
 
+   The first run applies every migration and keeps the database in `.pytest_cache/`; later ones load it until a
+   migration changes. `uv run pytest --create-db` applies the migrations again.
+
 2. **Writing tests**:
 
    - Tests should be placed in the `tests/` directory.

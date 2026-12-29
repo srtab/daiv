@@ -37,7 +37,7 @@
                 {% elif page_mode == "create" or object.is_user_scoped %}{{ literal_help }}
                 {% else %}{{ env_ref_help }}{% endif %}
             </p>
-            <div class="mt-3" x-data="djangoFormset({ totalFormsId: '{{ formset.management_form.TOTAL_FORMS.id_for_label }}', initialTotal: {{ formset.total_form_count }} })">
+            <div class="mt-3" x-data="djangoFormset({ totalFormsId: '{{ formset.management_form.TOTAL_FORMS.id_for_label|escapejs }}', initialTotal: {{ formset.total_form_count }} })">
                 {{ formset.management_form }}
                 {% for error in formset.non_form_errors %}<p class="field-error">{{ error }}</p>{% endfor %}
                 <div x-ref="rows" class="space-y-2">

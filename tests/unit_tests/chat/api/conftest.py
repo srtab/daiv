@@ -10,6 +10,11 @@ import pytest
 from accounts.models import APIKey, User
 
 
+@pytest.fixture(autouse=True)
+def _stubbed_inbox(chat_inbox):
+    """Any test here may run a turn."""
+
+
 @pytest.fixture
 def captured_runs():
     """Patch ``supervisor.spawn`` so view tests can deterministically await the
