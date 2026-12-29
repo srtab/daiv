@@ -26,9 +26,10 @@ ESCAPED_VARIABLE = re.compile(r"(?<!\{)\{\{\s*[A-Za-z_][\w.]*\s*\}\}(?!\})")
 PROMPT_NAME = re.compile(r"PROMPT|DESCRIPTION|GUIDANCE")
 HTMX_HEADERS = {"HX-Request", "HTTP_HX_REQUEST"}
 INSIDE_AN_ELEMENT = re.compile(r">\{\{\s*[A-Za-z_][\w.]*\s*\}\}</")
+TRANSLATORS = {"_"} | {f"{prefix}gettext{suffix}" for prefix in ("", "n", "p", "np") for suffix in ("", "_lazy")}
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class SourceRule:
     """``find`` yields the offending nodes of one module; ``remedy`` tells the author what to write instead."""
 
@@ -268,6 +269,12 @@ def dated_prompts(tree: ast.Module) -> Iterator[ast.AST]:
             yield from (part for part in ast.walk(node.value) if isinstance(part, ast.Constant) and dated(part.value))
 
 
+def translations_in_f_strings(tree: ast.Module) -> Iterator[ast.AST]:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.JoinedStr):
+            yield from (part for part in ast.walk(node) if called_name(part) in TRANSLATORS)
+
+
 RULES = (
     SourceRule(
         name="locks-expire",
@@ -406,5 +413,13 @@ RULES = (
         find=dated_prompts,
         flags=("SEARCH_DESCRIPTION = 'Add the year, such as django 2025'", "PROMPT = f'It is 2026. {task}'"),
         allows=("RELEASED = '2026-01-01'", "PROMPT = 'Port 20250 is open'"),
+    ),
+    SourceRule(
+        name="translations-stay-out-of-f-strings",
+        remedy="Give the translation a name before the f-string: gettext before 0.23 skips a call inside one, so its "
+        "text is missing from the catalogs and `make check-translations` passes here and fails in CI.",
+        find=translations_in_f_strings,
+        flags=("f'{label or gettext(\"No category\")} ({count})'", "f'{_(\"Name\")}: {name}'"),
+        allows=("empty = gettext('No category')\nf'{label or empty} ({count})'", "gettext('%(n)s rows') % {'n': n}"),
     ),
 )

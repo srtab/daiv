@@ -3,12 +3,16 @@ from __future__ import annotations
 from functools import partial
 from typing import TYPE_CHECKING
 
-from deepagents.middleware import SummarizationMiddleware
+from deepagents.backends.utils import sanitize_tool_call_id
+from deepagents.middleware import SummarizationMiddleware, _overflow_clip
+from deepagents.middleware._message_eviction import _TOO_LARGE_TOOL_MSG, _build_evicted_content, _visible_tool_call_id
 from deepagents.middleware.summarization import _resolve_cutoff_index, compute_summarization_defaults
 from langchain_core.messages.utils import count_tokens_approximately
 
+from automation.agent.constants import SKILL_RESULTS_PATH
 from automation.agent.memory_marks import is_left_out_of_memory
 from automation.agent.synthetic import CHANGED_FACTS_KIND, synthetic_kind
+from automation.agent.tool_media import MEDIA_BLOCK_TYPES, ToolContent
 from automation.agent.usage_tracking import chat_model_name, resolve_window_by_name
 
 if TYPE_CHECKING:
@@ -17,7 +21,7 @@ if TYPE_CHECKING:
     from deepagents.backends import BackendProtocol
     from deepagents.middleware.summarization import SummarizationEvent
     from langchain.chat_models import BaseChatModel
-    from langchain_core.messages import AnyMessage
+    from langchain_core.messages import AnyMessage, ToolMessage
 
 COMPACTION_WINDOW_FRACTION = 0.85
 MAX_IMAGES_BEFORE_COMPACTION = 90
@@ -25,9 +29,38 @@ SCREENSHOT_TOKENS = 1600
 SKILL_TEXT_LEFT_OUT = "[Not saved here: it may hold a skill's text.]"
 
 
+_save_result = _overflow_clip._aoffload_tool_message_content
+
+
+async def _save_result_by_mark(
+    message: ToolMessage, content: str, backend: BackendProtocol, prefix: str
+) -> ToolMessage | None:
+    """Save a result of a call the model rejected as too long, one marked as holding a skill in the folder that
+    ``DAIVFilesystemMiddleware`` saves those in. One saved there before keeps only the line that names its file."""
+    if is_left_out_of_memory(message):
+        note = _saved_note(message)
+        if content.partition("\n")[0] == note:
+            # Never written again: on a disk run, the note would replace the full result.
+            return message.model_copy(update={"content": _build_evicted_content(message, note)})
+        prefix = SKILL_RESULTS_PATH
+    return await _save_result(message, content, backend, prefix)
+
+
+def _saved_note(message: ToolMessage) -> str:
+    """The first line upstream leaves in place of ``message`` once it is saved in the skills' folder."""
+    return _TOO_LARGE_TOOL_MSG.partition("\n")[0].format(
+        tool_call_id=_visible_tool_call_id(message.tool_call_id),
+        file_path=f"{SKILL_RESULTS_PATH}/{sanitize_tool_call_id(message.tool_call_id)}",
+    )
+
+
+# Upstream takes one folder for all the results of a call, and its middleware has no hook for a single one.
+_overflow_clip._aoffload_tool_message_content = _save_result_by_mark  # ty: ignore[invalid-assignment]
+
+
 class SharedHistoryMiddleware(SummarizationMiddleware):
     """deepagents' summarization, whose saved history is fit for whoever continues the session: it leaves out the
-    reminders about changed facts, and the text of messages marked as holding a skill's (``memory_marks``).
+    reminders about changed facts, and the text and media of messages marked as holding a skill's (``memory_marks``).
 
     A later run of the session can read that file, and a reminder may name the skills and MCP tools of the person who
     ran the one before. ``StablePromptMiddleware`` announces again the facts that still differ. The summary call keeps
@@ -46,6 +79,19 @@ class SharedHistoryMiddleware(SummarizationMiddleware):
             for message in kept
             if synthetic_kind(message) != CHANGED_FACTS_KIND
         ]
+
+    async def _aoffload_inline_media(
+        self, backend: BackendProtocol, messages: list[AnyMessage]
+    ) -> tuple[list[AnyMessage], int]:
+        return await super()._aoffload_inline_media(backend, [self._without_skill_media(m) for m in messages])
+
+    @staticmethod
+    def _without_skill_media(message: AnyMessage) -> AnyMessage:
+        if not is_left_out_of_memory(message) or not ToolContent(message).media_blocks:
+            return message
+        left_out = {"type": "text", "text": SKILL_TEXT_LEFT_OUT}
+        blocks = [left_out if block["type"] in MEDIA_BLOCK_TYPES else block for block in message.content_blocks]
+        return message.model_copy(update={"content": blocks})
 
 
 def build_summarization_middleware(model: BaseChatModel, backend: BackendProtocol) -> SummarizationMiddleware:

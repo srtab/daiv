@@ -10,31 +10,32 @@ from tests.unit_tests.chat.chat_stream_driver import (
     TRANSCRIPT_BLOCKS_JS,
     TRANSCRIPT_LABELS_JS,
 )
-from tests.unit_tests.jsdriver import run_node
+from tests.unit_tests.jsdriver import ask_node
 
 _HARNESS = f"""
 import {{ readFileSync }} from "node:fs";
 import vm from "node:vm";
 
-const payload = JSON.parse(readFileSync(0, "utf8"));
-const script = payload.labels == null ? null : {{ textContent: JSON.stringify(payload.labels) }};
 const escape = (s) => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const markdown = (raw) => escape(raw).replace(/\\*\\*(.+?)\\*\\*/g, "<strong>$1</strong>");
-const sandbox = {{
-  document: {{
-    documentElement: {{ lang: payload.lang }},
-    getElementById: (id) => (id === "chat-transcript-labels" ? script : null),
-  }},
-  Diff: {DIFF_STUB},
-  vars: payload.vars,
-  console,
-  URL,
+const answer = (payload) => {{
+  const script = payload.labels == null ? null : {{ textContent: JSON.stringify(payload.labels) }};
+  const sandbox = {{
+    document: {{
+      documentElement: {{ lang: payload.lang }},
+      getElementById: (id) => (id === "chat-transcript-labels" ? script : null),
+    }},
+    Diff: {DIFF_STUB},
+    vars: payload.vars,
+    console,
+    URL,
+  }};
+  if (payload.markdown) sandbox.renderMarkdown = markdown;
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  for (const src of payload.sources) vm.runInContext(readFileSync(src, "utf8"), sandbox);
+  return vm.runInContext(payload.expr, sandbox, {{ timeout: 60_000 }});
 }};
-if (payload.markdown) sandbox.renderMarkdown = markdown;
-sandbox.window = sandbox;
-vm.createContext(sandbox);
-for (const src of payload.sources) vm.runInContext(readFileSync(src, "utf8"), sandbox);
-process.stdout.write(JSON.stringify(vm.runInContext(payload.expr, sandbox)));
 """
 
 
@@ -52,7 +53,7 @@ def run_transcript(
 
     ``labels`` is the ``chat-transcript-labels`` payload the page would carry (e.g. ``{"show_raw": True}``).
     ``markdown`` installs a ``renderMarkdown`` stand-in: ``**x**`` becomes ``<strong>x</strong>``, the rest is escaped.
-    ``lang`` is the page's ``<html lang>``, and ``catalog`` the translations its catalog adds (see ``run_node``).
+    ``lang`` is the page's ``<html lang>``, and ``catalog`` the translations its catalog adds (see ``jsdriver``).
     """
     sources = [TRANSCRIPT_LABELS_JS, TOOL_RENDERERS_JS, *([TRANSCRIPT_BLOCKS_JS] if blocks else [])]
     payload = {
@@ -64,4 +65,4 @@ def run_transcript(
     }
     if labels is not None:
         payload["labels"] = labels
-    return run_node(_HARNESS, payload, catalog=catalog, lang=lang)
+    return ask_node(_HARNESS, payload, catalog=catalog, lang=lang)

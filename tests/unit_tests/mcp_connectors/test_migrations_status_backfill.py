@@ -2,14 +2,16 @@ import pytest
 from mcp_connectors.migrations import _status_backfill_ops as ops
 
 
-@pytest.mark.django_db(transaction=True)
-def test_backfill_maps_enabled_to_status(historical_at):
+@pytest.fixture
+def historical(migrate_from_empty):
+    """The server model at 0008, on an empty table."""
+    return migrate_from_empty(("mcp_servers", "0008_mcpserver_status")).get_model("mcp_servers", "MCPServer")
+
+
+def test_backfill_maps_enabled_to_status(historical):
     """Exercise the 0009 backfill against the historical model at 0008, where the legacy
     ``enabled`` column and the new ``status`` column coexist — ``enabled`` is dropped in 0010,
     so the live model can no longer reach this code path."""
-    historical = historical_at("0008_mcpserver_status")
-
-    historical.objects.all().delete()
     # Force a wrong status so the backfill's update is load-bearing, not a no-op.
     on = historical.objects.create(name="was-on", transport="http", url="http://on", enabled=True, status="on-demand")
     off = historical.objects.create(
@@ -24,13 +26,9 @@ def test_backfill_maps_enabled_to_status(historical_at):
     assert off.status == "disabled"
 
 
-@pytest.mark.django_db(transaction=True)
-def test_unbackfill_keeps_disabled_servers_off_on_rollback(historical_at):
+def test_unbackfill_keeps_disabled_servers_off_on_rollback(historical):
     """Reversing 0010 re-adds ``enabled`` at its default (``True``). If 0009's reverse stayed a
     no-op, a rollback would turn every deliberately-disabled server back on."""
-    historical = historical_at("0008_mcpserver_status")
-
-    historical.objects.all().delete()
     # ``enabled=True`` on every row is exactly what reversing 0010 leaves behind.
     rows = {
         status: historical.objects.create(

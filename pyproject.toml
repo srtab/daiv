@@ -246,6 +246,7 @@ ini_options.markers = [
   "verification: integration eval of verifying a fix by running it in a sandbox that lacks a tool (paid model calls)",
   "web_search: integration test of web search queries and source citation (paid model calls)",
 ]
+ini_options.tmp_path_retention_policy = "failed"
 ini_options.asyncio_default_fixture_loop_scope = "function"
 ini_options.asyncio_mode = "auto"
 ini_options.DJANGO_SETTINGS_MODULE = "daiv.settings.test"

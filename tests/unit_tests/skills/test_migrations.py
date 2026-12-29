@@ -6,8 +6,6 @@ import uuid
 import zipfile
 from datetime import timedelta
 
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.utils import timezone
 
 import pytest
@@ -16,28 +14,22 @@ from skills.models import Skill, SkillInvocation
 from skills.storage import SkillArchive
 
 from tests.unit_tests.conftest import write_skill
+from tests.unit_tests.migrated_database import migrate_to, migrate_to_latest
 
-pytestmark = pytest.mark.django_db(transaction=True)
-
-BEFORE = "0004_plugin_skill_invocations"
-
-
-def _migrate(name: str):
-    return MigrationExecutor(connection).migrate([("skills", name)]).apps
-
-
-def _to_head() -> None:
-    executor = MigrationExecutor(connection)
-    executor.migrate(executor.loader.graph.leaf_nodes())
+BEFORE = ("skills", "0004_plugin_skill_invocations")
 
 
 @pytest.fixture
-def old_apps(monkeypatch, skill_roots):
+def old_apps(monkeypatch, skill_roots, migrate_from_empty):
     monkeypatch.setenv("DAIV_AGENT_CUSTOM_SKILLS_PATH", str(skill_roots[1]))
-    try:
-        yield _migrate(BEFORE)
-    finally:
-        _to_head()
+    apps = migrate_from_empty(BEFORE)
+    # What the live user and catalog read.
+    migrate_to_latest("accounts", "core")
+    return apps
+
+
+def _to_head() -> None:
+    migrate_to_latest("skills")
 
 
 def _old_upload(apps, name: str, uploader, **times):
@@ -118,7 +110,7 @@ def test_going_back_deletes_personal_skills_and_leaves_the_old_files(
     _to_head()
     Skill.objects.create(name="demo", scope="user", user=member_user, size_bytes=1, file_count=1)
 
-    apps = _migrate(BEFORE)
+    apps = migrate_to(BEFORE)
 
     (kept,) = apps.get_model("skills", "GlobalSkill").objects.all()
     assert (kept.pk, kept.name, kept.uploaded_by_id) == (row.pk, "demo", admin_user.pk)

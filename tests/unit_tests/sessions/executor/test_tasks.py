@@ -24,8 +24,8 @@ from tests.unit_tests.sessions.executor.conftest import cancelling_invoke, disk_
 
 @pytest.fixture(autouse=True)
 def _disk_runs():
-    """Keep every run here off the sandbox: until a flush, the test database holds the GLOBAL default environment
-    that the migrations seed, which turns it on."""
+    """Keep every run here off the sandbox: the test database holds the GLOBAL default environment that the
+    migrations seed, which turns it on."""
     with stub_sandbox_spec():
         yield
 

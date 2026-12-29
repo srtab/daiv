@@ -49,8 +49,9 @@ setup:
 # Each worker can reach about 1 GB; one per core exhausts a laptop when several suites run at once.
 TEST_MAX_WORKERS ?= 4
 
+# Without bytecode, which some shells turn off, each worker compiles every module and rewrites every test again.
 test:
-	LANGCHAIN_TRACING_V2=false uv run pytest -s tests/unit_tests -n auto --maxprocesses $(TEST_MAX_WORKERS)
+	PYTHONDONTWRITEBYTECODE= LANGCHAIN_TRACING_V2=false uv run pytest -s tests/unit_tests -n auto --maxprocesses $(TEST_MAX_WORKERS) --dist worksteal
 
 lint: lint-check lint-format lint-imports
 
