@@ -35,7 +35,7 @@ from sessions.executor.result import parse_agent_result
 from sessions.inbox.complete import RunEnd
 from sessions.inbox.ownership import Ownerships
 from sessions.live.relay import RunRelay
-from sessions.models import EventKind, EventState, InboxEvent, Run, RunStatus, Session
+from sessions.models import EventKind, EventState, InboxEvent, Run, RunStatus, Session, SessionOrigin
 
 from automation.agent.agent_settings import resolve_agent_settings
 from automation.agent.provider_errors import tag_provider_failure
@@ -1067,7 +1067,7 @@ async def test_chat_runs_on_the_resolved_recursion_limit(_executor_stack):
 
 @pytest.mark.django_db(transaction=True)
 async def test_a_chat_run_records_the_model_it_ran_on_but_leaves_the_session_unpinned():
-    await amake_job_session("t-stream")
+    await amake_job_session("t-stream", origin=SessionOrigin.API_JOB)
     run = await _arecord_run()
 
     with (

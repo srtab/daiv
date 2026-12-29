@@ -10,10 +10,14 @@ import os
 import subprocess  # noqa: S404
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 from tests.integration_tests.description_shape import prose_word_count, shape_violations, validate_expectation
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 class TestKeyChangesSection:
@@ -239,34 +243,39 @@ class TestTheCredentialGuardScope:
     """``testpaths`` points bare ``pytest`` at all of ``tests/``, so a session-wide raise from the
     integration conftest took the unit suite down with it — 4889 tests collected, none run."""
 
-    @staticmethod
-    def _run(args: list[str], *, key: str | None) -> subprocess.CompletedProcess:
+    def test_a_wider_run_skips_the_suite_without_the_key(self):
+        """A whole pytest run, short of the tests themselves: it also fails when an integration test stops importing."""
         env = {**os.environ, "LANGCHAIN_TRACING_V2": "false"}
         env.pop("OPENROUTER_API_KEY", None)
-        if key is not None:
-            env["OPENROUTER_API_KEY"] = key
-        return subprocess.run(  # noqa: S603
-            [sys.executable, "-m", "pytest", "--no-cov", "-q", "--collect-only", *args],
+        paths = ["tests/unit_tests/test_integration_description_shape.py", "tests/integration_tests"]
+        result = subprocess.run(  # noqa: S603
+            [sys.executable, "-m", "pytest", "--no-cov", "-q", "--setup-plan", "-rs", *paths],
             capture_output=True,
             text=True,
             env=env,
-            cwd=Path(__file__).resolve().parents[2],
+            cwd=REPO_ROOT,
         )
 
-    def test_a_wider_run_still_collects_without_the_key(self):
-        args = ["tests/unit_tests/test_integration_description_shape.py", "tests/integration_tests"]
-        result = self._run(args, key=None)
-
         assert result.returncode == 0, result.stdout + result.stderr
+        assert "OPENROUTER_API_KEY is not set" in result.stdout
 
-    def test_an_integration_only_run_refuses_without_the_key(self):
+    @staticmethod
+    def _markers_after_an_integration_only_run() -> list[str]:
+        """The markers the integration conftest puts on a test when a run collected nothing else."""
+        from tests.integration_tests.conftest import pytest_collection_modifyitems
+
+        item = SimpleNamespace(path=REPO_ROOT / "tests/integration_tests/test_any.py", add_marker=Mock())
+        pytest_collection_modifyitems(SimpleNamespace(option=SimpleNamespace(markexpr="")), [item])
+        return [call.args[0].name for call in item.add_marker.call_args_list]
+
+    def test_an_integration_only_run_refuses_without_the_key(self, monkeypatch):
         """Otherwise every test skips and pytest exits 0 — how this suite sat unrunnable and green."""
-        result = self._run(["tests/integration_tests"], key=None)
+        monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
 
-        assert result.returncode != 0
-        assert "OPENROUTER_API_KEY" in result.stdout + result.stderr
+        with pytest.raises(pytest.UsageError, match="OPENROUTER_API_KEY"):
+            self._markers_after_an_integration_only_run()
 
-    def test_an_integration_only_run_collects_with_the_key(self):
-        result = self._run(["tests/integration_tests"], key="dummy")
+    def test_an_integration_only_run_goes_ahead_with_the_key(self, monkeypatch):
+        monkeypatch.setenv("OPENROUTER_API_KEY", "dummy")
 
-        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._markers_after_an_integration_only_run() == ["django_db"]
