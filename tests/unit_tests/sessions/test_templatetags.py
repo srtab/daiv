@@ -78,7 +78,17 @@ def test_format_cost(value, expected):
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [(None, ""), (999, "999"), (1000, "1.0k"), (45300, "45.3k"), (1_000_000, "1.0M"), (2_500_000, "2.5M")],
+    [
+        (None, ""),
+        (999, "999"),
+        (1000, "1.0k"),
+        (45300, "45.3k"),
+        (999_949, "999.9k"),
+        (999_950, "1.0M"),
+        (999_999, "1.0M"),
+        (1_000_000, "1.0M"),
+        (2_500_000, "2.5M"),
+    ],
 )
 def test_format_tokens(value, expected):
     assert format_tokens(value) == expected
@@ -93,6 +103,7 @@ def test_format_tokens(value, expected):
         (lambda: cost_text(None, False), "$0,00"),
         (lambda: format_tokens(1234), "1,2k"),
         (lambda: format_tokens(2_500_000), "2,5M"),
+        (lambda: format_tokens(999_950), "1,0M"),
         (lambda: format_tokens(999), "999"),
         (lambda: duration(3_600_000 + 60), "1.000h 1m"),
     ],
