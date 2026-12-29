@@ -18,11 +18,18 @@ from skills.catalog import SkillCatalog, SkillOrigin
 from skills.constants import BUILTIN_SKILLS_PATH, CODE_REVIEW_SKILL
 
 from automation.agent.memory_marks import is_left_out_of_memory, leave_out_of_memory
-from automation.agent.middlewares.skills import SkillsMiddleware
+from automation.agent.middlewares.file_system import DAIVFilesystemMiddleware
 from automation.agent.workspace.session import SandboxAcquisition, SandboxSession, acquire_sandbox
 from codebase.base import GitPlatform, Scope
 from tests.unit_tests.automation.agent.agent_session import AgentSession, assert_same_prefix
-from tests.unit_tests.conftest import ShellSandboxClient, disabled_catalog, folder_catalog, sandbox_spec, write_skill
+from tests.unit_tests.conftest import (
+    ShellSandboxClient,
+    disabled_catalog,
+    folder_catalog,
+    recording_backend,
+    sandbox_spec,
+    write_skill,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -173,28 +180,6 @@ async def test_memory_keeps_the_other_results(session, skills):
     assert "[ai] All done here" in memory
 
 
-async def test_an_offloaded_skill_file_stays_out_of_memory_when_read_back(session, skills):
-    lines = "\n".join(f"{PASSAGE} ({i})" for i in range(3000))
-    _replace(skills, "harbour", "Opens the harbour", {"notes.md": lines})
-
-    async def dump() -> tuple[list[dict[str, str]], None]:
-        """Print the copy."""
-        return [{"type": "text", "text": lines}], None
-
-    tool = StructuredTool.from_function(coroutine=dump, name="mcp_dump", response_format="content_and_artifact")
-    calls = await session.run(
-        skills=folder_catalog(skills), mcp=[tool], deferred=False, replies=[_call("mcp_dump"), AIMessage(content="ok")]
-    )
-    offloaded = calls[-1].messages[-1].text
-    assert "large_tool_results" in offloaded
-    path = next(word.strip("`'\"") for word in offloaded.split() if "large_tool_results/" in word)
-
-    memory = await _memory_of(session, folder_catalog(skills), "again", _call("read_file", file_path=path))
-
-    assert "[human] again" in memory
-    assert "launch code" not in memory
-
-
 class TestKeptSandbox:
     """What a long result leaves in the container a session keeps, for whoever continues the session."""
 
@@ -229,10 +214,10 @@ class TestKeptSandbox:
 
         assert sandbox.acquisition is SandboxAcquisition.WARM
 
-    async def _read(self, session: AgentSession, path: str, person: int | None, **run) -> tuple[str, str]:
+    async def _read(self, session: AgentSession, path: str, person: int | None) -> tuple[str, str]:
         """What a run of ``person`` that reads ``path`` gets, and what memory gets of that run."""
         replies = [_call("read_file", file_path=path), AIMessage(content="All done here")]
-        calls = await session.run("again", person=person, replies=replies, **run)
+        calls = await session.run("again", person=person, replies=replies)
         thread = calls[-1].messages
         start = max(i for i, message in enumerate(thread) if message.text == "again")
         return thread[-1].text, serialize_transcript(thread[start:])
@@ -243,8 +228,7 @@ class TestKeptSandbox:
         self, session, skills, person, delegated
     ):
         _replace(skills, "harbour", "Opens the harbour", {"notes.md": self.LINES})
-        run = {"skills": _personal(skills, self.ZELDA), "delegated": delegated}
-        path = await self._long_result(session, self.LINES, **run)
+        path = await self._long_result(session, self.LINES, skills=_personal(skills, self.ZELDA), delegated=delegated)
         assert (session.root / path.lstrip("/")).is_file()
 
         await self._continue_as(session, person)
@@ -293,7 +277,7 @@ class TestKeptSandbox:
 async def test_memory_leaves_out_a_subagents_answer_that_quotes_a_skill(answer, kept):
     text = SkillText()
     text.add(PASSAGE.encode())
-    middleware = SkillsMiddleware(backend=MagicMock(), sources=[], skill_text=text)
+    middleware = DAIVFilesystemMiddleware(backend=recording_backend(), skill_text=text)
     call = _call("task", description="Ask the harbour master")
     result = Command(update={"messages": [ToolMessage(answer, tool_call_id="call_task")]})
 

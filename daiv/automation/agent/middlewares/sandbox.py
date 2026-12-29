@@ -415,7 +415,7 @@ class SandboxMiddleware(AgentMiddleware):
 
         return bash_tool
 
-    async def abefore_agent(self, state: StateT, runtime: Runtime[RuntimeCtx]) -> dict[str, str] | None:  # ty: ignore[incompatible-method-override]
+    async def abefore_agent(self, state: StateT, runtime: Runtime[RuntimeCtx]) -> dict[str, str | None] | None:  # ty: ignore[incompatible-method-override]
         """Record the container the executor acquired in the checkpoint, for the next turn to reuse."""
         session = self._session
         session_id = session.session_id

@@ -425,17 +425,16 @@ class FakeSandboxClient:
         results: list[RunCommandResult] = []
         for command in request.commands:
             self.commands.append(command)
-            exit_code, output = 0, ""
-            for needle, (code, out) in self.responses.items():
-                if needle in command:
-                    exit_code, output = code, out
-                    break
+            exit_code, output = await self._execute(command)
             if exit_code == 0:
                 self._place_skills(session, command)
             results.append(RunCommandResult(command=command, output=output, exit_code=exit_code))
             if request.fail_fast and exit_code != 0:
                 break
         return RunCommandsResponse(results=results)
+
+    async def _execute(self, command: str) -> tuple[int, str]:
+        return next((answer for needle, answer in self.responses.items() if needle in command), (0, ""))
 
     @staticmethod
     def _place_skills(session: FakeSandboxSession, command: str) -> None:
@@ -455,18 +454,10 @@ class ShellSandboxClient(FakeSandboxClient):
         self.is_open = True
         self._workspace = workspace
 
-    async def run_commands(self, session_id: str, request: RunCommandsRequest) -> RunCommandsResponse:
-        self._record("run_commands", session_id, tuple(request.commands))
-        results = []
-        for command in request.commands:
-            shell = ["sh", "-c", command.replace("/workspace", str(self._workspace))]
-            done = await asyncio.to_thread(  # noqa: S603
-                subprocess.run, shell, capture_output=True, text=True, check=False
-            )
-            results.append(
-                RunCommandResult(command=command, output=done.stdout + done.stderr, exit_code=done.returncode)
-            )
-        return RunCommandsResponse(results=results)
+    async def _execute(self, command: str) -> tuple[int, str]:
+        shell = ["sh", "-c", command.replace("/workspace", str(self._workspace))]
+        done = await asyncio.to_thread(subprocess.run, shell, capture_output=True, text=True, check=False)  # noqa: S603
+        return done.returncode, done.stdout + done.stderr
 
 
 @dataclass

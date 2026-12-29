@@ -42,7 +42,6 @@ from automation.agent.middlewares.loop_breaker import LoopBreakerMiddleware
 from automation.agent.middlewares.model_fallback import LoggedModelFallbackMiddleware
 from automation.agent.middlewares.prompt_cache import AnthropicPromptCachingMiddleware
 from automation.agent.middlewares.sandbox import BASH_TOOL_NAME, SandboxMiddleware
-from automation.agent.middlewares.skills import SkillMarksMiddleware
 from automation.agent.middlewares.step_budget import StepBudgetMiddleware
 from automation.agent.middlewares.summarization import build_summarization_middleware
 from automation.agent.middlewares.tool_args import ToolArgumentBoundsMiddleware
@@ -62,7 +61,6 @@ if TYPE_CHECKING:
     from deepagents.backends import BackendProtocol
     from langchain.chat_models import BaseChatModel
     from langchain_core.tools import BaseTool
-    from skills.bundle import SkillText
 
     from automation.agent.context import RuntimeCtx
     from automation.agent.plugin_agents import AgentModels, PluginSubagent, PluginSubagents
@@ -113,19 +111,18 @@ def _shared_subagent_middleware(
     fallback_models: list[BaseChatModel] | None = None,
     *,
     step_budget: StepBudgetMiddleware | None = None,
-    skill_text: SkillText | None = None,
 ) -> list[AgentMiddleware[Any, Any, Any]]:
     """The middleware every subagent stack shares.
 
-    Skill marks on tool results, context summarization, loop-break detection, model fallback (when ``fallback_models``
-    is given), ``step_budget`` (when given), tool-call logging, tool-call patching, tool-argument bounds, and the
-    cut-off reply retry, in that order. The retry comes after the budget so that it is sent with the budget's reminder,
-    and without tools on the last turn. Each stack adds ``AnthropicPromptCachingMiddleware`` after these, so the
-    fallback wraps it and caching re-runs for each attempt's model, and after every middleware that rewrites the system
-    prompt or the tools, which would drop the cache breakpoints it tags them with.
+    Context summarization, loop-break detection, model fallback (when ``fallback_models`` is
+    given), ``step_budget`` (when given), tool-call logging, tool-call patching, tool-argument bounds, and the
+    cut-off reply retry, in that order. The retry comes after the budget so that it is sent with the budget's
+    reminder, and without tools on the last turn. Each stack adds
+    ``AnthropicPromptCachingMiddleware`` after these, so the fallback wraps it and caching re-runs for
+    each attempt's model, and after every middleware that rewrites the system prompt or the tools,
+    which would drop the cache breakpoints it tags them with.
     """
     return [
-        SkillMarksMiddleware(skill_text),
         build_summarization_middleware(model, backend),
         LoopBreakerMiddleware(terminal="error"),
         *([LoggedModelFallbackMiddleware(*fallback_models)] if fallback_models else []),
@@ -165,10 +162,11 @@ def _build_general_purpose_middleware(
             backend=workspace.backend,
             custom_tool_descriptions=CUSTOM_TOOL_DESCRIPTIONS,
             tools=WORKSPACE_FS_TOOLS,
+            skill_text=workspace.skills.text,
             _permissions=workspace.fs_permissions,
         ),
         GitPlatformMiddleware(git_platform=runtime.git_platform, backend=workspace.backend),
-        *_shared_subagent_middleware(model, workspace.backend, fallback_models, skill_text=workspace.skills.text),
+        *_shared_subagent_middleware(model, workspace.backend, fallback_models),
     ]
 
     if web_search_enabled:
@@ -191,10 +189,7 @@ def _build_general_purpose_middleware(
 
 
 def _build_detector_middleware(
-    model: BaseChatModel,
-    backend: BackendProtocol,
-    fallback_models: list[BaseChatModel] | None = None,
-    skill_text: SkillText | None = None,
+    model: BaseChatModel, workspace: Workspace, fallback_models: list[BaseChatModel] | None = None
 ) -> list:
     """Build the middleware stack for a code-review detector subagent.
 
@@ -210,13 +205,14 @@ def _build_detector_middleware(
     """
     return [
         DAIVFilesystemMiddleware(
-            backend=backend,
+            backend=workspace.backend,
             custom_tool_descriptions=CUSTOM_TOOL_DESCRIPTIONS,
             tools=READ_ONLY_FS_TOOLS,
+            skill_text=workspace.skills.text,
             _permissions=READ_ONLY_PERMISSIONS,
         ),
         *_shared_subagent_middleware(
-            model, backend, fallback_models, step_budget=StepBudgetMiddleware(final_report=True), skill_text=skill_text
+            model, workspace.backend, fallback_models, step_budget=StepBudgetMiddleware(final_report=True)
         ),
         AnthropicPromptCachingMiddleware(),
     ]
@@ -224,7 +220,7 @@ def _build_detector_middleware(
 
 def load_builtin_code_review_detectors(
     model: BaseChatModel,
-    backend: BackendProtocol,
+    workspace: Workspace,
     working_directory: str,
     fallback_models: list[BaseChatModel] | None = None,
     *,
@@ -232,7 +228,6 @@ def load_builtin_code_review_detectors(
     expected_names: tuple[str, ...] = CODE_REVIEW_DETECTOR_NAMES,
     configured_models: ConfiguredModels | None = None,
     inherited: ModelChoice = EMPTY_CHOICE,
-    skill_text: SkillText | None = None,
 ) -> list[CompiledSubAgent]:
     """Compile the code-review detector subagents from their charter markdown files.
 
@@ -302,7 +297,7 @@ def load_builtin_code_review_detectors(
         detector_fallbacks = list(fallback_models or [])
         if detector_model is not model:
             detector_fallbacks.insert(0, model)
-        middleware = _build_detector_middleware(detector_model, backend, detector_fallbacks, skill_text)
+        middleware = _build_detector_middleware(detector_model, workspace, detector_fallbacks)
         detectors.append(
             _compile_subagent(
                 name=frontmatter["name"],
@@ -413,9 +408,10 @@ def create_explore_subagent(
             backend=workspace.backend,
             custom_tool_descriptions=CUSTOM_TOOL_DESCRIPTIONS,
             tools=READ_ONLY_FS_TOOLS,
+            skill_text=workspace.skills.text,
             _permissions=[*READ_ONLY_PERMISSIONS, *(workspace.fs_permissions or [])],
         ),
-        *_shared_subagent_middleware(model, workspace.backend, fallback_models, skill_text=workspace.skills.text),
+        *_shared_subagent_middleware(model, workspace.backend, fallback_models),
         AnthropicPromptCachingMiddleware(),
     ]
 

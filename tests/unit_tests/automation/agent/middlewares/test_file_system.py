@@ -13,8 +13,10 @@ from deepagents.middleware.filesystem import FilesystemPermission, _check_fs_per
 from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command
+from skills.bundle import SkillText
 
 from automation.agent.constants import SKILLS_TOOL_NAME
+from automation.agent.memory_marks import is_left_out_of_memory
 from automation.agent.middlewares import file_system as fs_module
 from automation.agent.middlewares.file_system import (
     EDIT_SUCCESS_PREFIX,
@@ -49,7 +51,9 @@ def working_repo(tmp_path) -> Path:
 def setup(working_repo):
     """Disk-backed repo backend + DAIV's filesystem middleware and its tool map."""
     backend = DAIVFilesystemBackend(root_dir=working_repo.parent, virtual_mode=True)
-    fs = DAIVFilesystemMiddleware(backend=backend, custom_tool_descriptions=fs_module.CUSTOM_TOOL_DESCRIPTIONS)
+    fs = DAIVFilesystemMiddleware(
+        skill_text=SkillText(), backend=backend, custom_tool_descriptions=fs_module.CUSTOM_TOOL_DESCRIPTIONS
+    )
     tools = {tool.name: tool for tool in fs.tools}
     return SimpleNamespace(backend=backend, tools=tools, repo=working_repo, middleware=fs)
 
@@ -256,7 +260,8 @@ def test_daiv_filesystem_middleware_replaces_upstream_in_the_merge(setup):
     subclass.
     """
     merged = _apply_custom_middleware(
-        [UpstreamFilesystemMiddleware(backend=setup.backend)], [DAIVFilesystemMiddleware(backend=setup.backend)]
+        [UpstreamFilesystemMiddleware(backend=setup.backend)],
+        [DAIVFilesystemMiddleware(skill_text=SkillText(), backend=setup.backend)],
     )
 
     assert [type(m) for m in merged] == [DAIVFilesystemMiddleware], (
@@ -269,7 +274,7 @@ async def test_grep_label_does_not_disable_large_tool_result_eviction(setup):
     ``TOOLS_EXCLUDED_FROM_EVICTION`` — bash, task, MCP. Overriding it to add the grep label must
     delegate to ``super()``, or one huge bash result blows up the context.
     """
-    fs = DAIVFilesystemMiddleware(backend=setup.backend, tool_token_limit_before_evict=10)
+    fs = DAIVFilesystemMiddleware(skill_text=SkillText(), backend=setup.backend, tool_token_limit_before_evict=10)
     oversized = "x" * 20_000
     request = ToolCallRequest(
         tool_call={"name": "bash", "args": {}, "id": "call_bash"},
@@ -286,9 +291,9 @@ async def test_grep_label_does_not_disable_large_tool_result_eviction(setup):
     assert oversized not in str(result.content), "oversized result was not evicted — super() was bypassed"
 
 
-async def test_skill_results_are_never_evicted(setup):
+async def test_skill_results_are_marked_and_never_evicted(setup):
     """A skill body is the instructions the model must follow, so it skips eviction however large it is."""
-    fs = DAIVFilesystemMiddleware(backend=setup.backend, tool_token_limit_before_evict=10)
+    fs = DAIVFilesystemMiddleware(skill_text=SkillText(), backend=setup.backend, tool_token_limit_before_evict=10)
     body = "x" * 20_000
     request = ToolCallRequest(
         tool_call={"name": SKILLS_TOOL_NAME, "args": {"skill": "demo"}, "id": "call_skill"},
@@ -302,7 +307,9 @@ async def test_skill_results_are_never_evicted(setup):
 
     result = await fs.awrap_tool_call(request, handler)
 
-    assert result.update["messages"][0].content == body
+    [message] = result.update["messages"]
+    assert message.content == body
+    assert is_left_out_of_memory(message)
 
 
 async def _grep_via_middleware(setup, **kwargs) -> str:
@@ -497,7 +504,7 @@ async def test_write_tool_result_to_file_fails_loudly_when_tool_call_id_missing(
 @pytest.mark.parametrize("path", ["/workspace/plugins/demo/.mcp.json", "/workspace//plugins/demo/a.md"])
 async def test_the_file_tools_refuse_to_change_a_plugin(permissions, tool, args, path):
     backend = AsyncMock(spec=BackendProtocol)
-    middleware = DAIVFilesystemMiddleware(backend=backend, _permissions=permissions)
+    middleware = DAIVFilesystemMiddleware(skill_text=SkillText(), backend=backend, _permissions=permissions)
     runtime = MagicMock(tool_call_id="call_1", state={})
 
     result = await {t.name: t for t in middleware.tools}[tool].coroutine(file_path=path, runtime=runtime, **args)

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from copy import copy
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import wcmatch.glob as wcglob
 from deepagents.backends.composite import CompositeBackend
@@ -22,8 +22,8 @@ from deepagents.middleware.filesystem import (
 )
 from langchain_core.messages import ToolMessage
 
-from automation.agent.constants import SKILL_RESULTS_FOLDER, SKILLS_TOOL_NAME
-from automation.agent.memory_marks import is_left_out_of_memory
+from automation.agent.constants import SKILL_RESULTS_PATH, SKILLS_TOOL_NAME
+from automation.agent.memory_marks import SkillMarks, is_left_out_of_memory
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from langgraph.prebuilt.tool_node import ToolCallRequest
     from langgraph.types import Command
     from pydantic import BaseModel
+    from skills.bundle import SkillText
 
     from automation.agent.context import RuntimeCtx
 
@@ -195,14 +196,13 @@ class DAIVFilesystemMiddleware(FilesystemMiddleware):
     Carried by the subclass rather than a standalone middleware so the label cannot be wired
     separately from the grep tool it describes: a new call site gets both or neither.
 
-    A long result marked as a skill's is saved in a folder of its own, which the sandbox session clears before another
-    person's run.
+    It also marks every result that holds a skill (``SkillMarks``), given ``skill_text``, and saves a long one in a
+    folder of its own, which the sandbox session clears before another person's run.
     """
 
-    def __init__(self, *args, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
-        self._for_skill_results = copy(self)
-        self._for_skill_results._large_tool_results_prefix += f"/{SKILL_RESULTS_FOLDER}"
+    def __init__(self, *, skill_text: SkillText, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._marks = SkillMarks(skill_text)
 
     @property
     def name(self) -> str:
@@ -213,12 +213,17 @@ class DAIVFilesystemMiddleware(FilesystemMiddleware):
     async def awrap_tool_call(
         self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]]
     ) -> ToolMessage | Command:
+        async def marked(request: ToolCallRequest) -> ToolMessage | Command:
+            result = await handler(request)
+            await self._marks.amark(request.tool_call, result)
+            return result
+
         # A skill body is instructions the model must read whole, so it skips eviction. Every other tool goes
         # through super(): this hook is the agent-wide large-result eviction (bash, task, MCP).
         if request.tool_call["name"] == SKILLS_TOOL_NAME:
-            return await handler(request)
+            return await marked(request)
         # Labelling after super() keeps the label out of an evicted body, where the model would never see it.
-        result = await super().awrap_tool_call(request, handler)
+        result = await super().awrap_tool_call(request, marked)
         if request.tool_call["name"] != "grep":
             return result
         return _label_grep_result(request, result)
@@ -226,7 +231,10 @@ class DAIVFilesystemMiddleware(FilesystemMiddleware):
     async def _aprocess_large_message(
         self, message: ToolMessage, resolved_backend: BackendProtocol
     ) -> tuple[ToolMessage, bool]:
-        saver = self._for_skill_results if is_left_out_of_memory(message) else self
+        saver = self
+        if is_left_out_of_memory(message):
+            saver = copy(self)
+            saver._large_tool_results_prefix = SKILL_RESULTS_PATH
         return await super(DAIVFilesystemMiddleware, saver)._aprocess_large_message(message, resolved_backend)
 
 

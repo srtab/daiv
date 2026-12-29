@@ -139,7 +139,7 @@ async def test_disk_mode_builds_no_sandbox():
     assert _filesystem_middleware(built)._permissions == WORKSPACE_FENCE_PERMISSIONS
     assert not any(isinstance(m, SandboxMiddleware) for m in _middleware(built))
     assert not any(t.name == BASH_TOOL_NAME for m in _middleware(built) for t in getattr(m, "tools", None) or [])
-    assert built.skills_middleware.call_args.kwargs["skill_text"] is workspace.skills.text
+    assert _filesystem_middleware(built)._marks._skill_text is workspace.skills.text
     assert built.git_middleware.call_args.kwargs["workspace"] is workspace
     assert built.create_general_purpose.call_args.args[1] is workspace
     assert built.create_explore.call_args.args[0] is workspace
@@ -161,7 +161,7 @@ async def test_sandbox_mode_shares_one_workspace_across_the_run():
     assert built.create_explore.call_args.args[0] is workspace
     assert built.load_custom.await_args.kwargs["workspace"] is workspace
     assert built.git_middleware.call_args.kwargs["workspace"] is workspace
-    assert built.skills_middleware.call_args.kwargs["skill_text"] is workspace.skills.text
+    assert _filesystem_middleware(built)._marks._skill_text is workspace.skills.text
     [artifacts] = [m for m in _middleware(built) if isinstance(m, ArtifactsMiddleware)]
     assert artifacts._workspace is workspace
     assert client.calls == []

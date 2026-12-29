@@ -9,9 +9,8 @@ EXTRA_REPOS_PATH = "/workspace/repos"
 # Per-run ephemeral scratchpad. In sandbox mode it is a real sandbox dir; in disk mode it is the
 # composite's default fall-through area (alongside offloaded artifacts).
 TMP_PATH = "/workspace/tmp"
-# The folder, beside the other long tool results, of those that hold a skill's text.
-SKILL_RESULTS_FOLDER = "skills"
-SKILL_RESULTS_PATH = f"{WORKSPACE_PATH}/large_tool_results/{SKILL_RESULTS_FOLDER}"
+LARGE_TOOL_RESULTS_PATH = f"{WORKSPACE_PATH}/large_tool_results"
+SKILL_RESULTS_PATH = f"{LARGE_TOOL_RESULTS_PATH}/skills"
 
 # Path where the skills are stored in repository.
 CURSOR_SKILLS_PATH = ".cursor/skills"

@@ -27,7 +27,7 @@ from skills.services import record_invocation
 from automation.agent.configured_models import ConfiguredModels
 from automation.agent.constants import SKILLS_TOOL_NAME
 from automation.agent.context import RuntimeCtx, message_language  # noqa: TC001
-from automation.agent.memory_marks import SkillMarks, leave_out_of_memory
+from automation.agent.memory_marks import leave_out_of_memory
 from automation.agent.middlewares.file_system import WRITE_TOOL_NAMES
 from automation.agent.middlewares.summarization import COMPACTION_WINDOW_FRACTION
 from automation.agent.plugin_skills import PluginSkills
@@ -46,7 +46,6 @@ if TYPE_CHECKING:
     from langchain.chat_models import BaseChatModel
     from langchain_core.runnables import RunnableConfig
     from langchain_core.tools import BaseTool
-    from skills.bundle import SkillText
     from skills.catalog import CatalogSkill
 
     from core.model_choice import ModelChoice
@@ -216,29 +215,10 @@ AVAILABLE_SKILLS_TEMPLATE = PromptTemplate.from_template(
 )
 
 
-class SkillMarksMiddleware(AgentMiddleware):
-    """Marks a subagent's results that hold a skill, as ``SkillsMiddleware`` does the main agent's. It sits inside the
-    filesystem middleware, which saves a long result by its mark."""
-
-    def __init__(self, skill_text: SkillText | None = None) -> None:
-        super().__init__()
-        self._marks = SkillMarks(skill_text)
-
-    async def awrap_tool_call(
-        self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]]
-    ) -> ToolMessage | Command:
-        result = await handler(request)
-        await self._marks.amark(request.tool_call, result)
-        return result
-
-
 class SkillsMiddleware(DeepAgentsSkillsMiddleware):
     """
     Middleware that loads, at every run, the metadata of the skills in the workspace: the run's own, which the workspace
     placed in ``/workspace/skills``, and the repository's. ``provisioning_errors`` is what the workspace left out.
-
-    It marks the results that hold a skill (``SkillMarks``), given ``skill_text``, so that repository memory leaves them
-    out.
 
     An invoked skill sets ``active_skill_model``, the model spec (``slug:model``), and ``active_skill_thinking_level``
     its calls run at until the user's next follow-up: each its ``configured_models`` entry's, or, for a personal skill,
@@ -259,7 +239,6 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
     def __init__(
         self,
         *args,
-        skill_text: SkillText | None = None,
         provisioning_errors: Sequence[str] = (),
         configured_models: ConfiguredModels | None = None,
         plugin_skills: PluginSkills | None = None,
@@ -270,7 +249,6 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         self._models = configured_models or ConfiguredModels("skill")
         self.system_prompt_template = SKILLS_SYSTEM_PROMPT
         self.tools = [self._skill_tool_generator()]
-        self._marks = SkillMarks(skill_text)
         self._provisioning_errors = tuple(provisioning_errors)
 
     @hook_config(can_jump_to=["end"])
@@ -392,7 +370,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
     async def awrap_tool_call(
         self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]]
     ) -> ToolMessage | Command:
-        """Refuse write-tool execution when the active skill declares read-only mode, and mark what memory leaves out.
+        """Refuse write-tool execution when the active skill declares read-only mode.
 
         Enforced at the tool layer rather than by stripping tools from the model request,
         so the cached prompt prefix (which includes the tool list) stays stable across
@@ -411,9 +389,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
                 tool_call_id=request.tool_call["id"],
                 status="error",
             )
-        result = await handler(request)
-        await self._marks.amark(request.tool_call, result)
-        return result
+        return await handler(request)
 
     def _calls_read_only_skill_this_turn(self, state: dict) -> bool:
         """Whether the turn being executed also calls a read-only skill.

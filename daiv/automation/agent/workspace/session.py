@@ -142,7 +142,7 @@ class SandboxSession:
         self._credentials: list[GitEgressCredential | None] = []
         self._acquisition = SandboxAcquisition.NOT_ACQUIRED
         self._checkpointed = False
-        self._person = self._person_key(None)
+        self._person: str | None = None
         self._skills = SkillBundle()
         self._cleanups: set[asyncio.Task[None]] = set()
         self._added_slots: dict[str, int] = {}
@@ -179,14 +179,10 @@ class SandboxSession:
         return self._skills
 
     @property
-    def person(self) -> str:
+    def person(self) -> str | None:
         """Whom the run of the last ``acquire`` acts for, recorded beside the container's id so a later turn can tell
-        another person's container."""
+        another person's container; ``None`` before it."""
         return self._person
-
-    @staticmethod
-    def _person_key(person_id: int | None) -> str:
-        return "nobody" if person_id is None else str(person_id)
 
     @property
     def fingerprint(self) -> str:
@@ -223,7 +219,7 @@ class SandboxSession:
         if self._session_id is not None:
             raise RuntimeError(f"Sandbox session {self._session_id} is already acquired")
         self._checkpointed = False
-        self._person = self._person_key(person_id)
+        self._person = "nobody" if person_id is None else str(person_id)
         self._skills = SkillBundle() if skills is None else skills
         egress = await self._provision_egress()
         acquisition = SandboxAcquisition.NEW

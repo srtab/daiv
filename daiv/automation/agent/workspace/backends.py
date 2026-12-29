@@ -16,7 +16,7 @@ from deepagents.backends.protocol import DeleteResult, EditResult, GrepMatch, Gr
 from plugins.runs import PLUGINS_PATH
 from skills.constants import SKILLS_PATH
 
-from automation.agent.constants import EXTRA_REPOS_PATH, REPO_PATH, TMP_PATH, WORKSPACE_PATH
+from automation.agent.constants import EXTRA_REPOS_PATH, LARGE_TOOL_RESULTS_PATH, REPO_PATH, TMP_PATH, WORKSPACE_PATH
 
 # Through DAIV's middleware module, whose import makes the permission globs below match dot paths.
 from automation.agent.middlewares.file_system import FilesystemPermission
@@ -42,10 +42,7 @@ def _tree(root: str) -> list[str]:
 # denied (the agent never writes here itself; only the framework does, and that bypasses the fence).
 # These suffixes mirror deepagents' ``FilesystemMiddleware``; a drift-guard test pins them to the
 # framework's computed prefixes so a rename fails loudly instead of silently re-breaking read-back.
-WORKSPACE_ARTIFACT_SUBTREES = [
-    *_tree(f"{WORKSPACE_PATH}/large_tool_results"),
-    *_tree(f"{WORKSPACE_PATH}/conversation_history"),
-]
+WORKSPACE_ARTIFACT_SUBTREES = [*_tree(LARGE_TOOL_RESULTS_PATH), *_tree(f"{WORKSPACE_PATH}/conversation_history")]
 
 PLUGIN_ROOTS_READ_ONLY = [FilesystemPermission(operations=["write"], paths=_tree(PLUGINS_PATH), mode="deny")]
 
