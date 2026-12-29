@@ -5,6 +5,8 @@ from importlib import import_module
 import pytest
 from sessions.models import Run, RunStatus, Session, SessionOrigin
 
+from tests.unit_tests.migrated_database import migrate_to
+
 muted_migration = import_module("sessions.migrations.0006_run_muted_classify_eligible")
 
 
@@ -71,35 +73,29 @@ def test_open_watches_become_ownerships_of_their_merge_request_thread(member_use
         assert (row.attempts, row.last_pipeline_id, row.last_daiv_sha) == (2, 830724, "")
 
 
-@pytest.mark.django_db(transaction=True)
-def test_a_session_its_owner_archived_stays_archived_and_other_archives_are_dropped(member_user, admin_user):
+def test_a_session_its_owner_archived_stays_archived_and_other_archives_are_dropped(migrate_from_empty):
     from datetime import UTC, datetime
 
-    from django.db import connection
-    from django.db.migrations.executor import MigrationExecutor
+    before = migrate_from_empty(("agent_sessions", "0033_archive_pending"))
+    member, admin = (
+        before.get_model("accounts", "User").objects.create(username=name, email=f"{name}@test.com")
+        for name in ("member", "admin")
+    )
+    sessions = before.get_model("agent_sessions", "Session")
+    hidden = before.get_model("agent_sessions", "HiddenSession")
+    owners, merged = datetime(2026, 11, 5, tzinfo=UTC), datetime(2026, 11, 3, tzinfo=UTC)
+    archived, kept, untouched = (
+        sessions.objects.create(thread_id=str(uuid.uuid4()), origin=SessionOrigin.CHAT, user=member, **fields)
+        for fields in ({"archive_pending": True}, {"archived_at": merged}, {})
+    )
+    hidden.objects.create(session=archived, user=admin, hidden_at=datetime(2026, 11, 1, tzinfo=UTC))
+    hidden.objects.create(session=archived, user=member, hidden_at=owners)
+    hidden.objects.create(session=kept, user=member, hidden_at=owners)
+    hidden.objects.create(session=untouched, user=admin, hidden_at=owners)
 
-    before = ("agent_sessions", "0033_archive_pending")
-    executor = MigrationExecutor(connection)
-    executor.migrate([before])
-    try:
-        old = executor.loader.project_state(before).apps
-        sessions, hidden = old.get_model("agent_sessions", "Session"), old.get_model("agent_sessions", "HiddenSession")
-        owners, merged = datetime(2026, 11, 5, tzinfo=UTC), datetime(2026, 11, 3, tzinfo=UTC)
-        archived, kept, untouched = (
-            sessions.objects.create(
-                thread_id=str(uuid.uuid4()), origin=SessionOrigin.CHAT, user_id=member_user.pk, **fields
-            )
-            for fields in ({"archive_pending": True}, {"archived_at": merged}, {})
-        )
-        hidden.objects.create(session=archived, user_id=admin_user.pk, hidden_at=datetime(2026, 11, 1, tzinfo=UTC))
-        hidden.objects.create(session=archived, user_id=member_user.pk, hidden_at=owners)
-        hidden.objects.create(session=kept, user_id=member_user.pk, hidden_at=owners)
-        hidden.objects.create(session=untouched, user_id=admin_user.pk, hidden_at=owners)
-    finally:
-        executor = MigrationExecutor(connection)
-        executor.migrate(executor.loader.graph.leaf_nodes())
+    after = migrate_to(("agent_sessions", "0034_remove_hiddensession")).get_model("agent_sessions", "Session")
 
-    rows = Session.objects.in_bulk([archived.pk, kept.pk, untouched.pk])
+    rows = after.objects.in_bulk([archived.pk, kept.pk, untouched.pk])
     assert (rows[archived.pk].archived_at, rows[archived.pk].archive_pending) == (owners, False)
     assert (rows[kept.pk].archived_at, rows[untouched.pk].archived_at) == (merged, None)
 

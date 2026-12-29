@@ -26,9 +26,9 @@
    `django_db(transaction=True)`, because async ORM writes run on another connection and commit
    past the test's rollback. A test that depends on a shared cache bucket, such as a throttle,
    clears the cache first. Patch a module constant, never the global `time` module. Rows a
-   data migration seeds, such as the global default sandbox environment, last only until the
-   first `transaction=True` test on an xdist worker flushes them, so a test that needs one, or
-   needs it absent, creates or stubs it (`stub_sandbox_spec()` in
+   data migration seeds, such as the global default sandbox environment, are there in every
+   test: after a `transaction=True` test the database is put back as the migrations left it. A
+   test that needs one absent deletes or stubs it (`stub_sandbox_spec()` in
    `tests/unit_tests/conftest.py`). _Prevents_: failures that depend on test order under
    `pytest -n auto`.
 5. **Evidence is what ran.** A change reports the commands it ran and their results; a check
