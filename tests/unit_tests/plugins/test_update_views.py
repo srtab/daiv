@@ -3,17 +3,32 @@
 from __future__ import annotations
 
 from django.core.cache import cache
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
 import pytest
 from bs4 import BeautifulSoup
 from django_tasks_db.models import DBTaskResult
-from plugins.models import Plugin, PluginVersion, RefreshState
+from plugins.models import Marketplace, Plugin, PluginVersion, RefreshState
 from plugins.reasons import Code, Reason
 
 from core.models import LoadStatus
-from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json, read, skill, text, toasts
+from tests.unit_tests.plugins.helpers import (
+    entry,
+    install,
+    install_for_everyone,
+    install_listed,
+    marketplace_json,
+    plugin_json,
+    read,
+    skill,
+    soup,
+    store_marketplace,
+    text,
+    toasts,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -389,3 +404,171 @@ class TestListStates:
         labels, _ = self._labels(admin_client)
 
         assert {label for name, label in labels if name != "shared"} == {"Active"}
+
+
+class TestMarketplacePlugin:
+    """What an admin reads of a plugin installed from a marketplace that gets no updates."""
+
+    MARKETPLACE = "https://gitlab.example.com/team/marketplace.git"
+    NPM = {"code": "entry_npm", "params": {}}
+    PROBLEMS = {
+        "marketplace failed": (
+            {"refresh_state": "failed", "refresh_reason": NOT_FOUND},
+            {},
+            "Refresh failed",
+            "Couldn’t check for updates: team-marketplace couldn’t refresh, not found.",
+            "Select Refresh to try now.",
+            "team-marketplace couldn’t refresh, not found",
+        ),
+        "marketplace stopped": (
+            {"refresh_state": "access_lost", "repository_path": "team/marketplace"},
+            {},
+            "Not updating",
+            "team-marketplace stopped updating, so formatter did too.",
+            "See the marketplace for why.",
+            "team-marketplace stopped updating",
+        ),
+        "marketplace removed": (
+            None,
+            {},
+            "Not updating",
+            "The marketplace team-marketplace was removed, so formatter stopped updating.",
+            "Add the marketplace again to resume its updates.",
+            "the marketplace team-marketplace was removed",
+        ),
+        "failed": (
+            {},
+            {"refresh_state": "failed", "refresh_reason": {"code": "conflicting_manifests", "params": {}}},
+            "Refresh failed",
+            "Couldn’t check for updates: its plugin.json and its marketplace entry both list parts.",
+            "Select Refresh to try now.",
+            "its plugin.json and its marketplace entry both list parts",
+        ),
+        "another repository": (
+            {},
+            {"refresh_state": "repository_changed"},
+            "Not updating",
+            "team-marketplace now gets formatter from a different repository, so it stopped updating.",
+            "Updates resume if it goes back. To follow it instead, remove the plugin and install it from the "
+            "marketplace again.",
+            "team-marketplace now gets formatter from a different repository",
+        ),
+        "another host": (
+            {},
+            {"refresh_state": "host_changed"},
+            "Not updating",
+            "team-marketplace now gets formatter from a different host, so it stopped updating.",
+            "Updates resume if it goes back. To follow it instead, remove the plugin and install it from the "
+            "marketplace again.",
+            "team-marketplace now gets formatter from a different host",
+        ),
+        "access lost": (
+            {},
+            {"refresh_state": "access_lost", "repository_path": "team/tool"},
+            "Not updating",
+            "DAIV can no longer read team/tool, so formatter stopped updating.",
+            "Updates resume once DAIV can read the repository again.",
+            "DAIV can no longer read team/tool",
+        ),
+        "delisted": (
+            {},
+            {"refresh_state": "delisted"},
+            "Not updating",
+            "team-marketplace no longer lists formatter, so it stopped updating.",
+            "Updates resume if the marketplace lists it again.",
+            "team-marketplace no longer lists formatter",
+        ),
+        "entry unusable": (
+            {},
+            {"refresh_state": "entry_unusable", "refresh_reason": NPM},
+            "Not updating",
+            "DAIV can’t use team-marketplace’s entry for formatter, so it stopped updating: it’s an npm package, which "
+            "DAIV doesn’t install.",
+            "Updates resume once the marketplace fixes the entry.",
+            "it’s an npm package, which DAIV doesn’t install",
+        ),
+    }
+
+    def stopped(self, admin, marketplace_fields, plugin_fields) -> Plugin:
+        marketplace = store_marketplace(entry(), **marketplace_fields or {})
+        plugin = install_listed(admin, marketplace, "formatter", **plugin_fields)
+        if marketplace_fields is None:
+            marketplace.delete()
+        return plugin
+
+    @pytest.mark.parametrize("case", PROBLEMS)
+    def test_says_why_and_what_brings_updates_back(self, admin_client, member_client, admin_user, case):
+        marketplace_fields, plugin_fields, label, title, way_back, reason = self.PROBLEMS[case]
+        plugin = self.stopped(admin_user, marketplace_fields, plugin_fields)
+
+        [banner] = page_of(admin_client, plugin).select(FAILURE)
+        rows = soup(admin_client.get(reverse("plugins:list")))
+        members_rows = soup(member_client.get(reverse("plugins:list")))
+
+        assert text(banner.select_one(".notice__title")) == title
+        body = text(banner.select_one(".notice__body"))
+        assert body.startswith("It keeps running 0123456789ab. ") or body.startswith("formatter keeps running")
+        assert body.endswith(way_back)
+        assert text(rows.select_one(".mcp-row__state")) == label
+        assert "1 needs attention" in text(rows.select_one(".list-summary"))
+        assert page_of(member_client, plugin).select(FAILURE) == []
+        assert text(members_rows.select_one(".mcp-row__state")) == "Active"
+
+        cache.set(f"plugins:refresh:{plugin.pk}", {"checked_at": "before", "version": plugin.active_version_id})
+        assert toasts(admin_client.get(url(plugin, "refreshed"))) == [
+            ("error", f"Couldn’t refresh formatter: {reason}.")
+        ]
+
+    def test_the_removed_ones_link_opens_the_form_filled_in(self, admin_client, admin_user):
+        plugin = self.stopped(admin_user, None, {})
+        [link] = page_of(admin_client, plugin).select(f"{FAILURE} a")
+        page = soup(admin_client.get(link["href"]))
+        assert page.select_one("input[name=repository]")["value"] == self.MARKETPLACE
+        assert not page.select_one("input[name=ref]")["value"]
+
+    def test_the_stopped_ones_link_opens_the_marketplace(self, admin_client, admin_user):
+        plugin = self.stopped(admin_user, {"refresh_state": "access_lost"}, {})
+        [link] = page_of(admin_client, plugin).select(f"{FAILURE} a")
+        assert link["href"] == reverse("plugins:marketplace", args=[plugin.marketplace_id])
+
+    def test_a_held_update_shows_first_and_gives_the_label(self, admin_client, admin_user):
+        plugin = hold(self.stopped(admin_user, {}, {"refresh_state": "delisted"}), mcpServers=SERVERS)
+        banners = page_of(admin_client, plugin).select(f"{UPDATE}, {FAILURE}")
+        assert [banner["data-testid"] for banner in banners] == ["plugin-update-banner", "plugin-refresh-banner"]
+        rows = soup(admin_client.get(reverse("plugins:list")))
+        assert text(rows.select_one(".mcp-row__state")) == "Update waiting"
+
+    def test_a_member_changes_nothing(self, member_client, admin_user, git_server):
+        plugin = hold(self.stopped(admin_user, {}, {}), mcpServers=SERVERS)
+        assert member_client.post(url(plugin, "refresh")).status_code == 403
+        assert member_client.post(url(plugin), {"held": plugin.held_version_id, "approve": "1"}).status_code == 403
+        plugin.refresh_from_db()
+        assert (plugin.checked_at, plugin.held_is_approved) == (None, False)
+        assert git_server.requests == []
+
+    def test_refresh_reads_the_marketplace_first(self, admin_client, admin_user, git_server):
+        repository = git_server.repository("team/marketplace")
+        commit = repository.commit(marketplace_json(entry()) | {"plugins/formatter/skills/a/SKILL.md": skill()})
+        address = git_server.url("team/marketplace")
+        marketplace = store_marketplace(entry(), url=address, commit=commit)
+        plugin = install_listed(admin_user, marketplace, "formatter", url=address, subdirectory="plugins/formatter")
+        repository.commit(marketplace_json(entry(version="2.0.0")))
+
+        landed = admin_client.get(admin_client.post(url(plugin, "refresh")).url)
+
+        assert toasts(landed) == [("success", "Updated formatter to 2.0.0. Runs that start from now on use it.")]
+        assert Marketplace.objects.get().commit != commit
+
+    def test_the_list_reads_no_listing_and_asks_as_much_for_many(self, admin_client, admin_user):
+        def queries(count: int) -> list[str]:
+            for number in range(count):
+                marketplace = store_marketplace(document={"name": f"m{Marketplace.objects.count()}"})
+                install_listed(admin_user, marketplace, f"p{number}-{marketplace.name}")
+            with CaptureQueriesContext(connection) as asked:
+                admin_client.get(reverse("plugins:list"))
+            return [query["sql"] for query in asked]
+
+        queries(1)
+        few, many = queries(1), queries(5)
+        assert len(few) == len(many)
+        assert not any('"document"' in sql for sql in many)

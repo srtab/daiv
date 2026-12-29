@@ -153,7 +153,8 @@ class PluginListView(PersonMixin, FilterView):
     PERSONAL_LABEL = ngettext_lazy("%(count)d personal plugin", "%(count)d personal plugins", "count")
 
     def get_queryset(self) -> PluginQuerySet:
-        return Plugin.objects.with_namesakes().select_related("user", "active_version", "held_version")
+        plugins = Plugin.objects.with_namesakes().select_related("user", "active_version", "held_version")
+        return plugins.with_marketplace()
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)

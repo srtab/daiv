@@ -190,6 +190,21 @@ class TestAdd:
         assert toasts(landed) == [("success", toast)]
         assert admin_client.get(done["url"]).url == reverse("plugins:marketplaces")
 
+    @pytest.mark.parametrize(("count", "noun"), [(1, "plugin"), (2, "plugins")])
+    def test_one_added_again_says_how_many_plugins_resume(self, admin_client, admin_user, git_server, count, noun):
+        git_server.repository("owner/marketplace").commit(marketplace_json(entry()))
+        address = git_server.url("owner/marketplace")
+        removed = store_marketplace(entry(), url=address)
+        for number in range(count):
+            install_listed(admin_user, removed, f"p{number}")
+        removed.delete()
+
+        started = admin_client.post(reverse(ADD), {"repository": address}).json()
+        landed = admin_client.get(admin_client.get(started["status_url"]).json()["url"])
+
+        text_shown = f"Added team-marketplace. Updates resume for {count} installed {noun}."
+        assert toasts(landed) == [("success", text_shown)]
+
     @pytest.mark.usefixtures("database_task_backend")
     def test_the_page_can_cancel_a_running_one(self, admin_client, admin_user):
         started = admin_client.post(reverse(ADD), {"repository": "owner/marketplace"}).json()
@@ -327,6 +342,14 @@ class TestBanner:
             "DAIV can no longer read team/marketplace, so team-marketplace stopped updating. This is the last listing."
         )
 
+    @pytest.mark.parametrize("state", [RefreshState.FAILED, RefreshState.REPOSITORY_CHANGED, RefreshState.ACCESS_LOST])
+    def test_says_that_its_installed_plugins_keep_running(self, admin_client, admin_user, state):
+        listed = store_marketplace(entry(), refresh_state=state, refresh_reason=NOT_FOUND)
+        kept = "Its plugins keep running without updates."
+        assert kept not in text(soup(admin_client.get(url(listed))).select_one(BANNER))
+        install_listed(admin_user, listed, "formatter")
+        assert text(soup(admin_client.get(url(listed))).select_one(BANNER)).endswith(kept)
+
 
 class TestRefresh:
     @staticmethod
@@ -344,6 +367,18 @@ class TestRefresh:
         assert self.refresh(admin_client, marketplace) == [
             ("success", "Updated team-marketplace’s listing: 2 plugins.")
         ]
+
+    def test_counts_the_installed_plugins_it_checks_unless_it_failed(self, admin_client, admin_user, followed):
+        marketplace, repository = followed
+        for count, plugins in ((1, "its 1 installed plugin"), (2, "its 2 installed plugins")):
+            install_listed(admin_user, marketplace, f"p{count}")
+            earlier = self.refresh(admin_client, marketplace)
+            assert earlier[-1] == ("success", f"Refreshed team-marketplace. DAIV is checking {plugins} now.")
+        repository.commit({".claude-plugin/marketplace.json": "{"})
+        [*before, (level, message)] = self.refresh(admin_client, marketplace)
+        assert before == earlier
+        assert (level, message.startswith("Couldn’t refresh team-marketplace: ")) == ("error", True)
+        assert "installed" not in message
 
     def test_says_why_it_failed(self, admin_client, followed):
         marketplace, repository = followed
@@ -659,10 +694,22 @@ class TestRemoval:
     @pytest.mark.parametrize(
         ("count", "text_after"),
         [
-            (0, "No installed plugin comes from it."),
-            (1, "The plugin installed from it stays installed: p0."),
-            (5, "The 5 plugins installed from it stay installed: p0, p1, p2, p3, p4."),
-            (7, "The 7 plugins installed from it stay installed: p0, p1, p2, p3, p4 and 2 more."),
+            (0, "You can’t browse it until you add it again. No installed plugin comes from it."),
+            (
+                1,
+                "The plugin installed from it stays installed and stops updating: p0. Add it again to resume its "
+                "updates.",
+            ),
+            (
+                5,
+                "The 5 plugins installed from it stay installed and stop updating: p0, p1, p2, p3, p4. Add it again to "
+                "resume their updates.",
+            ),
+            (
+                7,
+                "The 7 plugins installed from it stay installed and stop updating: p0, p1, p2, p3, p4 and 2 more. Add "
+                "it again to resume their updates.",
+            ),
         ],
     )
     def test_the_question_names_the_plugins_that_stay(self, admin_client, admin_user, count, text_after):
@@ -671,7 +718,7 @@ class TestRemoval:
             install_listed(admin_user, listed, f"p{number}")
         for page in (url(listed), reverse("plugins:marketplaces")):
             body = text(soup(admin_client.get(page)).select_one("[id^=remove-marketplace-] .confirm-dialog__body"))
-            assert body == f"You can’t browse it until you add it again. {text_after}"
+            assert body == text_after
 
         admin_client.post(url(listed, "marketplace_remove"))
         assert Plugin.objects.filter(marketplace=None, marketplace_name=listed.name).count() == count
@@ -689,11 +736,14 @@ class TestOrigin:
             origin = page.select_one("[data-testid=plugin-origin]")
             assert text(origin) == "From the marketplace team-marketplace"
             assert [link["href"] for link in origin.select("a")] == links
-            assert text(page.select_one("[data-testid=plugin-checks]")) == "Doesn’t update yet"
+            checks = text(page.select_one("[data-testid=plugin-checks]"))
+            assert checks == "Checked 0 minutes ago · Updates with its marketplace, every 30 minutes"
             assert "Installs for everyone." not in text(page)
 
         marketplace.delete()
-        origin = soup(admin_client.get(address)).select_one("[data-testid=plugin-origin]")
+        page = soup(admin_client.get(address))
+        assert text(page.select_one("[data-testid=plugin-checks]")) == "Checked 0 minutes ago"
+        origin = page.select_one("[data-testid=plugin-origin]")
         assert text(origin) == "From the marketplace team-marketplace, since removed"
         assert origin.select("a") == []
 
@@ -703,10 +753,26 @@ class TestOrigin:
             assert texts(page, ".schedule-row__meta") == [f"{COMMIT[:12]} · from team-marketplace"]
 
     @pytest.mark.parametrize("ref", ["", COMMIT])
-    def test_offers_and_takes_no_refresh(self, admin_client, marketplace, plugin, git_server, ref):
+    def test_offers_a_refresh_until_its_marketplace_is_removed(
+        self, admin_client, marketplace, plugin, git_server, ref
+    ):
         Plugin.objects.update(ref=ref)
         refresh = reverse("plugins:refresh", args=[plugin.pk])
-        for address in (reverse("plugins:detail", args=[plugin.pk]), reverse("plugins:list")):
-            assert soup(admin_client.get(address)).select(f'form[action="{refresh}"]') == []
+
+        def offers() -> list[int]:
+            addresses = (reverse("plugins:detail", args=[plugin.pk]), reverse("plugins:list"))
+            return [len(soup(admin_client.get(address)).select(f'form[action="{refresh}"]')) for address in addresses]
+
+        assert offers() == [1, 1]
+        marketplace.delete()
+        assert offers() == [0, 0]
         assert admin_client.post(refresh).status_code == 400
         assert git_server.requests == []
+
+    def test_a_held_update_leaves_the_running_versions_commit_and_digest(self, admin_client, plugin):
+        address = reverse("plugins:detail", args=[plugin.pk])
+        for ahead in ({"ref": "b" * 40}, {"ref": "", "sha256": "cd" * 32}):
+            Plugin.objects.update(**ahead)
+            rail = text(soup(admin_client.get(address)).select_one(".schedule-page__rail"))
+            assert COMMIT in rail
+            assert ("b" * 40 not in rail, "cd" * 32 not in rail) == (True, True)

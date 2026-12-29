@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from django.conf import settings
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from accounts.models import User
+    from codebase.clients.addresses import PlatformAddresses
     from plugins.user_config import OptionValues
 
 
@@ -45,6 +47,18 @@ class RefreshState(models.TextChoices):
     FAILED = "failed", _("Failed")
     ACCESS_LOST = "access_lost", _("Access lost")
     REPOSITORY_CHANGED = "repository_changed", _("Repository changed")
+    HOST_CHANGED = "host_changed", _("Host changed")
+    DELISTED = "delisted", _("No longer listed")
+    ENTRY_UNUSABLE = "entry_unusable", _("Entry unusable")
+
+
+class MarketplaceProblem(StrEnum):
+    """Why a plugin's marketplace brings it no updates. It is read from the marketplace, so it is never stored with the
+    plugin."""
+
+    REMOVED = "marketplace_removed"
+    FAILED = "marketplace_failed"
+    STOPPED = "marketplace_stopped"
 
 
 class Attention(models.TextChoices):
@@ -92,11 +106,17 @@ class FollowedSource(TimeStampedModel):
         return RecordedRepository(self.repository_platform, self.repository_id, self.repository_path)
 
     @property
+    def refresh_problem(self) -> str:
+        """The :class:`RefreshState`, or a plugin's :class:`MarketplaceProblem`, that keeps updates from it; empty when
+        nothing does."""
+        return self.refresh_state
+
+    @property
     def refresh_attention(self) -> Attention | None:
         """What a list flags its last refresh with; ``None`` when that went well."""
-        if self.refresh_state == RefreshState.FAILED:
+        if self.refresh_problem in (RefreshState.FAILED, MarketplaceProblem.FAILED):
             return Attention.REFRESH_FAILED
-        return Attention.NOT_UPDATING if self.refresh_state else None
+        return Attention.NOT_UPDATING if self.refresh_problem else None
 
     @property
     def refresh_failure(self) -> str:
@@ -123,6 +143,11 @@ class PluginQuerySet(models.QuerySet["Plugin"]):
         """Annotates ``has_namesake``, which :attr:`Plugin.is_shadowed` and :attr:`Plugin.shadows` read."""
         return self.annotate(has_namesake=Exists(Plugin.objects.namesakes(OuterRef("name"), OuterRef("scope"))))
 
+    def with_marketplace(self) -> Self:
+        """Loads each plugin's marketplace, which :attr:`Plugin.refresh_problem` reads, without its document, which can
+        be megabytes long. Call it after any ``select_related``."""
+        return self.select_related("marketplace").defer("marketplace__document")
+
     def pool_for(self, user_id: int | None) -> Self:
         """The plugins a run ``user_id`` acts for may load, one per name: every global one, then their own that no
         global one shadows, even a disabled one. A run nobody acts for has the global ones only."""
@@ -148,7 +173,7 @@ class PluginQuerySet(models.QuerySet["Plugin"]):
         owned = self.of_owner(user, PluginScope.USER)
         if user.is_admin:
             owned |= self.of_owner(user, PluginScope.GLOBAL)
-        for plugin in owned.with_namesakes().select_related("active_version"):
+        for plugin in owned.with_namesakes().select_related("active_version").with_marketplace():
             if plugin.needs_attention and not plugin.is_shadowed:
                 counts[LoadStatus(plugin.status).name.lower()] -= 1
                 counts["attention"] += 1
@@ -157,7 +182,8 @@ class PluginQuerySet(models.QuerySet["Plugin"]):
     def visible_get(self, user: User, pk: int) -> Plugin:
         """Plugin ``pk`` for reading. One ``user`` may not see answers as not found, so nobody can probe for it."""
         related = ("user", "installed_by", "active_version", "held_version")
-        return get_object_or_404(self.visible_to(user).with_namesakes().select_related(*related), pk=pk)
+        plugins = self.visible_to(user).with_namesakes().select_related(*related).with_marketplace()
+        return get_object_or_404(plugins, pk=pk)
 
     def owned_get(self, user: User, pk: int) -> Plugin:
         """Plugin ``pk`` for an owner's action. One ``user`` sees without owning it is refused, not hidden."""
@@ -177,6 +203,21 @@ class PluginQuerySet(models.QuerySet["Plugin"]):
             .exclude(refresh_state=RefreshState.REPOSITORY_CHANGED)
         )
 
+    def of_fixed_marketplaces(self) -> Self:
+        """The plugins of the marketplaces a scheduled refresh leaves alone, whose own sources may still move."""
+        return self.filter(marketplace__isnull=False).exclude(marketplace__in=Marketplace.objects.refreshable())
+
+    def resume(self, marketplace: Marketplace) -> int:
+        """Link the plugins a removed marketplace left to ``marketplace``, added with its name and repository. Returns
+        how many."""
+        left = self.filter(marketplace=None, marketplace_name=marketplace.name)
+        resumed = [
+            plugin.pk
+            for plugin in left.only("marketplace_url", "marketplace_platform", "marketplace_repository_id")
+            if marketplace.is_recorded_by(plugin)
+        ]
+        return self.filter(pk__in=resumed).update(marketplace=marketplace, marketplace_url=marketplace.url)
+
     def install(
         self,
         user: User,
@@ -188,7 +229,7 @@ class PluginQuerySet(models.QuerySet["Plugin"]):
         **origin: Any,
     ) -> Plugin:
         """The new plugin ``user`` installs, still without a version. It keeps no query of an archive's URL, and
-        ``origin`` holds what :meth:`Marketplace.recorded_for` gave for one installed from a marketplace."""
+        ``origin`` holds what one installed from a marketplace keeps of it."""
         recorded = Plugin.recorded(repository)
         who = {"installed_by": user} if scope == PluginScope.GLOBAL else {"user": user}
         return self.create(scope=scope, name=name, status=status, **who, **source.as_record(), **recorded, **origin)
@@ -249,6 +290,9 @@ class Plugin(FollowedSource):
     )
 
     checked_commit = models.CharField(_("commit of the last check"), max_length=64, blank=True, default="")
+    entry_digest = models.CharField(
+        _("marketplace entry SHA-384 of the last check"), max_length=96, blank=True, default="", db_default=""
+    )
 
     objects: ClassVar[PluginManager] = PluginManager()
 
@@ -380,17 +424,41 @@ class Plugin(FollowedSource):
     @property
     def needs_attention(self) -> bool:
         """Whether it has any :attr:`attention`, told without reading the held version."""
-        return bool(self.held_version_id or self.refresh_state) or self.needs_value
+        return bool(self.held_version_id or self.refresh_problem) or self.needs_value
+
+    @property
+    def refresh_problem(self) -> str:
+        if self.is_from_marketplace:
+            if self.marketplace is None:
+                return MarketplaceProblem.REMOVED
+            if self.marketplace.refresh_state == RefreshState.FAILED:
+                return MarketplaceProblem.FAILED
+            if self.marketplace.refresh_state:
+                return MarketplaceProblem.STOPPED
+        return self.refresh_state
+
+    @property
+    def refresh_failure(self) -> str:
+        if self.marketplace is not None and self.refresh_problem == MarketplaceProblem.FAILED:
+            return self.marketplace.refresh_failure
+        return super().refresh_failure
+
+    @property
+    def entry_problem(self) -> str:
+        """Why DAIV can't use its marketplace entry, while that stops its updates."""
+        if self.refresh_state != RefreshState.ENTRY_UNUSABLE or self.refresh_reason is None:
+            return ""
+        return str(Reason.from_dict(self.refresh_reason))
 
     @property
     def is_followed(self) -> bool:
         """Whether a refresh may still bring it an update."""
-        return self.has_refresh and self.refresh_state != RefreshState.REPOSITORY_CHANGED
+        return self.has_refresh and (self.is_from_marketplace or self.refresh_state != RefreshState.REPOSITORY_CHANGED)
 
     @property
     def has_refresh(self) -> bool:
         """Whether its owner may ask for a refresh."""
-        return not self.source.is_pinned and not self.is_from_marketplace
+        return self.marketplace_id is not None if self.is_from_marketplace else not self.source.is_pinned
 
     @property
     def is_from_marketplace(self) -> bool:
@@ -564,6 +632,12 @@ class Marketplace(FollowedSource):
     def source(self) -> GitSource:
         return GitSource(url=self.url, ref=self.ref)
 
+    def url_on(self, platform: PlatformAddresses) -> str:
+        """Where its repository is now, while ``platform`` is connected. A refresh follows a rename on the platform and
+        records the new path, while an install or an add is refused the old one."""
+        path = self.repository_path
+        return platform.web.url(path) if path and platform.repo_id(self.url) not in (None, path) else self.url
+
     def recorded_for(self, entry: str) -> dict[str, Any]:
         """The fields a plugin installed from the entry named ``entry`` keeps of this marketplace."""
         return {
@@ -574,6 +648,20 @@ class Marketplace(FollowedSource):
             "marketplace_repository_id": self.repository_id,
             "marketplace_entry": entry,
         }
+
+    @property
+    def plugin_ids(self) -> list[int]:
+        """The plugins installed from it."""
+        return list(Plugin.objects.filter(marketplace=self).order_by("pk").values_list("pk", flat=True))
+
+    def is_recorded_by(self, plugin: Plugin) -> bool:
+        """Whether ``plugin`` was installed from this marketplace's repository, renamed or not."""
+        if plugin.marketplace_repository_id:
+            return (plugin.marketplace_platform, plugin.marketplace_repository_id) == (
+                self.repository_platform,
+                self.repository_id,
+            )
+        return GitSource(plugin.marketplace_url).repository == self.source.repository
 
     @property
     def needs_attention(self) -> bool:

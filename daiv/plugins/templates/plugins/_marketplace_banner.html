@@ -1,18 +1,19 @@
 {% load i18n icon_tags %}
 {% if marketplace.refresh_state %}
+{% if installed.count %}{% translate "Its plugins keep running without updates." as kept %}{% endif %}
 <div class="notice notice--fail notice--banner mt-6" role="status" data-testid="marketplace-refresh-banner">
     {% icon "exclamation-triangle" "notice__icon" %}
     {% with name=marketplace.name repository=marketplace.repository_path reason=marketplace.refresh_failure last=marketplace.refreshed_at|date:"SHORT_DATETIME_FORMAT" next=schedule.next_check|date:"SHORT_DATETIME_FORMAT" %}
     <div class="min-w-0">
         {% if marketplace.refresh_state == "failed" %}
         <p class="notice__title break-words">{% blocktranslate %}Couldn’t refresh {{ name }}: {{ reason }}.{% endblocktranslate %}</p>
-        <p class="notice__body mt-1 break-words">{% blocktranslate %}This is the listing from {{ last }}. DAIV tries again at {{ next }}. Select Refresh to try now.{% endblocktranslate %}</p>
+        <p class="notice__body mt-1 break-words">{% blocktranslate %}This is the listing from {{ last }}. DAIV tries again at {{ next }}. Select Refresh to try now.{% endblocktranslate %} {{ kept }}</p>
         {% elif marketplace.refresh_state == "repository_changed" %}
         <p class="notice__title break-words">{% blocktranslate %}{{ name }} now leads to a different repository, so DAIV stopped following it.{% endblocktranslate %}</p>
-        <p class="notice__body mt-1 break-words">{% blocktranslate %}This is the last listing from {{ repository }}.{% endblocktranslate %}</p>
+        <p class="notice__body mt-1 break-words">{% blocktranslate %}This is the last listing from {{ repository }}.{% endblocktranslate %} {{ kept }}</p>
         {% else %}
         <p class="notice__title break-words">{% blocktranslate %}DAIV can no longer read {{ repository }}, so {{ name }} stopped updating.{% endblocktranslate %}</p>
-        <p class="notice__body mt-1 break-words">{% translate "This is the last listing." %}</p>
+        <p class="notice__body mt-1 break-words">{% translate "This is the last listing." %} {{ kept }}</p>
         {% endif %}
     </div>
     {% endwith %}

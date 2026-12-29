@@ -12,7 +12,7 @@ from django.utils.translation import gettext, ngettext
 from django.utils.translation import gettext_lazy as _
 
 from plugins.manifest import Manifest, Part, PartKind
-from plugins.models import RefreshState
+from plugins.models import MarketplaceProblem, RefreshState
 from plugins.reasons import Code, Reason
 from plugins.user_config import VARIABLE, UserConfig
 
@@ -135,9 +135,10 @@ class InstalledPlugins:
         if not self._plugins:
             return gettext("You can’t browse it until you add it again. No installed plugin comes from it.")
         text = ngettext(
-            "You can’t browse it until you add it again. The plugin installed from it stays installed: %(names)s.",
-            "You can’t browse it until you add it again. The %(count)d plugins installed from it stay installed: "
-            "%(names)s.",
+            "The plugin installed from it stays installed and stops updating: %(names)s. Add it again to resume its "
+            "updates.",
+            "The %(count)d plugins installed from it stay installed and stop updating: %(names)s. Add it again to "
+            "resume their updates.",
             self.count,
         )
         return text % {"count": self.count, "names": self._names}
@@ -206,7 +207,11 @@ class VersionPage:
     def of(cls, plugin: Plugin) -> Self:
         """The page of ``plugin``'s active version."""
         version = plugin.active_version
-        return cls(version.manifest, plugin.source, version.commit, plugin.repository)
+        source = plugin.source
+        if plugin.is_from_marketplace and source.is_pinned:
+            # The row follows what a marketplace lists, which may be ahead of the version that runs.
+            source = source.at(version.commit)
+        return cls(version.manifest, source, version.commit, plugin.repository)
 
     @property
     def prompt_groups(self) -> list[PartGroup]:
@@ -338,7 +343,7 @@ class RefreshNews[T: (Plugin, Marketplace)](ABC):
     def _failure(self, request: SourceRefreshRequest[T]) -> str | None:
         if self._is_interrupted(request):
             return Reason.of(Code.INTERRUPTED).failure
-        match self.item.refresh_state:
+        match self.item.refresh_problem:
             case RefreshState.FAILED:
                 return self.item.refresh_failure
             case RefreshState.ACCESS_LOST:
@@ -398,6 +403,29 @@ class UpdateNews(RefreshNews["Plugin"]):
             "option": self._holds.missing_titles,
         }
 
+    def _failure(self, request: SourceRefreshRequest[Plugin]) -> str | None:
+        plugin = self.item
+        if self._is_interrupted(request) or not plugin.is_from_marketplace:
+            return super()._failure(request)
+        match plugin.refresh_problem:
+            case MarketplaceProblem.REMOVED:
+                text = gettext("the marketplace %(marketplace)s was removed")
+            case MarketplaceProblem.FAILED:
+                text = gettext("%(marketplace)s couldn’t refresh, %(reason)s")
+            case MarketplaceProblem.STOPPED:
+                text = gettext("%(marketplace)s stopped updating")
+            case RefreshState.REPOSITORY_CHANGED:
+                text = gettext("%(marketplace)s now gets %(plugin)s from a different repository")
+            case RefreshState.HOST_CHANGED:
+                text = gettext("%(marketplace)s now gets %(plugin)s from a different host")
+            case RefreshState.DELISTED:
+                text = gettext("%(marketplace)s no longer lists %(plugin)s")
+            case RefreshState.ENTRY_UNUSABLE:
+                return plugin.entry_problem.removesuffix(".")
+            case _:
+                return super()._failure(request)
+        return text % {"marketplace": plugin.marketplace_name, "plugin": plugin.name, "reason": plugin.refresh_failure}
+
     def _is_interrupted(self, request: SourceRefreshRequest[Plugin]) -> bool:
         return self.item.is_followed and super()._is_interrupted(request)
 
@@ -416,8 +444,15 @@ class UpdateNews(RefreshNews["Plugin"]):
 class MarketplaceNews(RefreshNews["Marketplace"]):
     """What a toast says about a marketplace, to an admin."""
 
-    @property
-    def added(self) -> str:
+    def added(self, resumed: int = 0) -> str:
+        """The marketplace was added, and brings updates to the ``resumed`` plugins of a removed one again."""
+        if resumed:
+            text = ngettext(
+                "Added %(marketplace)s. Updates resume for %(count)d installed plugin.",
+                "Added %(marketplace)s. Updates resume for %(count)d installed plugins.",
+                resumed,
+            )
+            return text % {"marketplace": self.item.name, "count": resumed}
         count = self.item.plugin_count
         text = ngettext(
             "Added %(marketplace)s. It lists %(count)d plugin.",
@@ -431,6 +466,13 @@ class MarketplaceNews(RefreshNews["Marketplace"]):
         return gettext("Removed %(name)s.") % {"name": self.item.name}
 
     def _succeeded(self, request: SourceRefreshRequest[Marketplace]) -> tuple[int, str]:
+        if installed := len(self.item.plugin_ids):
+            text = ngettext(
+                "Refreshed %(marketplace)s. DAIV is checking its %(count)d installed plugin now.",
+                "Refreshed %(marketplace)s. DAIV is checking its %(count)d installed plugins now.",
+                installed,
+            )
+            return messages.SUCCESS, text % {"marketplace": self.item.name, "count": installed}
         if not request.has_updated:
             return messages.SUCCESS, self._up_to_date
         count = self.item.plugin_count

@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 
     from accounts.models import User
     from plugins.manifest import Manifest
-    from plugins.models import FollowedSource, PluginQuerySet
+    from plugins.models import FollowedSource, Marketplace, PluginQuerySet
     from plugins.user_config import OptionValues
 
 logger = logging.getLogger("daiv.plugins")
@@ -134,6 +134,10 @@ class SourceKey:
     @classmethod
     def of(cls, plugin: Plugin) -> Self:
         return cls(**{name: getattr(plugin, name) for name in cls.__dataclass_fields__})
+
+    @classmethod
+    def of_marketplace(cls, marketplace: Marketplace) -> Self:
+        return cls(marketplace.url, marketplace.ref, "", marketplace.repository_platform, marketplace.repository_id)
 
     @classmethod
     def all(cls) -> list[Self]:
@@ -304,7 +308,7 @@ class SourceRefreshRequest[T: FollowedSource](ABC):
         item: The plugin or marketplace as it is now.
     """
 
-    # What the task may wait in its queue and for another refresh of the source, besides its own fetch.
+    # What the task may wait in its queue and for another refresh of the source, besides its own fetches.
     MARGIN_SECONDS = 600
     KEY: ClassVar[str]
 
@@ -322,6 +326,11 @@ class SourceRefreshRequest[T: FollowedSource](ABC):
     def _task(self) -> tuple[Task, dict[str, Any]]:
         """The task that refreshes the source, and its arguments."""
 
+    @property
+    def _fetch_count(self) -> int:
+        """How many fetches the task makes at most."""
+        return 1
+
     def start(self, person: User) -> None:
         """Queue the refresh of the source for ``person``, unless one that somebody asked for is still going.
 
@@ -330,7 +339,7 @@ class SourceRefreshRequest[T: FollowedSource](ABC):
         """
         if self.is_running:
             return
-        timeout = settings.FETCH_TIMEOUT_SECONDS + self.MARGIN_SECONDS
+        timeout = self._fetch_count * settings.FETCH_TIMEOUT_SECONDS + self.MARGIN_SECONDS
         slot = f"plugins:refresh-slot:{person.pk}"
         queue_name = TASK_QUEUE_DEFAULT if self._is_going(cache.get(slot)) else TASK_QUEUE_INTERACTIVE
         self._before = {"checked_at": self.item.checked_at, "version": self.version}
@@ -368,7 +377,7 @@ class SourceRefreshRequest[T: FollowedSource](ABC):
 
 
 class RefreshRequest(SourceRefreshRequest[Plugin]):
-    """An owner's **Refresh** of one plugin."""
+    """An owner's **Refresh** of one plugin, and first of the marketplace it was installed from."""
 
     KEY = "plugins:refresh"
 
@@ -377,9 +386,15 @@ class RefreshRequest(SourceRefreshRequest[Plugin]):
         return self.item.active_version_id
 
     def _task(self) -> tuple[Task, dict[str, Any]]:
-        from plugins.tasks import refresh_source_task
+        from plugins.tasks import refresh_marketplace_then_plugin_task, refresh_source_task
 
+        if self.item.is_from_marketplace:
+            return refresh_marketplace_then_plugin_task, {"plugin_id": self.item.pk}
         return refresh_source_task, asdict(SourceKey.of(self.item))
+
+    @property
+    def _fetch_count(self) -> int:
+        return 2 if self.item.is_from_marketplace else 1
 
     def start(self, person: User) -> None:
         if self.item.is_followed:

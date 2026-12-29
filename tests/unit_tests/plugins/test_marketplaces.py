@@ -20,7 +20,7 @@ from plugins.platform import InstallerAccess
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.services import Fetch, FetchStatus, PluginService
 from plugins.sources import FetchedMarketplace, GitSource, MarketplaceFetcher
-from plugins.tasks import add_marketplace_task, refresh_plugins_cron_task
+from plugins.tasks import add_marketplace_task
 from plugins.updates import RefreshRequest
 
 from accounts.models import Role
@@ -33,6 +33,7 @@ from tests.unit_tests.plugins.helpers import (
     install_listed,
     marketplace_json,
     recorded_popen,
+    refresh,
     refusal,
     store_marketplace,
 )
@@ -55,23 +56,6 @@ def source(git_server, marketplace_repository):
     return GitSource.parse(git_server.url("owner/marketplace"))
 
 
-@pytest.fixture
-def during_fetch(monkeypatch):
-    """Runs an action once the repository is fetched, before anything is stored."""
-
-    def on_fetch(action) -> None:
-        fetch = MarketplaceFetcher.fetch
-
-        def fetched(self):
-            result = fetch(self)
-            action()
-            return result
-
-        monkeypatch.setattr(MarketplaceFetcher, "fetch", fetched)
-
-    return on_fetch
-
-
 def add(user, source: GitSource) -> dict:
     return MarketplaceService(user).start_add(source).read()
 
@@ -79,10 +63,6 @@ def add(user, source: GitSource) -> dict:
 def refused(state: dict) -> str:
     assert state["status"] == FetchStatus.REFUSED
     return str(Reason.from_dict(state["reason"]))
-
-
-def refresh() -> None:
-    refresh_plugins_cron_task.enqueue()
 
 
 def names(marketplace: Marketplace) -> list[str]:
@@ -164,22 +144,28 @@ class TestAdd:
 
     def test_the_limit_may_be_reached_while_it_fetches(self, admin_user, source, limits, during_fetch):
         limits(MAX_MARKETPLACES=1)
-        during_fetch(lambda: store_marketplace(document={"name": "other"}))
+        during_fetch(MarketplaceFetcher, lambda: store_marketplace(document={"name": "other"}))
         assert "the most allowed" in refused(add(admin_user, source))
         assert Marketplace.objects.count() == 1
 
     def test_someone_demoted_meanwhile_adds_nothing(self, admin_user, source, during_fetch):
-        during_fetch(lambda: type(admin_user).objects.filter(pk=admin_user.pk).update(role=Role.MEMBER))
+        during_fetch(
+            MarketplaceFetcher, lambda: type(admin_user).objects.filter(pk=admin_user.pk).update(role=Role.MEMBER)
+        )
         assert refused(add(admin_user, source)) == "Only admins can add marketplaces."
         assert not Marketplace.objects.exists()
 
     def test_someone_deactivated_meanwhile_adds_nothing(self, admin_user, source, during_fetch):
-        during_fetch(lambda: type(admin_user).objects.filter(pk=admin_user.pk).update(is_active=False))
+        during_fetch(
+            MarketplaceFetcher, lambda: type(admin_user).objects.filter(pk=admin_user.pk).update(is_active=False)
+        )
         assert refused(add(admin_user, source)) == "Your account is inactive."
         assert not Marketplace.objects.exists()
 
     def test_a_cancel_adds_nothing(self, admin_user, source, during_fetch):
-        during_fetch(lambda: Fetch(admin_user.pk, cache.get(f"plugins:fetching:{admin_user.pk}")).cancel())
+        during_fetch(
+            MarketplaceFetcher, lambda: Fetch(admin_user.pk, cache.get(f"plugins:fetching:{admin_user.pk}")).cancel()
+        )
         assert add(admin_user, source)["reason"]["code"] == Code.CANCELLED
         assert not Marketplace.objects.exists()
 
@@ -458,7 +444,7 @@ class TestRefresh:
 
     def test_one_removed_meanwhile_stays_removed(self, added, marketplace_repository, during_fetch):
         marketplace_repository.commit(marketplace_json(entry("new")))
-        during_fetch(lambda: Marketplace.objects.all().delete())
+        during_fetch(MarketplaceFetcher, lambda: Marketplace.objects.all().delete())
         refresh()
         assert not Marketplace.objects.exists()
 

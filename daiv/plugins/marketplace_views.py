@@ -52,7 +52,8 @@ class MarketplaceListView(AdminMixin, TemplateView):
 
 
 class MarketplaceAddView(BreadcrumbMixin, AdminMixin, TemplateView):
-    """The source form. A POST starts the fetch and answers where to follow it."""
+    """The source form, filled in with the repository ``?repository=`` names. A POST starts the fetch and answers where
+    to follow it."""
 
     http_method_names = ["get", "post"]
     template_name = "plugins/marketplace_add.html"
@@ -65,8 +66,9 @@ class MarketplaceAddView(BreadcrumbMixin, AdminMixin, TemplateView):
         ]
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        form = MarketplaceSourceForm(initial={"repository": self.request.GET.get("repository", "")})
         platform_host = PlatformAddresses.connected().web.netloc
-        return super().get_context_data(form=MarketplaceSourceForm(), platform_host=platform_host, **kwargs)
+        return super().get_context_data(form=form, platform_host=platform_host, **kwargs)
 
     def post(self, request: HttpRequest) -> JsonResponse:
         form = MarketplaceSourceForm(request.POST)
@@ -110,7 +112,7 @@ class MarketplaceAddedView(AdminMixin, View):
             return redirect("plugins:marketplaces")
         fetch.forget()
         marketplace = self.marketplace(state["marketplace_id"])
-        messages.success(request, MarketplaceNews(marketplace).added)
+        messages.success(request, MarketplaceNews(marketplace).added(state.get("resumed", 0)))
         return redirect("plugins:marketplace", pk=marketplace.pk)
 
 
