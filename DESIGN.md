@@ -343,7 +343,7 @@ documents the roles.
 | `primary` | front matter only: names `accent`, the action color, because the design.md spec requires a `primary` |
 | `focus` | focus ring — reads the accent token, so the teal ramp moves as one |
 | `status-clear` / `status-found` / `status-attn` / `status-fail` | green / amber / cyan / red — each AA-legible on `ground` and every surface; a status color never signals "clickable" |
-| `series-1` … `series-5` | categorical chart series (Spend's models, token and cost kinds; Activity's session origins), hues apart from the status ramp, teal and violet; fills and glyphs only, never text |
+| `series-1` … `series-5` | categorical chart series (Spend's models, token and cost kinds; Activity's session origins; the Usage tab's bars), hues apart from the status ramp, teal and violet; fills and glyphs only, never text |
 
 Weak-tint status backgrounds = the status token at ~14–16% alpha via
 `color-mix(in srgb, <token> 14%, transparent)`; such tints carry no text. Status text sits on a
@@ -736,6 +736,13 @@ that Tab reaches.
   `series-*` fill with its share and meaning beside it.
 - **Chart hover card** (`.chart-card`): the overlay a chart column shows on hover or focus; an
   overlay, so it takes `shadow-overlay`.
+- **Ranked list** (`.ranked-list`, `dashboard/_ranked_list.html`): the five highest of one kind in a `.panel`, each its
+  name and its count in Geist Mono over a 6px `series-1` bar, as wide as its share of the highest one's. The rest is one
+  line in `text-faint`: "2 more · 36". A value nobody knows ranks like any other. Lists sit side by side in
+  `.ranked-lists` and stack below 1100px.
+- **Usage chart** (`.usage-chart`, `dashboard/_usage.html`): one `series-1` bar a day, or per seven days over 90 days, in
+  HTML and CSS with no script. Its hover card is a one-line `.chart-card`, which opens inwards near the chart's ends. A
+  bar with uses takes the focus and is labelled; an empty day isn't a stop. A visually hidden table holds the same figures.
 - **Info tip** (`core/_info_tip.html`): a `?` button that opens a short explanation panel; it
   keeps the global focus ring.
 - Chart series and split kinds take `series-*`, never a status colour, so a model's colour never

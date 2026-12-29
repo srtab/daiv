@@ -240,10 +240,6 @@ class SkillPage:
         """The model and thinking level SKILL.md declares under ``metadata``, as the agent reads them."""
         return self.skill.declared_choice if self.has_files else EMPTY_CHOICE
 
-    @cached_property
-    def invocations_total(self) -> int:
-        return SkillInvocation.objects.of(self.skill).count()
-
 
 class SkillPageMixin(LoginRequiredMixin, BreadcrumbMixin):
     """A skill page's tab view: ``skill_page`` from the URL's ``pk`` or ``name``, and the header and tabs in its

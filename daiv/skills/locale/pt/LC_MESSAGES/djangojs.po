@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 05:26+0000\n"
+"POT-Creation-Date: 2026-12-28 10:39+0000\n"
 "PO-Revision-Date: 2026-12-20 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -33,17 +33,3 @@ msgstr "A verificar %(file)s…"
 
 msgid "Couldn’t reach DAIV. Check your connection and upload again."
 msgstr "Não foi possível contactar o DAIV. Verifique a sua ligação e carregue novamente."
-
-msgid "Chart library could not be loaded."
-msgstr "Não foi possível carregar a biblioteca de gráficos."
-
-msgid "Usage data could not be parsed."
-msgstr "Não foi possível ler os dados de utilização."
-
-msgid "%(count)s invocation"
-msgid_plural "%(count)s invocations"
-msgstr[0] "%(count)s invocação"
-msgstr[1] "%(count)s invocações"
-
-msgid "Chart could not be rendered."
-msgstr "Não foi possível desenhar o gráfico."

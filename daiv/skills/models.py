@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta
+from datetime import datetime, time, timedelta
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, Self
 
 from django.conf import settings
@@ -228,7 +228,7 @@ class SkillInvocation(TimeStampedModel):
 
     Persisted by ``SkillsMiddleware._skill_tool_generator`` after a skill is
     resolved and its body downloaded — i.e. when the agent commits to running
-    the skill. Powers the admin counts and 30-day chart on the Skills pages.
+    the skill. Powers the counts and the Usage tab of the Skills pages.
     """
 
     class Source(models.TextChoices):
@@ -255,7 +255,7 @@ class SkillInvocation(TimeStampedModel):
     objects: ClassVar[SkillInvocationManager] = SkillInvocationManager()
 
     class Meta:
-        # (name, source, -created) and (skill, -created) serve the Skills pages' counts and 30-day chart; thread_id, a
+        # (name, source, -created) and (skill, -created) serve the Skills pages' counts and Usage tab; thread_id, a
         # session transcript's skill links.
         indexes = [
             models.Index(fields=["name", "source", "-created"]),
@@ -270,17 +270,11 @@ class SkillInvocation(TimeStampedModel):
         constraints = [models.CheckConstraint(condition=Q(repo_slug__gt=""), name="skillinvocation_repo_slug_nonempty")]
 
     @classmethod
-    def recent_days(cls) -> list[date]:
-        """The days the Skills pages count uses over, oldest first: today and the 29 before it."""
-        today = timezone.localdate()
-        return [today - timedelta(days=ago) for ago in reversed(range(30))]
-
-    @classmethod
     def recent(cls) -> SkillInvocationQuerySet:
-        """The invocations of ``recent_days``."""
+        """The invocations of today and the 29 days before it."""
+        first = timezone.localdate() - timedelta(days=29)
         # A range on ``created`` itself, which the indexes serve; ``created__date`` cannot.
-        start = datetime.combine(cls.recent_days()[0], time.min)
-        return cls.objects.filter(created__gte=timezone.make_aware(start))
+        return cls.objects.filter(created__gte=timezone.make_aware(datetime.combine(first, time.min)))
 
     def __str__(self) -> str:
         return f"{self.name} ({self.source}) @ {self.created:%Y-%m-%d %H:%M}"

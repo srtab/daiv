@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 09:48+0000\n"
+"POT-Creation-Date: 2026-12-28 10:38+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -202,6 +202,55 @@ msgstr "Esta competência, nas execuções de %(owner)s"
 
 msgid "This skill, in your runs"
 msgstr "Esta competência, nas suas execuções"
+
+#, python-format
+msgid "%(count)s use"
+msgid_plural "%(count)s uses"
+msgstr[0] "%(count)s utilização"
+msgstr[1] "%(count)s utilizações"
+
+msgid "use"
+msgid_plural "uses"
+msgstr[0] "utilização"
+msgstr[1] "utilizações"
+
+msgid "repository"
+msgid_plural "repositories"
+msgstr[0] "repositório"
+msgstr[1] "repositórios"
+
+msgid "person"
+msgid_plural "people"
+msgstr[0] "pessoa"
+msgstr[1] "pessoas"
+
+msgid "Started from"
+msgstr "Iniciadas a partir de"
+
+msgid "Repositories"
+msgstr "Repositórios"
+
+msgid "People"
+msgstr "Pessoas"
+
+msgid "Not known"
+msgstr "Desconhecido"
+
+#, python-format
+msgid "same as the %(days)s days before"
+msgstr "igual aos %(days)s dias anteriores"
+
+#, python-format
+msgid "up from %(count)s in the %(days)s days before"
+msgstr "acima de %(count)s nos %(days)s dias anteriores"
+
+#, python-format
+msgid "down from %(count)s in the %(days)s days before"
+msgstr "abaixo de %(count)s nos %(days)s dias anteriores"
+
+#, python-format
+msgid "%(count)s more · %(uses)s"
+msgstr "mais %(count)s · %(uses)s"
 
 #, python-format
 msgid "Rest (%(count)s person)"
@@ -732,12 +781,6 @@ msgctxt "verb"
 msgid "Change"
 msgstr "Alterar"
 
-msgid "Open run"
-msgstr "Abrir execução"
-
-msgid "Session no longer available"
-msgstr "Sessão já não disponível"
-
 #, python-format
 msgid "%(counter)s more in the CSV export"
 msgid_plural "%(counter)s more in the CSV export"
@@ -763,6 +806,27 @@ msgstr "Taxa de acertos da cache de prompts: a parte dos tokens de entrada servi
 #, python-format
 msgid "About %(title)s"
 msgstr "Sobre %(title)s"
+
+msgid "Period"
+msgstr "Período"
+
+msgid "Uses <span>by week</span>"
+msgstr "Utilizações <span>por semana</span>"
+
+msgid "Uses <span>by day</span>"
+msgstr "Utilizações <span>por dia</span>"
+
+msgid "Week"
+msgstr "Semana"
+
+msgid "Day"
+msgstr "Dia"
+
+msgid "Uses"
+msgstr "Utilizações"
+
+msgid "Recent runs"
+msgstr "Execuções recentes"
 
 msgid "Ways to use DAIV"
 msgstr "Formas de usar o DAIV"
@@ -857,9 +921,6 @@ msgstr "merge requests em que o DAIV trabalhou"
 msgid "%(more)s more"
 msgstr "mais %(more)s"
 
-msgid "Started from"
-msgstr "Iniciadas a partir de"
-
 msgid "No runs this week"
 msgstr "Sem execuções esta semana"
 
@@ -944,9 +1005,6 @@ msgstr "linhas alteradas"
 
 msgid "Merges over time"
 msgstr "Merges ao longo do tempo"
-
-msgid "Period"
-msgstr "Período"
 
 msgid "What your work with DAIV cost."
 msgstr "Quanto custou o seu trabalho com o DAIV."
@@ -1197,9 +1255,6 @@ msgstr "O seu modelo predefinido, %(model)s, já não está disponível, e essas
 msgid "Pick another model below, or go back to the default. The next job then runs."
 msgstr "Escolha outro modelo abaixo ou volte à predefinição. A próxima tarefa será então executada."
 
-msgid "Repositories"
-msgstr "Repositórios"
-
 #, python-format
 msgid "%(name)s reaches only the repositories listed here, and only while DAIV can reach them. Anything else answers as not found."
 msgstr "%(name)s só chega aos repositórios listados aqui, e só enquanto o DAIV lhes chegar. Qualquer outro responde como não encontrado."
@@ -1381,26 +1436,16 @@ msgstr "mais %(n)s"
 msgid "Show less"
 msgstr "Mostrar menos"
 
-msgid "Usage"
-msgstr "Utilização"
+msgid "use since it was added"
+msgid_plural "uses since it was added"
+msgstr[0] "utilização desde que foi adicionada"
+msgstr[1] "utilizações desde que foi adicionada"
 
-msgid "invocations"
-msgstr "invocações"
+msgid "No run has used this skill yet"
+msgstr "Nenhuma execução usou ainda esta competência"
 
-msgid "in the last 30 days"
-msgstr "nos últimos 30 dias"
-
-msgid "Last 30 days"
-msgstr "Últimos 30 dias"
-
-msgid "No usage in the last 30 days."
-msgstr "Sem utilização nos últimos 30 dias."
-
-msgid "Recent runs"
-msgstr "Execuções recentes"
-
-msgid "No run has invoked this skill yet."
-msgstr "Nenhuma execução invocou ainda esta competência."
+msgid "Its uses, repositories and people show up here after the first one."
+msgstr "As suas utilizações, repositórios e pessoas aparecem aqui depois da primeira."
 
 #, python-format
 msgid "%(count)dd"
