@@ -1975,7 +1975,8 @@
     },
     skill: ({ seg, args, result }) => {
       const name = pickKey(args, ["skill", "name"]) ?? "";
-      const link = openHTML(seg.skill_url, t("open_in_skills", { name }), { local: true });
+      const label = t(seg.skill_in === "plugins" ? "open_in_plugins" : "open_in_skills", { name });
+      const link = openHTML(seg.skill_url, label, { local: true });
       return contextSection(result, () => noteHTML(t("skill_whole")) + link);
     },
     task: ({ args, argsStr, result }) => {

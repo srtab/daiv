@@ -1,0 +1,61 @@
+{% extends "skills/skill_page.html" %}
+{% load i18n icon_tags static %}
+
+{% block alpine_plugins %}
+{{ block.super }}
+{% if viewer %}<script defer src="{% static 'core/js/file-viewer.js' %}"></script>{% endif %}
+<script defer src="{% static 'automation/js/agent-picker.js' %}"></script>
+<script defer src="{% static 'dashboard/js/skill-overview.js' %}"></script>
+{% endblock alpine_plugins %}
+
+{% block skill_tab %}
+<dl class="key-facts">
+    {% if is_run_by_name %}
+    {% include "dashboard/_fact_run_it.html" with name=skill.name %}
+    {% endif %}
+    {% include "skills/_fact_loads_in.html" %}
+    <div>
+        <dt>{% translate "Added by" %}</dt>
+        <dd>{{ skill.facts.added_by }}</dd>
+    </div>
+    {% if model_fact.is_shown %}{% include "dashboard/_skill_model_fact.html" %}{% endif %}
+    {% if skill.facts.used %}
+    <div>
+        <dt>{% translate "Used" %}</dt>
+        <dd>{{ skill.facts.used }}</dd>
+    </div>
+    {% endif %}
+</dl>
+
+<section class="panel mt-5" aria-labelledby="skill-does-title">
+    <h2 id="skill-does-title" class="skill-overview__title">{% translate "What it does" %}</h2>
+    {% if skill.skill.summary %}
+    <p class="skill-overview__text">{{ skill.skill.summary }}</p>
+    {% if skill.has_files %}
+    <details class="skill-overview__full">
+        <summary class="link">{% translate "Show what the agent reads" %}</summary>
+        <p>{{ skill.skill.description }}</p>
+    </details>
+    {% endif %}
+    {% if skill.phrases %}
+    <div class="skill-ask" x-data="{ all: false }">
+        <h3 class="skill-ask__label">{% translate "Ask for it with" %}</h3>
+        <ul class="skill-ask__phrases">
+            {% for phrase in skill.phrases %}
+            <li class="skill-ask__phrase"{% if forloop.counter > 4 %} x-show="all" x-cloak{% endif %}>“{{ phrase }}”</li>
+            {% endfor %}
+            {% if skill.phrases|length > 4 %}
+            <li x-show="!all"><button type="button" class="skill-ask__phrase text-accent" @click="all = true">{% blocktranslate with n=skill.phrases|slice:"4:"|length %}+{{ n }} more{% endblocktranslate %}</button></li>
+            {% endif %}
+        </ul>
+    </div>
+    {% endif %}
+    {% else %}
+    {% include "dashboard/_cut_description.html" with description=skill.skill.description %}
+    {% endif %}
+</section>
+
+{% if viewer %}
+<div class="mt-5">{% include "core/_file_viewer.html" %}</div>
+{% endif %}
+{% endblock skill_tab %}

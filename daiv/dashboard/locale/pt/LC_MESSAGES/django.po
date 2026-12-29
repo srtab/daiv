@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 09:18+0000\n"
+"POT-Creation-Date: 2026-12-28 19:51+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -197,6 +197,77 @@ msgstr[0] "%(count)d em fila"
 msgstr[1] "%(count)d em fila"
 
 #, python-format
+msgid "This skill, in %(owner)s’s runs"
+msgstr "Esta competência, nas execuções de %(owner)s"
+
+msgid "This skill, in your runs"
+msgstr "Esta competência, nas suas execuções"
+
+#, python-format
+msgid "This command, in every run that loads %(plugin)s"
+msgstr "Este comando, em todas as execuções que carregam %(plugin)s"
+
+#, python-format
+msgid "This skill, in every run that loads %(plugin)s"
+msgstr "Esta competência, em todas as execuções que carregam %(plugin)s"
+
+#, python-format
+msgid "This command, in %(owner)s’s runs"
+msgstr "Este comando, nas execuções de %(owner)s"
+
+msgid "This command, in your runs"
+msgstr "Este comando, nas suas execuções"
+
+#, python-format
+msgid "%(count)s use"
+msgid_plural "%(count)s uses"
+msgstr[0] "%(count)s utilização"
+msgstr[1] "%(count)s utilizações"
+
+msgid "use"
+msgid_plural "uses"
+msgstr[0] "utilização"
+msgstr[1] "utilizações"
+
+msgid "person"
+msgid_plural "people"
+msgstr[0] "pessoa"
+msgstr[1] "pessoas"
+
+msgid "repository"
+msgid_plural "repositories"
+msgstr[0] "repositório"
+msgstr[1] "repositórios"
+
+msgid "Started from"
+msgstr "Iniciadas a partir de"
+
+msgid "Repositories"
+msgstr "Repositórios"
+
+msgid "People"
+msgstr "Pessoas"
+
+msgid "Not known"
+msgstr "Desconhecido"
+
+#, python-format
+msgid "same as the %(days)s days before"
+msgstr "igual aos %(days)s dias anteriores"
+
+#, python-format
+msgid "up from %(count)s in the %(days)s days before"
+msgstr "acima de %(count)s nos %(days)s dias anteriores"
+
+#, python-format
+msgid "down from %(count)s in the %(days)s days before"
+msgstr "abaixo de %(count)s nos %(days)s dias anteriores"
+
+#, python-format
+msgid "%(count)s more · %(uses)s"
+msgstr "mais %(count)s · %(uses)s"
+
+#, python-format
 msgid "Rest (%(count)s person)"
 msgid_plural "Rest (%(count)s people)"
 msgstr[0] "Restante (%(count)s pessoa)"
@@ -362,23 +433,11 @@ msgstr "Não pode abrir esta página"
 msgid "Your account doesn't have access to it. If you need it, ask an admin of this DAIV instance."
 msgstr "A sua conta não tem acesso a ela. Se precisar, peça a um administrador desta instância do DAIV."
 
-msgid "Back to the dashboard"
-msgstr "Voltar ao painel"
-
-msgid "Back to the homepage"
-msgstr "Voltar à página inicial"
-
-msgid "Read the documentation"
-msgstr "Ler a documentação"
-
 msgid "Page not found"
 msgstr "Página não encontrada"
 
 msgid "Nothing lives at this address. The link that brought you here may be out of date, or the page may have moved."
 msgstr "Não existe nada neste endereço. A ligação que o trouxe aqui pode estar desatualizada, ou a página pode ter mudado de sítio."
-
-msgid "Read the blog"
-msgstr "Ler o blogue"
 
 msgid "Server error"
 msgstr "Erro do servidor"
@@ -388,6 +447,9 @@ msgstr "Algo correu mal"
 
 msgid "DAIV hit an error it could not recover from. Try again in a moment."
 msgstr "O DAIV encontrou um erro do qual não conseguiu recuperar. Tente novamente dentro de momentos."
+
+msgid "Back to the homepage"
+msgstr "Voltar à página inicial"
 
 msgid "Skip to content"
 msgstr "Saltar para o conteúdo"
@@ -433,6 +495,34 @@ msgstr "Clique para abrir estas sessões"
 #, python-format
 msgid "Changes compare %(current)s with the period before, %(previous)s, up to the same time of day."
 msgstr "As variações comparam %(current)s com o período anterior, %(previous)s, até à mesma hora do dia."
+
+msgid "Show more"
+msgstr "Mostrar mais"
+
+msgid "Show less"
+msgstr "Mostrar menos"
+
+msgid "Back to the dashboard"
+msgstr "Voltar ao painel"
+
+msgid "Read the documentation"
+msgstr "Ler a documentação"
+
+msgid "Read the blog"
+msgstr "Ler o blogue"
+
+msgid "Run it"
+msgstr "Executar"
+
+#, python-format
+msgid "Copy /%(name)s"
+msgstr "Copiar /%(name)s"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Copied"
+msgstr "Copiado"
 
 msgid "Insights"
 msgstr "Estatísticas"
@@ -489,6 +579,9 @@ msgstr "Nada precisa de si"
 
 msgid "Questions waiting for your answer, failed runs, paused sessions and findings from jobs you started show up here."
 msgstr "As perguntas à espera da sua resposta, as execuções falhadas, as sessões em pausa e as descobertas dos trabalhos que iniciou aparecem aqui."
+
+msgid "Period"
+msgstr "Período"
 
 #, python-format
 msgid "%(counter)s repository"
@@ -602,9 +695,6 @@ msgstr "Ainda não há sessões."
 msgid "Start one"
 msgstr "Iniciar uma"
 
-msgid "Show more"
-msgstr "Mostrar mais"
-
 msgid "Scheduled"
 msgstr "Agendadas"
 
@@ -685,6 +775,12 @@ msgstr "Servidores MCP"
 msgid "Extra tools the agent can call"
 msgstr "Ferramentas adicionais que o agente pode chamar"
 
+msgid "Skills"
+msgstr "Competências"
+
+msgid "Tasks the agent knows how to do"
+msgstr "Tarefas que o agente sabe fazer"
+
 msgid "Plugins"
 msgstr "Plugins"
 
@@ -709,14 +805,15 @@ msgstr "Configuração"
 msgid "Schedule templates"
 msgstr "Modelos de agendamento"
 
-msgid "Skills"
-msgstr "Competências"
+msgid "Model"
+msgstr "Modelo"
 
-msgid "Open run"
-msgstr "Abrir execução"
+msgid "Change the models"
+msgstr "Alterar os modelos"
 
-msgid "Session no longer available"
-msgstr "Sessão já não disponível"
+msgctxt "verb"
+msgid "Change"
+msgstr "Alterar"
 
 #, python-format
 msgid "%(counter)s more in the CSV export"
@@ -743,6 +840,27 @@ msgstr "Taxa de acertos da cache de prompts: a parte dos tokens de entrada servi
 #, python-format
 msgid "About %(title)s"
 msgstr "Sobre %(title)s"
+
+msgid "Uses <span>by week</span>"
+msgstr "Utilizações <span>por semana</span>"
+
+msgid "Uses <span>by day</span>"
+msgstr "Utilizações <span>por dia</span>"
+
+msgid "Week"
+msgstr "Semana"
+
+msgid "Day"
+msgstr "Dia"
+
+msgid "Uses"
+msgstr "Utilizações"
+
+msgid "Recent runs"
+msgstr "Execuções recentes"
+
+msgid "Its uses, repositories and people show up here after the first one."
+msgstr "As suas utilizações, repositórios e pessoas aparecem aqui depois da primeira."
 
 msgid "Ways to use DAIV"
 msgstr "Formas de usar o DAIV"
@@ -837,9 +955,6 @@ msgstr "merge requests em que o DAIV trabalhou"
 msgid "%(more)s more"
 msgstr "mais %(more)s"
 
-msgid "Started from"
-msgstr "Iniciadas a partir de"
-
 msgid "No runs this week"
 msgstr "Sem execuções esta semana"
 
@@ -924,9 +1039,6 @@ msgstr "linhas alteradas"
 
 msgid "Merges over time"
 msgstr "Merges ao longo do tempo"
-
-msgid "Period"
-msgstr "Período"
 
 msgid "What your work with DAIV cost."
 msgstr "Quanto custou o seu trabalho com o DAIV."
@@ -1064,6 +1176,27 @@ msgstr "Licença"
 msgid "Privacy"
 msgstr "Privacidade"
 
+msgid "Loads in"
+msgstr "Carrega em"
+
+msgid "Plugin"
+msgstr "Plugin"
+
+msgid "Used"
+msgstr "Utilização"
+
+msgid "What it does"
+msgstr "O que faz"
+
+msgid "Who can start it"
+msgstr "Quem pode iniciar"
+
+msgid "No run has used this command yet"
+msgstr "Nenhuma execução usou ainda este comando"
+
+msgid "No run has used this skill yet"
+msgstr "Nenhuma execução usou ainda esta competência"
+
 msgid "Automate agent runs on repositories with recurring schedules."
 msgstr "Automatize execuções do agente em repositórios com agendamentos recorrentes."
 
@@ -1177,9 +1310,6 @@ msgstr "O seu modelo predefinido, %(model)s, já não está disponível, e essas
 msgid "Pick another model below, or go back to the default. The next job then runs."
 msgstr "Escolha outro modelo abaixo ou volte à predefinição. A próxima tarefa será então executada."
 
-msgid "Repositories"
-msgstr "Repositórios"
-
 #, python-format
 msgid "%(name)s reaches only the repositories listed here, and only while DAIV can reach them. Anything else answers as not found."
 msgstr "%(name)s só chega aos repositórios listados aqui, e só enquanto o DAIV lhes chegar. Qualquer outro responde como não encontrado."
@@ -1285,10 +1415,6 @@ msgid_plural "Expires in %(counter)s days"
 msgstr[0] "Expira daqui a %(counter)s dia"
 msgstr[1] "Expira daqui a %(counter)s dias"
 
-#, python-format
-msgid "Revoke key '%(name)s'? This cannot be undone."
-msgstr "Revogar a chave '%(name)s'? Esta ação não pode ser anulada."
-
 msgid "Revoke"
 msgstr "Revogar"
 
@@ -1298,9 +1424,6 @@ msgstr "Sem chaves API."
 #, python-format
 msgid "%(name)s can't call DAIV until it has one."
 msgstr "%(name)s não pode chamar o DAIV até ter uma."
-
-msgid "Model"
-msgstr "Modelo"
 
 #, python-format
 msgid "New sessions %(name)s starts run on this model and thinking level, ahead of each repository's .daiv.yml, unless the job names its own. Follow-up jobs keep their session's model. With nothing set here, .daiv.yml decides, then the site default."
@@ -1333,26 +1456,23 @@ msgstr "Sem servidores MCP pessoais."
 msgid "Optional. %(name)s's runs get the global servers."
 msgstr "Opcional. As execuções de %(name)s recebem os servidores globais."
 
-msgid "Usage"
-msgstr "Utilização"
+msgid "Added by"
+msgstr "Adicionada por"
 
-msgid "invocations"
-msgstr "invocações"
+msgid "Show what the agent reads"
+msgstr "Mostrar o que o agente lê"
 
-msgid "in the last 30 days"
-msgstr "nos últimos 30 dias"
+msgid "Ask for it with"
+msgstr "Peça-a com"
 
-msgid "Last 30 days"
-msgstr "Últimos 30 dias"
+#, python-format
+msgid "+%(n)s more"
+msgstr "mais %(n)s"
 
-msgid "No usage in the last 30 days."
-msgstr "Sem utilização nos últimos 30 dias."
-
-msgid "Recent runs"
-msgstr "Execuções recentes"
-
-msgid "No run has invoked this skill yet."
-msgstr "Nenhuma execução invocou ainda esta competência."
+msgid "use since it was added"
+msgid_plural "uses since it was added"
+msgstr[0] "utilização desde que foi adicionada"
+msgstr[1] "utilizações desde que foi adicionada"
 
 #, python-format
 msgid "%(count)dd"
@@ -1372,6 +1492,10 @@ msgstr "agora"
 #, python-format
 msgid "in %(time)s"
 msgstr "dentro de %(time)s"
+
+#, python-format
+#~ msgid "Revoke key '%(name)s'? This cannot be undone."
+#~ msgstr "Revogar a chave '%(name)s'? Esta ação não pode ser anulada."
 
 #~ msgid "no price"
 #~ msgstr "sem preço"

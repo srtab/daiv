@@ -17,6 +17,7 @@ from asgiref.sync import sync_to_async
 from git import Repo
 from plugins.runs import RunPlugin  # noqa: TC002
 from sandbox_envs.spec import SandboxSpec  # noqa: TC002
+from skills.catalog import SkillCatalog
 
 from automation.agent.constants import EXTRA_REPOS_PATH, REPO_PATH
 from automation.agent.references import ExternalRef, assemble_run_references  # noqa: TC001
@@ -232,9 +233,16 @@ class RuntimeCtx:
     assignee. ``None`` for webhook-triggered runs (issue/MR labels)."""
     plugins: tuple[RunPlugin, ...] = ()
     """The run's plugin set, resolved when it started."""
+    skills: SkillCatalog = field(default_factory=SkillCatalog)
+    """The skills there are for the person the run acts for, resolved when it started."""
+    run_id: str | None = None
+    """The ``Run`` this is; ``None`` for one without a row."""
     replies_on_platform: bool = False
     """Whether DAIV posts this run's reply on GitLab or GitHub though its scope is not an issue or a merge request: a
     session-inbox run that took a mention, a merge request job, or the CI failure of a session with no DAIV user."""
+    requests: tuple[str, ...] | None = None
+    """What each of the run's requests says, blank for one of DAIV's own, when its latest message holds more than one
+    request's own words: several events, or where on the diff a mention was left; else ``None``."""
 
     def __post_init__(self) -> None:
         if not isinstance(self.repos, tuple):
@@ -243,6 +251,11 @@ class RuntimeCtx:
             object.__setattr__(self, "references", tuple(self.references))
         if not self.repos:
             raise ValueError("RuntimeCtx needs at least one repository handle")
+
+    @property
+    def has_public_reply(self) -> bool:
+        """Whether DAIV posts this run's reply on GitLab or GitHub, where everyone with the repository can read it."""
+        return self.scope in (Scope.ISSUE, Scope.MERGE_REQUEST) or self.replies_on_platform
 
     @property
     def repo(self) -> RepoHandle:
@@ -294,7 +307,7 @@ runtime_ctx: ContextVar[RuntimeCtx | None] = ContextVar[RuntimeCtx | None]("runt
 def message_language(ctx: RuntimeCtx) -> str:
     """The language of the fixed text the agent posts as its own message in the run ``ctx``: the instance default
     when the reply is posted on GitLab or GitHub, English when it only shows in web chat."""
-    if ctx.scope in (Scope.ISSUE, Scope.MERGE_REQUEST) or ctx.replies_on_platform:
+    if ctx.has_public_reply:
         return site_settings.reader_language()
     return settings.LANGUAGE_CODE
 
@@ -575,6 +588,8 @@ async def set_runtime_ctx(
     sandbox_spec: SandboxSpec,
     acting_user_id: int | None = None,
     plugins: tuple[RunPlugin, ...] = (),
+    skills: SkillCatalog | None = None,
+    run_id: str | None = None,
     references: Sequence[ExternalRef] | None = None,
     fallback_ref_on_missing: bool = False,
     repo_client: RepoClient | None = None,
@@ -584,6 +599,7 @@ async def set_runtime_ctx(
     submodule_pins: Mapping[str, Mapping[str, tuple[str, str]]] | None = None,
     defer_clone: bool = False,
     replies_on_platform: bool = False,
+    requests: tuple[str, ...] | None = None,
 ) -> AsyncGenerator[RuntimeCtx]:
     """Set the runtime context and load repository files to a temporary directory.
 
@@ -597,6 +613,8 @@ async def set_runtime_ctx(
         sandbox_spec: The run's sandbox (:func:`sandbox_envs.services.build_sandbox_spec`).
         acting_user_id: DAIV user id that triggered the run.
         plugins: The run's plugin set (:meth:`plugins.runs.RunPlugin.for_user`).
+        skills: The run's skills (:meth:`skills.catalog.SkillCatalog.for_user`); none when omitted.
+        run_id: The ``Run`` this is, if it has a row.
         references: Caller-declared external references, from ``Session.external_refs``.
         fallback_ref_on_missing: When True, a clone that fails because ``ref`` no longer exists on
             the remote (a merged-and-deleted branch) retries on the repository default branch
@@ -610,6 +628,7 @@ async def set_runtime_ctx(
             container is seeded from it (see :class:`WorkerClone`). For a run that may reuse a warm container: any other
             run seeds one, so the check would only add to its clone.
         replies_on_platform: DAIV posts the run's reply on GitLab or GitHub (:attr:`RuntimeCtx.replies_on_platform`).
+        requests: What each of the run's requests says (:attr:`RuntimeCtx.requests`).
 
     Yields:
         RuntimeCtx: The runtime context
@@ -676,7 +695,10 @@ async def set_runtime_ctx(
                 ),
                 acting_user_id=acting_user_id,
                 plugins=plugins,
+                skills=SkillCatalog() if skills is None else skills,
+                run_id=run_id,
                 replies_on_platform=replies_on_platform,
+                requests=requests,
             )
             token = runtime_ctx.set(ctx)
             try:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -10,15 +11,18 @@ import pytest
 from deepagents.backends.filesystem import FilesystemBackend
 from langchain.agents import create_agent
 from langchain.agents.middleware.types import ModelRequest, ToolCallRequest
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from plugins.runs import RunPlugin
+from skills.catalog import SkillCatalog
 from skills.models import SkillInvocation
 
+from automation.agent.configured_models import ConfiguredModels
 from automation.agent.middlewares.skills import UNLISTED_SKILLS_NOTE, SkillsMiddleware
 from automation.agent.plugin_skills import PluginSkills
 from automation.agent.utils import extract_text_content
+from core.model_choice import ModelChoice
 from tests.unit_tests.automation.agent.middlewares.test_skills import _ToolModel
 from tests.unit_tests.plugins.helpers import plugin_json, read, skill
 
@@ -49,7 +53,7 @@ REPO_HELLO = {
 REPO_OTHER = {"name": "lint", "description": "Lints", "path": "/workspace/repo/.agents/skills/lint/SKILL.md"}
 
 
-def _middleware(*plugins: RunPlugin, unplaced=(), files: dict[str, str] = FILES) -> SkillsMiddleware:
+def _middleware(*plugins: RunPlugin, unplaced=(), files: dict[str, str] = FILES, models=None) -> SkillsMiddleware:
     async def download(paths):
         texts = [files[path.removeprefix("/workspace/plugins/demo/")] for path in paths]
         return [Mock(error=None, content=text.encode()) for text in texts]
@@ -57,8 +61,8 @@ def _middleware(*plugins: RunPlugin, unplaced=(), files: dict[str, str] = FILES)
     return SkillsMiddleware(
         backend=Mock(adownload_files=AsyncMock(side_effect=download)),
         sources=[("/skills", "Global")],
-        copy_global_skills=False,
         plugin_skills=PluginSkills.of(SimpleNamespace(placed=plugins, unplaced=unplaced)),
+        configured_models=models,
     )
 
 
@@ -80,6 +84,7 @@ def _prompt(middleware: SkillsMiddleware, *skills: dict) -> str:
 async def _invoke(middleware: SkillsMiddleware, name: str, *skills: dict, args: str | None = None):
     runtime = Mock(state={"skills_metadata": list(skills)}, tool_call_id="call_1")
     runtime.context.repository.slug = "org/repo"
+    runtime.context.skills = SkillCatalog()
     runtime.config = {"configurable": {"thread_id": str(uuid.uuid4())}}
     with patch("skills.services.SkillInvocation.objects.acreate", new_callable=AsyncMock) as recorded:
         result = await middleware.tools[0].coroutine(skill=name, runtime=runtime, skill_args=args)
@@ -105,7 +110,7 @@ class TestListing:
 
     def test_a_run_without_plugins_reads_the_prompt_it_did_before(self):
         backend = Mock()
-        plain = SkillsMiddleware(backend=backend, sources=[("/skills", "Global")], copy_global_skills=False)
+        plain = SkillsMiddleware(backend=backend, sources=[("/skills", "Global")])
 
         assert _prompt(_middleware(), REPO_OTHER) == _prompt(plain, REPO_OTHER)
         assert "plugin" not in _prompt(plain, REPO_OTHER).lower()
@@ -217,6 +222,15 @@ class TestInvocation:
         assert text.endswith("Greet Ana")
         assert recorded == [("demo:greet", SkillInvocation.Source.PLUGIN)]
 
+    @pytest.mark.parametrize("name", ["demo:hello", "demo:greet"], ids=["skill", "command"])
+    async def test_records_the_id_of_its_plugin(self, name):
+        plugin = replace(_plugin(FILES), plugin_id=42)
+
+        with patch("automation.agent.middlewares.skills.record_invocation", AsyncMock()) as record:
+            await _invoke(_middleware(plugin), name)
+
+        assert record.await_args.kwargs["plugin_id"] == 42
+
     async def test_a_command_in_a_folder_keeps_the_folder_in_its_name(self):
         text, recorded = await _invoke(_middleware(_plugin(FILES)), "demo:db:migrate")
 
@@ -269,7 +283,7 @@ class TestInvocation:
         request = ToolCallRequest(
             tool_call=call, tool=None, state={"messages": [ai], "skills_metadata": [REPO_HELLO]}, runtime=Mock()
         )
-        written = object()
+        written = ToolMessage("ok", tool_call_id="w")
 
         assert await _middleware(_plugin(FILES)).awrap_tool_call(request, AsyncMock(return_value=written)) is written
 
@@ -285,13 +299,16 @@ async def test_a_later_run_of_the_thread_lists_its_own_plugins_alone(plugins, tm
             return super()._generate(messages, *args, **kwargs)
 
     checkpointer = InMemorySaver()
+    context = SimpleNamespace(skills=SkillCatalog(), bot_username="daiv", requests=None)
     for run_plugins in [(_plugin(FILES),), plugins]:
         middleware = _middleware(*run_plugins, unplaced=[] if run_plugins is plugins else [_plugin({}, name="broken")])
         middleware._backend = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
         agent = create_agent(
             model=_Model(messages=iter([AIMessage(content="ok")])), middleware=[middleware], checkpointer=checkpointer
         )
-        await agent.ainvoke({"messages": [HumanMessage(content="go")]}, {"configurable": {"thread_id": "t"}})
+        await agent.ainvoke(
+            {"messages": [HumanMessage(content="go")]}, {"configurable": {"thread_id": "t"}}, context=context
+        )
 
     first, second = prompts
     assert "demo:hello" in first
@@ -299,3 +316,51 @@ async def test_a_later_run_of_the_thread_lists_its_own_plugins_alone(plugins, tm
     assert "demo:hello" not in second
     assert "broken" not in second
     assert ("demo:bye" in second) is bool(plugins)
+
+
+class TestModel:
+    """The page's choice first, then the entry of the full name, then the run's; the level apart from the model."""
+
+    @staticmethod
+    async def _choice(on_page: ModelChoice, entry: ModelChoice, name: str = "hello") -> ModelChoice:
+        def get_model(*, model: str, thinking_level):
+            if "broken" in model:
+                raise ValueError(model)
+            return Mock()
+
+        models = ConfiguredModels("skill", {f"demo:{name}": entry} if entry else {})
+        middleware = _middleware(replace(_plugin(FILES), models={name: on_page} if on_page else {}), models=models)
+        runtime = Mock(state={"skills_metadata": []}, tool_call_id="call_1")
+        runtime.context.skills = SkillCatalog()
+        with (
+            patch("automation.agent.middlewares.skills.record_invocation", AsyncMock()),
+            patch("automation.agent.configured_models.get_model", get_model),
+        ):
+            result = await middleware.tools[0].coroutine(skill=f"demo:{name}", runtime=runtime)
+        return ModelChoice(
+            result.update["active_skill_model"] or "", result.update["active_skill_thinking_level"] or ""
+        )
+
+    @pytest.mark.parametrize(
+        ("on_page", "entry", "expected"),
+        [
+            (ModelChoice("p:page", "high"), ModelChoice("p:entry", "low"), ModelChoice("p:page", "high")),
+            (ModelChoice(), ModelChoice("p:entry", "low"), ModelChoice("p:entry", "low")),
+            (ModelChoice(), ModelChoice(), ModelChoice()),
+            (ModelChoice("p:page"), ModelChoice("p:entry", "low"), ModelChoice("p:page", "low")),
+            (ModelChoice("", "high"), ModelChoice("p:entry", "low"), ModelChoice("p:entry", "high")),
+            (ModelChoice("p:broken"), ModelChoice("p:entry"), ModelChoice("p:entry")),
+            (ModelChoice("p:broken"), ModelChoice(), ModelChoice()),
+        ],
+        ids=["page", "entry", "run", "level-below", "level-above", "broken", "broken-alone"],
+    )
+    async def test_each_comes_from_the_first_that_sets_it(self, on_page, entry, expected):
+        assert await self._choice(on_page, entry) == expected
+
+    async def test_a_command_takes_the_choice_of_its_page(self):
+        chosen = ModelChoice("p:page")
+        assert await self._choice(chosen, ModelChoice(), "db:migrate") == chosen
+
+    async def test_one_set_for_a_skill_the_version_lacks_applies_to_none(self):
+        plugin = replace(_plugin(FILES), models={"gone": ModelChoice("p:page")})
+        assert plugin.chosen(plugin.manifest.prompt("hello")) == ModelChoice()

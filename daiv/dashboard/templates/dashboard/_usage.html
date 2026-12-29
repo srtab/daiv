@@ -1,0 +1,72 @@
+{% load humanize i18n l10n %}
+{% comment %}
+The figures of a set of uses that isn't empty: the period, the totals, the chart, the ranked lists and the latest runs.
+
+Context:
+- usage: a `dashboard.skill_usage.SkillUsage`.
+- since_label: what the last total counts, such as "uses since it was added".
+{% endcomment %}
+<div class="flex md:justify-end">
+    {% include "dashboard/_period_nav.html" with periods=usage.periods current_period=usage.period %}
+</div>
+
+<div class="usage-tiles{% if not usage.shows_people %} usage-tiles--3{% endif %}">
+    {% for tile in usage.tiles %}
+    <div class="stat-tile">
+        <p class="stat-value text-text-strong">{{ tile.count|intcomma }}</p>
+        <p class="mt-2 text-sm text-text-muted">{{ tile.label }}</p>
+        <p class="usage-tiles__change">{{ tile.change }}</p>
+    </div>
+    {% endfor %}
+    <div class="stat-tile">
+        <p class="stat-value text-text-strong">{{ usage.total|intcomma }}</p>
+        <p class="mt-2 text-sm text-text-muted">{{ since_label }}</p>
+    </div>
+</div>
+
+<section class="panel relative mt-5" aria-labelledby="usage-chart-title">
+    <h2 id="usage-chart-title" class="usage-title">{% if usage.is_by_week %}{% blocktranslate %}Uses <span>by week</span>{% endblocktranslate %}{% else %}{% blocktranslate %}Uses <span>by day</span>{% endblocktranslate %}{% endif %}</h2>
+    <div class="usage-chart">
+        {% for bar in usage.bars %}
+        <div class="usage-chart__col usage-chart__col--{{ bar.side }}"{% if bar.count %} tabindex="0" role="img" aria-label="{{ bar.days }}: {{ bar.uses }}"{% endif %}>
+            {% if bar.count %}<span class="usage-chart__bar" style="height: {{ bar.height|unlocalize }}%"></span>{% endif %}
+            <span class="chart-card usage-chart__card" aria-hidden="true"><b>{{ bar.uses }}</b> · {{ bar.days }}</span>
+        </div>
+        {% endfor %}
+    </div>
+    <div class="usage-chart__axis" aria-hidden="true">
+        {% for label in usage.axis %}<span>{{ label }}</span>{% endfor %}
+    </div>
+    <div class="sr-only">
+        <table aria-labelledby="usage-chart-title">
+            <thead>
+                <tr>
+                    <th scope="col">{% if usage.is_by_week %}{% translate "Week" %}{% else %}{% translate "Day" %}{% endif %}</th>
+                    <th scope="col">{% translate "Uses" %}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for bar in usage.bars %}
+                <tr><th scope="row">{{ bar.days }}</th><td>{{ bar.count|intcomma }}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+{% if usage.lists %}
+<div class="ranked-lists">
+    {% for list in usage.lists %}
+    {% include "dashboard/_ranked_list.html" %}
+    {% endfor %}
+</div>
+{% endif %}
+
+{% if usage.recent_runs %}
+<section class="panel-list mt-5 overflow-hidden" aria-labelledby="usage-runs-title">
+    <h2 id="usage-runs-title" class="usage-title px-6 pt-4.5 pb-3 max-md:px-4">{% translate "Recent runs" %}</h2>
+    {% for usage_run in usage.recent_runs %}
+    {% include "dashboard/_usage_run_row.html" %}
+    {% endfor %}
+</section>
+{% endif %}

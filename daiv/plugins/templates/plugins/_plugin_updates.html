@@ -1,7 +1,7 @@
 {% load i18n icon_tags l10n %}
 {% comment %}What the plugin's owner has to know about its updates: the one that waits, and why none come.{% endcomment %}
 {% if held %}
-<form id="{{ held_form_id }}" method="post" action="{{ request.get_full_path }}" x-ref="held"
+<form id="{{ held_form_id }}" method="post" action="{{ request.path }}{% querystring at=None %}" x-ref="held"
       class="notice notice--attn notice--banner mt-6" role="status" data-testid="plugin-update-banner"
       x-init="$nextTick(() => $el.querySelector('[aria-invalid=true]')?.focus())">
     {% csrf_token %}

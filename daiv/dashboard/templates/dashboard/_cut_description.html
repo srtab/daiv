@@ -1,0 +1,11 @@
+{% load i18n %}
+{% comment %}A skill's `description`, cut at three lines until the button shows the rest.{% endcomment %}
+<div x-data="{ expanded: false, cut: false, measure() { if (!this.expanded) this.cut = this.$refs.text.scrollHeight > this.$refs.text.clientHeight + 2 } }"
+     x-init="measure(); document.fonts.ready.then(() => measure())" @resize.window.debounce="measure()">
+    <p id="skill-description" x-ref="text" class="skill-overview__text line-clamp-3" :class="{ 'line-clamp-3': !expanded }">{{ description }}</p>
+    <button type="button" class="link mt-2 text-[13px]" x-show="cut" x-cloak
+            @click="expanded = !expanded" :aria-expanded="expanded" aria-controls="skill-description">
+        <span x-show="!expanded">{% translate "Show more" %}</span>
+        <span x-show="expanded" x-cloak>{% translate "Show less" %}</span>
+    </button>
+</div>

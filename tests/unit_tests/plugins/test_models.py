@@ -5,7 +5,7 @@ from django.db import IntegrityError, transaction
 from django.http import Http404
 
 import pytest
-from plugins.models import Plugin, PluginScope, PluginVersion
+from plugins.models import Plugin, PluginScope, PluginSkillModel, PluginVersion
 
 from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json
 
@@ -73,3 +73,8 @@ def test_only_a_global_plugin_of_its_name_shadows_a_personal_one(member_user, ad
     plugins = Plugin.objects.with_namesakes()
     assert [(plugin.name, plugin.scope) for plugin in plugins if plugin.is_shadowed] == [("a", "user")] * 2
     assert [plugin for plugin in plugins if plugin.shadows] == [shared]
+
+
+def test_a_skill_model_that_sets_nothing_is_not_stored(member_user):
+    with pytest.raises(IntegrityError):
+        PluginSkillModel.objects.create(plugin=install(member_user), name="s1")

@@ -4,6 +4,7 @@ version: 1.0.0
 description: This skill should be used when the user asks to explore a codebase and design implementation plans without making any changes. Trigger when users say 'plan how to implement X', 'design an approach for Y', 'explore the codebase before changing Z', 'create an implementation strategy', 'analyze how to refactor X', 'map out dependencies for Y', 'I want a plan before we start coding', 'plan to fix issue #N', 'draft an implementation plan', or 'what is the best approach for this'.
 metadata:
   mode: read-only
+  summary: Explores the codebase and designs how to make a change, without changing any file.
 ---
 
 # Plan Mode: Read-Only Codebase Exploration and Implementation Design

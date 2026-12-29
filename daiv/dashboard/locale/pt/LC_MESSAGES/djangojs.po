@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 11:59+0000\n"
+"POT-Creation-Date: 2026-12-28 08:03+0000\n"
 "PO-Revision-Date: 2026-12-20 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -42,3 +42,9 @@ msgstr "Remover %(name)s dos subscritores de %(slug)s"
 
 msgid "Removing it also unsubscribes %(names)s."
 msgstr "Removê-lo também cancela a subscrição de %(names)s."
+
+msgid "Couldn’t save. Check your connection and try again."
+msgstr "Não foi possível guardar. Verifique a ligação e tente novamente."
+
+msgid "Model saved."
+msgstr "Modelo guardado."

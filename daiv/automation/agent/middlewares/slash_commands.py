@@ -10,10 +10,10 @@ from langchain.agents.middleware import AgentMiddleware, hook_config
 from langchain_core.messages import AnyMessage, RemoveMessage  # noqa: TC002
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.runtime import Runtime  # noqa: TC002
-from skills.services import list_global_skills
 
 from automation.agent.context import RuntimeCtx, message_language  # noqa: TC001
 from automation.agent.deferred.state import LOADED_TOOL_NAMES_KEY
+from automation.agent.memory_marks import leave_out_of_memory
 from automation.agent.middlewares.skills import ACTIVE_SKILL_KEYS, DAIVSkillsState
 from automation.agent.sent_prompt import SENT_PROMPT_KEY
 from automation.agent.synthetic import is_person_message
@@ -41,8 +41,8 @@ class SlashCommandMiddleware(AgentMiddleware):
     Commands that reset/inspect the thread (``/clear``, ``/help``, ``/agents``, ...) short-circuit
     the run. The run executor starts no sandbox for one that does not read the repository
     (:func:`skips_sandbox`), and ``/agents`` gets the subagents the agent was built with. Builtin
-    commands need only that static context plus, for ``/help``, the *global* skill list — read from
-    disk, so this hook never touches the sandbox backend. Per-repo skills live in the sandbox, so
+    commands need only that static context plus, for ``/help``, the run's own skill list, which
+    the context carries, so this hook never touches the sandbox backend. Per-repo skills live in the sandbox, so
     ``/help`` cannot list them; the agent's ``<available_skills>`` prompt does once the loop runs.
     """
 
@@ -79,7 +79,7 @@ class SlashCommandMiddleware(AgentMiddleware):
                     repo_client=context.repo.client,
                     issue_iid=context.issue.iid if context.issue else None,
                     merge_request_id=context.merge_request.merge_request_id if context.merge_request else None,
-                    available_skills=list_global_skills(),
+                    available_skills=self._available_skills(context),
                     available_subagents=self.subagents,
                 )
         except Exception:
@@ -89,6 +89,7 @@ class SlashCommandMiddleware(AgentMiddleware):
             with translation.override(language):
                 failure = _("Failed to execute `%(command)s`.") % {"command": slash_command.raw}
             reply = await streamed_assistant_message(failure, config)
+            leave_out_of_memory(reply)
             return {"messages": [reply], "jump_to": "end"}
         else:
             logger.info("[%s] `%s` slash command completed", self.name, slash_command.raw)
@@ -96,6 +97,7 @@ class SlashCommandMiddleware(AgentMiddleware):
             # checkpoint write re-persists every prior message under the same thread_id.
             reset_prefix: list = [RemoveMessage(id=REMOVE_ALL_MESSAGES)] if command.resets_thread else []
             reply = await streamed_assistant_message(result, config)
+            leave_out_of_memory(reply)
             update: dict = {"messages": [*reset_prefix, reply], "jump_to": "end"}
             if command.resets_thread:
                 # The wipe also clears private state: a read-only skill (e.g. /plan sets
@@ -105,6 +107,15 @@ class SlashCommandMiddleware(AgentMiddleware):
                 # (we jump to end), so reset it, and the skill's model and level, explicitly.
                 update.update(dict.fromkeys((*ACTIVE_SKILL_KEYS, SENT_PROMPT_KEY, LOADED_TOOL_NAMES_KEY)))
             return update
+
+    @staticmethod
+    def _available_skills(context: RuntimeCtx) -> dict[str, str]:
+        """The run's skills by name, without the person's own when others can read the reply."""
+        return {
+            skill.name: skill.description
+            for skill in context.skills.loading.values()
+            if not skill.is_personal or not context.has_public_reply
+        }
 
     @staticmethod
     def _extract_slash_command(messages: Sequence[BaseMessage], bot_username: str) -> SlashCommandCommand | None:

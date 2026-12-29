@@ -627,7 +627,7 @@ class TestDetail:
     def test_a_tab_shows_its_kind(self, member_client, member_user):
         plugin = install(member_user)
         page = soup(member_client.get(reverse("plugins:detail", args=[plugin.pk]), {"parts": "command"}))
-        assert text(page.select_one(".plugin-parts")) == "/hookify:list Lists rules"
+        assert text(page.select_one(".plugin-parts")) == "/ hookify:list Lists rules Not used in 30 days"
         assert text(page.select_one(".segmented-nav [aria-current]")) == "Commands 1"
 
     def test_only_kinds_the_plugin_adds_get_a_tab(self, member_client, member_user):
@@ -663,7 +663,9 @@ class TestDetail:
         member_user.save()
         plugin = install(member_user)
         page = soup(admin_client.get(reverse("plugins:detail", args=[plugin.pk])))
-        assert text(page.select_one("main .notice")) == "Maria’s personal plugin. Only Maria can change it."
+        assert text(page.select_one("main .notice")) == (
+            "Maria’s personal plugin. You can change its skills’ models, and nothing else."
+        )
         assert page.select("main dialog, main .card__menu-btn, main form") == []
         assert "Loads only in runs Maria starts." in text(page.select_one(".schedule-page__rail"))
 

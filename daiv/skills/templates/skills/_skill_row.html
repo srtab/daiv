@@ -1,0 +1,67 @@
+{% load i18n icon_tags l10n %}
+{% comment %}One skill of the Skills page. Context: `row`, a `skills.listing.SkillRow`, and `skills`, its list.{% endcomment %}
+{% with skill=row.skill %}
+<div class="schedule-row skill-row{% if row.is_muted %} schedule-row--muted{% endif %}" id="skill-row-{{ skill.key }}" data-part
+     {% if row.is_editable %}x-data="menuButton"
+     @keydown.escape="onEscape($event)"
+     :class="{ 'schedule-row--raised': open }"{% endif %}>
+    <a href="{{ row.url }}"
+       class="schedule-row__link"
+       aria-describedby="skill-owner-{{ skill.key }}"
+       aria-label="{% blocktranslate with name=skill.name %}Open {{ name }}{% endblocktranslate %}"></a>
+
+    <div class="schedule-row__main">
+        <span class="schedule-row__tile">{% icon "puzzle-piece" "h-4 w-4" %}</span>
+        <div class="min-w-0">
+            <p class="mcp-row__title">
+                <span class="schedule-row__name">{{ skill.name }}</span>
+                {% if row.model %}
+                <span class="skill-row__model" title="{% translate 'Model' %}">{% icon "cpu-chip" "h-3 w-3 shrink-0" %}<span class="truncate">{{ row.model }}</span></span>
+                {% endif %}
+            </p>
+            {% if row.problem %}
+            <p class="skill-row__text skill-row__text--warn">{{ row.problem.reason }}</p>
+            {% else %}
+            <p class="skill-row__text">{{ row.text }}</p>
+            {% if row.replaces %}<p class="skill-row__note">{{ row.replaces }}</p>{% endif %}
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="schedule-row__status">
+        <div class="skill-row__owner" id="skill-owner-{{ skill.key }}">
+            {% if row.owner %}
+            {% include "accounts/_row_owner.html" with owner=row.owner %}
+            {% else %}
+            <span class="avatar avatar--md shrink-0 bg-surface-3 text-text-muted" aria-hidden="true">{% if row.is_builtin %}D{% else %}{% icon "users" "h-3 w-3" %}{% endif %}</span>
+            {% if row.is_builtin %}{% translate "Built in" context "skill owner" %}{% else %}{% translate "Everyone" %}{% endif %}
+            {% endif %}
+        </div>
+        {% if skills.shows_uses %}<div class="skill-row__uses">{{ row.uses }}</div>{% endif %}
+        <div class="skill-row__state">
+            {% if row.switch %}
+            {% include "skills/_switch.html" with switch=row.switch shown_in="list" %}
+            {% elif row.is_always_on %}
+            {% include "skills/_always_on.html" %}
+            {% else %}
+            {% include "core/_row_state.html" with tone=row.state.tone label=row.state.label %}
+            {% endif %}
+        </div>
+    </div>
+
+    {% if skills.has_editable %}
+    <div class="schedule-row__actions{% if not row.is_editable %} skill-row__no-actions{% endif %}">
+        {% if row.is_editable %}
+        <div class="relative" @click.outside="close()">
+            {% with menu_id=skill.skill_id|unlocalize %}
+            {% include "skills/_menu.html" with menu_id="skill-menu-"|add:menu_id name=skill.name skill_id=skill.skill_id has_files=skill.has_files is_personal=row.is_own %}
+            {% endwith %}
+        </div>
+        {% else %}
+        <span class="card__menu-btn" aria-hidden="true">{% icon "ellipsis-horizontal" "h-4 w-4" %}</span>
+        {% endif %}
+    </div>
+    {% endif %}
+    {% if row.is_editable %}{% include "skills/_delete_dialog.html" with dialogs=row.dialogs %}{% endif %}
+</div>
+{% endwith %}

@@ -1,0 +1,32 @@
+{% load i18n icon_tags %}
+{% comment %}What the skill page says under its tabs, which a switch renders again. Context: `skill`, a `skills.pages.SkillPage`.{% endcomment %}
+<div id="skill-notices" data-part>
+{% if skill.other_owner %}
+<div class="notice mt-5">
+    {% icon "lock-closed" "notice__icon" %}
+    <p>{% blocktranslate with owner=skill.other_owner %}{{ owner }}’s own skill. You can change its model, and nothing else.{% endblocktranslate %}</p>
+</div>
+{% endif %}
+
+{% if skill.disabled_by_admin and not skill.skill.is_shadowed %}
+<div class="notice mt-5">
+    {% icon "lock-closed" "notice__icon" %}
+    <p>{{ skill.disabled_by_admin.notice }}</p>
+</div>
+{% elif skill.problem %}
+<div class="notice notice--found mt-5">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    <p>
+        {{ skill.problem.notice }}
+        {% if not skill.problem.is_shadowed %}
+        {% if skill.is_editable %}<a href="{% url 'skills:upload' %}{% if not skill.is_personal %}?scope=global{% endif %}" class="link">{% translate "Upload its ZIP again" %}</a>{% elif skill.is_personal %}{% blocktranslate with owner=skill.other_owner %}{{ owner }} can upload it again.{% endblocktranslate %}{% else %}{% translate "An admin can upload it again." %}{% endif %}
+        {% endif %}
+    </p>
+</div>
+{% elif skill.is_always_on %}
+<div class="notice mt-5">
+    {% icon "lock-closed" "notice__icon" %}
+    <p>{% blocktranslate trimmed %}This skill can’t be disabled. DAIV starts every issue labelled <code>daiv</code> with it, so nothing changes before someone approves the plan.{% endblocktranslate %}</p>
+</div>
+{% endif %}
+</div>

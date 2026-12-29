@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING
 import django
 from django.apps import apps
 
+from asgiref.sync import sync_to_async
 from git import GitCommandError, Repo
 
 if not apps.ready:
@@ -41,6 +42,7 @@ from langchain_core.messages import AIMessage, messages_to_dict  # noqa: E402
 from langchain_core.tracers.context import register_configure_hook  # noqa: E402
 from langgraph.checkpoint.memory import InMemorySaver  # noqa: E402
 from sandbox_envs.services import build_sandbox_spec  # noqa: E402
+from skills.catalog import SkillCatalog  # noqa: E402
 
 from automation.agent.agent_settings import RunOverrides, resolve_agent_settings  # noqa: E402
 from automation.agent.context import set_runtime_ctx  # noqa: E402
@@ -306,7 +308,13 @@ async def review(entry: dict, model_name: str, thinking_level: str | None) -> Re
     client = ReviewBenchRepoClient(mirror_url(entry["nwo"]), entry["base"])
     started = monotonic()
     async with set_runtime_ctx(
-        repo_id=entry["nwo"], scope=Scope.GLOBAL, ref=entry["head"], offline=True, sandbox_spec=spec, repo_client=client
+        repo_id=entry["nwo"],
+        scope=Scope.GLOBAL,
+        ref=entry["head"],
+        offline=True,
+        sandbox_spec=spec,
+        repo_client=client,
+        skills=await sync_to_async(SkillCatalog.for_user)(None),
     ) as ctx:
         head_files = frozenset(ctx.gitrepo.git.ls_files("-z").split("\0")) - {""}
         session = SandboxSession(ctx.sandbox_client, ctx.sandbox, credential_source=ctx.credential_source)

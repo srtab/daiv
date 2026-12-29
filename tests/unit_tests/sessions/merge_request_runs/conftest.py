@@ -13,7 +13,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from sessions.executor.lock import NoLock
 from sessions.merge_request_runs.base import BaseManager
+from skills.catalog import SkillCatalog
 
+from automation.agent.workspace.disk import DiskWorkspace
 from codebase.base import GitPlatform, Scope
 from tests.unit_tests.sessions.executor.conftest import agent_stack, resolved_to
 
@@ -66,6 +68,7 @@ def addressor_ctx() -> SimpleNamespace:
         repo=SimpleNamespace(ref="feature", clone_seconds=0.0, submodules=()),
         gitrepo=SimpleNamespace(working_dir="/clone"),
         plugins=(),
+        skills=SkillCatalog(),
         extra_repos=(),
         repos=(),
         sandbox=None,
@@ -115,6 +118,7 @@ def addressor_run(
     with (
         agent_stack(agent, ctx=ctx, context=context, resolve=resolve, site=site, checkpointed=checkpointed) as stack,
         nullcontext() if real_lock else patch.object(BaseManager, "_lock_policy", return_value=NoLock()),
+        patch.object(DiskWorkspace, "aplace_skills", AsyncMock()),
         recovery as recover,
     ):
         stack.recover = recover

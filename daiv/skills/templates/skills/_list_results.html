@@ -1,0 +1,20 @@
+{% load i18n icon_tags %}
+<section class="panel-list" aria-label="{% translate 'Skills' %}">
+    {% include "skills/_list_summary.html" %}
+    {% if not skills.has_own and not skills.filter.is_active %}
+    <div class="skill-invite">
+        <span class="schedule-row__tile">{% icon "plus" "h-4 w-4" %}</span>
+        <p>{% translate "You haven’t added a skill of your own." %} <a href="{{ build_info.docs_url }}customization/agent-skills/" class="link">{% translate "How to write one" %}</a></p>
+    </div>
+    {% endif %}
+    {% for row in rows %}
+    {% include "skills/_skill_row.html" %}
+    {% empty %}
+    <div class="px-5 py-8 text-center">
+        <p class="empty-state__title">{% translate "No skills match" %}</p>
+        <a href="{% url 'skills:list' %}" class="link mt-1.5 inline-block text-[14px]" x-data @click.prevent="$dispatch('skills:clear')">{% translate "Clear filters" %}</a>
+        {% if current_q %}<p class="mt-3 text-[13px] text-text-muted">{% translate "Skills from plugins are on their plugin’s page." %} <a href="{% url 'plugins:list' %}" class="link">{% translate "Open Plugins" %}</a></p>{% endif %}
+    </div>
+    {% endfor %}
+</section>
+{% include "core/_pagination.html" with paginate_swap=True %}

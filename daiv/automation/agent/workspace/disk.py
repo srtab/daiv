@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from asgiref.sync import sync_to_async
+from skills.bundle import SkillBundle
 
 from automation.agent.constants import REPO_PATH
 from automation.agent.workspace.backends import WORKSPACE_FENCE_PERMISSIONS, build_disk_workspace_backend
@@ -24,20 +26,17 @@ if TYPE_CHECKING:
 
 
 class DiskWorkspace:
-    """A disk-backed run's workspace: the worker's clone as ``/workspace/repo``, the shared skills cache as
-    ``/workspace/skills``, the run's plugins as ``/workspace/plugins`` and a per-run scratch dir for the rest, all
+    """A disk-backed run's workspace: the worker's clone as ``/workspace/repo``, the run's skills as
+    ``/workspace/skills``, its plugins as ``/workspace/plugins`` and a per-run scratch dir for the rest, all
     reached through the file tools, since the run has no shell.
 
-    The fence keeps those tools inside the four subtrees, and ``SkillsMiddleware`` copies the global skills into the
-    cache. Git runs as a subprocess over the clone.
+    The fence keeps those tools inside the four subtrees. Git runs as a subprocess over the clone.
     """
 
     bash = None
     session = None
     browser = None
     fs_permissions = WORKSPACE_FENCE_PERMISSIONS
-    provisions_skills = False
-    skills_provisioning_errors = ()
     is_ready = True
     repo_path = REPO_PATH
 
@@ -45,9 +44,12 @@ class DiskWorkspace:
         self._ctx = ctx
         clone_dir = Path(ctx.gitrepo.working_dir)
         plugins_dir = clone_dir.parent / "plugins"
+        self._skills_dir = clone_dir.parent / "skills"
+        self.skills = SkillBundle(ctx.skills)
         self.plugins = DiskPluginRoots(plugins_dir)
         self.backend = build_disk_workspace_backend(
             clone_dir,
+            skills_dir=self._skills_dir,
             plugins_dir=plugins_dir,
             extra_clones={h.workspace_path: Path(h.gitrepo.working_dir) for h in ctx.extra_repos},
         )
@@ -55,6 +57,13 @@ class DiskWorkspace:
 
     async def aresolve_browser(self, site: SiteSnapshot) -> None:
         return None
+
+    @property
+    def skills_provisioning_errors(self) -> list[str]:
+        return self.skills.warnings
+
+    async def aplace_skills(self) -> None:
+        await asyncio.to_thread(self.skills.extract, self._skills_dir)
 
     async def aplace_plugins(self, plugins: Sequence[RunPlugin]) -> None:
         await self.plugins.aplace(plugins)

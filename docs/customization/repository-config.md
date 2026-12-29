@@ -235,7 +235,7 @@ The diff to metadata agent generates pull request titles, descriptions and commi
 
 ### Skill and subagent models
 
-Run a skill or a subagent on a chosen model, at a chosen thinking level, in this repository, by name. An entry overrides the site's entry for the same name field by field: an entry that sets only a model keeps the site entry's level, and the other way round. Every other site entry still applies. Site entries are set in the dashboard: a skill's on the **Models** tab of its page, which also holds the code-review detectors', and the general-purpose and explore subagents' under **Configuration** → **Agent** → **Subagent models**. Each of those rows has a model picker with an **Effort**, including **Off**, and a row left on its default shows what it inherits.
+Run a skill or a subagent on a chosen model, at a chosen thinking level, in this repository, by name. An entry overrides the site's entry for the same name field by field: an entry that sets only a model keeps the site entry's level, and the other way round. Every other site entry still applies. Site entries are set in the dashboard: a skill's on its page, the code-review skill's and its detectors' on the **Models** tab there, and the general-purpose and explore subagents' under **Configuration** → **Agent** → **Subagent models**. Each of those rows has a model picker with an **Effort**, including **Off**, and a row left on its default shows what it inherits.
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
@@ -256,12 +256,17 @@ models:
     my-repo-subagent: "openrouter:z-ai/glm-5.2"   # a string sets the model only
 ```
 
-Replace `<name>` with the name of a skill or subagent. For a given name, the model and the thinking level each resolve in this order, first step that sets the field wins, and a model from one step combines with a level from another:
+Replace `<name>` with the name of a skill or subagent. An entry doesn't apply to a skill of that name that someone [uploaded for their own runs](agent-skills.md#set-the-model-of-your-skill): `.daiv.yml` sets no model for it. A model or level [set on the page of a plugin's skill](plugins.md#set-the-model-of-a-plugins-skill) wins over the entry for its full name here. For a given name, the model and the thinking level each resolve in this order, first step that sets the field wins, and a model from one step combines with a level from another:
 
 - **A skill:**
     1. this repository's entry;
-    2. the site's entry (the skill page's **Models** tab);
+    2. the site's entry (on the skill's page);
     3. `metadata.model` and `metadata.thinking_level` in a built-in or global skill file (a repository skill's metadata is ignored);
+    4. the run's model and thinking level.
+- **A plugin's skill or command**, by its full name, such as `hookify:list`:
+    1. the choice on its own page, in the plugin;
+    2. this repository's entry;
+    3. the site's entry, in `DAIV_AGENT_SKILL_MODELS`;
     4. the run's model and thinking level.
 - **A code-review detector** (`cr-*`):
     1. this repository's entry;
@@ -291,4 +296,4 @@ Replace `<name>` with the name of a skill or subagent. For a given name, the mod
 
 A model picked for the run, `daiv-max`, or an exact model passed to the jobs API does not override a configured model. A thinking level set at any step beats the run's level, `daiv-max`'s included. The fallback models keep the site's fallback thinking level.
 
-DAIV checks the values when a run uses them, not when the file loads, so a typo never drops the rest of `.daiv.yml`. An unknown `thinking_level` is dropped and logged as an error, and the rest of the entry still applies; so is a key other than `model` and `thinking_level`, such as a misspelled `thinking`. A model that can't be used falls back to the model the file declares (for a detector, then the `code-review` skill's model), else the run's model, not to the site entry, and DAIV logs the failure as an error. Names that match no skill or subagent are ignored. See [Agent skills](agent-skills.md#run-a-skill-on-another-model) and [Subagents](../features/subagents.md#subagent-model-precedence).
+DAIV checks the values when a run uses them, not when the file loads, so a typo never drops the rest of `.daiv.yml`. An unknown `thinking_level` is dropped and logged as an error, and the rest of the entry still applies; so is a key other than `model` and `thinking_level`, such as a misspelled `thinking`. A model that can't be used falls back to the model the file declares (for a detector, then the `code-review` skill's model), else the run's model, not to the site entry, and DAIV logs the failure as an error. Only a model set on a plugin skill's page falls back to the entries after it. Names that match no skill or subagent are ignored. See [Agent skills](agent-skills.md#run-a-skill-on-another-model) and [Subagents](../features/subagents.md#subagent-model-precedence).

@@ -71,10 +71,9 @@ def _balanced_call_args(src: str, callee: str) -> str:
     return src[start : i - 1]
 
 
-def test_skills_middleware_copies_global_skills_unless_the_workspace_provisions_them():
+def test_skills_middleware_gets_what_the_workspace_placed_and_left_out():
     src = inspect.getsource(graph_module)
     skills_call = _balanced_call_args(src, "SkillsMiddleware(")
-    assert "copy_global_skills=not workspace.provisions_skills" in skills_call
     assert "provisioning_errors=workspace.skills_provisioning_errors" in skills_call
     assert "plugin_skills=PluginSkills.of(workspace.plugins)" in skills_call
 
@@ -216,7 +215,6 @@ async def _construct(
         "GitPlatformMiddleware": {},
         "AnthropicPromptCachingMiddleware": {},
         "ToolCallLoggingMiddleware": {},
-        "adeclared_skill_choice": {"new": AsyncMock(return_value=declared_skill_choice)},
     }
     with ExitStack() as stack:
         mocks = {
@@ -230,6 +228,7 @@ async def _construct(
         stack.enter_context(patch("automation.agent.middlewares.deferred_tools.deferred_settings", ENABLED=False))
         ctx = MagicMock()
         ctx.config.context_file_name = "AGENTS.md"
+        ctx.skills.loading = {"code-review": MagicMock(declared_choice=declared_skill_choice)}
         await create_daiv_agent(
             settings=settings,
             ctx=ctx,

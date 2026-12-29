@@ -342,6 +342,8 @@ class SandboxState(AgentState):
     sandbox_fingerprint: NotRequired[Annotated[str | None, OmitFromOutput]]
     """``SandboxSpec.fingerprint`` of the run that last acquired ``session_id``; ``None`` (an older checkpoint) skips
     the environment-change check."""
+    sandbox_person: NotRequired[Annotated[str | None, OmitFromOutput]]
+    """``SandboxSession.person`` of that run; ``None`` (an older checkpoint) counts as another person."""
 
 
 class SandboxMiddleware(AgentMiddleware):
@@ -413,14 +415,18 @@ class SandboxMiddleware(AgentMiddleware):
 
         return bash_tool
 
-    async def abefore_agent(self, state: StateT, runtime: Runtime[RuntimeCtx]) -> dict[str, str] | None:  # ty: ignore[incompatible-method-override]
+    async def abefore_agent(self, state: StateT, runtime: Runtime[RuntimeCtx]) -> dict[str, str | None] | None:  # ty: ignore[incompatible-method-override]
         """Record the container the executor acquired in the checkpoint, for the next turn to reuse."""
         session = self._session
         session_id = session.session_id
         if session_id is None:
             return None
         session.mark_checkpointed()
-        recorded = {"session_id": session_id, "sandbox_fingerprint": session.fingerprint}
+        recorded = {
+            "session_id": session_id,
+            "sandbox_fingerprint": session.fingerprint,
+            "sandbox_person": session.person,
+        }
         if all(state.get(key) == value for key, value in recorded.items()):  # ty: ignore[missing-attribute]
             return None
         return recorded

@@ -17,12 +17,11 @@ from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from accounts.models import User
-from automation.agent.model_spec import HTTPX_CLIENT_PROVIDER_TYPES, canonical_model_spec, parse_model_spec
+from automation.agent.model_spec import HTTPX_CLIENT_PROVIDER_TYPES, canonical_model_spec
 from automation.agent.validators import is_usable_default
-from automation.picker.context import AgentPicker
-from automation.picker.defaults import AgentDefault
+from automation.picker.forms import AgentPickerWidget, model_spec_error, thinking_level_error
 from core.languages import LanguageSelect, is_shipped, language_choices
-from core.model_choice import EMPTY_CHOICE, VALID_LEVELS, ModelChoice, parse_model_choices
+from core.model_choice import EMPTY_CHOICE, ModelChoice, parse_model_choices
 from core.models import (
     THINKING_OFF,
     THINKING_OFF_LABEL,
@@ -181,73 +180,6 @@ _PAIRED_THINKING_FIELDS: dict[str, str] = {
 assert set(_PAIRED_THINKING_FIELDS).issubset(SiteConfiguration.MODEL_NAME_FIELDS), (
     "_PAIRED_THINKING_FIELDS keys must be MODEL_NAME_FIELDS members"
 )
-
-
-class _AgentPickerWidget(forms.Widget):
-    """The model picker as a settings field, which can be left unset. It posts a ``provider:model`` spec under the
-    field's name and, with ``paired_thinking_field``, the level under that one, so the form keeps the paired field out
-    of its render loop."""
-
-    template_name = "configuration/fields/agent_picker_widget.html"
-
-    def __init__(self, *, paired_thinking_field: str | None = None, allow_off: bool = False, attrs: dict | None = None):
-        super().__init__(attrs)
-        self.paired_thinking_field = paired_thinking_field
-        self.allow_off = allow_off
-        # What serves while the field is unset: a model, or a name where no one model does.
-        self.default_model: str = ""
-        self.default_name: str = ""
-        self.default_thinking: str = ""
-        self.initial_thinking: str = ""
-        self.recent_models: Sequence[str] = ()
-        # ``None`` asks whether an enabled provider still serves the stored model.
-        self.stale: bool | None = None
-
-    def get_context(self, name: str, value: Any, attrs: dict | None) -> dict[str, Any]:
-        context = super().get_context(name, value, attrs)
-        widget_ctx = context["widget"]
-        merged_attrs = widget_ctx.get("attrs") or {}
-        widget_ctx["picker"] = AgentPicker(
-            model=value or "",
-            thinking_level=self.initial_thinking,
-            default=AgentDefault("use", canonical_model_spec(self.default_model), self.default_thinking),
-            default_name=self.default_name,
-            recent_models=self.recent_models,
-            is_admin=True,
-            stale=self.stale,
-            field_name_model=name,
-            field_name_thinking=self.paired_thinking_field or "",
-            with_effort=self.paired_thinking_field is not None,
-            allow_off=self.allow_off,
-        )
-        widget_ctx["locked"] = bool(merged_attrs.get("disabled"))
-        widget_ctx["locked_title"] = merged_attrs.get("title", "")
-        return context
-
-    def value_from_datadict(self, data: dict[str, Any], files: dict[str, Any], name: str) -> str:  # ty: ignore[incompatible-method-override]
-        """The picker submits the full ``provider:model`` spec under ``name``."""
-        return (data.get(name) or "").strip()
-
-    def id_for_label(self, id_: str) -> str:
-        # The widget renders no single labelable element: the model input is hidden (settings)
-        # or sr-only (run-time), the paired thinking input is always hidden, and the popover
-        # trigger is a ``<button>``. Suppress the label-id binding so the surrounding template
-        # drops the ``for`` attribute — pointing it at a hidden input would mislead autofill
-        # heuristics and accessibility tools.
-        return ""
-
-
-def model_spec_error(model_spec: str) -> str | None:
-    """Why ``model_spec`` cannot be used: no enabled Provider row with an API key serves it; ``None`` when one does."""
-    try:
-        row = parse_model_spec(model_spec).row
-    except ValueError:
-        return _("Unsupported model: %(m)s.") % {"m": model_spec}
-    if not row.is_enabled:
-        return _("Provider '%(s)s' is disabled. Enable it in the Providers section.") % {"s": row.slug}
-    if row.api_key is None:
-        return _("Provider '%(s)s' has no API key. Set it in the Providers section.") % {"s": row.slug}
-    return None
 
 
 class SiteConfigurationForm(forms.ModelForm):
@@ -419,7 +351,7 @@ class SiteConfigurationForm(forms.ModelForm):
             widget = field_obj.widget
             if isinstance(widget, (forms.TextInput, forms.NumberInput)) and name in SiteConfiguration.MODEL_NAME_FIELDS:
                 paired = _PAIRED_THINKING_FIELDS.get(name)
-                field_obj.widget = _AgentPickerWidget(
+                field_obj.widget = AgentPickerWidget(
                     paired_thinking_field=paired, allow_off=paired in SiteConfiguration.THINKING_OFF_FIELDS
                 )
                 field_obj.widget.recent_models = self._recent_models
@@ -489,7 +421,7 @@ class SiteConfigurationForm(forms.ModelForm):
                 continue
             field_obj = self.fields[name]
             widget = field_obj.widget
-            if isinstance(widget, _AgentPickerWidget):
+            if isinstance(widget, AgentPickerWidget):
                 widget.default_model = default_str
                 if widget.paired_thinking_field:
                     widget.default_thinking = field_defaults.get(widget.paired_thinking_field, "")
@@ -526,7 +458,7 @@ class SiteConfigurationForm(forms.ModelForm):
             if model_field not in self.fields:
                 continue
             widget = self.fields[model_field].widget
-            if isinstance(widget, _AgentPickerWidget):
+            if isinstance(widget, AgentPickerWidget):
                 widget.initial_thinking = str(source.get(thinking_field, "") or "")
 
     def _mark_paired_thinking_fields(self) -> None:
@@ -721,7 +653,8 @@ RUN_MODEL_LABEL = _("Run's model")
 @dataclass(frozen=True)
 class ModelEntry:
     """One ``{name: model and/or thinking level}`` entry of ``agent_skill_models`` or ``agent_subagent_models``, as its
-    row shows it: ``default_label`` and ``default_thinking`` name what serves while the entry is unset."""
+    row shows it: ``default_label`` and ``default_thinking`` name what serves while the entry is unset, ``unset_label``
+    is the option that unsets it, and ``subtitle`` says what a change affects."""
 
     site_field: str
     name: str
@@ -729,6 +662,8 @@ class ModelEntry:
     help_text: StrOrPromise
     default_label: StrOrPromise = RUN_MODEL_LABEL
     default_thinking: str = ""
+    unset_label: str = ""
+    subtitle: StrOrPromise = ""
 
     @property
     def field_name(self) -> str:
@@ -757,7 +692,6 @@ class ModelEntriesForm(forms.Form):
     ) -> None:
         super().__init__(*args, **kwargs)
         self.entries = {entry.field_name: entry for entry in entries}
-        self.stale_reasons: dict[str, str] = {}
         self._stored = stored
         locks = {site_field: site_settings.is_env_locked(site_field) for site_field in MODEL_MAP_FIELDS}
         maps = {
@@ -773,13 +707,13 @@ class ModelEntriesForm(forms.Form):
             choice = maps[entry.site_field].get(entry.name, EMPTY_CHOICE)
             value = canonical_model_spec(choice.model)
             thinking_name = self.add_prefix(entry.thinking_field_name)
-            widget = _AgentPickerWidget(paired_thinking_field=thinking_name, allow_off=True)
+            widget = AgentPickerWidget(paired_thinking_field=thinking_name, allow_off=True)
             widget.default_name = str(entry.default_label)
             widget.recent_models = recent_models
             widget.default_thinking = entry.default_thinking
-            if value and (reason := spec_error(value)):
-                widget.stale = True
-                self.stale_reasons[field_name] = reason
+            widget.unset_label = entry.unset_label
+            widget.subtitle = entry.subtitle or widget.subtitle
+            widget.stale = bool(value and spec_error(value))
             if locked:
                 widget.attrs["title"] = _("Locked by environment variable")
             self.fields[field_name] = forms.CharField(
@@ -797,12 +731,12 @@ class ModelEntriesForm(forms.Form):
 
     @property
     def rows(self) -> list[dict[str, Any]]:
-        """One row per entry for the templates: its model field, its fields' errors and why its model is stale."""
+        """One row per entry for the templates: its model field, its fields' errors and whether its model is stale."""
         return [
             {
                 "field": self[name],
                 "errors": [*self[name].errors, *self[entry.thinking_field_name].errors],
-                "stale": self.stale_reasons.get(name, ""),
+                "stale": self.fields[name].widget.stale,
             }
             for name, entry in self.entries.items()
         ]
@@ -821,8 +755,8 @@ class ModelEntriesForm(forms.Form):
             if name in self.entries:
                 if (spec := cleaned.get(name)) and (error := model_spec_error(spec)):
                     self.add_error(name, error)
-            elif (level := cleaned.get(name, "").lower()) and level not in VALID_LEVELS:
-                self.add_error(name, _("Unknown thinking level: %(l)s.") % {"l": level})
+            elif error := thinking_level_error(cleaned.get(name, "")):
+                self.add_error(name, error)
         return cleaned
 
     def apply_to(self, config: SiteConfiguration) -> list[str]:

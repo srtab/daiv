@@ -8,6 +8,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from sessions.executor.lock import RunStoppedError, SessionLock, SessionLockTimeoutError
 from sessions.models import Run, Session, SessionOrigin
+from skills.catalog import SkillCatalog
 from webhooks.managers.issue_addressor import (
     ADDRESS_ISSUE_PROMPT,
     ISSUE_DESCRIPTION_MAX_CHARS,
@@ -50,6 +51,7 @@ def _ctx() -> SimpleNamespace:
         repo=SimpleNamespace(ref="main", head_detached=False, clone_seconds=0.0, submodules=()),
         gitrepo=SimpleNamespace(working_dir="/clone"),
         plugins=(),
+        skills=SkillCatalog(),
         extra_repos=(),
         repos=(),
         fetched_submodules=(),
@@ -71,6 +73,7 @@ def _sandbox_ctx(client: FakeSandboxClient) -> SimpleNamespace:
         "sandbox_client": client,
         "bot_username": "daiv",
         "scope": Scope.ISSUE,
+        "acting_user_id": None,
     }
     return SimpleNamespace(**(vars(_ctx()) | sandbox | {"credential_source": None}))
 

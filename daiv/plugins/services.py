@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Self
 from django.contrib.auth import get_user_model
 from django.core import signing
 from django.core.cache import cache
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Q
 
@@ -27,7 +28,7 @@ from core.ssrf import PublicResolver
 from plugins.archives import ArchiveFetcher
 from plugins.conf import settings
 from plugins.manifest import Manifest, ManifestReader
-from plugins.models import Plugin, PluginScope, PluginVersion
+from plugins.models import Plugin, PluginScope, PluginSkillModel, PluginVersion
 from plugins.platform import InstallerAccess, RecordedRepository
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.signals import plugin_changed
@@ -42,6 +43,7 @@ if TYPE_CHECKING:
     from django.tasks import Task
 
     from accounts.models import User
+    from core.model_choice import ModelChoice
     from plugins.sources import FetchedPlugin
     from plugins.user_config import OptionValues
 
@@ -295,6 +297,25 @@ class PluginService:
 
     def remove(self, plugin: Plugin) -> None:
         plugin.delete()
+
+    def set_skill_model(self, plugin: Plugin, name: str, choice: ModelChoice) -> None:
+        """Make ``choice`` the model and thinking level of ``plugin``'s skill or command ``name``, without the plugin's
+        name, from the next run on; an empty one drops what was set.
+
+        Raises :class:`Plugin.DoesNotExist` when the plugin was removed meanwhile.
+        """
+        if not plugin.lets_set_models(self.user):
+            raise PermissionDenied("Only the plugin's owner or an admin can set its skills' models")
+        with transaction.atomic():
+            Plugin.objects.select_for_update(no_key=True).only("pk").get(pk=plugin.pk)
+            if choice:
+                PluginSkillModel.objects.update_or_create(
+                    plugin_id=plugin.pk,
+                    name=name,
+                    defaults={"model": choice.model, "thinking_level": choice.thinking_level},
+                )
+            else:
+                PluginSkillModel.objects.filter(plugin_id=plugin.pk, name=name).delete()
 
     @staticmethod
     def save_settings(

@@ -48,7 +48,7 @@ from core.provider_failures import ProviderFailure, failure_message
 from core.site_settings import site_settings
 from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD, ask_user_question_messages, site_snapshot
 from tests.unit_tests.sessions.conftest import amake_job_session, claim_recorder
-from tests.unit_tests.sessions.executor.conftest import agent_stack
+from tests.unit_tests.sessions.executor.conftest import agent_stack, disk_ctx
 from tests.unit_tests.sessions.inbox.conftest import amake_event
 
 
@@ -75,7 +75,7 @@ def _mock_ctx(*_args, **_kwargs):
     ``_streamer``'s ref so the ref-fallback branch stays dormant here.
     """
     ctx = MagicMock()
-    entered = MagicMock(sandbox=None, sandbox_client=None)
+    entered = disk_ctx()
     entered.repo.ref = "main"
     entered.repo.head_detached = False
     ctx.__aenter__ = AsyncMock(return_value=entered)
@@ -938,7 +938,7 @@ async def test_events_falls_back_and_self_heals_ref_when_branch_gone():
 
     def _fallback_ctx(*_args, **_kwargs):
         ctx = MagicMock()
-        entered = MagicMock(sandbox=None, sandbox_client=None)
+        entered = disk_ctx()
         entered.repo.ref = "dev"  # differs from requested "main" → fallback happened
         ctx.__aenter__ = AsyncMock(return_value=entered)
         ctx.__aexit__ = AsyncMock(return_value=None)
@@ -979,7 +979,7 @@ async def test_events_tells_a_blank_ref_which_branch_it_ran_on():
 
     def _default_branch_ctx(*_args, **_kwargs):
         ctx = MagicMock()
-        entered = MagicMock(sandbox=None, sandbox_client=None)
+        entered = disk_ctx()
         entered.repo.ref = "main"
         ctx.__aenter__ = AsyncMock(return_value=entered)
         ctx.__aexit__ = AsyncMock(return_value=None)

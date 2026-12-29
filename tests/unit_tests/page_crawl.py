@@ -6,7 +6,9 @@ one in ``PageObjects``; ``test_pages.py`` fails until it has one, or a reason in
 
 from __future__ import annotations
 
+import io
 import re
+import zipfile
 from dataclasses import dataclass
 from datetime import time
 from functools import cached_property
@@ -73,7 +75,12 @@ class PageObjects:
         session = {"thread_id": self.run.session_id}
         artifact = session | {"pk": self.artifact.pk}
         schedule, template, env = ({"pk": row.pk} for row in (self.schedule, self.template, self.env))
-        skill, repo, server = {"name": self.skill.name}, {"repo_id": self.run.repo_id}, {"pk": self.server.pk}
+        repo, server = {"repo_id": self.run.repo_id}, {"pk": self.server.pk}
+        old_tabs = ("", "files/", "models/", "usage/")
+        skill_paths = (*old_tabs, "status/", "model/")
+        skill_md = {"path": "SKILL.md"}
+        uploaded, builtin, old_address = {"pk": self.skill.pk}, {"name": "code-review"}, {"name": self.skill.name}
+        plugin_skill = {"pk": self.plugin.pk, "name": "s0"}
         return {
             "compare/<slug:slug>/": {"slug": "claude-code"},
             "blog/<slug:slug>/": {"slug": self.post_slug},
@@ -109,17 +116,18 @@ class PageObjects:
             "dashboard/schedules/<int:pk>/duplicate/": schedule,
             "dashboard/memory/consolidate/<path:repo_id>/": repo,
             "dashboard/memory/<path:repo_id>/": repo,
-            "dashboard/skills/<slug:name>/": skill,
-            "dashboard/skills/<slug:name>/files/": skill,
-            "dashboard/skills/<slug:name>/delete/": skill,
-            "dashboard/skills/<slug:name>/download/": skill,
-            "dashboard/skills/<slug:name>/models/": skill,
-            "dashboard/skills/<slug:name>/usage/": skill,
+            **{f"dashboard/skills/uploaded/<int:pk>/{tab}": uploaded for tab in (*skill_paths, "delete/", "download/")},
+            **{f"dashboard/skills/built-in/<slug:name>/{tab}": builtin for tab in skill_paths},
+            "dashboard/skills/uploaded/<int:pk>/raw/<path:path>": uploaded | skill_md,
+            "dashboard/skills/built-in/<slug:name>/raw/<path:path>": builtin | skill_md,
+            **{f"dashboard/skills/<slug:name>/{tab}": old_address for tab in old_tabs},
             "dashboard/plugins/<int:pk>/": {"pk": self.plugin.pk},
             "dashboard/plugins/<int:pk>/status/": {"pk": self.plugin.pk},
             "dashboard/plugins/<int:pk>/refresh/": {"pk": self.plugin.pk},
             "dashboard/plugins/<int:pk>/refreshed/": {"pk": self.plugin.pk},
             "dashboard/plugins/<int:pk>/remove/": {"pk": self.plugin.pk},
+            **{f"dashboard/plugins/<int:pk>/skills/<str:name>/{tab}": plugin_skill for tab in ("", "model/", "usage/")},
+            "dashboard/plugins/<int:pk>/skills/<str:name>/raw/<path:path>": plugin_skill | {"path": "logo.png"},
             "dashboard/mcp-servers/<int:pk>/": server,
             "dashboard/mcp-servers/<int:pk>/edit/": server,
             "dashboard/mcp-servers/<int:pk>/delete/": server,
@@ -228,15 +236,29 @@ class PageObjects:
 
     @cached_property
     def plugin(self):
-        from tests.unit_tests.plugins.helpers import install
+        from tests.unit_tests.plugins.helpers import FULL_PLUGIN, install
 
-        return install(self.owner)
+        return install(self.owner, FULL_PLUGIN | {"skills/s0/logo.png": b"\x89PNG\r\n\x1a\n"}, has_files=True)
 
     @cached_property
     def skill(self):
-        from skills.models import GlobalSkill
+        from skills.models import Skill
+        from skills.storage import SkillArchive
 
-        return GlobalSkill.objects.create(name="crawled-skill", size_bytes=1, file_count=1, checksum="c")
+        name, buffer = "crawled-skill", io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as files:
+            files.writestr(f"{name}/SKILL.md", f"---\nname: {name}\ndescription: {LONG_LINE}\n---\n\n# {LONG}\n")
+            files.writestr(f"{name}/references/{LONG}.md", f"# {LONG}\n\n    {LONG_LINE}\n")
+        archive = SkillArchive(buffer.getvalue())
+        archive.store()
+        return Skill.objects.create(
+            pk=FIRST_PK,
+            name=name,
+            description=LONG_LINE.strip(),
+            archive_digest=archive.digest,
+            size_bytes=len(archive.content),
+            file_count=2,
+        )
 
     @cached_property
     def memory(self):

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-27 12:18+0000\n"
+"POT-Creation-Date: 2026-12-28 19:51+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -236,6 +236,21 @@ msgstr "plugin"
 
 msgid "plugins"
 msgstr "plugins"
+
+msgid "name without the plugin's"
+msgstr "nome sem o do plugin"
+
+msgid "model"
+msgstr "modelo"
+
+msgid "thinking level"
+msgstr "nível de raciocínio"
+
+msgid "plugin skill model"
+msgstr "modelo de competência de plugin"
+
+msgid "plugin skill models"
+msgstr "modelos de competências de plugins"
 
 msgid "commit or archive SHA-256"
 msgstr "commit ou SHA-256 do arquivo"
@@ -640,6 +655,127 @@ msgstr "manifesto inválido, %(problem)s"
 msgid "DAIV couldn’t finish the check"
 msgstr "o DAIV não conseguiu concluir a verificação"
 
+msgid "This command has no description."
+msgstr "Este comando não tem descrição."
+
+msgid "This skill has no description."
+msgstr "Esta competência não tem descrição."
+
+msgctxt "plugin"
+msgid "Shadowed"
+msgstr "Sobreposto"
+
+msgctxt "whose runs load it"
+msgid "No runs"
+msgstr "Nenhuma execução"
+
+msgid "Chats that switch it on"
+msgstr "Conversas que o ativem"
+
+msgid "Everyone’s runs"
+msgstr "Execuções de todos"
+
+#, python-format
+msgid "%(owner)s’s runs"
+msgstr "Execuções de %(owner)s"
+
+msgid "Your runs"
+msgstr "As suas execuções"
+
+msgid "Hidden from the model"
+msgstr "Oculto do modelo"
+
+msgid "Not in the / list"
+msgstr "Fora da lista /"
+
+msgid "Neither the agent nor the / list offers it. It runs only when something names it, such as another skill."
+msgstr "Nem o agente nem a lista / o oferecem. Só é executado quando algo o nomeia, como outra competência."
+
+#, python-brace-format
+msgid "The agent learns about it only when someone types {name}."
+msgstr "O agente só fica a conhecê-lo quando alguém escreve {name}."
+
+msgid "The agent starts it on its own when a task calls for it."
+msgstr "O agente inicia-o por si quando uma tarefa o exige."
+
+#, python-format
+msgid "From %(owner)s’s personal plugin. You can change this command’s model, and nothing else."
+msgstr "Do plugin pessoal de %(owner)s. Pode alterar o modelo deste comando, e nada mais."
+
+#, python-format
+msgid "From %(owner)s’s personal plugin. You can change this skill’s model, and nothing else."
+msgstr "Do plugin pessoal de %(owner)s. Pode alterar o modelo desta competência, e nada mais."
+
+msgid "Change when it loads"
+msgstr "Alterar quando é carregado"
+
+#, python-format
+msgid "%(plugin)s’s files are missing, so no run loads this command."
+msgstr "Os ficheiros de %(plugin)s não foram encontrados, por isso nenhuma execução carrega este comando."
+
+#, python-format
+msgid "%(plugin)s’s files are missing, so no run loads this skill."
+msgstr "Os ficheiros de %(plugin)s não foram encontrados, por isso nenhuma execução carrega esta competência."
+
+msgid "Remove the plugin and install it again."
+msgstr "Remova o plugin e instale-o novamente."
+
+#, python-format
+msgid "%(owner)s can install it again."
+msgstr "%(owner)s pode instalá-lo novamente."
+
+msgid "An admin can install it again."
+msgstr "Um administrador pode instalá-lo novamente."
+
+#, python-format
+msgid "A global plugin named %(plugin)s is installed, so %(owner)s’s doesn’t load. It loads again if an admin removes the global one."
+msgstr "Está instalado um plugin global chamado %(plugin)s, por isso o de %(owner)s não é carregado. Volta a ser carregado se um administrador remover o global."
+
+#, python-format
+msgid "A global plugin named %(plugin)s is installed, so yours doesn’t load. It loads again if an admin removes it."
+msgstr "Está instalado um plugin global chamado %(plugin)s, por isso o seu não é carregado. Volta a ser carregado se um administrador remover o global."
+
+#, python-format
+msgid "%(plugin)s is disabled, so no run loads this command."
+msgstr "%(plugin)s está desativado, por isso nenhuma execução carrega este comando."
+
+#, python-format
+msgid "%(plugin)s is disabled, so no run loads this skill."
+msgstr "%(plugin)s está desativado, por isso nenhuma execução carrega esta competência."
+
+#, python-format
+msgid "%(owner)s disabled %(plugin)s, so no run loads this command."
+msgstr "%(owner)s desativou %(plugin)s, por isso nenhuma execução carrega este comando."
+
+#, python-format
+msgid "%(owner)s disabled %(plugin)s, so no run loads this skill."
+msgstr "%(owner)s desativou %(plugin)s, por isso nenhuma execução carrega esta competência."
+
+#, python-format
+msgid "An admin disabled %(plugin)s, so no run loads this command."
+msgstr "Um administrador desativou %(plugin)s, por isso nenhuma execução carrega este comando."
+
+#, python-format
+msgid "An admin disabled %(plugin)s, so no run loads this skill."
+msgstr "Um administrador desativou %(plugin)s, por isso nenhuma execução carrega esta competência."
+
+msgid "use since it was added"
+msgid_plural "uses since it was added"
+msgstr[0] "utilização desde que foi adicionada"
+msgstr[1] "utilizações desde que foi adicionada"
+
+#, python-format
+msgid "use since %(date)s"
+msgid_plural "uses since %(date)s"
+msgstr[0] "utilização desde %(date)s"
+msgstr[1] "utilizações desde %(date)s"
+
+msgid "Overview"
+msgstr "Resumo"
+
+msgid "Usage"
+msgstr "Utilização"
+
 msgid "When it loads"
 msgstr "Quando é carregado"
 
@@ -667,11 +803,8 @@ msgstr "O agente pode ler este valor."
 msgid "Options"
 msgstr "Opções"
 
-msgid "Hidden from the model"
-msgstr "Oculto do modelo"
-
-msgid "Not in the / list"
-msgstr "Fora da lista /"
+msgid "Model"
+msgstr "Modelo"
 
 #, python-format
 msgid "Show all %(count)s"
@@ -824,8 +957,8 @@ msgid "A global plugin named %(name)s is installed, so yours doesn’t load. It 
 msgstr "Está instalado um plugin global chamado %(name)s, por isso o seu não é carregado. Volta a ser carregado se um administrador remover o global."
 
 #, python-format
-msgid "%(owner)s’s personal plugin. Only %(owner)s can change it."
-msgstr "Plugin pessoal de %(owner)s. Só %(owner)s pode alterá-lo."
+msgid "%(owner)s’s personal plugin. You can change its skills’ models, and nothing else."
+msgstr "Plugin pessoal de %(owner)s. Pode alterar os modelos das suas competências, e nada mais."
 
 msgid "What it adds"
 msgstr "O que acrescenta"

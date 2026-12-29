@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from skills.models import DisabledBuiltinSkill, Skill, SkillScope
 
 from accounts.models import User
 from slash_commands.composer import composer_command_rows
@@ -13,11 +14,20 @@ NOBODY = User()
 
 @pytest.fixture
 def custom_skills_root(skill_roots):
-    """Two built-ins so ordering is observable, and the empty custom root the test writes uploads into."""
+    """Two built-ins so ordering is observable, and the empty custom root the test writes mounted skills into."""
     builtin, custom = skill_roots
     write_skill(builtin, "zeta-skill", "last alphabetically")
     write_skill(builtin, "alpha-skill", "first alphabetically")
     return custom
+
+
+def test_a_disabled_skill_is_left_out(custom_skills_root):
+    DisabledBuiltinSkill.objects.create(name="alpha-skill")
+
+    names = {row["name"] for row in composer_command_rows(NOBODY)}
+
+    assert "zeta-skill" in names
+    assert "alpha-skill" not in names
 
 
 def test_global_commands_included_with_kind():
@@ -69,6 +79,20 @@ def test_ordering_commands_first_then_skills_alphabetical(custom_skills_root):
     skill_names = [row["name"] for row in rows if row["kind"] == "skill"]
     assert command_names == sorted(command_names)
     assert skill_names == sorted(skill_names)
+
+
+def test_a_persons_own_skills_that_load_are_offered_to_them_alone(
+    custom_skills_root, member_user, admin_user, monkeypatch
+):
+    monkeypatch.setattr("skills.catalog.SkillArchive.is_missing", lambda digest: False)
+    for owner, name in ((member_user, "mine"), (member_user, "alpha-skill"), (admin_user, "theirs")):
+        Skill.objects.create(
+            name=name, scope=SkillScope.USER, user=owner, description="Own", size_bytes=1, file_count=1
+        )
+
+    rows = {row["name"]: row["description"] for row in composer_command_rows(member_user) if row["kind"] == "skill"}
+
+    assert rows == {"alpha-skill": "first alphabetically", "mine": "Own", "zeta-skill": "last alphabetically"}
 
 
 class TestPlugins:

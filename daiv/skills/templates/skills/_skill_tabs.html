@@ -1,0 +1,9 @@
+{% load i18n icon_tags %}
+{% comment %}The admins' row of tabs on a skill's page. Context: `skill_tabs`, empty for a member.{% endcomment %}
+{% if skill_tabs %}
+<nav aria-label="{% translate 'Skill' %}" class="segmented-nav mt-5">
+    {% for tab in skill_tabs %}
+    <a href="{{ tab.url }}" class="segmented-nav__item segmented-nav__item--icon"{% if tab.current %} aria-current="page"{% endif %}>{% icon tab.icon "h-4 w-4 shrink-0" %}{{ tab.label }}</a>
+    {% endfor %}
+</nav>
+{% endif %}

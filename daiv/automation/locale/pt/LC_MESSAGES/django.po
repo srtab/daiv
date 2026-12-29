@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 19:38+0000\n"
+"POT-Creation-Date: 2026-12-28 09:48+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -114,6 +114,13 @@ msgid "I couldn't publish the changes in the main repository `%(slug)s` (%(error
 msgstr "Não consegui publicar as alterações no repositório principal `%(slug)s` (%(error)s). Os seus submódulos foram publicados separadamente, e os resultados destes mantêm-se."
 
 #, python-format
+msgid "`/%(name)s` is disabled, so I didn’t run it."
+msgstr "`/%(name)s` está desativada, por isso não a executei."
+
+msgid "An admin can turn it on again."
+msgstr "Um administrador pode voltar a ativá-la."
+
+#, python-format
 msgid "Failed to execute `%(command)s`."
 msgstr "Não foi possível executar `%(command)s`."
 
@@ -149,9 +156,6 @@ msgstr "**Referências:**"
 msgid "**Merge first** (submodules this merge request points at):"
 msgstr "**Fazer merge primeiro** (submódulos para os quais este merge request aponta):"
 
-msgid "**Recorded by**:"
-msgstr "**Registado por**:"
-
 msgid "**Related merge requests** (same DAIV session):"
 msgstr "**Merge requests relacionados** (mesma sessão do DAIV):"
 
@@ -160,6 +164,9 @@ msgstr "**Fazer merge primeiro** (submódulos para os quais este pull request ap
 
 msgid "**Related pull requests** (same DAIV session):"
 msgstr "**Pull requests relacionados** (mesma sessão do DAIV):"
+
+msgid "**Recorded by**:"
+msgstr "**Registado por**:"
 
 #, python-format
 msgid "Provider '%(slug)s' is disabled. Enable it or pick a model from another provider."
@@ -184,6 +191,25 @@ msgstr "Por repositório"
 
 msgid "Pick a model"
 msgstr "Selecionar um modelo"
+
+msgid "Saved with the rest of this page"
+msgstr "Guardado com o resto desta página"
+
+#, python-format
+msgid "Unsupported model: %(m)s."
+msgstr "Modelo não suportado: %(m)s."
+
+#, python-format
+msgid "Provider '%(s)s' is disabled. Enable it in the Providers section."
+msgstr "O fornecedor '%(s)s' está desativado. Ative-o na secção Fornecedores."
+
+#, python-format
+msgid "Provider '%(s)s' has no API key. Set it in the Providers section."
+msgstr "O fornecedor '%(s)s' não tem chave API. Defina-a na secção Fornecedores."
+
+#, python-format
+msgid "Unknown thinking level: %(l)s."
+msgstr "Nível de raciocínio desconhecido: %(l)s."
 
 msgid "This model is no longer available. Start a new session to pick another."
 msgstr "Este modelo já não está disponível. Inicie uma nova sessão para escolher outro."

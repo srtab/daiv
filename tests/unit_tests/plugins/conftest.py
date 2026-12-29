@@ -13,6 +13,9 @@ from codebase.conf import settings as codebase_settings
 from core.ssrf import PublicResolver
 from tests.unit_tests.plugins.fake_platform import FakePlatform
 from tests.unit_tests.plugins.git_server import PLATFORM_HOST, GitServer
+from tests.unit_tests.skills.conftest import other_user
+
+__all__ = ["other_user"]
 
 PROXY_VARIABLES = ("http_proxy", "https_proxy", "no_proxy", "all_proxy")
 
@@ -52,6 +55,13 @@ def git_platform(platform, git_server, monkeypatch):
     fake = FakePlatform(git_server, platform)
     monkeypatch.setattr("plugins.platform.RepoClient.create_instance", lambda: fake)
     return fake
+
+
+@pytest.fixture
+def marta(member_user):
+    member_user.name = "Marta"
+    member_user.save()
+    return member_user
 
 
 @pytest.fixture

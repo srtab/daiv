@@ -6,7 +6,7 @@ The receivers live in ``sessions.signals``, ``memory.signals`` and ``notificatio
 from django.dispatch import Signal
 
 # Sent (``asend_robust``) by ``execute_run`` once a run's checkout is ready and its ``on_context_ready`` hook passed.
-# Arguments: run_id (str).
+# Arguments: run_id (str), loads_review (bool, whether a shared ``code-review`` loads in it).
 run_started = Signal()
 
 # Emitted by ``RunManager.finish``/``afinish`` when a non-chat Run reaches a terminal status. Arguments: run (Run),

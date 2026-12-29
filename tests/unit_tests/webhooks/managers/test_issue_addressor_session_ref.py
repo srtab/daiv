@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from langchain_core.messages import AIMessage
+from skills.catalog import SkillCatalog
 from webhooks.managers.issue_addressor import IssueAddressorManager
 
 from codebase.base import Issue, MergeRequest, Scope, User
@@ -43,6 +44,7 @@ async def _run(*, published_mr: MergeRequest | None, cloned_ref: str, persist_ra
         repo=SimpleNamespace(ref=cloned_ref, head_detached=False, submodules=()),
         gitrepo=SimpleNamespace(working_dir="/clone"),
         plugins=(),
+        skills=SkillCatalog(),
         extra_repos=(),
         repos=(),
         sandbox=None,

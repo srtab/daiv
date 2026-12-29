@@ -1,0 +1,7 @@
+{% load i18n icon_tags %}
+{% comment %}A Usage tab without a use. Context: `title`, what says so.{% endcomment %}
+<div class="empty-state">
+    <div class="empty-state__icon">{% icon "chart-bar" "h-6 w-6 text-text-muted" %}</div>
+    <h2 class="empty-state__title">{{ title }}</h2>
+    <p class="empty-state__body">{% translate "Its uses, repositories and people show up here after the first one." %}</p>
+</div>

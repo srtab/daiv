@@ -321,6 +321,25 @@ class TestRequest:
         assert RunInput([job]).request().startswith("/code-review\n\nThis was sent as a job on !9.")
 
 
+class TestRequests:
+    def test_are_each_waking_event_in_its_senders_words_in_precedence_order(self):
+        events = [
+            _event(EventKind.CI_FAILED, ci_payload(), minute=0),
+            _event(EventKind.FOLLOW_UP_JOB, {"prompt": "Bump it"}, minute=1),
+            _event(EventKind.MERGE_REQUEST_JOB, {"prompt": "/code-review", "trigger_type": "api_job"}, minute=2),
+            _event(EventKind.MENTION, {"note_id": 1, "body": "@daiv /plan", "web_url": "u"}, minute=3),
+            _event(EventKind.CHAT_MESSAGE, {"text": "one"}, minute=4),
+            _event(EventKind.CHAT_MESSAGE, {"text": "two"}, minute=5),
+            _event(EventKind.CHAT_MESSAGE, {"text": "gone"}, minute=6, state=EventState.SUPERSEDED),
+            _comment("just talking"),
+        ]
+
+        requests = RunInput(events).requests
+
+        assert requests[:3] == ("one", "two", "@daiv /plan")
+        assert sorted(requests[3:]) == ["", "/code-review", "Bump it"]
+
+
 class TestEventText:
     def test_a_finished_delegation_says_how_many_jobs_succeeded(self):
         payload = {"batch_id": "b", "summary": "…", "succeeded": 2, "total": 3}

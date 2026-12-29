@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import httpx
 import pytest
 from git import Repo
+from skills.catalog import SkillCatalog
 
 from automation.agent.middlewares.sandbox import (
     BashFailure,
@@ -14,7 +15,12 @@ from automation.agent.middlewares.sandbox import (
     sandbox_system_prompt,
 )
 from automation.agent.workspace.sandbox import SandboxWorkspace
-from automation.agent.workspace.session import SandboxEgressUnavailableError, SandboxSession, acquire_sandbox
+from automation.agent.workspace.session import (
+    _CLEAR_SKILLS_COMMAND,
+    SandboxEgressUnavailableError,
+    SandboxSession,
+    acquire_sandbox,
+)
 from codebase.clients.base import GitEgressCredential
 from core.conf import settings as core_settings
 from core.sandbox.egress import with_platform_credentials
@@ -39,7 +45,9 @@ def _make_agent_runtime(repo_working_dir: str | Path, *, spec: SandboxSpec | Non
     runtime.context = Mock()
     runtime.context.gitrepo = Mock(working_dir=str(repo_working_dir))
     runtime.context.repos = (Mock(repo_id="owner/repo"),)
+    runtime.context.skills = SkillCatalog()
     runtime.context.extra_repos = ()
+    runtime.context.acting_user_id = 1
     runtime.context.sandbox = spec or sandbox_spec()
     runtime.context.adownload_deferred_lfs = AsyncMock(return_value=runtime.context)
     return runtime
@@ -538,7 +546,8 @@ def test_sandbox_prompt_uses_workspace_paths():
 
 _GIT_HOST = "gitlab.test"
 _PROBE = ("true",)
-_FRESH_SESSION_TURN = ["start_session", "seed_session", "run_commands", "close_session"]
+_CLEAR_SKILLS = (_CLEAR_SKILLS_COMMAND,)
+_FRESH_SESSION_TURN = ["start_session", "seed_session", "run_commands", "run_commands", "close_session"]
 
 
 def _egress(token: str) -> EgressConfigRequest:
@@ -594,7 +603,6 @@ class TestPinnedSessionLifecycle:
         state = await _turn(client, {}, runtime)
         session_id = state["session_id"]
         assert client.sessions[session_id].repo_files == {"README.md"}
-        assert any(name.endswith("SKILL.md") for name in client.sessions[session_id].skills_files)
         assert client.sessions[session_id].state == "stopped"
         mark = len(client.calls)
 
@@ -603,6 +611,7 @@ class TestPinnedSessionLifecycle:
         assert state["session_id"] == session_id
         assert client.calls[mark:] == [
             ("session_exists", (session_id,)),
+            ("run_commands", (session_id, _CLEAR_SKILLS)),
             ("run_commands", (session_id, _PROBE)),
             ("close_session", (session_id, False)),
         ]
@@ -655,6 +664,7 @@ class TestPinnedSessionLifecycle:
         assert client.calls[mark:] == [
             ("session_exists", (session_id,)),
             ("update_egress", (session_id, fresh)),
+            ("run_commands", (session_id, _CLEAR_SKILLS)),
             ("run_commands", (session_id, _PROBE)),
             ("close_session", (session_id, False)),
         ]
@@ -794,7 +804,7 @@ class TestPinnedSessionLifecycle:
         assert client.calls == calls_before
         assert client.sessions[state["session_id"]].state == "running"
         await workspace.bash.run_commands(["true"], fail_fast=True)
-        assert client.calls_to("run_commands") == [(state["session_id"], ("true",))]
+        assert client.calls_to("run_commands")[-1] == (state["session_id"], ("true",))
 
     async def test_a_session_started_for_another_environment_is_replaced(self, repo_dir: Path):
         """A warm session whose recorded spec fingerprint differs from this run's is removed, without waking it first,
@@ -823,5 +833,18 @@ class TestPinnedSessionLifecycle:
         state = await _turn(client, legacy, changed)
 
         assert state["session_id"] == legacy["session_id"]
-        assert client.method_names()[mark:] == ["session_exists", "run_commands", "close_session"]
+        assert client.method_names()[mark:] == ["session_exists", *["run_commands"] * 3, "close_session"]
         assert state["sandbox_fingerprint"] == changed.context.sandbox.fingerprint
+
+    async def test_a_kept_session_is_cleared_once_for_each_change_of_person(self, repo_dir: Path):
+        client = FakeSandboxClient.opened()
+        runtime = _make_agent_runtime(repo_dir)
+        state, cleared = {}, []
+        for person in (1, 1, 2, 2, None, None, 1):
+            runtime.context.acting_user_id = person
+            mark = len(client.commands)
+            state = await _turn(client, state, runtime)
+            cleared.append(any("rm -rf /workspace/large_tool_results/skills" in c for c in client.commands[mark:]))
+
+        assert cleared == [False, False, True, False, True, False, True]
+        assert len(client.sessions) == 1

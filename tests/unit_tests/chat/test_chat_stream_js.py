@@ -772,16 +772,23 @@ SKILL_LINKS_BODY = """
 const chat = registry.chat({ endpoint: "/api/chat" });
 chat.turns = payload.turns;
 chat.applyServerSegments(payload.server);
-process.stdout.write(JSON.stringify(chat.turns[1].segments.map((seg) => seg.skill_url ?? null)));
+const links = chat.turns[1].segments.map((seg) => [seg.skill_url ?? null, seg.skill_in ?? null]);
+process.stdout.write(JSON.stringify(links));
 """
 
 
 def test_a_streamed_skill_call_takes_its_link_from_the_turns_fetched_after_the_run():
     skill = tool_call("s1", "skill", {"skill": "plan"}, result="body")
     other = tool_call("s2", "skill", {"skill": "mine"}, result="body")
-    server = [user("u1"), asst("a1", {**skill, "skill_url": "/dashboard/skills/plan/"}, other)]
-    payload = {"turns": [user("u1"), asst("a1", skill, other)], "server": server}
-    assert run_chat_stream(SKILL_LINKS_BODY, payload, extra_globals=GLOBALS) == ["/dashboard/skills/plan/", None]
+    plugins = tool_call("s3", "skill", {"skill": "kit:cut"}, result="body")
+    in_plugins = {**plugins, "skill_url": "/dashboard/plugins/1/skills/cut/", "skill_in": "plugins"}
+    server = [user("u1"), asst("a1", {**skill, "skill_url": "/dashboard/skills/plan/"}, other, in_plugins)]
+    payload = {"turns": [user("u1"), asst("a1", skill, other, plugins)], "server": server}
+    assert run_chat_stream(SKILL_LINKS_BODY, payload, extra_globals=GLOBALS) == [
+        ["/dashboard/skills/plan/", None],
+        [None, None],
+        ["/dashboard/plugins/1/skills/cut/", "plugins"],
+    ]
 
 
 SERVER_LEGS_BODY = """

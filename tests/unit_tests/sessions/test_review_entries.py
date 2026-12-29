@@ -18,9 +18,11 @@ from redis.exceptions import LockError
 from sessions.inbox.merge_request_jobs import NOT_STARTED_MERGED
 from sessions.models import ReviewEntry, ReviewEntryState, ReviewOutcome, Run, RunStatus, Session, SessionOrigin
 from sessions.review_entries import ReviewEntries
+from skills.models import DisabledBuiltinSkill, Skill, SkillScope
 
 from codebase.base import MergeRequest, ReviewCheckState, User
 from codebase.exceptions import ReviewCheckRefused
+from tests.unit_tests.conftest import write_skill
 from tests.unit_tests.translation_stub import catalog
 
 REPO = "group/repo"
@@ -404,6 +406,38 @@ class TestAQueuedReview:
         ReviewEntries.accept(_run(RunStatus.QUEUED), REPO, 7, queue=True)
 
         assert platform.client.method_calls == []
+
+    @pytest.mark.parametrize("queue", [True, False])
+    def test_none_is_accepted_while_code_review_is_disabled(
+        self, platform, member_user, skill_roots, django_capture_on_commit_callbacks, queue
+    ):
+        write_skill(skill_roots[0], "code-review", "x")
+        Skill.objects.create(name="code-review", scope=SkillScope.USER, user=member_user, size_bytes=1, file_count=1)
+        DisabledBuiltinSkill.objects.create(name="code-review")
+
+        with django_capture_on_commit_callbacks(execute=True):
+            ReviewEntries.accept(_run(RunStatus.QUEUED, user=member_user), REPO, 7, queue=queue)
+
+        assert not ReviewEntry.objects.exists()
+        assert platform.sent == []
+
+    def test_one_queued_before_code_review_was_disabled_did_not_start(self, platform):
+        run = _ended(RunStatus.SUCCESSFUL, result_summary="`/code-review` is disabled, so I didn’t run it.")
+        _entry(run, started=False, sha="head1", sent_state=ReviewEntryState.QUEUED, platform_id=42)
+
+        _sync(run)
+
+        [(state, description, *_)] = _shown(platform)
+        assert state == ReviewCheckState.NEUTRAL
+        assert description == "Review did not start: `/code-review` is disabled, so I didn’t run it."
+
+    def test_one_whose_run_did_other_work_gives_no_reason(self, platform):
+        run = _ended(RunStatus.SUCCESSFUL, result_summary="I fixed the tests.", total_tokens=10)
+        _entry(run, started=False, sha="head1", sent_state=ReviewEntryState.QUEUED, platform_id=42)
+
+        _sync(run)
+
+        assert _shown(platform)[0][1] == "Review did not start"
 
     def test_it_is_superseded_when_its_run_starts_on_a_newer_commit(self, platform):
         run = _run()

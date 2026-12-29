@@ -6,6 +6,7 @@ import pytest
 from deepagents.backends.composite import CompositeBackend
 from plugins.manifest import Manifest
 from plugins.runs import RunPlugin
+from skills.bundle import SkillBundle
 
 from automation.agent.constants import WORKSPACE_PATH
 from automation.agent.workspace.backends import PLUGIN_ROOTS_READ_ONLY
@@ -22,7 +23,7 @@ from core.sandbox.schemas import (
     SandboxNodeStatus,
     SandboxVersion,
 )
-from tests.unit_tests.conftest import FakeSandboxClient, acquired_session, sandbox_spec, site_snapshot
+from tests.unit_tests.conftest import FakeSandboxClient, acquired_session, folder_catalog, sandbox_spec, site_snapshot
 
 
 def test_the_files_the_shell_and_git_all_reach_the_one_session():
@@ -39,12 +40,27 @@ def test_the_files_the_shell_and_git_all_reach_the_one_session():
     assert workspace.git._runner == SandboxGitRunner(workspace.bash)
 
 
-def test_a_sandbox_workspace_is_fenced_off_the_plugins_alone_and_seeded_with_the_skills():
+def test_a_sandbox_workspace_is_fenced_off_the_plugins_alone_and_has_its_sessions_skills():
     workspace = SandboxWorkspace(SandboxSession(FakeSandboxClient.opened(), sandbox_spec()))
 
     assert workspace.fs_permissions is PLUGIN_ROOTS_READ_ONLY
-    assert workspace.provisions_skills is True
-    assert workspace.skills_provisioning_errors is workspace.session.skills_seed_errors
+    assert workspace.skills is workspace.session.skills
+
+
+async def test_it_tells_which_skills_its_run_goes_without(tmp_path):
+    (tmp_path / "broken").mkdir()
+    client = FakeSandboxClient.opened()
+    session = SandboxSession(client, sandbox_spec())
+    workspace = SandboxWorkspace(session)
+
+    await session.acquire(
+        prior_id=client.add_running_session("sess-1"),
+        prior_fingerprint=None,
+        seed=AsyncMock(),
+        skills=SkillBundle(folder_catalog(tmp_path)),
+    )
+
+    assert workspace.skills_provisioning_errors == ["Cannot load skill 'broken': no readable SKILL.md"]
 
 
 async def test_it_is_ready_once_its_session_is_acquired():

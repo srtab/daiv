@@ -3,11 +3,14 @@ from __future__ import annotations
 import logging
 import shlex
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, NotRequired, override
+from typing import TYPE_CHECKING, Annotated, Any, NotRequired, cast, override
 
-from deepagents.middleware.skills import SkillMetadata, SkillsState, SkillsStateUpdate
+from django.utils import translation
+from django.utils.translation import gettext as _
+
+from deepagents.middleware.skills import SkillMetadata, SkillsState
 from deepagents.middleware.skills import SkillsMiddleware as DeepAgentsSkillsMiddleware
-from langchain.agents.middleware import AgentMiddleware
+from langchain.agents.middleware import AgentMiddleware, hook_config
 from langchain.agents.middleware.types import PrivateStateAttr
 from langchain.tools import ToolRuntime, tool  # noqa: TC002
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
@@ -17,30 +20,33 @@ from langgraph.errors import GraphBubbleUp
 from langgraph.runtime import Runtime  # noqa: TC002
 from langgraph.types import Command
 from plugins.runs import PLUGINS_PATH
-from skills.constants import SKILLS_CACHE_PATH, SKILLS_PATH
+from skills.constants import SKILLS_PATH
 from skills.models import SkillInvocation
-from skills.services import global_skill_files, record_invocation
+from skills.services import record_invocation
 
 from automation.agent.configured_models import ConfiguredModels
 from automation.agent.constants import SKILLS_TOOL_NAME
-from automation.agent.context import RuntimeCtx  # noqa: TC001
+from automation.agent.context import RuntimeCtx, message_language  # noqa: TC001
+from automation.agent.memory_marks import leave_out_of_memory
 from automation.agent.middlewares.file_system import WRITE_TOOL_NAMES
 from automation.agent.middlewares.summarization import COMPACTION_WINDOW_FRACTION
 from automation.agent.plugin_skills import PluginSkills
 from automation.agent.sent_prompt import Fact, LinesFact, Mention
 from automation.agent.synthetic import is_person_message
 from automation.agent.usage_tracking import chat_model_name, resolve_context_window
-from automation.agent.utils import extract_body_from_frontmatter
+from automation.agent.utils import extract_body_from_frontmatter, extract_text_content, streamed_assistant_message
 from core.model_choice import EMPTY_CHOICE, parse_model_choice
+from slash_commands.parser import parse_slash_command
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 
     from langchain.agents.middleware import ModelRequest, ModelResponse
     from langchain.agents.middleware.types import ModelCallResult, ToolCallRequest
     from langchain.chat_models import BaseChatModel
     from langchain_core.runnables import RunnableConfig
     from langchain_core.tools import BaseTool
+    from skills.catalog import CatalogSkill
 
     from core.model_choice import ModelChoice
 
@@ -211,14 +217,12 @@ AVAILABLE_SKILLS_TEMPLATE = PromptTemplate.from_template(
 
 class SkillsMiddleware(DeepAgentsSkillsMiddleware):
     """
-    Middleware that loads skill metadata and, with ``copy_global_skills``, copies builtin and custom global skills
-    into the ``/workspace/skills`` cache so they are available even when the project skills directory is not set up.
-    A sandbox's seed provisions them itself, so its workspace turns the copy off and hands over what the seed left out
-    as ``provisioning_errors``, reported like the copy's own.
+    Middleware that loads, at every run, the metadata of the skills in the workspace: the run's own, which the workspace
+    placed in ``/workspace/skills``, and the repository's. ``provisioning_errors`` is what the workspace left out.
 
     An invoked skill sets ``active_skill_model``, the model spec (``slug:model``), and ``active_skill_thinking_level``
-    its calls run at until the user's next follow-up: each its ``configured_models`` entry's, else the
-    ``metadata.model`` / ``metadata.thinking_level`` of a built-in or global skill (see
+    its calls run at until the user's next follow-up: each its ``configured_models`` entry's, or, for a personal skill,
+    the one set on its page; else the ``metadata.model`` / ``metadata.thinking_level`` of a skill DAIV placed (see
     ``ConfiguredModels.skill_choice``); ``None`` when unset or, for the model, when it cannot be built. A repository's
     skill files come from the branch the run works on, which anyone who opens a merge request controls, so their
     ``metadata.model`` and ``metadata.thinking_level`` are ignored. ``SkillModelMiddleware`` serves the calls on them.
@@ -235,7 +239,6 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
     def __init__(
         self,
         *args,
-        copy_global_skills: bool = True,
         provisioning_errors: Sequence[str] = (),
         configured_models: ConfiguredModels | None = None,
         plugin_skills: PluginSkills | None = None,
@@ -246,80 +249,72 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         self._models = configured_models or ConfiguredModels("skill")
         self.system_prompt_template = SKILLS_SYSTEM_PROMPT
         self.tools = [self._skill_tool_generator()]
-        self._copies_global_skills = copy_global_skills
         self._provisioning_errors = tuple(provisioning_errors)
 
+    @hook_config(can_jump_to=["end"])
     async def abefore_agent(
         self, state: DAIVSkillsState, runtime: Runtime[RuntimeCtx], config: RunnableConfig
-    ) -> SkillsStateUpdate | dict | None:  # ty: ignore[incompatible-method-override]
-        """
-        Load skill metadata and, with ``copy_global_skills``, materialize global skills into the
-        ``/workspace/skills`` cache; discovery reads the bound backend via ``super().abefore_agent``.
-
-        ``skills_load_errors`` accumulate across turns — the materialize step (``_copy_global_skills``)
-        re-runs every turn and reports any newly-seen errors, which are unioned with prior ones here —
-        and are never cleared mid-session, so a misconfig fixed mid-session keeps surfacing in
-        ``<skill_load_warnings>`` until restart.
-        """
+    ) -> dict[str, Any]:  # ty: ignore[incompatible-method-override]
+        """Load the skills' metadata anew: the checkpoint's may be another person's, or name skills that are gone. Then
+        end a run that is asked for Disabled skills alone, once the repository turns out to have none of their names."""
         active = {key: state[key] for key in ACTIVE_SKILL_KEYS if state.get(key) is not None}
         clear_skill_state = bool(active) and self._has_user_followup(state["messages"])
         if clear_skill_state:
             logger.info("[%s] Clearing active skill state %s on user follow-up", self.name, active)
 
-        # Every turn, not only when ``skills_metadata`` is unset: the ``SKILLS_PATH`` cache is per-container but
-        # ``skills_metadata`` persists in the checkpoint, so a fresh-worker resume would hit ``file_not_found``.
-        local_load_errors = list(self._provisioning_errors)
-        if self._copies_global_skills:
-            local_load_errors += await self._copy_global_skills()
-
-        skills_update = await super().abefore_agent(state, runtime, config)  # ty: ignore[invalid-argument-type]
-
-        # ``_copy_global_skills`` runs every turn now, so a SKILL.md load error can first arise on
-        # a fresh-worker resume — a turn where ``super().abefore_agent`` returns ``None`` because
-        # ``skills_metadata`` is already in state. The old ``skills_update is not None`` guard
-        # dropped those. ``skills_load_errors`` has no reducer, so writes replace (not append) — we
-        # emit the full union of already-known and freshly-collected errors ourselves, and only when
-        # it actually changes — keeping ``<skill_load_warnings>`` stable across turns instead of churning.
-        if local_load_errors:
-            from_super = skills_update.get("skills_load_errors", []) if skills_update else []
-            baseline = list(dict.fromkeys([*state.get("skills_load_errors", []), *from_super]))
-            merged = list(dict.fromkeys([*baseline, *local_load_errors]))
-            if merged != baseline:
-                skills_update = {**(skills_update or {}), "skills_load_errors": merged}
+        loaded = await super().abefore_agent(
+            cast("DAIVSkillsState", {**state, "skills_metadata": None}),
+            runtime,  # ty: ignore[invalid-argument-type]
+            config,
+        )
+        errors = [*(loaded or {}).get("skills_load_errors", []), *self._provisioning_errors]
+        skills_update = {**(loaded or {}), "skills_load_errors": list(dict.fromkeys(errors))}
 
         if clear_skill_state:
-            skills_update = {**(skills_update or {}), **dict.fromkeys(ACTIVE_SKILL_KEYS)}
+            skills_update |= dict.fromkeys(ACTIVE_SKILL_KEYS)
+
+        loaded_names = {skill["name"] for skill in skills_update.get("skills_metadata") or []}  # ty: ignore[not-iterable]
+        if disabled := self._only_disabled_skills(state["messages"], runtime.context, loaded_names):
+            logger.info("[%s] Ending a run asked only for disabled skills: %s", self.name, list(disabled))
+            with translation.override(message_language(runtime.context)):
+                text = "\n\n".join(self._disabled_text(skill) for skill in disabled.values())
+            reply = await streamed_assistant_message(text, config)
+            leave_out_of_memory(reply)
+            skills_update |= {"messages": [reply], "jump_to": "end"}
 
         return skills_update
 
-    async def _copy_global_skills(self) -> list[str]:
-        """
-        Materialize the global skills (``skills.services.global_skill_files``) into the virtual ``SKILLS_PATH``,
-        sibling to the agent's working directory.
+    def _only_disabled_skills(
+        self, messages: Sequence[AnyMessage], context: RuntimeCtx, loaded_names: Collection[str]
+    ) -> dict[str, CatalogSkill]:
+        """The Disabled skills the run's requests name, when every one of them asks for one and nothing else; else none.
+        What follows the name is the skill's, up to another command."""
+        requests = context.requests
+        if requests is None:
+            if not is_person_message(messages[-1]):
+                return {}
+            requests = (extract_text_content(messages[-1].content) or "",)
+        disabled: dict[str, CatalogSkill] = {}
+        for request in requests:
+            command = parse_slash_command(request, context.bot_username)
+            if command is None or not (text := request.strip()).startswith(command.raw):
+                return {}
+            if any(parse_slash_command(line, context.bot_username) for line in text.splitlines()[1:]):
+                return {}
+            name = command.command
+            skill = context.skills.disabled(name)
+            if skill is None or name in loaded_names or self._plugin_skills.get(name) is not None:
+                return {}
+            disabled[name] = skill
+        return disabled
 
-        Returns source-level load errors so callers can surface them via ``skills_load_errors``.
-        """
-        files_to_upload: list[tuple[str, bytes]] = []
-        skills = global_skill_files()
-        for path in skills.files:
-            # ``SKILLS_PATH`` is virtual; its host twin under ``SKILLS_CACHE_PATH`` makes re-uploads a no-op.
-            if (SKILLS_CACHE_PATH / path).exists():
-                continue
-            if (content := skills.read(path)) is not None:
-                files_to_upload.append((f"{SKILLS_PATH}/{path}", content))
-
-        responses = await self._backend.aupload_files(files_to_upload)
-        failures = [
-            (dest, resp.error) for (dest, _), resp in zip(files_to_upload, responses, strict=True) if resp.error
-        ]
-        if failures:
-            for dest, err in failures:
-                logger.error("Skill upload failed: dest=%s error=%s", dest, err)
-            first_dest, first_err = failures[0]
-            extra = f"; first failure at '{first_dest}': {first_err}"
-            raise RuntimeError(f"Failed to upload {len(failures)} skill file(s){extra}")
-
-        return skills.errors
+    @staticmethod
+    def _disabled_text(skill: CatalogSkill) -> str:
+        text = _("`/%(name)s` is disabled, so I didn’t run it.") % {"name": skill.name}
+        if skill.is_personal:
+            return text
+        remedy = _("An admin can turn it on again.")
+        return f"{text} {remedy}"
 
     @override
     def _format_skills_locations(self) -> str:
@@ -444,7 +439,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         return False
 
     def _file_choice(self, loaded_skill: SkillMetadata) -> ModelChoice:
-        """The ``metadata`` model and thinking level of a built-in or global skill, which live under ``SKILLS_PATH``."""
+        """The ``metadata`` model and thinking level of a skill DAIV placed, which live under ``SKILLS_PATH``."""
         metadata = loaded_skill.get("metadata", {})
         if not loaded_skill["path"].startswith(f"{SKILLS_PATH}/"):
             if metadata.keys() & {"model", "thinking_level"}:
@@ -484,7 +479,14 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
                     available_skills_names = [
                         skill_metadata["name"] for skill_metadata in self._plugin_skills.listed_with(available_skills)
                     ]
-                    return f"error: Skill '{skill}' not found. Available skills: {', '.join(available_skills_names)}."
+                    available = f"Available skills: {', '.join(available_skills_names)}."
+                    if (disabled := runtime.context.skills.disabled(skill)) is not None:  # ty: ignore[missing-attribute]
+                        remedy = "They" if disabled.is_personal else "An admin"
+                        return (
+                            f"error: Skill '{skill}' is disabled, so it can't run. Tell the user that it is disabled. "
+                            f"{remedy} can turn it on again on the Skills page. {available}"
+                        )
+                    return f"error: Skill '{skill}' not found. {available}"
 
                 skill_root = str(Path(loaded_skill["path"]).parent)
                 responses = await self._backend.adownload_files([loaded_skill["path"]])
@@ -520,7 +522,10 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
             )
 
             skill_mode = loaded_skill.get("metadata", {}).get("mode")
-            choice = self._models.skill_choice(skill, self._file_choice(loaded_skill))
+            placed = runtime.context.skills.placed(skill, loaded_skill["path"])  # ty: ignore[missing-attribute]
+            own = self._models.entry(skill) if placed is None else placed.chosen(self._models.entries)
+            on_page = EMPTY_CHOICE if plugin_skill is None else plugin_skill.choice
+            choice = self._models.skill_choice(skill, on_page, own, self._file_choice(loaded_skill))
             update: dict = {
                 "messages": [ToolMessage(content=body, tool_call_id=runtime.tool_call_id)],
                 "active_skill_model": choice.model or None,
@@ -534,6 +539,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
                 skill_path=loaded_skill["path"],
                 runtime=runtime,  # ty: ignore[invalid-argument-type]
                 source=SkillInvocation.Source.PLUGIN if plugin_skill is not None else None,
+                plugin_id=plugin_skill.plugin.plugin_id if plugin_skill is not None else None,
             )
 
             return Command(update=update)

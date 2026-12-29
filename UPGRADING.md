@@ -5,9 +5,10 @@ section covers one upgrade; [`CHANGELOG.md`](CHANGELOG.md) lists every change.
 
 ## Upgrade from 3.0.0
 
-Three changes need steps: the sandbox service's version, who can trigger DAIV, and which hosts
-DAIV may reach. Do each step before you upgrade, unless the step says to do it after. Update the
-rest of the deployment together with DAIV.
+Four changes need steps: the sandbox service's version, who can trigger DAIV, which hosts DAIV
+may reach, and where uploaded skills live. Do each step before you upgrade, unless the step says to do it after. Update the
+rest of the deployment together with DAIV, and stop the old containers before you start the new
+version, as [Stop the old containers first](#stop-the-old-containers-first) describes.
 
 ### Upgrade the sandbox service to 1.0
 
@@ -68,6 +69,49 @@ DAIV now refuses outbound requests that members or the agent point at DAIV's own
 3. If the worker reaches the internet only through a proxy, let the worker resolve public host
    names. `web_fetch` and personal MCP servers refuse a host the worker cannot resolve, even when
    the proxy could.
+
+### Move the uploaded skills
+
+DAIV now keeps the skills uploaded on the **Skills** page in the database and on the media volume,
+instead of in the directory `DAIV_AGENT_CUSTOM_SKILLS_PATH` names (`/home/daiv/data/skills`). The
+upgrade imports the ones it finds in that directory, as the `app` container sees it.
+
+1. Back up PostgreSQL and the media volume.
+2. If you never mounted that directory into `app`, the uploaded skills exist only inside the
+   container and are gone once it is replaced. Before you upgrade, open each skill under
+   **Custom skills** and select **Download zip**. After the upgrade, upload each ZIP again.
+3. If you mounted it, keep the mount on `app` read-write for the upgrade. The import adds a ZIP
+   for each skill that has none, and replacing or deleting an imported skill later removes its
+   old files.
+4. Check that the image of every sandbox environment has `tar` and `gzip`. The image now unpacks the
+   skills itself, instead of the sandbox service, and a run on an image without them fails.
+5. After the upgrade, look in the `app` container's logs for errors that name a skill whose files
+   were not found, and upload those skills again.
+6. If you keep no skills of your own in the directory, remove the mount once no upload is
+   missing. Skills you put there yourself keep loading from it.
+
+To go back to 3.0.0, reverse the import before you change the image: with the new image still
+running, run `django-admin migrate skills 0004` in the `app` container, then deploy 3.0.0 at once.
+Uploads made or replaced since the upgrade have no files in the old directory, so download their
+ZIPs first and upload them again after. The command also deletes every skill members uploaded for
+their own runs, and an admin can't download those, so have each member download their own ZIPs
+before you run it.
+
+### Stop the old containers first
+
+Members can now upload skills that only their own runs load. A 3.0.0 container doesn't know about
+them. If one continues a session in which such a skill ran, it keeps that person's skill files in
+the sandbox for whoever the run acts for, and can copy the skill's text into the repository's
+memory. So don't let old and new containers run side by side. That includes `app`, which runs the
+chat turns: the deployment guide's Swarm stack starts its new container before it stops the old one.
+
+1. Stop every container that runs the agent: `app`, `worker`, and `worker-interactive` if you have
+   one. DAIV is offline until step 3, and a run under way ends as interrupted.
+   - With Compose, run `docker compose stop app worker worker-interactive`.
+   - With Swarm, scale the services to 0 with `docker service scale`.
+2. Check that none of these containers is running, on any server.
+3. Deploy the new version. With Swarm, scale the services back up if your stack file doesn't set
+   their replicas.
 
 ### Bring the deployment up to date
 

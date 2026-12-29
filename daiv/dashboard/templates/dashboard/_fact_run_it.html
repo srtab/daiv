@@ -1,0 +1,13 @@
+{% load i18n %}
+{% comment %}The key fact that copies the command of the skill `name`.{% endcomment %}
+<div>
+    <dt>{% translate "Run it" %}</dt>
+    <dd x-data="copyCommand('/{{ name|escapejs }}')" class="key-facts__command">
+        <code>/{{ name }}</code>
+        <button type="button" class="link text-[12px]" @click="copy()" aria-label="{% blocktranslate %}Copy /{{ name }}{% endblocktranslate %}">
+            <span x-show="!copied">{% translate "Copy" %}</span>
+            <span x-show="copied" x-cloak>{% translate "Copied" %}</span>
+        </button>
+        <span class="sr-only" role="status" x-text="copied ? '{% filter escapejs %}{% translate "Copied" %}{% endfilter %}' : ''"></span>
+    </dd>
+</div>

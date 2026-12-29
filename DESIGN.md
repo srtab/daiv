@@ -343,7 +343,7 @@ documents the roles.
 | `primary` | front matter only: names `accent`, the action color, because the design.md spec requires a `primary` |
 | `focus` | focus ring — reads the accent token, so the teal ramp moves as one |
 | `status-clear` / `status-found` / `status-attn` / `status-fail` | green / amber / cyan / red — each AA-legible on `ground` and every surface; a status color never signals "clickable" |
-| `series-1` … `series-5` | categorical chart series (Spend's models, token and cost kinds; Activity's session origins), hues apart from the status ramp, teal and violet; fills and glyphs only, never text |
+| `series-1` … `series-5` | categorical chart series (Spend's models, token and cost kinds; Activity's session origins; the Usage tab's bars), hues apart from the status ramp, teal and violet; fills and glyphs only, never text |
 
 Weak-tint status backgrounds = the status token at ~14–16% alpha via
 `color-mix(in srgb, <token> 14%, transparent)`; such tints carry no text. Status text sits on a
@@ -500,8 +500,7 @@ itself a link adds `.panel--link`, which fills it `surface-3` on hover:
 
 Inside a card, rows and inset chips sit on `surface-3`, wells (code, inputs, scroll lists) on
 `ground`, and dividers are `border-border`. A card of rows is a `.panel-list`, the same shell
-without padding (add `divide-y divide-border` for ruled rows). The skills grid uses `.card`, which
-adds the overlay link and the ⋯ menu.
+without padding (add `divide-y divide-border` for ruled rows).
 
 ### Workspace card
 
@@ -650,16 +649,47 @@ a URL use `.details-tabs` (§Session sidebar) instead.
 
 ```html
 <nav aria-label="Skill" class="segmented-nav">
-    <a href="…" class="segmented-nav__item" aria-current="page">SKILL.md</a>
-    <a href="…" class="segmented-nav__item">Files<span class="segmented-nav__count">7</span></a>
+    <a href="…" class="segmented-nav__item segmented-nav__item--icon" aria-current="page">{% icon "document-text" "h-4 w-4" %}Overview</a>
+    <a href="…" class="segmented-nav__item segmented-nav__item--icon">{% icon "chart-bar" "h-4 w-4" %}Usage</a>
 </nav>
 ```
+
+### Key facts
+
+What someone needs to know about a thing first, on its page (`dashboard/skill_overview.html`): a `<dl class="key-facts">`
+of `<div>`s, each a `<dt>` in 12px `text-faint` over a `<dd>` in 14px `text-strong`, with a rule between them. The facts
+share one row; below `md:`, or `lg:` with `.key-facts--lg` for facts with long values (a plugin skill's page), they sit
+two by two, and with an odd number the first takes the whole row. A fact that doesn't
+apply to the viewer is left out, never shown empty. One that can be changed holds its control and saves at once with a
+toast; `.skill-fact__note`, with `--warn` for a model that is gone, says under it what the control can't.
+
+### File viewer
+
+A set of files DAIV didn't write (`core/_file_viewer.html`, fed by `core/file_viewer.py`, with `core/js/file-viewer.js`):
+the tree in a 292px column on `surface-1`, and the open file beside it.
+
+- **Tree.** One `<button>` per file with its size, the main file first, then the others at the top, then each folder's
+  under its name. The open one carries `aria-current`, on `surface-3`. Below 900px the tree folds into a picker above the
+  file, which names it. A set that is one file by nature, such as a command, has no tree. A set can fold its folders
+  past a number of files (`max_open_count`): each is then a native `<details>` with a chevron, and the open file's is open.
+- **Opening a file** swaps the pane, puts `?file=` in the address and keeps the files already opened. One that can't be
+  opened says "Couldn’t open this file." in the pane, never as a page error.
+- **Folded parts.** Markdown over 60 lines with two or more second-level headings shows its opening text, then a native
+  `<details class="file-part">` per heading with its line count, and **Open all** in the pane's header.
+- **Content.** Markdown goes through `core/untrusted_markdown.py` into `.prose-dark`, other text into a `<pre>`, images
+  through `<img>` only, and anything else shows its size, as does a file over the set's `max_shown_size`. Never pass it `render_markdown`.
+
+### Rows that open a page
+
+The skills and commands on a plugin's page (`plugins/_plugin_parts.html`): the name is the row's one link, stretched over
+the row by `.plugin-part__open`, with a model tag beside it, the 30-day count at the right and a chevron at the end. The
+row takes `surface-3` on hover and the focus outline. Coming back shows the row's tab, with the row in view and focused.
 
 ### Filter bar
 
 The bar above a list. Every control is 42px (`h-10.5`), the height of `segmented-nav`, and rows
-wrap rather than switch at a breakpoint. A list with three filters or fewer (Artifacts, Memory)
-gives each its own dropdown; a list with more (Sessions) puts them behind one Filter button.
+wrap rather than switch at a breakpoint. A list with three filters or fewer (Artifacts, Memory,
+Skills) gives each its own dropdown; a list with more (Sessions) puts them behind one Filter button.
 
 - **Segment or dropdown**: an always-set choice of four options or fewer is a segmented nav;
   anything with more options, or usually unset, is a dropdown or a Filter-menu entry.
@@ -668,7 +698,7 @@ gives each its own dropdown; a list with more (Sessions) puts them behind one Fi
 - **Context banner** (`.filter-context`): params another page links in with and no control here
   (the Spend drill-down) read as one sentence with one ×.
 
-**Three filters or fewer** (`sessions/_filter_dropdown.html`):
+**Three filters or fewer** (`core/_filter_dropdown.html`):
 
 - **Row 1**: `.filter-search` first, growing; then a segmented nav for a scope choice.
 - **Row 2**: one dropdown per filter, then **Clear all** (`.filter-clear`, shown while any filter
@@ -676,8 +706,9 @@ gives each its own dropdown; a list with more (Sessions) puts them behind one Fi
 - **One place per param**: a set param shows only in its control, which reads `Name: value` on
   `surface-3` with an × beside it. Chips (`.filter-chip`) are for deep-link params with no control.
 
-Dropdowns render through `sessions/_filter_dropdown.html`, against an Alpine component that has
-`open` and `_apply()` and spreads `filterDropdown` (`sessions/js/filter-dropdown.js`).
+Dropdowns render through `core/_filter_dropdown.html`, against an Alpine component that has
+`open` and `_apply()` and spreads `filterDropdown` (`core/js/filter-dropdown.js`). `find_label` puts a
+`.filter-menu__search` box over options that grow with the instance, such as people.
 
 **More than three filters** (`sessions/_filter_bar.html`):
 
@@ -699,7 +730,7 @@ that Tab reaches.
 
 ```django
 {% translate "Model" as model_label %}{% translate "Any model" as any_model %}
-{% include "sessions/_filter_dropdown.html" with key="spend_model" label=model_label icon="cpu-chip" all_label=any_model options=spend_models current=current_spend.spend_model %}
+{% include "core/_filter_dropdown.html" with key="spend_model" label=model_label icon="cpu-chip" all_label=any_model options=spend_models current=current_spend.spend_model %}
 ```
 
 ### Insights
@@ -713,6 +744,13 @@ that Tab reaches.
   `series-*` fill with its share and meaning beside it.
 - **Chart hover card** (`.chart-card`): the overlay a chart column shows on hover or focus; an
   overlay, so it takes `shadow-overlay`.
+- **Ranked list** (`.ranked-list`, `dashboard/_ranked_list.html`): the five highest of one kind in a `.panel`, each its
+  name and its count in Geist Mono over a 6px `series-1` bar, as wide as its share of the highest one's. The rest is one
+  line in `text-faint`: "2 more · 36". A value nobody knows ranks like any other. Lists sit side by side in
+  `.ranked-lists` and stack below 1100px.
+- **Usage chart** (`.usage-chart`, `dashboard/_usage.html`): one `series-1` bar a day, or per seven days over 90 days, in
+  HTML and CSS with no script. Its hover card is a one-line `.chart-card`, which opens inwards near the chart's ends. A
+  bar with uses takes the focus and is labelled; an empty day isn't a stop. A visually hidden table holds the same figures.
 - **Info tip** (`core/_info_tip.html`): a `?` button that opens a short explanation panel; it
   keeps the global focus ring.
 - Chart series and split kinds take `series-*`, never a status colour, so a model's colour never
@@ -810,6 +848,25 @@ the avatar, the name and the email under it. A person who can't subscribe stays 
 `aria-describedby`; the avatar dims and the name turns `text-muted`, never the whole row, so the reason stays legible.
 `.sa-pop__foot` (`sa-pop-foot`, 12px in `text-faint`) closes the list with who can appear in it.
 
+### ZIP drop box
+
+A file that the server checks before a form may be sent (`skills/skill_upload.html`, `skills/js/skill-upload.js`). One
+place in the form's card holds four states, so nothing below it jumps:
+
+- **Empty**: `.drop-box`, one dashed `<button>` that opens the file chooser, with "Choose a ZIP" in `accent`.
+  `.drop-box--over` lights its edge while a file is over it.
+- **Checking**: `.drop-box--busy`, the spinner and the file's name, announced by a `role="status"` line.
+- **Passed** and **Refused**: `.zip-result`, a `ground` well with the file, its size and **Choose another** in
+  `.zip-file`, over the `.zip-verdict`: the skill's tile, name and description, or the reason as an alert. It takes the
+  focus when the check ends.
+
+The requirements fold under it (`.zip-needs`) and open when the ZIP itself is at fault, not when a limit on the person
+is. Admins choose who the skill is for on two choice cards above it; the check answers for both, so a switch
+changes the verdict, the notices and the submit's label at once. The notices are a stack below the card: `notice--found`
+for what the upload replaces or keeps from loading, a plain `notice` for what only informs. The submit stays disabled
+until a file passes for the chosen one. A failed upload keeps the file. So does a check that couldn't reach DAIV, and
+**Upload** then checks it again.
+
 ### Notices
 
 An inline message on a page — a failed save, a warning, a hint — is a `.notice` with a tone
@@ -871,6 +928,11 @@ with no save bar, and it is then a button that posts to the URL of the state it 
 Text beside it says the state and what it means. A direction that loses something asks first, in a
 §Confirm Dialog; the other doesn't. When an environment variable sets the value, the switch is
 `disabled` and the text names the variable.
+
+A switch may also sit in a list row, over the row's link, with only the state's word before it and the
+item's name as its label (`skills/_switch.html`). It is locked while it saves, and moves once the
+server has answered; a toast says the result. A row nobody can switch says its state with
+`core/_row_state.html`, and one that is always on shows a `lock-closed` icon and **Always on**.
 
 ### Choice cards
 
@@ -1042,7 +1104,7 @@ wordmark and a teal New session `+`) that is the only nav entry point on a phone
 - **Settings menu.** The `<nav>` holds two menus side by side in one clipped grid row
   (`.nav-panels`, each a `.nav-panel`): the fixed rows and lists, and `_sidebar_settings.html`
   — Back, **You** — Notification channels, API keys, Passkeys, Preferences — then **Agent setup** — Sandbox
-  environments, MCP servers, Plugins, Memory, set up once, so the
+  environments, MCP servers, Skills, Plugins, Memory, set up once, so the
   heading carries a one-line "optional" hint and each item a `.nav-description` (the item takes
   `sidebar__nav-item--described`, and its `title` repeats both for the rail) — then **Admin**
   (`is_admin` only). The cog

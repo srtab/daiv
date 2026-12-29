@@ -1,0 +1,50 @@
+{% extends "plugins/skill_page.html" %}
+{% load i18n static %}
+
+{% block alpine_plugins %}
+<script defer src="{% static 'core/js/fetch-html.js' %}"></script>
+{% if viewer %}<script defer src="{% static 'core/js/file-viewer.js' %}"></script>{% endif %}
+<script defer src="{% static 'automation/js/agent-picker.js' %}"></script>
+<script defer src="{% static 'dashboard/js/skill-overview.js' %}"></script>
+{% endblock alpine_plugins %}
+
+{% block skill_tab %}
+<dl class="key-facts key-facts--lg">
+    {% if is_run_by_name %}{% include "dashboard/_fact_run_it.html" with name=skill.name %}{% endif %}
+    <div>
+        <dt>{% translate "Loads in" %}</dt>
+        <dd>{{ skill.loads_in }}</dd>
+    </div>
+    <div>
+        <dt>{% translate "Plugin" %}</dt>
+        <dd><a href="{{ skill.address.back }}" class="link">{{ skill.plugin.name }}</a> <span class="font-normal text-text-faint">{{ skill.version }}</span></dd>
+    </div>
+    {% if model_fact.is_shown %}{% include "dashboard/_skill_model_fact.html" %}{% endif %}
+    {% if skill.used %}
+    <div>
+        <dt>{% translate "Used" %}</dt>
+        <dd>{{ skill.used }}</dd>
+    </div>
+    {% endif %}
+</dl>
+
+<section class="panel mt-5" aria-labelledby="skill-does-title">
+    <h2 id="skill-does-title" class="skill-overview__title">{% translate "What it does" %}</h2>
+    {% include "dashboard/_cut_description.html" with description=skill.description %}
+    {% with start=skill.who_starts_it %}
+    {% if start %}
+    <div class="skill-ask">
+        <h3 class="skill-ask__label">{% translate "Who can start it" %}</h3>
+        <div class="skill-ask__start">
+            {% for pill in start.pills %}<span class="meta-pill">{{ pill }}</span>{% endfor %}
+            <p>{{ start.text }}</p>
+        </div>
+    </div>
+    {% endif %}
+    {% endwith %}
+</section>
+
+{% if viewer %}
+<div class="mt-5">{% include "core/_file_viewer.html" %}</div>
+{% endif %}
+{% endblock skill_tab %}

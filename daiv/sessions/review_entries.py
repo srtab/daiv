@@ -16,7 +16,8 @@ in progress while any of them is, never back to queued, and finished with the ou
 never sent whose run ended before it started, or was deleted, gets no entry (``absent``), as does one first sent after
 its run ended unless the head is still the commit it was queued on, a repository with
 ``pull_request_assistant.review_status`` off when the row is first sent, a GitLab merge request or pipeline that is
-gone, and a platform that refuses or rejects DAIV's check. A review that ends waiting for an answer finishes so, and
+gone, and a platform that refuses or rejects DAIV's check. While no shared ``code-review`` skill loads, no review is
+accepted, and one queued before ends not started. A review that ends waiting for an answer finishes so, and
 the run the answer starts reviews again (:meth:`ReviewEntries.resume`).
 
 While any entry of a merge request shows queued or in progress, the merge request carries DAIV's reaction
@@ -41,6 +42,7 @@ from django.db.models import Exists, F, OuterRef, Q, Subquery
 from django.utils import timezone
 
 from redis.exceptions import LockError
+from skills.catalog import SkillCatalog
 from skills.constants import CODE_REVIEW_SKILL
 
 from automation.agent.agent_settings import resolve_features
@@ -119,7 +121,10 @@ class ReviewEntries:
     def accept(cls, run: Run, repo_id: str, merge_request_iid: int, *, sha: str = "", queue: bool = False) -> None:
         """Record that ``run`` reviews merge request ``merge_request_iid`` of ``repo_id``, inside the caller's
         transaction. With ``queue`` its entry shows queued once that commits, on ``sha`` when the caller knows the merge
-        request's head. Reads no configuration and calls no platform. SYNC ONLY."""
+        request's head. Records nothing while no shared ``code-review`` loads: DAIV then answers that it is disabled, or
+        the repository's own runs. Reads no configuration and calls no platform. SYNC ONLY."""
+        if not SkillCatalog.for_user(None).loads_review:
+            return
         ReviewEntry.objects.create(run=run, repo_id=repo_id, merge_request_iid=merge_request_iid, sha=sha)
         if queue:
             cls.sync_on_commit(run.pk)
@@ -485,10 +490,10 @@ class ReviewEntries:
     @staticmethod
     def _not_started_reason(run: Run | None) -> str:
         """The first line of what a run that never started said: the note its guard posted, or the reason it is safe
-        to tell; blank when there is none."""
+        to tell; blank when there is none, and when the run did other work instead of reviewing."""
         from sessions.inbox.merge_request_jobs import MergeRequestJobs
 
-        if run is None:
+        if run is None or run.total_tokens:
             return ""
         text = (
             (MergeRequestJobs.caller_failure_message(run) or "")

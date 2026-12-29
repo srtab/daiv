@@ -120,7 +120,7 @@ async def aload_session_state(session: Session, user: User, *, always_look_up_me
             Timeline(session.thread_id).events(),
         )
         mark_run_openings(turns, Timeline(session.thread_id).opening_events())
-        mark_skill_links(turns, session.thread_id)
+        mark_skill_links(turns, session.thread_id, user)
         repo_ids = [session.repo_id, *(r.repo_id for r in extra_repositories)]
         runnable = runnable_repo_ids(user, [*repo_ids, *(r.repo_id for r in published_submodules)])
         continuation = Continuation(session, user, repo_ids=repo_ids, runnable=runnable)

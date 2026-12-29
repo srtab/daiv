@@ -161,8 +161,22 @@ def test_an_untouched_picker_submits_nothing_and_names_what_will_run():
             "Repository or site default",
         ),
         ({"default": {**USE, "model": ""}}, ["Use default", "", ""], "Pick a model"),
+        (
+            {"default": {**USE, "name": "The file’s", "option": "Use the file’s model"}},
+            ["Use the file’s model", "", ""],
+            "The file’s",
+        ),
     ],
-    ids=["site", "each-repository", "account", "a-setting", "the-run-s-model", "a-service-account", "nothing-serves"],
+    ids=[
+        "site",
+        "each-repository",
+        "account",
+        "a-setting",
+        "the-run-s-model",
+        "a-service-account",
+        "nothing-serves",
+        "an-option-of-its-own",
+    ],
 )
 def test_the_first_row_says_where_the_default_comes_from(config, row, trigger):
     out = drive(

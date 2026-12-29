@@ -17,10 +17,12 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from asgiref.sync import sync_to_async
 from git import GitCommandError
 from langgraph.checkpoint.memory import InMemorySaver
 from langsmith import testing as t
 from sandbox_envs.services import build_sandbox_spec
+from skills.catalog import SkillCatalog
 
 from automation.agent.context import set_runtime_ctx
 from automation.agent.graph import create_daiv_agent
@@ -81,7 +83,13 @@ async def patched_checkout(case: dict):
     spec = replace(
         await build_sandbox_spec(None), base_image=SANDBOX_IMAGE, browser=site_settings.sandbox_browser_enabled
     )
-    async with set_runtime_ctx(repo_id="srtab/daiv", scope=Scope.GLOBAL, ref="main", sandbox_spec=spec) as ctx:
+    async with set_runtime_ctx(
+        repo_id="srtab/daiv",
+        scope=Scope.GLOBAL,
+        ref="main",
+        sandbox_spec=spec,
+        skills=await sync_to_async(SkillCatalog.for_user)(None),
+    ) as ctx:
         try:
             ensure_case_base(ctx.gitrepo, case["base_sha"])
             ctx.gitrepo.git.checkout("-B", "main", case["base_sha"])

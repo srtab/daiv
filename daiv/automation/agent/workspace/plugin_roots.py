@@ -14,7 +14,7 @@ from plugins.runs import PLUGINS_PATH
 from plugins.storage import PluginArchive
 
 from automation.agent.constants import WORKSPACE_PATH
-from automation.agent.workspace.session import SandboxAcquisition
+from automation.agent.workspace.session import SandboxAcquisition, clear_path_command
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Sequence
@@ -181,8 +181,7 @@ class SandboxPluginRoots(PluginRoots):
         is unlinked, never followed."""
         kept = " ".join(f"! -name {shlex.quote(f'{plugin.archive_digest}.tar.gz')}" for plugin in plugins)
         return (
-            f"[ -L {PLUGINS_PATH} ] || [ ! -d {PLUGINS_PATH} ] || chmod -R u+rwX {PLUGINS_PATH}; "
-            f"rm -rf {PLUGINS_PATH} || exit 1; "
+            f"{clear_path_command(PLUGINS_PATH)} || exit 1; "
             f"if [ -L {cls.ARCHIVES} ] || [ ! -d {cls.ARCHIVES} ]; then rm -rf {cls.ARCHIVES}; exit; fi; "
             f"chmod -R u+rwX {cls.ARCHIVES}; "
             f"find {cls.ARCHIVES} -mindepth 1 -maxdepth 1 {kept} -exec rm -rf {{}} +"

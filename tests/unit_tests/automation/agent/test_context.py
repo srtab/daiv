@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
 from git import Repo
+from skills.catalog import SkillCatalog
 
 from automation.agent.context import ExtraRepo, RuntimeCtx, WorkerClone, in_threads, set_runtime_ctx
 from automation.agent.middlewares.sandbox import SandboxMiddleware
@@ -30,6 +31,17 @@ async def test_set_runtime_ctx_reads_no_sandbox_environment():
     with _context_deps():
         async with set_runtime_ctx("repo-1", scope=RepoScope.GLOBAL, sandbox_spec=spec) as ctx:
             assert ctx.sandbox is spec
+
+
+async def test_set_runtime_ctx_carries_the_runs_skills_and_id():
+    skills = SkillCatalog()
+
+    with _context_deps():
+        async with set_runtime_ctx(
+            "repo-1", scope=RepoScope.GLOBAL, sandbox_spec=sandbox_spec(base_image=None), skills=skills, run_id="run-42"
+        ) as ctx:
+            assert ctx.skills is skills
+            assert ctx.run_id == "run-42"
 
 
 def _repo_client(credential: GitEgressCredential | None = None, working_dir: str = "/tmp/repo"):  # noqa: S108
@@ -377,6 +389,23 @@ async def test_a_fallback_clone_is_timed_across_both_attempts():
             assert (ctx.repo.ref, ctx.repo.clone_seconds) == ("main", 4.0)
 
     assert repo_client.load_repo.call_count == 2
+
+
+@pytest.mark.parametrize(
+    ("scope", "replies_on_platform", "is_public"),
+    [
+        (RepoScope.ISSUE, False, True),
+        (RepoScope.MERGE_REQUEST, False, True),
+        (RepoScope.GLOBAL, True, True),
+        (RepoScope.GLOBAL, False, False),
+    ],
+)
+def test_a_reply_is_public_when_it_is_posted_on_the_platform(scope, replies_on_platform, is_public):
+    ctx = RuntimeCtx(
+        bot_username="daiv", repos=(make_repo_handle("g/app"),), scope=scope, replies_on_platform=replies_on_platform
+    )
+
+    assert ctx.has_public_reply is is_public
 
 
 def test_runtime_ctx_accepts_exactly_one_repo():

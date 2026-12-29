@@ -236,12 +236,13 @@ class TestReviewAfterRunMatrix:
         captured_client.get_merge_request_note.return_value = _note(12, "@daiv-bot shorten it")
         agent = addressor_agent(return_value={"messages": [AIMessage(content="done")]})
 
-        with addressor_run(agent, ctx=addressor_ctx()):
+        with addressor_run(agent, ctx=addressor_ctx()) as run:
             await _address(mention_note_id=12, mention_location=location)
 
         captured_client.get_merge_request_note.assert_called_once_with("owner/repo", 99, 12, on_diff=True)
         [prompt_message] = agent.ainvoke.await_args.args[0]["messages"]
         assert prompt_message.content == f"Comment on {where} in the merge request's diff:\n\n@daiv-bot shorten it"
+        assert run.context_kwargs["requests"] == ("@daiv-bot shorten it",)
 
     @pytest.mark.parametrize("platform", [GitPlatform.GITLAB, GitPlatform.GITHUB])
     async def test_a_diff_mention_is_answered_in_its_thread(self, mention, platform):
