@@ -15,9 +15,7 @@ def test_valid_zip_inspects_cleanly(build_skill_zip):
     assert pkg.name == "demo"
     assert pkg.description == "A demo skill"
     assert pkg.file_count == 1  # just SKILL.md
-    assert pkg.unpacked_size_bytes > 0
     assert pkg.zip_size_bytes == len(data)
-    assert len(pkg.checksum) == 64  # sha256 hex
 
 
 def test_valid_zip_with_extra_files(build_skill_zip):
@@ -270,3 +268,41 @@ def test_description_of_1025_characters_is_too_long():
     with pytest.raises(SkillValidationError) as exc:
         SkillPackage.inspect(io.BytesIO(_skill_with_description("x" * 1025)))
     assert exc.value.code == "description_too_long"
+
+
+@pytest.mark.parametrize(
+    ("entries", "code"),
+    [
+        pytest.param([("demo/a.md", b"x"), ("demo/a.md/b.md", b"x")], "path_conflict", id="file-and-directory"),
+        pytest.param([("demo/a.md/b.md", b"x"), ("demo//a.md", b"x")], "path_conflict", id="empty-segment"),
+        pytest.param([(f"demo/{'é' * 127}.md", b"x")], "path_segment_too_long", id="long-segment"),
+    ],
+)
+def test_paths_that_cannot_be_unpacked_are_rejected(entries, code):
+    with pytest.raises(SkillValidationError) as exc:
+        SkillPackage.inspect(io.BytesIO(_raw_zip([_valid_skill_md(), *entries])))
+    assert exc.value.code == code
+
+
+def test_the_longest_segment_a_filesystem_takes_is_accepted():
+    package = SkillPackage.inspect(io.BytesIO(_raw_zip([_valid_skill_md(), (f"demo/{'a' * 252}.md", b"x")])))
+
+    assert package.file_count == 2
+
+
+@pytest.mark.parametrize("damage", ["checksum", "encrypted", "unsupported-compression"])
+def test_a_file_that_cannot_be_read_is_rejected(damage):
+    data = bytearray(_raw_zip([_valid_skill_md(), ("demo/a.md", b"UNIQUE CONTENT")]))
+    local = data.index(b"demo/a.md") - 30
+    central = data.rindex(b"demo/a.md") - 46
+    if damage == "checksum":
+        data[data.index(b"UNIQUE CONTENT")] ^= 1
+    elif damage == "encrypted":
+        data[local + 6] |= 1
+        data[central + 8] |= 1
+    else:
+        data[local + 8] = data[central + 10] = 99
+
+    with pytest.raises(SkillValidationError) as exc:
+        SkillPackage.inspect(io.BytesIO(bytes(data)))
+    assert exc.value.code == "unreadable_file"

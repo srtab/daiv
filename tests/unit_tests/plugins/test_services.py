@@ -404,7 +404,7 @@ class TestStoredArchive:
         self, member_user, admin_user, caplog, django_capture_on_commit_callbacks
     ):
         with (
-            patch("plugins.storage.default_storage.delete", side_effect=OSError("read-only")),
+            patch("core.archives.default_storage.delete", side_effect=OSError("read-only")),
             django_capture_on_commit_callbacks(execute=True),
         ):
             Plugin.objects.all().delete()

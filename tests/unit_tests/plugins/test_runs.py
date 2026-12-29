@@ -22,6 +22,7 @@ class TestForUser:
 
         assert (found.name, found.root) == ("demo", "/workspace/plugins/demo")
         assert found.archive_digest == plugin.active_version.archive_digest
+        assert found.plugin_id == plugin.pk
         assert [part.name for part in found.manifest.parts] == ["demo:hello"]
 
     def test_holds_nobody_elses(self, member_user, admin_user):

@@ -1,6 +1,7 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from core.model_choice import EMPTY_CHOICE
+from skills.catalog import SkillCatalog
+
 from tests.unit_tests.conftest import FakeWorkspace, agent_settings, site_snapshot
 
 
@@ -17,7 +18,6 @@ def _common_patches():
         patch("automation.agent.middlewares.deferred_tools.deferred_settings"),
         patch("automation.agent.graph.get_model"),
         patch("automation.agent.configured_models.get_model"),
-        patch("automation.agent.graph.adeclared_skill_choice", AsyncMock(return_value=EMPTY_CHOICE)),
         # Middleware constructors that validate input — replaced with no-op mocks
         patch("automation.agent.graph.SkillsMiddleware"),
         patch("automation.agent.graph.AnthropicPromptCachingMiddleware"),
@@ -71,6 +71,7 @@ class TestCreateDaivAgentDeferredFlag:
             ctx = MagicMock()
             ctx.config.context_file_name = "AGENTS.md"
             ctx.git_platform = MagicMock()
+            ctx.skills = SkillCatalog()
 
             workspace = FakeWorkspace()
             await create_daiv_agent(

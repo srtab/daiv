@@ -26,12 +26,12 @@
     <p>
         {% blocktranslate with name=package.name %}A skill named "{{ name }}" already exists.{% endblocktranslate %}
         {% if existing and existing.uploaded_by %}
-        {% blocktranslate with by=existing.uploaded_by.username at=existing.modified|date:"DATETIME_FORMAT" %}
+        {% blocktranslate with by=existing.uploaded_by.username at=existing.uploaded_at|date:"DATETIME_FORMAT" %}
         Uploaded by {{ by }} on {{ at }}.{% endblocktranslate %}
         {% endif %}
     </p>
     <p class="notice__body mt-2">
-        {% translate "Choose the zip again to replace the existing version. The previous version is kept in a recycle bin for 24 hours." %}
+        {% translate "Choose the zip again to replace the existing version." %}
     </p>
     </div>
 </div>

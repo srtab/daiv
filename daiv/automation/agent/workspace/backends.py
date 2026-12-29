@@ -14,7 +14,7 @@ from deepagents.backends.composite import CompositeBackend
 from deepagents.backends.filesystem import DEFAULT_GREP_TIMEOUT, FilesystemBackend
 from deepagents.backends.protocol import DeleteResult, EditResult, GrepMatch, GrepResult, WriteResult
 from plugins.runs import PLUGINS_PATH
-from skills.constants import SKILLS_CACHE_PATH, SKILLS_PATH
+from skills.constants import SKILLS_PATH
 
 from automation.agent.constants import EXTRA_REPOS_PATH, REPO_PATH, TMP_PATH, WORKSPACE_PATH
 
@@ -293,8 +293,8 @@ class ReadOnlyFilesystemBackend(DAIVFilesystemBackend):
         return DeleteResult(error=f"Error deleting '{file_path}': {self._refusal}")
 
 
-class SkillsCacheBackend(ReadOnlyFilesystemBackend):
-    """The worker-wide skills cache, read by every later run: only ``SkillsMiddleware``'s uploads add to it."""
+class SkillsBackend(ReadOnlyFilesystemBackend):
+    """The run's skills, which ``DiskWorkspace`` unpacks."""
 
     contents = "skills"
 
@@ -308,8 +308,8 @@ class PluginRootsBackend(ReadOnlyFilesystemBackend):
 def build_disk_workspace_backend(
     clone_dir: Path,
     *,
+    skills_dir: Path | None = None,
     plugins_dir: Path | None = None,
-    skills_cache: Path = SKILLS_CACHE_PATH,
     extra_clones: Mapping[str, Path] | None = None,
 ) -> CompositeBackend:
     """Build the disk-backed composite that serves the unified ``/workspace`` namespace.
@@ -317,21 +317,18 @@ def build_disk_workspace_backend(
     Routes:
       - ``/workspace/repo/``   → the local git clone (``clone_dir``), with its ``.git`` refused
       - each ``extra_clones`` workspace path → that sibling clone, its ``.git`` refused too
-      - ``/workspace/skills/`` → the shared global skills cache (``SKILLS_CACHE_PATH``), read-only to the file tools
+      - ``/workspace/skills/`` → the run's own skills (``skills_dir``), read-only to the file tools
       - ``/workspace/plugins/`` → the run's own plugin roots (``plugins_dir``), read-only to the file tools
       - everything else (the ``/workspace/tmp`` scratchpad and the offloaded artifact dirs derived from
         ``artifacts_root``) → a per-run scratch backend rooted at ``scratch/`` beside the clone, inside the
         ``set_runtime_ctx`` tempdir that is auto-removed at run end. Rooted at the clone's parent instead, a path such
         as ``/repo/.git/config`` would reach the clone past both the route and the fence.
-
-    The skills cache is a route (not copied per run) so the global-cache idempotency in
-    ``SkillsMiddleware`` is preserved.
     """
-    skills_cache.mkdir(parents=True, exist_ok=True)
     repo_backend = RepoFilesystemBackend(root_dir=clone_dir, virtual_mode=True)
-    skills_backend = SkillsCacheBackend(root_dir=skills_cache, virtual_mode=True)
     scratch_backend = DAIVFilesystemBackend(root_dir=clone_dir.parent / "scratch", virtual_mode=True)
-    routes: dict[str, BackendProtocol] = {f"{REPO_PATH}/": repo_backend, f"{SKILLS_PATH}/": skills_backend}
+    routes: dict[str, BackendProtocol] = {f"{REPO_PATH}/": repo_backend}
+    if skills_dir is not None:
+        routes[f"{SKILLS_PATH}/"] = SkillsBackend(root_dir=skills_dir, virtual_mode=True)
     if plugins_dir is not None:
         routes[f"{PLUGINS_PATH}/"] = PluginRootsBackend(root_dir=plugins_dir, virtual_mode=True)
     for workspace_path, extra_clone in (extra_clones or {}).items():

@@ -11,7 +11,7 @@ from automation.agent.workspace.backends import (
     WORKSPACE_FENCE_PERMISSIONS,
     DAIVFilesystemBackend,
     RepoFilesystemBackend,
-    SkillsCacheBackend,
+    SkillsBackend,
     build_disk_workspace_backend,
 )
 
@@ -300,7 +300,7 @@ class TestWorkspaceFencePermissions:
             assert _check_fs_permission(WORKSPACE_FENCE_PERMISSIONS, op, "/workspace/repos/g/mod/.git/config") == "deny"
             assert _check_fs_permission(WORKSPACE_FENCE_PERMISSIONS, op, "/workspace/repos/g/mod/vendor/.git") == "deny"
 
-    def test_skills_cache_is_readable_but_not_writable(self):
+    def test_the_skills_are_readable_but_not_writable(self):
         for path in (
             "/workspace/skills",
             "/workspace/skills/code-review/SKILL.md",
@@ -345,7 +345,7 @@ class TestWorkspaceFencePermissions:
         instead of silently re-breaking offload read-back in disk mode."""
         clone_dir = tmp_path / "repo"
         clone_dir.mkdir()
-        backend = build_disk_workspace_backend(clone_dir, skills_cache=tmp_path / "skills_cache")
+        backend = build_disk_workspace_backend(clone_dir)
         middleware = UpstreamFilesystemMiddleware(backend=backend, _permissions=WORKSPACE_FENCE_PERMISSIONS)
 
         for prefix in (middleware._large_tool_results_prefix, middleware._conversation_history_prefix):
@@ -362,16 +362,17 @@ class TestBuildDiskWorkspaceBackend:
     async def test_routes_repo_skills_and_tmp(self, tmp_path):
         clone_dir = tmp_path / "repo"
         clone_dir.mkdir()
-        skills_cache = tmp_path / "skills_cache"
+        skills_dir = tmp_path / "skills"
+        skills_dir.mkdir()
 
-        backend = build_disk_workspace_backend(clone_dir, skills_cache=skills_cache)
+        backend = build_disk_workspace_backend(clone_dir, skills_dir=skills_dir)
 
         assert (await backend.awrite("/workspace/repo/a.txt", "R")).error is None
         assert (clone_dir / "a.txt").read_text() == "R"
 
         (upload,) = await backend.aupload_files([("/workspace/skills/s.txt", b"S")])
         assert upload.error is None
-        assert (skills_cache / "s.txt").read_text() == "S"
+        assert (skills_dir / "s.txt").read_text() == "S"
 
         assert (await backend.awrite("/workspace/tmp/t.txt", "T")).error is None
         assert (clone_dir.parent / "scratch" / "workspace" / "tmp" / "t.txt").read_text() == "T"
@@ -383,9 +384,7 @@ class TestBuildDiskWorkspaceBackend:
         mod_dir.mkdir()
         (mod_dir / "README.md").write_text("mod readme\n")
 
-        backend = build_disk_workspace_backend(
-            clone_dir, skills_cache=tmp_path / "skills_cache", extra_clones={"/workspace/repos/g/mod": mod_dir}
-        )
+        backend = build_disk_workspace_backend(clone_dir, extra_clones={"/workspace/repos/g/mod": mod_dir})
 
         [response] = await backend.adownload_files(["/workspace/repos/g/mod/README.md"])
         assert response.content == b"mod readme\n"
@@ -396,16 +395,14 @@ class TestBuildDiskWorkspaceBackend:
         clone_dir = tmp_path / "repo"
         clone_dir.mkdir()
         mod_dir = _clone_with_git_config(tmp_path / "mod_root")
-        backend = build_disk_workspace_backend(
-            clone_dir, skills_cache=tmp_path / "skills_cache", extra_clones={"/workspace/repos/g/mod": mod_dir}
-        )
+        backend = build_disk_workspace_backend(clone_dir, extra_clones={"/workspace/repos/g/mod": mod_dir})
 
         assert (await backend.aedit("/workspace/repos/g/mod/.git/config", "original", "planted")).error is not None
         assert (mod_dir / ".git" / "config").read_text() == "original"
 
     async def test_unrouted_paths_cannot_reach_the_clone(self, tmp_path):
         clone_dir = _clone_with_git_config(tmp_path)
-        backend = build_disk_workspace_backend(clone_dir, skills_cache=tmp_path / "skills_cache")
+        backend = build_disk_workspace_backend(clone_dir)
 
         assert (await backend.aedit("/repo/.git/config", "original", "planted")).error is not None
         assert (await backend.awrite("/repo/a.txt", "A")).error is None
@@ -416,7 +413,7 @@ class TestBuildDiskWorkspaceBackend:
     def test_artifacts_root_is_workspace(self, tmp_path):
         clone_dir = tmp_path / "repo"
         clone_dir.mkdir()
-        backend = build_disk_workspace_backend(clone_dir, skills_cache=tmp_path / "skills_cache")
+        backend = build_disk_workspace_backend(clone_dir)
         assert backend.artifacts_root == "/workspace"
 
 
@@ -474,14 +471,11 @@ class TestRepoFilesystemBackend:
         assert [m["path"] for m in result.matches or []] == ["/a.py"]
 
 
-class TestSkillsCacheBackend:
-    """The worker-wide skills cache only grows through ``SkillsMiddleware``'s uploads, so no run can plant a file that
-    a later run loads."""
-
+class TestSkillsBackend:
     async def test_refuses_file_tool_writes(self, tmp_path: Path):
         (tmp_path / "code-review").mkdir()
         (tmp_path / "code-review" / "SKILL.md").write_text("original")
-        backend = SkillsCacheBackend(root_dir=tmp_path, virtual_mode=True)
+        backend = SkillsBackend(root_dir=tmp_path, virtual_mode=True)
 
         assert (await backend.awrite("/code-review/SKILL.md", "planted")).error is not None
         assert (await backend.awrite("/new-skill/SKILL.md", "planted")).error is not None
@@ -490,11 +484,3 @@ class TestSkillsCacheBackend:
 
         assert (tmp_path / "code-review" / "SKILL.md").read_text() == "original"
         assert not (tmp_path / "new-skill").exists()
-
-    async def test_accepts_uploads(self, tmp_path: Path):
-        backend = SkillsCacheBackend(root_dir=tmp_path, virtual_mode=True)
-
-        (upload,) = await backend.aupload_files([("/code-review/SKILL.md", b"body")])
-
-        assert upload.error is None
-        assert (tmp_path / "code-review" / "SKILL.md").read_text() == "body"

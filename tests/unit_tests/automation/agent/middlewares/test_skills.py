@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+from deepagents.backends.protocol import LsResult
 from langchain.agents import create_agent
 from langchain.agents.middleware import AgentMiddleware, ModelFallbackMiddleware
 from langchain.agents.middleware.types import ModelRequest, ToolCallRequest
@@ -12,7 +13,9 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
+from skills.catalog import CatalogSkill, SkillCatalog, SkillOrigin
 from skills.constants import SKILLS_PATH
+from skills.files import SkillFolder
 
 from automation.agent.agent_settings import ModelChain
 from automation.agent.configured_models import ConfiguredModels
@@ -65,147 +68,11 @@ class TestSkillsMiddleware:
     Test the SkillsMiddleware class.
     """
 
-    async def test_copies_builtin_skills_then_delegates_to_super(self, tmp_path: Path):
-        from deepagents.backends.filesystem import FilesystemBackend
-
-        repo_name = "repoX"
-        builtin = tmp_path / "builtin_skills"
-        (builtin / "skill-one" / "helpers").mkdir(parents=True)
-        (builtin / "skill-two").mkdir(parents=True)
-        (builtin / "__pycache__").mkdir(parents=True)
-        (builtin / "not_a_dir.txt").write_text("ignore\n")
-
-        (builtin / "skill-one" / "SKILL.md").write_text(_make_skill_md(name="skill-one", description="does one"))
-        (builtin / "skill-one" / "helpers" / "util.py").write_text("print('one')\n")
-        (builtin / "skill-two" / "SKILL.md").write_text(_make_skill_md(name="skill-two", description="does two"))
-        (builtin / "__pycache__" / "ignored.txt").write_text("ignored\n")
-
-        backend = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
-        middleware = SkillsMiddleware(backend=backend, sources=["/workspace/skills"])
-        runtime = _make_runtime(repo_working_dir=str(tmp_path / repo_name))
-
-        with patch("skills.services.BUILTIN_SKILLS_PATH", builtin):
-            result = await middleware.abefore_agent({"messages": [HumanMessage(content="hello")]}, runtime, Mock())
-
-        assert result is not None
-        skills = {skill["name"]: skill for skill in result["skills_metadata"]}
-        assert set(skills) == {"skill-one", "skill-two"}
-        assert skills["skill-one"]["description"] == "does one"
-        assert skills["skill-two"]["description"] == "does two"
-        assert skills["skill-one"]["path"] == "/workspace/skills/skill-one/SKILL.md"
-        assert skills["skill-two"]["path"] == "/workspace/skills/skill-two/SKILL.md"
-
-    async def test_recopies_global_skills_when_metadata_already_cached(self, tmp_path: Path):
-        """``_copy_global_skills`` must run every turn so a resume on a fresh worker (Redis
-        checkpoint carries ``skills_metadata``, but ``/tmp/daiv-skills`` is empty on this
-        container) rematerializes SKILL.md files the ``skill`` tool needs to read from disk."""
-        from deepagents.backends.filesystem import FilesystemBackend
-
-        builtin = tmp_path / "builtin_skills"
-        (builtin / "skill-one").mkdir(parents=True)
-        (builtin / "skill-one" / "SKILL.md").write_text(_make_skill_md(name="skill-one", description="ok"))
-
-        backend = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
-        middleware = SkillsMiddleware(backend=backend, sources=["/skills"])
-        runtime = _make_runtime(repo_working_dir=str(tmp_path / "repoX"))
-        runtime.context.config = RepositoryConfig(slash_commands=SlashCommands(enabled=False))
-
-        state = {
-            "messages": [HumanMessage(content="hello")],
-            "skills_metadata": [
-                {
-                    "name": "skill-one",
-                    "description": "ok",
-                    "path": "/workspace/skills/skill-one/SKILL.md",
-                    "metadata": {},
-                }
-            ],
-        }
-
-        with (
-            patch("skills.services.BUILTIN_SKILLS_PATH", builtin),
-            patch.object(middleware, "_copy_global_skills", new_callable=AsyncMock, return_value=[]) as mock_copy,
-        ):
-            await middleware.abefore_agent(state, runtime, Mock())
-
-        mock_copy.assert_awaited_once()
-
-    async def test_surfaces_load_error_first_seen_on_resume(self, tmp_path: Path):
-        """A SKILL.md load error that first arises on a fresh-worker resume (``skills_metadata``
-        already cached, so ``super().abefore_agent`` returns ``None``) must still reach
-        ``skills_load_errors`` instead of being silently dropped."""
-        from deepagents.backends.filesystem import FilesystemBackend
-
-        backend = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
-        middleware = SkillsMiddleware(backend=backend, sources=["/skills"])
-        runtime = _make_runtime(repo_working_dir=str(tmp_path / "repoX"))
-        runtime.context.config = RepositoryConfig(slash_commands=SlashCommands(enabled=False))
-
-        err = "Cannot load skill 'broken': No such file or directory"
-        state = {
-            "messages": [HumanMessage(content="hello")],
-            "skills_metadata": [
-                {"name": "skill-one", "description": "ok", "path": "/skills/skill-one/SKILL.md", "metadata": {}}
-            ],
-        }
-
-        with patch.object(middleware, "_copy_global_skills", new_callable=AsyncMock, return_value=[err]):
-            result = await middleware.abefore_agent(state, runtime, Mock())
-
-        assert result is not None
-        assert result["skills_load_errors"] == [err]
-
-    async def test_does_not_resurface_already_known_load_error_on_resume(self, tmp_path: Path):
-        """When the recomputed load error is already persisted in state, emit nothing — the
-        replace-reducer ``skills_load_errors`` stays stable and the prompt doesn't churn."""
-        from deepagents.backends.filesystem import FilesystemBackend
-
-        backend = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
-        middleware = SkillsMiddleware(backend=backend, sources=["/skills"])
-        runtime = _make_runtime(repo_working_dir=str(tmp_path / "repoX"))
-        runtime.context.config = RepositoryConfig(slash_commands=SlashCommands(enabled=False))
-
-        err = "Cannot load skill 'broken': No such file or directory"
-        state = {
-            "messages": [HumanMessage(content="hello")],
-            "skills_metadata": [
-                {"name": "skill-one", "description": "ok", "path": "/skills/skill-one/SKILL.md", "metadata": {}}
-            ],
-            "skills_load_errors": [err],
-        }
-
-        with patch.object(middleware, "_copy_global_skills", new_callable=AsyncMock, return_value=[err]):
-            result = await middleware.abefore_agent(state, runtime, Mock())
-
-        assert result is None
-
-    async def test_copy_skips_files_already_in_the_cache(self, skill_roots, tmp_path: Path):
-        """The per-file existence check makes per-turn re-materialization a no-op once the disk
-        cache is populated — cold cache uploads the file, warm cache skips it. This is what makes
-        running ``_copy_global_skills`` every turn cheap; a regression checking the wrong path would
-        re-upload every skill file on every turn with no other test failing."""
-        builtin, _ = skill_roots
-        write_skill(builtin, "skill-one", "ok")
-        cache = tmp_path / "cache"
-        backend = Mock()
-        backend.aupload_files = AsyncMock(side_effect=lambda files: [Mock(error=None) for _ in files])
-        middleware = SkillsMiddleware(backend=backend, sources=["/skills"])
-
-        with patch("automation.agent.middlewares.skills.SKILLS_CACHE_PATH", cache):
-            await middleware._copy_global_skills()
-            (cache / "skill-one").mkdir(parents=True)
-            (cache / "skill-one" / "SKILL.md").write_text("cached")
-            await middleware._copy_global_skills()
-
-        cold, warm = (call.args[0] for call in backend.aupload_files.await_args_list)
-        assert [dest for dest, _ in cold] == ["/workspace/skills/skill-one/SKILL.md"]
-        assert warm == []
-
     async def test_preserves_user_supplied_metadata(self, tmp_path: Path):
         from deepagents.backends.filesystem import FilesystemBackend
 
         repo_name = "repoX"
-        builtin = tmp_path / "builtin_skills"
+        builtin = tmp_path / "workspace" / "skills"
         (builtin / "skill-one").mkdir(parents=True)
         (builtin / "skill-two").mkdir(parents=True)
         (builtin / "skill-one" / "SKILL.md").write_text(_make_skill_md(name="skill-one", description="does one"))
@@ -223,8 +90,7 @@ class TestSkillsMiddleware:
         middleware = SkillsMiddleware(backend=backend, sources=["/workspace/skills", f"/{repo_name}/.agents/skills"])
         runtime = _make_runtime(repo_working_dir=str(tmp_path / repo_name))
 
-        with patch("skills.services.BUILTIN_SKILLS_PATH", builtin):
-            result = await middleware.abefore_agent({"messages": [HumanMessage(content="hello")]}, runtime, Mock())
+        result = await middleware.abefore_agent({"messages": [HumanMessage(content="hello")]}, runtime, Mock())
 
         assert result is not None
         skills = {skill["name"]: skill for skill in result["skills_metadata"]}
@@ -237,75 +103,42 @@ class TestSkillsMiddleware:
         # an upstream concern; the assertion documents the observed behavior.
         assert skills["custom-skill"]["metadata"] == {"is_builtin": "True", "owner": "user"}
 
-    async def test_materializes_global_skills_under_skills_dir(self, tmp_path: Path):
+    async def test_every_run_lists_the_skills_in_the_workspace_whatever_the_checkpoint_holds(self, tmp_path: Path):
         from deepagents.backends.filesystem import FilesystemBackend
 
-        builtin = tmp_path / "builtin_skills"
-        (builtin / "skill-one" / "helpers").mkdir(parents=True)
-        (builtin / "skill-two").mkdir(parents=True)
-        (builtin / "__pycache__").mkdir(parents=True)
-        (builtin / "not_a_dir.txt").write_text("ignore\n")
-
-        (builtin / "skill-one" / "SKILL.md").write_text(_make_skill_md(name="skill-one", description="does one"))
-        (builtin / "skill-one" / "helpers" / "util.py").write_text("print('one')\n")
-        (builtin / "skill-two" / "SKILL.md").write_text(_make_skill_md(name="skill-two", description="does two"))
-        (builtin / "__pycache__" / "ignored.txt").write_text("ignored\n")
-
-        backend = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
-        middleware = SkillsMiddleware(backend=backend, sources=["/workspace/skills"])
-
-        with patch("skills.services.BUILTIN_SKILLS_PATH", builtin):
-            await middleware._copy_global_skills()
-
-        skills_root = tmp_path / "workspace" / "skills"
-        assert (skills_root / "skill-one" / "SKILL.md").read_text() == _make_skill_md(
-            name="skill-one", description="does one"
+        write_skill(tmp_path / "workspace" / "skills", "current", "What it says now")
+        middleware = SkillsMiddleware(
+            backend=FilesystemBackend(root_dir=tmp_path, virtual_mode=True),
+            sources=[(SKILLS_PATH, "Global")],
+            provisioning_errors=["Cannot load skill 'broken': its files could not be read"],
         )
-        assert (skills_root / "skill-one" / "helpers" / "util.py").read_text() == "print('one')\n"
-        assert (skills_root / "skill-two" / "SKILL.md").read_text() == _make_skill_md(
-            name="skill-two", description="does two"
-        )
-        assert not list(skills_root.rglob(".gitignore"))
-        assert not (skills_root / "__pycache__").exists()
-        assert not any(p.name == "not_a_dir.txt" for p in skills_root.rglob("*"))
+        checkpointed = {
+            "messages": [HumanMessage(content="hello")],
+            "skills_metadata": [{"name": "gone", "description": "of another run", "path": "/x", "metadata": {}}],
+            "skills_load_errors": ["Cannot load skill 'gone': Permission denied"],
+        }
 
-    async def test_skips_file_upload_when_dest_exists(self, tmp_path: Path):
+        for state in (checkpointed, {"messages": checkpointed["messages"]}):
+            result = await middleware.abefore_agent(state, Mock(), {})
+
+            assert [(s["name"], s["description"]) for s in result["skills_metadata"]] == [
+                ("current", "What it says now")
+            ]
+            assert result["skills_load_errors"] == ["Cannot load skill 'broken': its files could not be read"]
+
+    async def test_a_repository_skill_takes_the_name_of_a_placed_one(self, tmp_path: Path):
         from deepagents.backends.filesystem import FilesystemBackend
 
-        builtin = tmp_path / "builtin_skills"
-        (builtin / "skill-one" / "helpers").mkdir(parents=True)
-        (builtin / "skill-one" / "SKILL.md").write_text(_make_skill_md(name="skill-one", description="builtin"))
-        (builtin / "skill-one" / "helpers" / "util.py").write_text("print('one')\n")
+        write_skill(tmp_path / "workspace" / "skills", "shared", "everyone's")
+        write_skill(tmp_path / "repo" / AGENTS_SKILLS_PATH, "shared", "the repository's")
+        middleware = SkillsMiddleware(
+            backend=FilesystemBackend(root_dir=tmp_path, virtual_mode=True),
+            sources=[SKILLS_PATH, f"/repo/{AGENTS_SKILLS_PATH}"],
+        )
 
-        cache_root = tmp_path / "skills"
-        backend = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
-        middleware = SkillsMiddleware(backend=backend, sources=["/workspace/skills"])
+        result = await middleware.abefore_agent({"messages": [HumanMessage(content="hello")]}, Mock(), {})
 
-        existing_skill_md = cache_root / "skill-one" / "SKILL.md"
-        existing_skill_md.parent.mkdir(parents=True, exist_ok=True)
-        existing_skill_md.write_text(_make_skill_md(name="skill-one", description="existing"))
-
-        with (
-            patch("skills.services.BUILTIN_SKILLS_PATH", builtin),
-            patch("automation.agent.middlewares.skills.SKILLS_CACHE_PATH", cache_root),
-        ):
-            await middleware._copy_global_skills()
-
-        # SKILL.md must not be overwritten; sibling files are still uploaded.
-        assert existing_skill_md.read_text() == _make_skill_md(name="skill-one", description="existing")
-        assert (tmp_path / "workspace" / "skills" / "skill-one" / "helpers" / "util.py").read_text() == "print('one')\n"
-
-    async def test_raises_when_backend_returns_error(self, tmp_path: Path):
-        builtin = tmp_path / "builtin_skills"
-        (builtin / "skill-one").mkdir(parents=True)
-        (builtin / "skill-one" / "SKILL.md").write_text(_make_skill_md(name="skill-one", description="does one"))
-
-        backend = Mock()
-        backend.aupload_files = AsyncMock(return_value=[Mock(error="boom")])
-        middleware = SkillsMiddleware(backend=backend, sources=["/skills"])
-
-        with patch("skills.services.BUILTIN_SKILLS_PATH", builtin), pytest.raises(RuntimeError, match="boom"):
-            await middleware._copy_global_skills()
+        assert [s["description"] for s in result["skills_metadata"]] == ["the repository's"]
 
     def test_format_skills_list_renders_xml(self):
         middleware = SkillsMiddleware(backend=Mock(), sources=["/skills"])
@@ -335,48 +168,6 @@ class TestSkillsMiddleware:
         middleware = SkillsMiddleware(backend=Mock(), sources=["/skills", "/extra/skills"])
         formatted = middleware._format_skills_list([])
         assert formatted == "(No skills available yet. You can create skills in /skills or /extra/skills)"
-
-    async def test_abefore_agent_reports_what_the_workspace_provisioning_left_out_instead_of_copying(self):
-        """A sandbox's seed provisions the global skills, so SkillsMiddleware must NOT upload them, but what the seed
-        left out still reaches the agent."""
-        backend = Mock()
-        middleware = SkillsMiddleware(
-            backend=backend,
-            sources=[("/workspace/skills", "Global")],
-            copy_global_skills=False,
-            provisioning_errors=["Cannot load skill 'plan': Permission denied"],
-        )
-        state = {"messages": [HumanMessage(content="hi")]}  # no skills_metadata yet
-        runtime = Mock()
-
-        with (
-            patch.object(middleware, "_copy_global_skills", new_callable=AsyncMock) as mock_copy,
-            patch(
-                "deepagents.middleware.skills.SkillsMiddleware.abefore_agent",
-                new=AsyncMock(return_value={"skills_metadata": []}),
-            ),
-        ):
-            result = await middleware.abefore_agent(state, runtime, {})
-
-        mock_copy.assert_not_called()
-        assert result["skills_load_errors"] == ["Cannot load skill 'plan': Permission denied"]
-
-    async def test_abefore_agent_copies_global_skills_into_a_workspace_that_lacks_them(self):
-        backend = Mock()
-        middleware = SkillsMiddleware(backend=backend, sources=[("/skills", "Global")], copy_global_skills=True)
-        state = {"messages": [HumanMessage(content="hi")]}
-        runtime = Mock()
-
-        with (
-            patch.object(middleware, "_copy_global_skills", new_callable=AsyncMock, return_value=[]) as mock_copy,
-            patch(
-                "deepagents.middleware.skills.SkillsMiddleware.abefore_agent",
-                new=AsyncMock(return_value={"skills_metadata": []}),
-            ),
-        ):
-            await middleware.abefore_agent(state, runtime, {})
-
-        mock_copy.assert_called_once()
 
     async def test_skill_tool_reports_missing_skill(self):
         backend = Mock()
@@ -517,7 +308,7 @@ class TestSkillsMiddleware:
         from deepagents.backends.filesystem import FilesystemBackend
 
         repo_name = "repoX"
-        builtin = tmp_path / "builtin_skills"
+        builtin = tmp_path / "workspace" / "skills"
         (builtin / "skill-one").mkdir(parents=True)
         (builtin / "skill-one" / "SKILL.md").write_text(_make_skill_md(name="skill-one", description="builtin one"))
 
@@ -540,8 +331,7 @@ class TestSkillsMiddleware:
         )
         runtime = _make_runtime(repo_working_dir=str(tmp_path / repo_name))
 
-        with patch("skills.services.BUILTIN_SKILLS_PATH", builtin):
-            result = await middleware.abefore_agent({"messages": [HumanMessage(content="hello")]}, runtime, Mock())
+        result = await middleware.abefore_agent({"messages": [HumanMessage(content="hello")]}, runtime, Mock())
 
         assert result is not None
         skills = {skill["name"]: skill for skill in result["skills_metadata"]}
@@ -581,12 +371,9 @@ class TestSkillsMiddleware:
             "skills_load_errors": [f"Cannot load skills from '/{repo_name}/.agents/skills': permission_denied"],
         }
 
-        with (
-            patch("skills.services.BUILTIN_SKILLS_PATH", builtin),
-            patch(
-                "automation.agent.middlewares.skills.DeepAgentsSkillsMiddleware.abefore_agent",
-                AsyncMock(return_value=upstream_update),
-            ),
+        with patch(
+            "automation.agent.middlewares.skills.DeepAgentsSkillsMiddleware.abefore_agent",
+            AsyncMock(return_value=upstream_update),
         ):
             result = await middleware.abefore_agent(state, runtime, Mock())
 
@@ -730,161 +517,6 @@ class TestHasUserFollowup:
         assert SkillsMiddleware._has_user_followup(messages) is False
 
 
-class TestCustomGlobalSkills:
-    """Tests for custom global skills support."""
-
-    async def test_copies_custom_global_skills(self, tmp_path: Path):
-        from deepagents.backends.filesystem import FilesystemBackend
-
-        repo_name = "repoX"
-        builtin = tmp_path / "builtin_skills"
-        (builtin / "skill-one").mkdir(parents=True)
-        (builtin / "skill-one" / "SKILL.md").write_text(_make_skill_md(name="skill-one", description="builtin one"))
-
-        custom_global = tmp_path / "custom_skills"
-        (custom_global / "my-global-skill").mkdir(parents=True)
-        (custom_global / "my-global-skill" / "SKILL.md").write_text(
-            _make_skill_md(name="my-global-skill", description="a global skill")
-        )
-
-        backend = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
-        middleware = SkillsMiddleware(backend=backend, sources=["/workspace/skills"])
-        runtime = _make_runtime(repo_working_dir=str(tmp_path / repo_name))
-
-        with (
-            patch("skills.services.BUILTIN_SKILLS_PATH", builtin),
-            patch("skills.services.settings.CUSTOM_SKILLS_PATH", custom_global),
-        ):
-            result = await middleware.abefore_agent({"messages": [HumanMessage(content="hello")]}, runtime, Mock())
-
-        assert result is not None
-        skills = {skill["name"]: skill for skill in result["skills_metadata"]}
-        assert set(skills) == {"skill-one", "my-global-skill"}
-        assert skills["my-global-skill"]["description"] == "a global skill"
-        assert skills["skill-one"]["description"] == "builtin one"
-
-    async def test_custom_global_skill_overrides_builtin(self, tmp_path: Path):
-        from deepagents.backends.filesystem import FilesystemBackend
-
-        repo_name = "repoX"
-        builtin = tmp_path / "builtin_skills"
-        (builtin / "plan" / "scripts").mkdir(parents=True)
-        (builtin / "plan" / "SKILL.md").write_text(_make_skill_md(name="plan", description="builtin plan"))
-        (builtin / "plan" / "scripts" / "helper.py").write_text("print()")
-
-        custom_global = tmp_path / "custom_skills"
-        (custom_global / "plan").mkdir(parents=True)
-        (custom_global / "plan" / "SKILL.md").write_text(_make_skill_md(name="plan", description="custom plan"))
-
-        backend = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
-        middleware = SkillsMiddleware(backend=backend, sources=["/workspace/skills"])
-        runtime = _make_runtime(repo_working_dir=str(tmp_path / repo_name))
-
-        with (
-            patch("skills.services.BUILTIN_SKILLS_PATH", builtin),
-            patch("skills.services.settings.CUSTOM_SKILLS_PATH", custom_global),
-            patch("automation.agent.middlewares.skills.SKILLS_CACHE_PATH", tmp_path / "cache"),
-        ):
-            result = await middleware.abefore_agent({"messages": [HumanMessage(content="hello")]}, runtime, Mock())
-
-        assert result is not None
-        skills = {skill["name"]: skill for skill in result["skills_metadata"]}
-        assert skills["plan"]["description"] == "custom plan"
-        assert not (tmp_path / "workspace" / "skills" / "plan" / "scripts").exists()
-
-    async def test_custom_global_skill_is_materialized(self, tmp_path: Path):
-        from deepagents.backends.filesystem import FilesystemBackend
-
-        builtin = tmp_path / "builtin_skills"
-        builtin.mkdir(parents=True)
-
-        custom_global = tmp_path / "custom_skills"
-        (custom_global / "global-skill").mkdir(parents=True)
-        (custom_global / "global-skill" / "SKILL.md").write_text(
-            _make_skill_md(name="global-skill", description="a global skill")
-        )
-
-        backend = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
-        middleware = SkillsMiddleware(backend=backend, sources=["/workspace/skills"])
-
-        with (
-            patch("skills.services.BUILTIN_SKILLS_PATH", builtin),
-            patch("skills.services.settings.CUSTOM_SKILLS_PATH", custom_global),
-        ):
-            await middleware._copy_global_skills()
-
-        # File-level: custom global SKILL.md must have been materialized into the cache.
-        assert (tmp_path / "workspace" / "skills" / "global-skill" / "SKILL.md").exists()
-
-    async def test_per_repo_skill_overrides_custom_global(self, tmp_path: Path):
-        from deepagents.backends.filesystem import FilesystemBackend
-
-        repo_name = "repoX"
-        builtin = tmp_path / "builtin_skills"
-        builtin.mkdir(parents=True)
-
-        custom_global = tmp_path / "custom_skills"
-        (custom_global / "shared-skill").mkdir(parents=True)
-        (custom_global / "shared-skill" / "SKILL.md").write_text(
-            _make_skill_md(name="shared-skill", description="global version")
-        )
-
-        # Per-repo skill committed in the repo working tree at `<repo>/.agents/skills/`.
-        repo_skill = tmp_path / repo_name / AGENTS_SKILLS_PATH / "shared-skill"
-        repo_skill.mkdir(parents=True)
-        (repo_skill / "SKILL.md").write_text(_make_skill_md(name="shared-skill", description="repo version"))
-
-        backend = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
-        middleware = SkillsMiddleware(backend=backend, sources=["/skills", f"/{repo_name}/{AGENTS_SKILLS_PATH}"])
-        runtime = _make_runtime(repo_working_dir=str(tmp_path / repo_name))
-
-        with (
-            patch("skills.services.BUILTIN_SKILLS_PATH", builtin),
-            patch("skills.services.settings.CUSTOM_SKILLS_PATH", custom_global),
-        ):
-            result = await middleware.abefore_agent({"messages": [HumanMessage(content="hello")]}, runtime, Mock())
-
-        assert result is not None
-        skills = {skill["name"]: skill for skill in result["skills_metadata"]}
-        # Per-repo source wins (last source wins).
-        assert skills["shared-skill"]["description"] == "repo version"
-
-    async def test_abefore_agent_merges_copy_global_skills_errors_into_state(self, tmp_path: Path, skill_roots, chmod):
-        """Errors from _copy_global_skills must be merged into skills_load_errors returned by abefore_agent."""
-        from deepagents.backends.filesystem import FilesystemBackend
-
-        builtin, _ = skill_roots
-        write_skill(builtin, "broken-skill", "ok")
-        chmod(builtin / "broken-skill" / "SKILL.md", 0)
-        backend = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
-        middleware = SkillsMiddleware(backend=backend, sources=["/skills"])
-        runtime = _make_runtime(repo_working_dir=str(tmp_path / "repoX"))
-        runtime.context.config = RepositoryConfig(slash_commands=SlashCommands(enabled=False))
-
-        with patch("automation.agent.middlewares.skills.SKILLS_CACHE_PATH", tmp_path / "cache"):
-            result = await middleware.abefore_agent({"messages": [HumanMessage(content="hello")]}, runtime, Mock())
-
-        assert result is not None
-        assert "Cannot load skill 'broken-skill': Permission denied" in result["skills_load_errors"]
-
-    async def test_upload_failure_includes_dest_path_in_error(self, tmp_path: Path):
-        """Upload errors must include the destination path so operators can pinpoint the failing file."""
-        builtin = tmp_path / "builtin_skills"
-        (builtin / "skill-one").mkdir(parents=True)
-        (builtin / "skill-one" / "SKILL.md").write_text(_make_skill_md(name="skill-one", description="ok"))
-
-        backend = Mock()
-        backend.aupload_files = AsyncMock(return_value=[Mock(error="storage backend exploded")])
-        middleware = SkillsMiddleware(backend=backend, sources=["/skills"])
-
-        with patch("skills.services.BUILTIN_SKILLS_PATH", builtin), pytest.raises(RuntimeError) as exc_info:
-            await middleware._copy_global_skills()
-
-        # Error must contain both the failing dest path and the underlying backend error.
-        assert "skill-one/SKILL.md" in str(exc_info.value)
-        assert "storage backend exploded" in str(exc_info.value)
-
-
 class TestSkillToolRecordsInvocation:
     async def test_skill_tool_records_invocation(self, tmp_path: Path):
         """Invoking the skill tool persists a SkillInvocation row."""
@@ -915,18 +547,13 @@ class TestSkillToolRecordsInvocation:
             ]
         }
 
-        skill_tool = middleware.tools[0]
-        # _classify_source consults GlobalSkill.aexists() to disambiguate an
-        # override from a built-in of the same name; stub it so this test does
-        # not require DB access.
-        from unittest.mock import MagicMock
+        runtime.context.skills = SkillCatalog((
+            CatalogSkill("code-review", SkillOrigin.BUILTIN, "review code", SkillFolder(builtin / "code-review")),
+        ))
+        runtime.context.run_id = "5b1d2f8e-0000-4000-8000-000000000001"
 
-        no_override = MagicMock(aexists=AsyncMock(return_value=False))
-        with (
-            patch("skills.services.BUILTIN_SKILL_NAMES", frozenset({"code-review"})),
-            patch("skills.services.GlobalSkill.objects.filter", return_value=no_override),
-            patch("skills.services.SkillInvocation.objects.acreate", new=AsyncMock(return_value=None)) as mock_acreate,
-        ):
+        skill_tool = middleware.tools[0]
+        with patch("skills.services.SkillInvocation.objects.acreate", new=AsyncMock(return_value=None)) as mock_acreate:
             # The deepagents backend's adownload_files needs a stub since we never wrote the
             # SKILL.md into the virtual fs in this test; route it to the on-disk content.
             backend.adownload_files = AsyncMock(
@@ -942,6 +569,7 @@ class TestSkillToolRecordsInvocation:
         assert kwargs["source"] == SkillInvocation.Source.BUILTIN
         assert kwargs["repo_slug"] == "org/repoX"
         assert kwargs["thread_id"] == thread_id
+        assert (kwargs["run_id"], kwargs["tool_call_id"]) == ("5b1d2f8e-0000-4000-8000-000000000001", "call-1")
 
 
 class _ToolModel(GenericFakeChatModel):
@@ -1010,16 +638,6 @@ def _write_file(file_path: str, content: str) -> str:
 REPO_CHEAP_PATH = "/workspace/repo/.agents/skills/repo-cheap/SKILL.md"
 REPO_LEVELED_PATH = "/workspace/repo/.agents/skills/repo-leveled/SKILL.md"
 
-_SKILL_BODIES = {
-    "/skills/plan/SKILL.md": b"---\nname: plan\ndescription: Plan\n---\nPlan it.",
-    "/skills/audit/SKILL.md": b"---\nname: audit\ndescription: Audit\n---\nAudit it.",
-    "/skills/demo/SKILL.md": b"---\nname: demo\ndescription: Demo\n---\nRun this.",
-    "/skills/review/SKILL.md": b"---\nname: review\ndescription: Review\n---\nReview it.",
-    f"{SKILLS_PATH}/cheap/SKILL.md": b"---\nname: cheap\ndescription: Cheap\n---\nRun cheap.",
-    f"{SKILLS_PATH}/leveled/SKILL.md": b"---\nname: leveled\ndescription: Leveled\n---\nRun leveled.",
-    REPO_LEVELED_PATH: b"---\nname: repo-leveled\ndescription: Repo leveled\n---\nRun repo leveled.",
-    REPO_CHEAP_PATH: b"---\nname: repo-cheap\ndescription: Repo cheap\n---\nRun repo cheap.",
-}
 _SKILLS_METADATA = [
     {
         "name": "plan",
@@ -1057,6 +675,35 @@ _SKILLS_METADATA = [
 ]
 
 
+_BODIES = {
+    "plan": "Plan it.",
+    "audit": "Audit it.",
+    "demo": "Run this.",
+    "review": "Review it.",
+    "cheap": "Run cheap.",
+    "repo-cheap": "Run repo cheap.",
+    "leveled": "Run leveled.",
+    "repo-leveled": "Run repo leveled.",
+}
+_SKILL_FILES = {
+    skill["path"]: _make_skill_md(name=skill["name"], description=skill["description"], metadata=skill.get("metadata"))
+    + f"\n{_BODIES[skill['name']]}"
+    for skill in _SKILLS_METADATA
+}
+_SKILL_SOURCES = ["/skills", SKILLS_PATH, "/workspace/repo/.agents/skills"]
+
+
+def _skills_backend() -> Mock:
+    async def ls(source):
+        folders = {path.rsplit("/", 1)[0] for path in _SKILL_FILES}
+        return LsResult(entries=[{"path": f, "is_dir": True} for f in sorted(folders) if f.rsplit("/", 1)[0] == source])
+
+    async def download(paths):
+        return [Mock(error=None, content=_SKILL_FILES[path].encode()) for path in paths]
+
+    return Mock(als=AsyncMock(side_effect=ls), adownload_files=AsyncMock(side_effect=download))
+
+
 def _skills_agent(
     replies: list[AIMessage],
     tools: list,
@@ -1072,12 +719,6 @@ def _skills_agent(
     """The production order: a ``ModelFallbackMiddleware`` with ``fallback_replies``, then ``SkillModelMiddleware``,
     then ``inner``, then ``SkillsMiddleware``. ``run_model_is_the_agents`` off hands ``SkillModelMiddleware`` another
     run model, so the agent's own model reads as a fallback model."""
-    backend = Mock()
-
-    async def download(paths):
-        return [Mock(error=None, content=_SKILL_BODIES[path]) for path in paths]
-
-    backend.adownload_files = AsyncMock(side_effect=download)
     run_model = _ToolModel(messages=iter(replies), profile=run_profile)
     skill_models = ConfiguredModels(
         "skill",
@@ -1093,9 +734,7 @@ def _skills_agent(
             skill_models, run_model=run_model if run_model_is_the_agents else _ToolModel(messages=iter([]))
         ),
         *inner,
-        SkillsMiddleware(
-            backend=backend, sources=["/skills"], copy_global_skills=False, configured_models=skill_models
-        ),
+        SkillsMiddleware(backend=_skills_backend(), sources=_SKILL_SOURCES, configured_models=skill_models),
     ]
     return create_agent(model=run_model, tools=tools, middleware=middleware, **agent_kwargs)
 
@@ -1114,7 +753,7 @@ async def _run_turns_with_skills_middleware(turns: list[list[dict]], tools: list
     replies = [*(AIMessage(content="", tool_calls=tool_calls) for tool_calls in turns), AIMessage(content="done")]
     agent = _skills_agent(replies, tools)
     with patch("automation.agent.middlewares.skills.record_invocation", new_callable=AsyncMock):
-        return await agent.ainvoke({"messages": [HumanMessage(content="go")], "skills_metadata": _SKILLS_METADATA})
+        return await agent.ainvoke({"messages": [HumanMessage(content="go")]})
 
 
 def _tool_result(result: dict, tool_call_id: str) -> ToolMessage:
@@ -1203,7 +842,7 @@ async def test_user_follow_up_clears_the_mode_set_by_a_skill():
     config = {"configurable": {"thread_id": "thread-1"}}
 
     with patch("automation.agent.middlewares.skills.record_invocation", new_callable=AsyncMock):
-        await agent.ainvoke({"messages": [HumanMessage(content="/plan")], "skills_metadata": _SKILLS_METADATA}, config)
+        await agent.ainvoke({"messages": [HumanMessage(content="/plan")]}, config)
         result = await agent.ainvoke({"messages": [HumanMessage(content="proceed")]}, config)
 
     write_result = _tool_result(result, "call_write")
@@ -1233,7 +872,7 @@ class TestSkillModel:
             patch("automation.agent.middlewares.skills.record_invocation", new_callable=AsyncMock),
             patch("automation.agent.configured_models.get_model", get_model),
         ):
-            return await agent.ainvoke({"messages": [HumanMessage(content="go")], "skills_metadata": _SKILLS_METADATA})
+            return await agent.ainvoke({"messages": [HumanMessage(content="go")]})
 
     async def test_the_skill_model_answers_once_the_skill_is_invoked(self):
         skill_model = _ToolModel(messages=iter([AIMessage(content="from the skill model")]))
@@ -1410,9 +1049,7 @@ class TestSkillModel:
             patch("automation.agent.middlewares.skills.record_invocation", new_callable=AsyncMock),
             patch("automation.agent.configured_models.get_model", Mock(return_value=skill_model)),
         ):
-            await agent.ainvoke(
-                {"messages": [HumanMessage(content="/cheap")], "skills_metadata": _SKILLS_METADATA}, config
-            )
+            await agent.ainvoke({"messages": [HumanMessage(content="/cheap")]}, config)
             result = await agent.ainvoke({"messages": [HumanMessage(content="proceed")]}, config)
 
         assert [m.content for m in result["messages"] if isinstance(m, AIMessage)][-2:] == [
@@ -1517,9 +1154,7 @@ class TestSkillModel:
             patch("automation.agent.middlewares.skills.record_invocation", new_callable=AsyncMock),
             patch("automation.agent.configured_models.get_model", get_model),
         ):
-            await agent.ainvoke(
-                {"messages": [HumanMessage(content="/leveled")], "skills_metadata": _SKILLS_METADATA}, config
-            )
+            await agent.ainvoke({"messages": [HumanMessage(content="/leveled")]}, config)
             result = await agent.ainvoke({"messages": [HumanMessage(content="proceed")]}, config)
 
         assert result["messages"][-1].content == "from the run model"
@@ -1537,7 +1172,7 @@ class TestConfiguredSkillModel:
             patch("automation.agent.middlewares.skills.record_invocation", new_callable=AsyncMock),
             patch("automation.agent.configured_models.get_model", get_model),
         ):
-            return await agent.ainvoke({"messages": [HumanMessage(content="go")], "skills_metadata": _SKILLS_METADATA})
+            return await agent.ainvoke({"messages": [HumanMessage(content="go")]})
 
     async def test_a_configured_model_beats_the_skill_files_model(self):
         configured_model = _ToolModel(messages=iter([AIMessage(content="from the configured model")]))

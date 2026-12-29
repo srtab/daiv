@@ -1,6 +1,7 @@
 {% extends "skills/skill_page.html" %}
 
 {% block skill_tab %}
+{% if skill.has_files %}
 <ul class="divide-y divide-border overflow-hidden panel-list">
     {% for entry in skill.files %}
     <li class="flex items-center justify-between gap-4 px-4 py-2.5">
@@ -9,4 +10,5 @@
     </li>
     {% endfor %}
 </ul>
+{% endif %}
 {% endblock skill_tab %}

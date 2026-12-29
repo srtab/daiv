@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 00:24+0000\n"
+"POT-Creation-Date: 2026-12-27 22:40+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -28,11 +28,29 @@ msgstr "Substituir existente"
 msgid "Zip exceeds maximum size of %(max)d bytes."
 msgstr "O zip excede o tamanho máximo de %(max)d bytes."
 
+msgid "Global"
+msgstr "Global"
+
+msgid "Personal"
+msgstr "Pessoal"
+
+msgid "scope"
+msgstr "âmbito"
+
 msgid "name"
 msgstr "nome"
 
 msgid "description"
 msgstr "descrição"
+
+msgid "summary"
+msgstr "resumo"
+
+msgid "status"
+msgstr "estado"
+
+msgid "archive digest"
+msgstr "digest do arquivo"
 
 msgid "size (bytes)"
 msgstr "tamanho (bytes)"
@@ -40,8 +58,14 @@ msgstr "tamanho (bytes)"
 msgid "file count"
 msgstr "número de ficheiros"
 
-msgid "checksum"
-msgstr "checksum"
+msgid "uploaded at"
+msgstr "carregada em"
+
+msgid "skill"
+msgstr "competência"
+
+msgid "skills"
+msgstr "competências"
 
 msgctxt "skill"
 msgid "Built-in"
@@ -57,6 +81,14 @@ msgctxt "skill"
 msgid "Plugin"
 msgstr "Plugin"
 
+msgctxt "skill"
+msgid "Personal"
+msgstr "Pessoal"
+
+msgctxt "skill"
+msgid "Mounted"
+msgstr "Montada"
+
 msgid "source"
 msgstr "origem"
 
@@ -65,6 +97,15 @@ msgstr "repositório"
 
 msgid "thread id"
 msgstr "id da thread"
+
+msgid "run id"
+msgstr "id da execução"
+
+msgid "tool call id"
+msgstr "id da chamada de ferramenta"
+
+msgid "plugin id"
+msgstr "id do plugin"
 
 msgid "SKILL.md"
 msgstr "SKILL.md"
@@ -121,6 +162,10 @@ msgid "path traversal is not permitted: %(path)s"
 msgstr "não é permitido percorrer caminhos para cima: %(path)s"
 
 #, python-format
+msgid "path has a segment longer than %(max)d bytes: %(path)s"
+msgstr "o caminho tem um segmento com mais de %(max)d bytes: %(path)s"
+
+#, python-format
 msgid "path contains hidden segment '%(segment)s': %(path)s"
 msgstr "o caminho contém um segmento oculto '%(segment)s': %(path)s"
 
@@ -131,6 +176,14 @@ msgstr "tipo de ficheiro não permitido: %(path)s"
 #, python-format
 msgid "path is nested too deeply: %(path)s"
 msgstr "o caminho está demasiado aninhado: %(path)s"
+
+#, python-format
+msgid "path is both a file and a directory: %(path)s"
+msgstr "o caminho é ao mesmo tempo um ficheiro e um diretório: %(path)s"
+
+#, python-format
+msgid "file can't be unpacked: %(path)s"
+msgstr "não é possível descompactar o ficheiro: %(path)s"
 
 #, python-format
 msgid "file '%(path)s' exceeds %(max)d bytes"
@@ -164,10 +217,6 @@ msgstr "Falta 'description' no frontmatter do SKILL.md"
 
 msgid "SKILL.md frontmatter 'description' exceeds 1024 characters"
 msgstr "O campo 'description' do frontmatter do SKILL.md excede 1024 caracteres"
-
-#, python-format
-msgid "staged extraction did not produce '%(name)s/' top-level dir"
-msgstr "a extração temporária não produziu o diretório de topo '%(name)s/'"
 
 msgid "Lifetime invocations"
 msgstr "Invocações totais"
@@ -224,8 +273,8 @@ msgstr[1] ""
 msgid "No custom skills uploaded yet."
 msgstr "Ainda não foram carregadas competências personalizadas."
 
-msgid "The skill is moved to a recycle bin for 24 hours before being permanently removed."
-msgstr "A competência é movida para a reciclagem durante 24 horas antes de ser removida permanentemente."
+msgid "Runs that start from now on won’t load it. Download it first if you may need it."
+msgstr "As execuções que começarem a partir de agora não a carregam. Transfira-a primeiro se ainda puder precisar dela."
 
 msgid "Delete skill"
 msgstr "Eliminar competência"
@@ -270,6 +319,20 @@ msgstr "Mostrar menos"
 msgid "(unknown)"
 msgstr "(desconhecido)"
 
+msgid "This skill’s files are missing, so no run loads it."
+msgstr "Os ficheiros desta competência não foram encontrados, por isso nenhuma execução a carrega."
+
+#, python-format
+msgid "Runs load DAIV’s built-in <code>%(name)s</code> instead."
+msgstr "As execuções carregam a <code>%(name)s</code> integrada do DAIV em vez desta."
+
+#, python-format
+msgid "Runs load the <code>%(name)s</code> installed on the server instead."
+msgstr "As execuções carregam a <code>%(name)s</code> instalada no servidor em vez desta."
+
+msgid "Upload its ZIP again"
+msgstr "Carregue o ZIP novamente"
+
 msgid "Skill"
 msgstr "Competência"
 
@@ -291,8 +354,8 @@ msgstr ""
 "\n"
 "        Carregada por %(by)s em %(at)s."
 
-msgid "Choose the zip again to replace the existing version. The previous version is kept in a recycle bin for 24 hours."
-msgstr "Escolha novamente o zip para substituir a versão existente. A versão anterior é mantida na reciclagem durante 24 horas."
+msgid "Choose the zip again to replace the existing version."
+msgstr "Escolha novamente o zip para substituir a versão existente."
 
 msgid "Replace"
 msgstr "Substituir"
@@ -300,15 +363,16 @@ msgstr "Substituir"
 msgid "Upload"
 msgstr "Carregar"
 
+#, python-format
+msgid "Someone changed %(name)s while you were here. Check what this upload replaces, then upload again."
+msgstr "Alguém alterou %(name)s enquanto estava aqui. Verifique o que este carregamento substitui e carregue novamente."
+
 msgid "Could not save the skill. Please try again."
 msgstr "Não foi possível guardar a competência. Tente novamente."
 
 #, python-format
 msgid "Skill '%(name)s' uploaded."
 msgstr "Competência '%(name)s' carregada."
-
-msgid "Could not delete the skill."
-msgstr "Não foi possível eliminar a competência."
 
 #, python-format
 msgid "Skill '%(name)s' deleted."

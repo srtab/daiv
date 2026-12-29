@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import shlex
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, NotRequired, override
+from typing import TYPE_CHECKING, Annotated, Any, NotRequired, cast, override
 
-from deepagents.middleware.skills import SkillMetadata, SkillsState, SkillsStateUpdate
+from deepagents.middleware.skills import SkillMetadata, SkillsState
 from deepagents.middleware.skills import SkillsMiddleware as DeepAgentsSkillsMiddleware
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import PrivateStateAttr
@@ -17,20 +18,22 @@ from langgraph.errors import GraphBubbleUp
 from langgraph.runtime import Runtime  # noqa: TC002
 from langgraph.types import Command
 from plugins.runs import PLUGINS_PATH
-from skills.constants import SKILLS_CACHE_PATH, SKILLS_PATH
+from skills.bundle import SkillText
+from skills.constants import SKILLS_PATH
 from skills.models import SkillInvocation
-from skills.services import global_skill_files, record_invocation
+from skills.services import record_invocation
 
 from automation.agent.configured_models import ConfiguredModels
 from automation.agent.constants import SKILLS_TOOL_NAME
 from automation.agent.context import RuntimeCtx  # noqa: TC001
+from automation.agent.memory_marks import leave_out_of_memory, names_skill, result_messages
 from automation.agent.middlewares.file_system import WRITE_TOOL_NAMES
 from automation.agent.middlewares.summarization import COMPACTION_WINDOW_FRACTION
 from automation.agent.plugin_skills import PluginSkills
 from automation.agent.sent_prompt import Fact, LinesFact, Mention
 from automation.agent.synthetic import is_person_message
 from automation.agent.usage_tracking import chat_model_name, resolve_context_window
-from automation.agent.utils import extract_body_from_frontmatter
+from automation.agent.utils import extract_body_from_frontmatter, extract_text_content
 from core.model_choice import EMPTY_CHOICE, parse_model_choice
 
 if TYPE_CHECKING:
@@ -211,10 +214,11 @@ AVAILABLE_SKILLS_TEMPLATE = PromptTemplate.from_template(
 
 class SkillsMiddleware(DeepAgentsSkillsMiddleware):
     """
-    Middleware that loads skill metadata and, with ``copy_global_skills``, copies builtin and custom global skills
-    into the ``/workspace/skills`` cache so they are available even when the project skills directory is not set up.
-    A sandbox's seed provisions them itself, so its workspace turns the copy off and hands over what the seed left out
-    as ``provisioning_errors``, reported like the copy's own.
+    Middleware that loads, at every run, the metadata of the skills in the workspace: the run's own, which the workspace
+    placed in ``/workspace/skills``, and the repository's. ``provisioning_errors`` is what the workspace left out.
+
+    It marks the skill calls' results, and every other result that names ``/workspace/skills`` or holds ``skill_text``,
+    the text of the files placed there, so that repository memory leaves them out.
 
     An invoked skill sets ``active_skill_model``, the model spec (``slug:model``), and ``active_skill_thinking_level``
     its calls run at until the user's next follow-up: each its ``configured_models`` entry's, else the
@@ -235,7 +239,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
     def __init__(
         self,
         *args,
-        copy_global_skills: bool = True,
+        skill_text: SkillText | None = None,
         provisioning_errors: Sequence[str] = (),
         configured_models: ConfiguredModels | None = None,
         plugin_skills: PluginSkills | None = None,
@@ -246,80 +250,30 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         self._models = configured_models or ConfiguredModels("skill")
         self.system_prompt_template = SKILLS_SYSTEM_PROMPT
         self.tools = [self._skill_tool_generator()]
-        self._copies_global_skills = copy_global_skills
+        self._skill_text = SkillText() if skill_text is None else skill_text
         self._provisioning_errors = tuple(provisioning_errors)
 
     async def abefore_agent(
         self, state: DAIVSkillsState, runtime: Runtime[RuntimeCtx], config: RunnableConfig
-    ) -> SkillsStateUpdate | dict | None:  # ty: ignore[incompatible-method-override]
-        """
-        Load skill metadata and, with ``copy_global_skills``, materialize global skills into the
-        ``/workspace/skills`` cache; discovery reads the bound backend via ``super().abefore_agent``.
-
-        ``skills_load_errors`` accumulate across turns — the materialize step (``_copy_global_skills``)
-        re-runs every turn and reports any newly-seen errors, which are unioned with prior ones here —
-        and are never cleared mid-session, so a misconfig fixed mid-session keeps surfacing in
-        ``<skill_load_warnings>`` until restart.
-        """
+    ) -> dict[str, Any]:  # ty: ignore[incompatible-method-override]
+        """Load the skills' metadata anew: the checkpoint's may be another person's, or name skills that are gone."""
         active = {key: state[key] for key in ACTIVE_SKILL_KEYS if state.get(key) is not None}
         clear_skill_state = bool(active) and self._has_user_followup(state["messages"])
         if clear_skill_state:
             logger.info("[%s] Clearing active skill state %s on user follow-up", self.name, active)
 
-        # Every turn, not only when ``skills_metadata`` is unset: the ``SKILLS_PATH`` cache is per-container but
-        # ``skills_metadata`` persists in the checkpoint, so a fresh-worker resume would hit ``file_not_found``.
-        local_load_errors = list(self._provisioning_errors)
-        if self._copies_global_skills:
-            local_load_errors += await self._copy_global_skills()
-
-        skills_update = await super().abefore_agent(state, runtime, config)  # ty: ignore[invalid-argument-type]
-
-        # ``_copy_global_skills`` runs every turn now, so a SKILL.md load error can first arise on
-        # a fresh-worker resume — a turn where ``super().abefore_agent`` returns ``None`` because
-        # ``skills_metadata`` is already in state. The old ``skills_update is not None`` guard
-        # dropped those. ``skills_load_errors`` has no reducer, so writes replace (not append) — we
-        # emit the full union of already-known and freshly-collected errors ourselves, and only when
-        # it actually changes — keeping ``<skill_load_warnings>`` stable across turns instead of churning.
-        if local_load_errors:
-            from_super = skills_update.get("skills_load_errors", []) if skills_update else []
-            baseline = list(dict.fromkeys([*state.get("skills_load_errors", []), *from_super]))
-            merged = list(dict.fromkeys([*baseline, *local_load_errors]))
-            if merged != baseline:
-                skills_update = {**(skills_update or {}), "skills_load_errors": merged}
+        loaded = await super().abefore_agent(
+            cast("DAIVSkillsState", {**state, "skills_metadata": None}),
+            runtime,  # ty: ignore[invalid-argument-type]
+            config,
+        )
+        errors = [*(loaded or {}).get("skills_load_errors", []), *self._provisioning_errors]
+        skills_update = {**(loaded or {}), "skills_load_errors": list(dict.fromkeys(errors))}
 
         if clear_skill_state:
-            skills_update = {**(skills_update or {}), **dict.fromkeys(ACTIVE_SKILL_KEYS)}
+            skills_update |= dict.fromkeys(ACTIVE_SKILL_KEYS)
 
         return skills_update
-
-    async def _copy_global_skills(self) -> list[str]:
-        """
-        Materialize the global skills (``skills.services.global_skill_files``) into the virtual ``SKILLS_PATH``,
-        sibling to the agent's working directory.
-
-        Returns source-level load errors so callers can surface them via ``skills_load_errors``.
-        """
-        files_to_upload: list[tuple[str, bytes]] = []
-        skills = global_skill_files()
-        for path in skills.files:
-            # ``SKILLS_PATH`` is virtual; its host twin under ``SKILLS_CACHE_PATH`` makes re-uploads a no-op.
-            if (SKILLS_CACHE_PATH / path).exists():
-                continue
-            if (content := skills.read(path)) is not None:
-                files_to_upload.append((f"{SKILLS_PATH}/{path}", content))
-
-        responses = await self._backend.aupload_files(files_to_upload)
-        failures = [
-            (dest, resp.error) for (dest, _), resp in zip(files_to_upload, responses, strict=True) if resp.error
-        ]
-        if failures:
-            for dest, err in failures:
-                logger.error("Skill upload failed: dest=%s error=%s", dest, err)
-            first_dest, first_err = failures[0]
-            extra = f"; first failure at '{first_dest}': {first_err}"
-            raise RuntimeError(f"Failed to upload {len(failures)} skill file(s){extra}")
-
-        return skills.errors
 
     @override
     def _format_skills_locations(self) -> str:
@@ -375,7 +329,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
     async def awrap_tool_call(
         self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]]
     ) -> ToolMessage | Command:
-        """Refuse write-tool execution when the active skill declares read-only mode.
+        """Refuse write-tool execution when the active skill declares read-only mode, and mark what memory leaves out.
 
         Enforced at the tool layer rather than by stripping tools from the model request,
         so the cached prompt prefix (which includes the tool list) stays stable across
@@ -394,7 +348,16 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
                 tool_call_id=request.tool_call["id"],
                 status="error",
             )
-        return await handler(request)
+        result = await handler(request)
+        if await self._holds_skill(request, result):
+            leave_out_of_memory(result)
+        return result
+
+    async def _holds_skill(self, request: ToolCallRequest, result: ToolMessage | Command) -> bool:
+        if names_skill(request.tool_call):
+            return True
+        text = "\n".join(extract_text_content(message.content) for message in result_messages(result))
+        return SKILLS_PATH in text or await asyncio.to_thread(self._skill_text.appears_in, text)
 
     def _calls_read_only_skill_this_turn(self, state: dict) -> bool:
         """Whether the turn being executed also calls a read-only skill.
@@ -534,6 +497,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
                 skill_path=loaded_skill["path"],
                 runtime=runtime,  # ty: ignore[invalid-argument-type]
                 source=SkillInvocation.Source.PLUGIN if plugin_skill is not None else None,
+                plugin_id=plugin_skill.plugin.plugin_id if plugin_skill is not None else None,
             )
 
             return Command(update=update)

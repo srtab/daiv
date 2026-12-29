@@ -6,7 +6,9 @@ one in ``PageObjects``; ``test_pages.py`` fails until it has one, or a reason in
 
 from __future__ import annotations
 
+import io
 import re
+import zipfile
 from dataclasses import dataclass
 from datetime import time
 from functools import cached_property
@@ -234,9 +236,23 @@ class PageObjects:
 
     @cached_property
     def skill(self):
-        from skills.models import GlobalSkill
+        from skills.models import Skill
+        from skills.storage import SkillArchive
 
-        return GlobalSkill.objects.create(name="crawled-skill", size_bytes=1, file_count=1, checksum="c")
+        name, buffer = "crawled-skill", io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as files:
+            files.writestr(f"{name}/SKILL.md", f"---\nname: {name}\ndescription: {LONG_LINE}\n---\n\n# {LONG}\n")
+            files.writestr(f"{name}/references/{LONG}.md", f"# {LONG}\n\n    {LONG_LINE}\n")
+        archive = SkillArchive(buffer.getvalue())
+        archive.store()
+        return Skill.objects.create(
+            pk=FIRST_PK,
+            name=name,
+            description=LONG_LINE.strip(),
+            archive_digest=archive.digest,
+            size_bytes=len(archive.content),
+            file_count=2,
+        )
 
     @cached_property
     def memory(self):

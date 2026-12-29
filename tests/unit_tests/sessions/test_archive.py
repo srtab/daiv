@@ -29,6 +29,7 @@ from sessions.archive import (
     decode_values,
     merge_messages,
 )
+from skills.catalog import SkillCatalog
 
 from automation.agent.agent_settings import RunOverrides
 from automation.agent.deferred.conf import settings as deferred_settings
@@ -348,7 +349,7 @@ async def _daiv_agent(checkpointer: BaseCheckpointSaver | None = None):
         site=site_snapshot(web_search_enabled=True, web_fetch_enabled=True),
         run=RunOverrides(model_names=("primary", "fallback")),
     )
-    ctx = MagicMock()
+    ctx = MagicMock(skills=SkillCatalog())
     ctx.config.context_file_name = "AGENTS.md"
 
     def _tool_model(**kwargs):

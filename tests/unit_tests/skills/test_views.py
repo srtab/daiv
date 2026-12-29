@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-import io
+import logging
 import uuid
 from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.messages import get_messages
+from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
@@ -14,25 +15,15 @@ from django.utils.timesince import timesince
 
 import pytest
 from bs4 import BeautifulSoup
-from skills.models import GlobalSkill, SkillInvocation
-from skills.services import SkillPackage, SkillStorage
+from skills.models import Skill, SkillInvocation
+from skills.storage import SkillArchive
 
-
-@pytest.fixture
-def storage(tmp_path, monkeypatch):
-    custom = tmp_path / "custom"
-    cache = tmp_path / "cache"
-    custom.mkdir()
-    cache.mkdir()
-    monkeypatch.setattr("skills.services.settings.CUSTOM_SKILLS_PATH", custom)
-    monkeypatch.setattr("skills.services.SKILLS_CACHE_PATH", cache)
-    return SkillStorage()
+from tests.unit_tests.conftest import write_skill
 
 
 @pytest.mark.django_db
-def test_list_renders_with_uploaded_skill(client, admin_user, storage, build_skill_zip):
-    data = build_skill_zip(skill_name="demo", description="A demo skill")
-    storage.replace(SkillPackage.inspect(io.BytesIO(data)), uploaded_by=admin_user)
+def test_list_renders_with_uploaded_skill(client, admin_user, upload):
+    upload(description="A demo skill")
     client.force_login(admin_user)
 
     resp = client.get(reverse("skills:list"))
@@ -62,20 +53,20 @@ def test_upload_get_renders_full_page(client, admin_user):
 
 
 @pytest.mark.django_db
-def test_upload_post_happy_path(client, admin_user, storage, build_skill_zip):
+def test_upload_post_happy_path(client, admin_user, skill_roots, build_skill_zip):
     client.force_login(admin_user)
     data = build_skill_zip(skill_name="demo")
     uploaded = SimpleUploadedFile("demo.zip", data, content_type="application/zip")
     resp = client.post(reverse("skills:upload"), data={"zip": uploaded})
     assert resp.status_code == 302
     assert resp.url == reverse("skills:list")
-    assert GlobalSkill.objects.filter(name="demo").exists()
+    assert Skill.objects.filter(name="demo").exists()
     msgs = [str(m) for m in get_messages(resp.wsgi_request)]
     assert any("demo" in m for m in msgs)
 
 
 @pytest.mark.django_db
-def test_upload_post_validation_error_re_renders_full_page(client, admin_user, storage):
+def test_upload_post_validation_error_re_renders_full_page(client, admin_user, skill_roots):
     client.force_login(admin_user)
     uploaded = SimpleUploadedFile("bad.zip", b"not a zip", content_type="application/zip")
     resp = client.post(reverse("skills:upload"), data={"zip": uploaded})
@@ -85,10 +76,9 @@ def test_upload_post_validation_error_re_renders_full_page(client, admin_user, s
 
 
 @pytest.mark.django_db
-def test_upload_collision_re_renders_with_conflict_banner(client, admin_user, storage, build_skill_zip):
+def test_upload_collision_re_renders_with_conflict_banner(client, admin_user, upload, build_skill_zip):
     client.force_login(admin_user)
-    data_v1 = build_skill_zip(skill_name="demo", description="v1")
-    storage.replace(SkillPackage.inspect(io.BytesIO(data_v1)), uploaded_by=admin_user)
+    upload(description="v1")
 
     data_v2 = build_skill_zip(skill_name="demo", description="v2")
     uploaded = SimpleUploadedFile("demo.zip", data_v2, content_type="application/zip")
@@ -99,14 +89,33 @@ def test_upload_collision_re_renders_with_conflict_banner(client, admin_user, st
     # The hidden force input flips to true so the resubmit overwrites.
     assert b'name="force" value="true"' in resp.content
     # The existing skill is not yet replaced.
-    assert GlobalSkill.objects.get(name="demo").description == "v1"
+    assert Skill.objects.get(name="demo").description == "v1"
 
 
 @pytest.mark.django_db
-def test_upload_with_force_overwrites(client, admin_user, storage, build_skill_zip):
+def test_no_page_promises_to_keep_a_deleted_or_replaced_skill(client, admin_user, upload, build_skill_zip):
+    upload()
     client.force_login(admin_user)
-    data_v1 = build_skill_zip(skill_name="demo", description="v1")
-    storage.replace(SkillPackage.inspect(io.BytesIO(data_v1)), uploaded_by=admin_user)
+    zip_file = SimpleUploadedFile("demo.zip", build_skill_zip(), content_type="application/zip")
+
+    pages = [
+        client.get(reverse("skills:list")),
+        client.get(reverse("skills:detail", args=["demo"])),
+        client.get(reverse("skills:delete", args=["demo"])),
+        client.post(reverse("skills:upload"), data={"zip": zip_file, "force": ""}),
+    ]
+
+    for page in pages:
+        text = page.content.decode().lower()
+        assert "demo" in text
+        assert "recycle" not in text
+        assert "24 hours" not in text
+
+
+@pytest.mark.django_db
+def test_upload_with_force_overwrites(client, admin_user, upload, build_skill_zip):
+    client.force_login(admin_user)
+    upload(description="v1")
 
     data_v2 = build_skill_zip(skill_name="demo", description="v2")
     uploaded = SimpleUploadedFile("demo.zip", data_v2, content_type="application/zip")
@@ -114,33 +123,31 @@ def test_upload_with_force_overwrites(client, admin_user, storage, build_skill_z
 
     assert resp.status_code == 302
     assert resp.url == reverse("skills:list")
-    assert GlobalSkill.objects.get(name="demo").description == "v2"
+    assert Skill.objects.get(name="demo").description == "v2"
 
 
 @pytest.mark.django_db
-def test_replaced_skill_shows_last_upload_date(client, admin_user, storage, build_skill_zip):
-    data = build_skill_zip(skill_name="demo")
-    storage.replace(SkillPackage.inspect(io.BytesIO(data)), uploaded_by=admin_user)
-    first_upload = timezone.now() - timedelta(days=400)
-    GlobalSkill.objects.filter(name="demo").update(created=first_upload, modified=first_upload)
-    skill = storage.replace(SkillPackage.inspect(io.BytesIO(data)), uploaded_by=admin_user)
-    last_upload = date_format(timezone.localtime(skill.modified), "DATETIME_FORMAT")
+def test_replaced_skill_shows_last_upload_date(client, admin_user, upload, build_skill_zip):
+    upload()
+    Skill.objects.update(uploaded_at=timezone.now() - timedelta(days=400))
+    skill = upload()
+    Skill.objects.update(modified=timezone.now() + timedelta(days=400))
+    last_upload = date_format(timezone.localtime(skill.uploaded_at), "DATETIME_FORMAT")
     client.force_login(admin_user)
 
     listing = client.get(reverse("skills:list")).content.decode()
     detail = client.get(reverse("skills:detail", args=["demo"])).content.decode()
-    uploaded = SimpleUploadedFile("demo.zip", data, content_type="application/zip")
+    uploaded = SimpleUploadedFile("demo.zip", build_skill_zip(), content_type="application/zip")
     conflict = client.post(reverse("skills:upload"), data={"zip": uploaded}).content.decode()
 
-    assert f"Uploaded {timesince(skill.modified)} ago" in listing
+    assert f"Uploaded {timesince(skill.uploaded_at)} ago" in listing
     assert last_upload in detail
     assert f"on {last_upload}." in conflict
 
 
 @pytest.mark.django_db
-def test_delete_get_renders_full_page(client, admin_user, storage, build_skill_zip):
-    data = build_skill_zip(skill_name="demo")
-    storage.replace(SkillPackage.inspect(io.BytesIO(data)), uploaded_by=admin_user)
+def test_delete_get_renders_full_page(client, admin_user, upload):
+    upload()
     client.force_login(admin_user)
 
     resp = client.get(reverse("skills:delete", args=["demo"]))
@@ -152,10 +159,9 @@ def test_delete_get_renders_full_page(client, admin_user, storage, build_skill_z
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("page", ["list", "detail"])
-def test_delete_asks_in_a_dialog_that_posts_to_the_delete_endpoint(client, admin_user, storage, build_skill_zip, page):
+def test_delete_asks_in_a_dialog_that_posts_to_the_delete_endpoint(client, admin_user, upload, page):
     for name in ("demo", "other"):
-        data = build_skill_zip(skill_name=name)
-        storage.replace(SkillPackage.inspect(io.BytesIO(data)), uploaded_by=admin_user)
+        upload(name)
     client.force_login(admin_user)
 
     url = reverse("skills:list") if page == "list" else reverse("skills:detail", args=["demo"])
@@ -165,7 +171,7 @@ def test_delete_asks_in_a_dialog_that_posts_to_the_delete_endpoint(client, admin
     link = soup.select_one(f'a[href="{delete_url}"]')
     assert "$refs.confirmDialog.showModal()" in link["@click.prevent"]
     dialog = link.find_parent(attrs={"x-data": True}).select_one('dialog[x-ref="confirmDialog"]')
-    assert "recycle bin for 24 hours" in dialog.select_one(".confirm-dialog__body").get_text()
+    assert "Runs that start from now on" in dialog.select_one(".confirm-dialog__body").get_text()
     assert dialog.select_one("[autofocus]").get_text(strip=True) == "Cancel"
     form = dialog.select_one('form[method="post"]')
     assert form["action"] == delete_url
@@ -173,76 +179,56 @@ def test_delete_asks_in_a_dialog_that_posts_to_the_delete_endpoint(client, admin
 
 
 @pytest.mark.django_db
-def test_delete_post_removes_skill(client, admin_user, storage, build_skill_zip):
-    data = build_skill_zip(skill_name="demo")
-    storage.replace(SkillPackage.inspect(io.BytesIO(data)), uploaded_by=admin_user)
+def test_delete_post_removes_skill(client, admin_user, upload):
+    upload()
     client.force_login(admin_user)
 
     resp = client.post(reverse("skills:delete", args=["demo"]))
     assert resp.status_code == 302
     assert resp.url == reverse("skills:list")
-    assert not GlobalSkill.objects.filter(name="demo").exists()
+    assert not Skill.objects.filter(name="demo").exists()
     msgs = [str(m) for m in get_messages(resp.wsgi_request)]
     assert any("demo" in m for m in msgs)
 
 
 @pytest.mark.django_db
-def test_delete_post_unknown_name_returns_404(client, admin_user, storage):
+def test_delete_post_unknown_name_returns_404(client, admin_user, skill_roots):
     client.force_login(admin_user)
     resp = client.post(reverse("skills:delete", args=["does-not-exist"]))
     assert resp.status_code == 404
 
 
 @pytest.mark.django_db
-def test_delete_post_member_denied(client, member_user, storage, admin_user, build_skill_zip):
-    data = build_skill_zip(skill_name="demo")
-    storage.replace(SkillPackage.inspect(io.BytesIO(data)), uploaded_by=admin_user)
+def test_delete_post_member_denied(client, member_user, upload):
+    upload()
     client.force_login(member_user)
     resp = client.post(reverse("skills:delete", args=["demo"]))
     assert resp.status_code == 403
 
 
 @pytest.mark.django_db
-def test_upload_get_denies_member(client, member_user, storage):
+def test_upload_get_denies_member(client, member_user, skill_roots):
     client.force_login(member_user)
     resp = client.get(reverse("skills:upload"))
     assert resp.status_code == 403
 
 
 @pytest.mark.django_db
-def test_download_denies_member(client, member_user, storage, admin_user, build_skill_zip):
-    data = build_skill_zip(skill_name="demo")
-    storage.replace(SkillPackage.inspect(io.BytesIO(data)), uploaded_by=admin_user)
+def test_download_denies_member(client, member_user, upload):
+    upload()
     client.force_login(member_user)
     resp = client.get(reverse("skills:download", args=["demo"]))
     assert resp.status_code == 403
 
 
 @pytest.mark.django_db
-def test_upload_collision_when_dir_present_but_row_missing(client, admin_user, storage, build_skill_zip):
-    """Orphan-on-disk: directory exists without a DB row → still trigger conflict banner."""
-    data = build_skill_zip(skill_name="demo")
-    storage.replace(SkillPackage.inspect(io.BytesIO(data)), uploaded_by=admin_user)
-    GlobalSkill.objects.filter(name="demo").delete()  # leave the directory orphaned
-    assert (storage.root / "demo").exists()
-
-    client.force_login(admin_user)
-    uploaded = SimpleUploadedFile("demo.zip", data, content_type="application/zip")
-    resp = client.post(reverse("skills:upload"), data={"zip": uploaded, "force": ""})
-
-    assert resp.status_code == 200
-    assert b"already exists" in resp.content.lower() or b"replace" in resp.content.lower()
-
-
-@pytest.mark.django_db
-def test_detail_shows_skill_body_and_tree(client, admin_user, storage, build_skill_zip):
-    data = build_skill_zip(
+def test_detail_shows_skill_body_and_tree(client, admin_user, upload):
+    upload(
         skill_name="demo",
         description="A demo skill",
         skill_md_extra_body="Hello body.",
         extra_files={"scripts/foo.py": b"print('hi')\n"},
     )
-    storage.replace(SkillPackage.inspect(io.BytesIO(data)), uploaded_by=admin_user)
     client.force_login(admin_user)
 
     resp = client.get(reverse("skills:detail", args=["demo"]))
@@ -258,16 +244,15 @@ def test_detail_shows_skill_body_and_tree(client, admin_user, storage, build_ski
 
 
 @pytest.mark.django_db
-def test_detail_404_for_unknown_name(client, admin_user, storage):
+def test_detail_404_for_unknown_name(client, admin_user, skill_roots):
     client.force_login(admin_user)
     resp = client.get(reverse("skills:detail", args=["nope"]))
     assert resp.status_code == 404
 
 
 @pytest.mark.django_db
-def test_download_serves_original_zip(client, admin_user, storage, build_skill_zip):
-    data = build_skill_zip(skill_name="demo")
-    storage.replace(SkillPackage.inspect(io.BytesIO(data)), uploaded_by=admin_user)
+def test_download_serves_original_zip(client, admin_user, upload, build_skill_zip):
+    upload()
     client.force_login(admin_user)
 
     resp = client.get(reverse("skills:download", args=["demo"]))
@@ -276,56 +261,108 @@ def test_download_serves_original_zip(client, admin_user, storage, build_skill_z
     assert "attachment" in resp["Content-Disposition"]
     assert "demo.zip" in resp["Content-Disposition"]
     body = b"".join(resp.streaming_content)
-    assert body == data
+    assert body == build_skill_zip()
 
 
 @pytest.mark.django_db
-def test_download_404_when_zip_missing(client, admin_user, storage):
-    # Create a row but no zip on disk to simulate hand-edit drift
-    GlobalSkill.objects.create(
-        name="orphan", description="", uploaded_by=admin_user, size_bytes=1, file_count=1, checksum="x"
-    )
+def test_upload_allows_overriding_builtin(client, admin_user, skill_roots, build_skill_zip):
+    write_skill(skill_roots[0], "demo", "built-in")
     client.force_login(admin_user)
-    resp = client.get(reverse("skills:download", args=["orphan"]))
-    assert resp.status_code == 404
-
-
-@pytest.mark.django_db
-def test_upload_allows_overriding_builtin(client, admin_user, storage, build_skill_zip, monkeypatch):
-    """Uploading a skill with the same name as a built-in must succeed — the custom
-    upload shadows the built-in at runtime, matching how per-repo skills already
-    override builtins."""
-    monkeypatch.setattr("skills.services.BUILTIN_SKILL_NAMES", frozenset({"demo"}))
-    monkeypatch.setattr("skills.views.BUILTIN_SKILL_NAMES", frozenset({"demo"}))
-    client.force_login(admin_user)
-    data = build_skill_zip(skill_name="demo", description="my override")
+    data = build_skill_zip(description="my override")
     uploaded = SimpleUploadedFile("demo.zip", data, content_type="application/zip")
     resp = client.post(reverse("skills:upload"), data={"zip": uploaded})
     assert resp.status_code == 302
-    assert resp.url == reverse("skills:list")
-    assert GlobalSkill.objects.get(name="demo").description == "my override"
+    assert Skill.objects.get(name="demo").description == "my override"
 
 
 @pytest.mark.django_db
-def test_detail_404_when_skill_md_not_utf8(client, admin_user, storage, build_skill_zip):
-    """Hand-edited non-UTF-8 SKILL.md on disk must return 404, not 500."""
-    data = build_skill_zip(skill_name="demo")
-    storage.replace(SkillPackage.inspect(io.BytesIO(data)), uploaded_by=admin_user)
-    (storage.root / "demo" / "SKILL.md").write_bytes(b"\xff\xfe not utf-8")
+@pytest.mark.parametrize(("root", "instead"), [(0, "DAIV’s built-in"), (1, "installed on the server"), (None, None)])
+def test_an_upload_whose_files_are_missing_keeps_a_page_that_says_so(
+    admin_client, skill_roots, upload, media, root, instead
+):
+    if root is not None:
+        write_skill(skill_roots[root], "security-audit", "x")
+    media.delete(SkillArchive.key(upload("security-audit").archive_digest))
+
+    resp = admin_client.get(reverse("skills:detail", args=["security-audit"]))
+
+    text = " ".join(BeautifulSoup(resp.content, "html.parser").get_text().split())
+    assert "files are missing" in text
+    for phrase in ("DAIV’s built-in", "installed on the server"):
+        assert (phrase in text) is (phrase == instead)
+    assert reverse("skills:files", args=["security-audit"]) not in [tab["url"] for tab in resp.context["skill_tabs"]]
+    assert reverse("skills:download", args=["security-audit"]) not in resp.content.decode()
+    assert admin_client.get(reverse("skills:download", args=["security-audit"])).status_code == 404
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("tab", ["detail", "files", "models"])
+def test_a_damaged_zip_has_no_page_and_is_logged(admin_client, upload, media, caplog, tab):
+    key = SkillArchive.key(upload().archive_digest)
+    media.delete(key)
+    media.save(key, ContentFile(b"damaged"))
+
+    with caplog.at_level(logging.ERROR, logger="daiv.skills"):
+        assert admin_client.get(reverse(f"skills:{tab}", args=["demo"])).status_code == 404
+
+    assert "The files of skill 'demo' can't be read for its page" in caplog.text
+
+
+@pytest.mark.django_db
+def test_an_upload_over_a_skill_changed_meanwhile_asks_again(client, admin_user, upload, build_skill_zip):
+    seen = upload(description="v1")
     client.force_login(admin_user)
-    resp = client.get(reverse("skills:detail", args=["demo"]))
-    assert resp.status_code == 404
+    uploaded = SimpleUploadedFile("demo.zip", build_skill_zip(description="v3"), content_type="application/zip")
+
+    with patch("skills.views.SkillUploadView._existing", side_effect=[seen, upload(description="v2")]):
+        resp = client.post(reverse("skills:upload"), data={"zip": uploaded, "force": "true"})
+
+    assert resp.status_code == 200
+    assert b"Someone changed demo while you were here" in resp.content
+    assert b'name="force" value="true"' in resp.content
+    assert Skill.objects.get().description == "v2"
 
 
 @pytest.mark.django_db
-def test_detail_404_when_disk_missing(client, admin_user, storage):
-    """If the DB row exists but the on-disk tree is gone, return 404 (not 500)."""
-    GlobalSkill.objects.create(
-        name="orphan", description="", uploaded_by=admin_user, size_bytes=1, file_count=1, checksum="x"
+def test_a_personal_skill_has_no_shared_page_row_or_count(admin_client, upload, member_user):
+    own = upload("private")
+    Skill.objects.filter(pk=own.pk).update(scope="user", user=member_user)
+
+    assert admin_client.get(reverse("skills:list")).context["custom_skills"] == []
+    for page in ("detail", "files", "models", "download", "delete"):
+        assert admin_client.get(reverse(f"skills:{page}", args=["private"])).status_code == 404
+    assert admin_client.post(reverse("skills:delete", args=["private"])).status_code == 404
+    assert Skill.objects.filter(pk=own.pk).exists()
+
+
+@pytest.mark.django_db
+def test_an_upload_over_a_members_personal_skill_makes_a_shared_one_beside_it(
+    client, admin_user, member_user, skill_roots, build_skill_zip
+):
+    own = Skill.objects.create(
+        name="demo", description="mine", scope="user", user=member_user, size_bytes=1, file_count=1
     )
+    before = Skill.objects.filter(pk=own.pk).values().get()
     client.force_login(admin_user)
-    resp = client.get(reverse("skills:detail", args=["orphan"]))
-    assert resp.status_code == 404
+    uploaded = SimpleUploadedFile("demo.zip", build_skill_zip(), content_type="application/zip")
+
+    resp = client.post(reverse("skills:upload"), data={"zip": uploaded})
+
+    assert resp.status_code == 302
+    assert Skill.objects.shared().get(name="demo").pk != own.pk
+    assert Skill.objects.filter(pk=own.pk).values().get() == before
+
+
+@pytest.mark.django_db
+def test_a_member_cannot_replace_a_shared_skill(client, member_user, upload, build_skill_zip):
+    upload(description="v1")
+    client.force_login(member_user)
+    uploaded = SimpleUploadedFile("demo.zip", build_skill_zip(description="v2"), content_type="application/zip")
+
+    resp = client.post(reverse("skills:upload"), data={"zip": uploaded, "force": "true"})
+
+    assert resp.status_code == 403
+    assert Skill.objects.get().description == "v1"
 
 
 class _SqlCounter:
@@ -343,7 +380,7 @@ class _SqlCounter:
 def test_list_view_annotates_invocations_count(admin_client):
     from skills.models import SkillInvocation
 
-    custom = GlobalSkill.objects.create(name="custom-one", description="x", size_bytes=10, file_count=1, checksum="c")
+    custom = Skill.objects.create(name="custom-one", description="x", size_bytes=10, file_count=1)
     # 2 invocations for the custom skill, 3 for a built-in named "plan".
     for _ in range(2):
         SkillInvocation.objects.create(
@@ -368,8 +405,8 @@ def test_list_view_annotates_invocations_count(admin_client):
 def test_list_view_aggregate_runs_once(admin_client):
     from django.db import connection
 
-    GlobalSkill.objects.create(name="a", description="x", size_bytes=1, file_count=1, checksum="c")
-    GlobalSkill.objects.create(name="b", description="x", size_bytes=1, file_count=1, checksum="c")
+    Skill.objects.create(name="a", description="x", size_bytes=1, file_count=1)
+    Skill.objects.create(name="b", description="x", size_bytes=1, file_count=1)
 
     # One aggregate query for invocations, on top of the existing list queries.
     _count_invocation_queries = _SqlCounter("skills_skillinvocation")
@@ -379,12 +416,12 @@ def test_list_view_aggregate_runs_once(admin_client):
 
 
 @pytest.mark.django_db
-def test_upload_post_surfaces_storage_oserror(client, admin_user, storage, build_skill_zip):
-    """A disk failure inside SkillStorage.replace must re-render the form with an inline error, not 500."""
+def test_upload_post_surfaces_storage_oserror(client, admin_user, skill_roots, build_skill_zip):
+    """A storage failure must re-render the form with an inline error, not 500."""
     client.force_login(admin_user)
     data = build_skill_zip(skill_name="demo")
     uploaded = SimpleUploadedFile("demo.zip", data, content_type="application/zip")
-    with patch("skills.views.SkillStorage.replace", side_effect=OSError("disk full")):
+    with patch("skills.services.SkillArchive.store", side_effect=OSError("disk full")):
         resp = client.post(reverse("skills:upload"), data={"zip": uploaded})
     assert resp.status_code == 200
     assert b"<form" in resp.content
@@ -392,21 +429,7 @@ def test_upload_post_surfaces_storage_oserror(client, admin_user, storage, build
 
 
 @pytest.mark.django_db
-def test_delete_post_surfaces_storage_oserror(client, admin_user, storage, build_skill_zip):
-    """A disk failure inside SkillStorage.delete must re-render the confirm page with an inline error."""
-    data = build_skill_zip(skill_name="demo")
-    storage.replace(SkillPackage.inspect(io.BytesIO(data)), uploaded_by=admin_user)
-    client.force_login(admin_user)
-    with patch("skills.views.SkillStorage.delete", side_effect=OSError("disk failure")):
-        resp = client.post(reverse("skills:delete", args=["demo"]))
-    assert resp.status_code == 500
-    assert b"Could not delete the skill" in resp.content
-    # Row still present because delete failed.
-    assert GlobalSkill.objects.filter(name="demo").exists()
-
-
-@pytest.mark.django_db
-def test_full_admin_journey(client, admin_user, storage, build_skill_zip):
+def test_full_admin_journey(client, admin_user, skill_roots, build_skill_zip):
     """Upload → list → detail → download → delete."""
     client.force_login(admin_user)
 
@@ -430,101 +453,43 @@ def test_full_admin_journey(client, admin_user, storage, build_skill_zip):
     resp = client.post(reverse("skills:delete", args=["journey"]))
     assert resp.status_code == 302
     assert resp.url == reverse("skills:list")
-    assert not GlobalSkill.objects.filter(name="journey").exists()
+    assert not Skill.objects.filter(name="journey").exists()
 
 
 @pytest.mark.django_db
-def test_detail_view_renders_builtin_without_global_skill_row(admin_client, tmp_path, monkeypatch, request):
-    builtin = tmp_path / "builtin_skills"
-    (builtin / "plan").mkdir(parents=True)
-    (builtin / "plan" / "SKILL.md").write_text("---\nname: plan\ndescription: plan stuff\n---\n# plan\n")
-    monkeypatch.setattr("skills.services.BUILTIN_SKILL_NAMES", frozenset({"plan"}))
-    monkeypatch.setattr("skills.services.BUILTIN_SKILLS_PATH", builtin)
-    monkeypatch.setattr("skills.pages.BUILTIN_SKILL_DIRS", {"plan": builtin / "plan"})
-    # list_builtins is lru_cached: clear before populating it against tmp_path,
-    # and register a teardown so the next test doesn't see entries pointing at
-    # a now-deleted tmp dir.
-    from skills.services import list_builtins
-
-    list_builtins.cache_clear()
-    request.addfinalizer(list_builtins.cache_clear)
+def test_detail_view_renders_builtin_without_a_row(admin_client, skill_roots):
+    write_skill(skill_roots[0], "plan", "plan stuff")
 
     response = admin_client.get(reverse("skills:detail", args=["plan"]))
-    assert response.status_code == 200
-    assert response.context["skill"].source == SkillInvocation.Source.BUILTIN
-    assert response.context["skill"].name == "plan"
-    assert "plan stuff" in response.context["skill"].description
-    # No GlobalSkill row exists; the view must not raise 404.
-    assert not GlobalSkill.objects.filter(name="plan").exists()
+
+    page = response.context["skill"]
+    assert (page.name, page.description, page.source) == ("plan", "plan stuff", SkillInvocation.Source.BUILTIN)
 
 
 @pytest.mark.django_db
-def test_detail_view_builtin_missing_skill_md_logs_and_404s(admin_client, tmp_path, monkeypatch, request, caplog):
-    """If a built-in's SKILL.md is missing on disk the response is still 404
-    (to the user) but a logger.error must fire so Sentry catches the
-    deployment defect."""
-    import logging
+def test_detail_view_prefers_an_upload_over_the_builtin(admin_client, skill_roots, upload):
+    write_skill(skill_roots[0], "plan", "built-in")
+    upload("plan", description="my override")
 
-    builtin = tmp_path / "builtin_skills"
-    (builtin / "broken").mkdir(parents=True)  # directory exists but no SKILL.md
-    monkeypatch.setattr("skills.services.BUILTIN_SKILL_NAMES", frozenset({"broken"}))
-    monkeypatch.setattr("skills.services.BUILTIN_SKILLS_PATH", builtin)
-    monkeypatch.setattr("skills.pages.BUILTIN_SKILL_DIRS", {"broken": builtin / "broken"})
-    from skills.services import list_builtins
+    page = admin_client.get(reverse("skills:detail", args=["plan"])).context["skill"]
 
-    list_builtins.cache_clear()
-    request.addfinalizer(list_builtins.cache_clear)
-
-    caplog.set_level(logging.ERROR, logger="daiv.skills")
-    response = admin_client.get(reverse("skills:detail", args=["broken"]))
-    assert response.status_code == 404
-    assert any("missing SKILL.md" in rec.message for rec in caplog.records)
+    assert (page.source, page.description) == (SkillInvocation.Source.GLOBAL, "my override")
 
 
 @pytest.mark.django_db
-def test_detail_view_prefers_global_override_over_builtin(
-    admin_client, admin_user, storage, build_skill_zip, monkeypatch
-):
-    """When a custom global skill shadows a built-in, the detail page must render the
-    custom one — that's the skill the agent actually runs."""
-    monkeypatch.setattr("skills.services.BUILTIN_SKILL_NAMES", frozenset({"plan"}))
-    data = build_skill_zip(skill_name="plan", description="my override")
-    storage.replace(SkillPackage.inspect(io.BytesIO(data)), uploaded_by=admin_user)
+def test_list_hides_shadowed_builtin_and_marks_override(admin_client, skill_roots, upload):
+    write_skill(skill_roots[0], "plan", "built-in")
+    upload("plan")
 
-    response = admin_client.get(reverse("skills:detail", args=["plan"]))
-    assert response.status_code == 200
-    assert response.context["skill"].source == SkillInvocation.Source.GLOBAL
-    assert response.context["skill"].description == "my override"
+    context = admin_client.get(reverse("skills:list")).context
+
+    assert "plan" not in {entry["name"] for entry in context["builtin_skills"]}
+    assert [skill.overrides_builtin for skill in context["custom_skills"]] == [True]
 
 
 @pytest.mark.django_db
-def test_list_hides_shadowed_builtin_and_marks_override(
-    admin_client, admin_user, storage, build_skill_zip, monkeypatch, request
-):
-    """A custom upload that shadows a built-in must (1) drop the built-in entry from
-    the built-in list so only the active skill is shown, and (2) flag the custom row
-    so the template can render an 'Overrides built-in' badge."""
-    from skills.services import list_builtins
-
-    list_builtins.cache_clear()
-    request.addfinalizer(list_builtins.cache_clear)
-    monkeypatch.setattr("skills.services.BUILTIN_SKILL_NAMES", frozenset({"plan"}))
-    monkeypatch.setattr("skills.views.BUILTIN_SKILL_NAMES", frozenset({"plan"}))
-
-    data = build_skill_zip(skill_name="plan", description="override")
-    storage.replace(SkillPackage.inspect(io.BytesIO(data)), uploaded_by=admin_user)
-
-    response = admin_client.get(reverse("skills:list"))
-    builtin_names = [entry["name"] for entry in response.context["builtin_skills"]]
-    assert "plan" not in builtin_names
-
-    custom_row = next(s for s in response.context["custom_skills"] if s.name == "plan")
-    assert custom_row.overrides_builtin is True
-
-
-@pytest.mark.django_db
-def test_every_tab_links_the_others_and_marks_the_current_one(admin_client, admin_user, storage, build_skill_zip):
-    storage.replace(SkillPackage.inspect(io.BytesIO(build_skill_zip(skill_name="demo"))), uploaded_by=admin_user)
+def test_every_tab_links_the_others_and_marks_the_current_one(admin_client, upload):
+    upload()
 
     response = admin_client.get(reverse("skills:files", args=["demo"]))
 
@@ -537,10 +502,10 @@ def test_every_tab_links_the_others_and_marks_the_current_one(admin_client, admi
 
 
 @pytest.mark.django_db
-def test_the_models_tab_counts_the_skill_s_entries(admin_client, admin_user, storage, build_skill_zip):
+def test_the_models_tab_counts_the_skill_s_entries(admin_client, upload):
     from core.models import SiteConfiguration
 
-    storage.replace(SkillPackage.inspect(io.BytesIO(build_skill_zip(skill_name="demo"))), uploaded_by=admin_user)
+    upload()
     config = SiteConfiguration.objects.get_instance()
     config.agent_skill_models = {"demo": "openai:gpt-5.4"}
     config.save()
@@ -552,10 +517,11 @@ def test_the_models_tab_counts_the_skill_s_entries(admin_client, admin_user, sto
 
 
 @pytest.mark.django_db
-def test_the_list_shows_a_skill_s_model_entry(admin_client, admin_user, storage, build_skill_zip):
+def test_the_list_shows_a_skill_s_model_entry(admin_client, skill_roots, upload):
     from core.models import SiteConfiguration
 
-    storage.replace(SkillPackage.inspect(io.BytesIO(build_skill_zip(skill_name="demo"))), uploaded_by=admin_user)
+    write_skill(skill_roots[0], "code-review", "built-in")
+    upload()
     config = SiteConfiguration.objects.get_instance()
     config.agent_skill_models = {"demo": "openrouter:anthropic/claude-opus-5-5"}
     config.agent_subagent_models = {"cr-security": "openai:gpt-5.4"}
@@ -570,11 +536,11 @@ def test_the_list_shows_a_skill_s_model_entry(admin_client, admin_user, storage,
 
 
 @pytest.mark.django_db
-def test_the_list_pill_names_the_model_and_the_level(admin_client, admin_user, storage, build_skill_zip):
+def test_the_list_pill_names_the_model_and_the_level(admin_client, upload):
     from core.models import SiteConfiguration
 
-    storage.replace(SkillPackage.inspect(io.BytesIO(build_skill_zip(skill_name="demo"))), uploaded_by=admin_user)
-    storage.replace(SkillPackage.inspect(io.BytesIO(build_skill_zip(skill_name="lone"))), uploaded_by=admin_user)
+    upload()
+    upload("lone")
     config = SiteConfiguration.objects.get_instance()
     config.agent_skill_models = {
         "demo": {"model": "openrouter:anthropic/claude-opus-5-5", "thinking_level": "high"},

@@ -4,7 +4,7 @@ import zipfile
 from django.urls import reverse
 
 import pytest
-from skills.services import SkillPackage, SkillStorage, skill_subagents
+from skills.services import SkillPackage, SkillService, skill_subagents
 
 from core.models import Provider, SiteConfiguration
 
@@ -20,15 +20,6 @@ def usable_openai(db):
     provider.is_enabled = True
     provider.save()
     return provider
-
-
-@pytest.fixture
-def storage(tmp_path, monkeypatch):
-    monkeypatch.setattr("skills.services.settings.CUSTOM_SKILLS_PATH", tmp_path / "custom")
-    monkeypatch.setattr("skills.services.SKILLS_CACHE_PATH", tmp_path / "cache")
-    (tmp_path / "custom").mkdir()
-    (tmp_path / "cache").mkdir()
-    return SkillStorage()
 
 
 def _post(client, **fields):
@@ -222,9 +213,9 @@ def _skill_zip(skill_md: str) -> bytes:
 
 
 @pytest.mark.django_db
-def test_a_skill_without_detectors_names_the_model_its_skill_md_declares(admin_client, admin_user, storage):
+def test_a_skill_without_detectors_names_the_model_its_skill_md_declares(admin_client, admin_user, skill_roots):
     data = _skill_zip("---\nname: notes\ndescription: Takes notes\nmetadata:\n  model: zai:glm-5.2\n---\n\nBody.\n")
-    storage.replace(SkillPackage.inspect(io.BytesIO(data)), uploaded_by=admin_user)
+    SkillService(admin_user).upload(SkillPackage.inspect(io.BytesIO(data)), replaces=None)
 
     response = admin_client.get(reverse("skills:models", args=["notes"]))
 

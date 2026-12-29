@@ -25,6 +25,7 @@ class RunPlugin:
     manifest: Manifest
     is_default: bool = True
     config: UserConfig = field(default_factory=lambda: UserConfig({}), repr=False, compare=False)
+    plugin_id: int | None = None
 
     @classmethod
     def for_user(cls, user_id: int | None) -> tuple[Self, ...]:
@@ -35,7 +36,9 @@ class RunPlugin:
     @classmethod
     def of(cls, plugin: Plugin) -> Self:
         version = plugin.active_version
-        return cls(plugin.name, version.archive_digest, version.manifest, plugin.is_default, plugin.user_config)
+        return cls(
+            plugin.name, version.archive_digest, version.manifest, plugin.is_default, plugin.user_config, plugin.pk
+        )
 
     @property
     def root(self) -> str:

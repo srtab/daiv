@@ -1,8 +1,11 @@
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
+from skills.catalog import CatalogSkill, SkillCatalog, SkillOrigin
+from skills.files import SkillFolder
 
 from automation.agent.events import ASSISTANT_MESSAGE_EVENT
 from automation.agent.middlewares.slash_commands import SlashCommandMiddleware, resets_thread, skips_sandbox
@@ -46,14 +49,16 @@ async def _run_command(*, raw, commands, skills=None, scope=Scope.GLOBAL, replie
     with (
         patch.object(mw, "_extract_slash_command", return_value=parsed),
         patch("automation.agent.middlewares.slash_commands.slash_command_registry") as registry,
-        patch("automation.agent.middlewares.slash_commands.list_global_skills", return_value=skills or {}),
     ):
         registry.get_commands.return_value = [MagicMock(return_value=c) for c in commands]
-        return await mw.abefore_agent(
-            {"messages": [HumanMessage(content=raw)]},
-            _runtime(scope=scope, replies_on_platform=replies_on_platform),
-            {"cfg": 1},
+        runtime = _runtime(scope=scope, replies_on_platform=replies_on_platform)
+        runtime.context.skills = SkillCatalog(
+            tuple(
+                CatalogSkill(name, SkillOrigin.BUILTIN, description, SkillFolder(Path(name)))
+                for name, description in (skills or {}).items()
+            )
         )
+        return await mw.abefore_agent({"messages": [HumanMessage(content=raw)]}, runtime, {"cfg": 1})
 
 
 async def test_no_slash_command_returns_none():
@@ -71,7 +76,7 @@ async def test_executes_builtin_command_and_jumps_to_end(emit_custom_event):
     assert result["messages"][-1].content == "help text"
     # A non-resetting command must NOT touch active_skill_mode (SkillsMiddleware clears it on follow-up).
     assert "active_skill_mode" not in result
-    # /help got the disk-loaded global skills
+    # /help got the run's own skills
     assert command.execute_for_agent.await_args.kwargs["available_skills"] == {"x": "d"}
     assert command.execute_for_agent.await_args.kwargs["available_subagents"] == []
 

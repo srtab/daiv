@@ -16,8 +16,9 @@ from django.views.generic import RedirectView, TemplateView
 
 from asgiref.sync import async_to_sync
 from sessions.models import Session
+from skills.catalog import SkillCatalog
 from skills.pages import SkillPage, SkillPageMixin
-from skills.services import list_global_skills, skill_subagents
+from skills.services import skill_subagents
 
 from automation.agent.constants import BUILTIN_SUBAGENT_NAMES, EXPLORE_MODEL_NAME, EXPLORE_NAME, GENERAL_PURPOSE_NAME
 from configuration.forms import (
@@ -63,7 +64,11 @@ def _unlisted_entries(instance: SiteConfiguration) -> list[ModelEntry]:
     """Stored entries no page lists, a repository's skill or subagent, so they can still be changed or cleared."""
     unlisted = (
         ("agent_subagent_models", lambda: BUILTIN_SUBAGENT_NAMES, _("A subagent only repositories or plugins define")),
-        ("agent_skill_models", list_global_skills, _("A skill only repositories define")),
+        (
+            "agent_skill_models",
+            lambda: {skill.name for skill in SkillCatalog.for_user(None).entries},
+            _("A skill only repositories define"),
+        ),
     )
     entries: list[ModelEntry] = []
     for site_field, listed, help_text in unlisted:

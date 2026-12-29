@@ -37,6 +37,8 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, ToolMessage
 from pydantic import HttpUrl, SecretStr
 from sandbox_envs.spec import SandboxSpec
+from skills.bundle import SkillBundle
+from skills.catalog import FolderSkills, SkillCatalog, SkillOrigin
 from webhooks.conf import settings as webhooks_settings
 
 from accounts.models import Role
@@ -232,7 +234,8 @@ class FakeSandboxSession:
     state: Literal["running", "stopped"] = "running"
     egress: EgressConfigRequest | None = None
     repo_files: frozenset[str] | None = None
-    skills_files: frozenset[str] | None = None
+    skills: dict[str, bytes] = field(default_factory=dict)
+    skill_parts: dict[str, bytes] = field(default_factory=dict)
     repos_files: frozenset[str] | None = None
 
 
@@ -338,20 +341,15 @@ class FakeSandboxClient:
         return session_id
 
     async def seed_session(
-        self,
-        session_id: str,
-        repo_archive: bytes | None = None,
-        skills_archive: bytes | None = None,
-        repos_archive: bytes | None = None,
+        self, session_id: str, repo_archive: bytes | None = None, repos_archive: bytes | None = None
     ) -> None:
-        if repo_archive is None and skills_archive is None and repos_archive is None:
+        if repo_archive is None and repos_archive is None:
             raise ValueError("seed_session requires at least one archive")
         self._record("seed_session", session_id)
         session = self._require("seed_session", session_id)
-        if session.repo_files is not None or session.skills_files is not None or session.repos_files is not None:
+        if session.repo_files is not None or session.repos_files is not None:
             return
         session.repo_files = _archive_members(repo_archive)
-        session.skills_files = _archive_members(skills_archive)
         session.repos_files = _archive_members(repos_archive)
 
     async def session_exists(self, session_id: str) -> bool:
@@ -413,12 +411,15 @@ class FakeSandboxClient:
 
     async def fs_write(self, session_id: str, request: FsWriteRequest) -> FsWriteResponse:
         self._record("fs_write", session_id, request.path)
-        self._require("fs_write", session_id)
+        session = self._require("fs_write", session_id)
+        if request.path.startswith("/workspace/.skills/"):
+            session.skill_parts[request.path] = request.content
         return FsWriteResponse()
 
     async def run_commands(self, session_id: str, request: RunCommandsRequest) -> RunCommandsResponse:
         self._record("run_commands", session_id, tuple(request.commands))
-        self._require("run_commands", session_id).state = "running"
+        session = self._require("run_commands", session_id)
+        session.state = "running"
         results: list[RunCommandResult] = []
         for command in request.commands:
             self.commands.append(command)
@@ -427,10 +428,21 @@ class FakeSandboxClient:
                 if needle in command:
                     exit_code, output = code, out
                     break
+            if exit_code == 0:
+                self._place_skills(session, command)
             results.append(RunCommandResult(command=command, output=output, exit_code=exit_code))
             if request.fail_fast and exit_code != 0:
                 break
         return RunCommandsResponse(results=results)
+
+    @staticmethod
+    def _place_skills(session: FakeSandboxSession, command: str) -> None:
+        """Do to ``session.skills`` what ``command`` does to ``/workspace/skills``."""
+        if "rm -rf /workspace/skills" in command:
+            session.skills = {}
+        for path in [path for path in session.skill_parts if f"gzip -dc {path} " in command]:
+            with tarfile.open(fileobj=io.BytesIO(session.skill_parts.pop(path)), mode="r:gz") as tar:
+                session.skills |= {member.name: tar.extractfile(member).read() for member in tar.getmembers()}
 
 
 @dataclass
@@ -445,7 +457,7 @@ class FakeWorkspace:
     session: Any = None
     browser: Any = None
     fs_permissions: Any = None
-    provisions_skills: bool = False
+    skills: SkillBundle = field(default_factory=SkillBundle)
     skills_provisioning_errors: Any = ()
     plugins: Any = field(default_factory=lambda: SimpleNamespace(placed=(), unplaced=()))
     is_ready: bool = True
@@ -455,6 +467,9 @@ class FakeWorkspace:
         return self.git
 
     async def aresolve_browser(self, site: Any) -> None:
+        return None
+
+    async def aplace_skills(self) -> None:
         return None
 
     async def aplace_plugins(self, plugins: Any) -> None:
@@ -563,6 +578,12 @@ def write_skill(root: Path, name: str, description: str, files: dict[str, str] |
         (root / name / path).write_text(content)
 
 
+def folder_catalog(root: Path) -> SkillCatalog:
+    """The catalog of a run whose skills are the folders of ``root``."""
+    folder = FolderSkills(root, SkillOrigin.BUILTIN)
+    return SkillCatalog(folder.skills, tuple(folder.warnings))
+
+
 @pytest.fixture
 def worker_shutdown():
     """``core.worker_shutdown``, with any shutdown the test requests withdrawn after it."""
@@ -578,8 +599,8 @@ def skill_roots(tmp_path, monkeypatch) -> tuple[Path, Path]:
     builtin, custom = tmp_path / "builtin", tmp_path / "custom"
     builtin.mkdir()
     custom.mkdir()
-    monkeypatch.setattr("skills.services.BUILTIN_SKILLS_PATH", builtin)
-    monkeypatch.setattr("skills.services.settings.CUSTOM_SKILLS_PATH", custom)
+    monkeypatch.setattr("skills.catalog.BUILTIN_SKILLS_PATH", builtin)
+    monkeypatch.setattr("skills.conf.settings.CUSTOM_SKILLS_PATH", custom)
     return builtin, custom
 
 

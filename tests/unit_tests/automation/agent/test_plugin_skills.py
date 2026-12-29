@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -10,7 +11,7 @@ import pytest
 from deepagents.backends.filesystem import FilesystemBackend
 from langchain.agents import create_agent
 from langchain.agents.middleware.types import ModelRequest, ToolCallRequest
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from plugins.runs import RunPlugin
@@ -57,7 +58,6 @@ def _middleware(*plugins: RunPlugin, unplaced=(), files: dict[str, str] = FILES)
     return SkillsMiddleware(
         backend=Mock(adownload_files=AsyncMock(side_effect=download)),
         sources=[("/skills", "Global")],
-        copy_global_skills=False,
         plugin_skills=PluginSkills.of(SimpleNamespace(placed=plugins, unplaced=unplaced)),
     )
 
@@ -105,7 +105,7 @@ class TestListing:
 
     def test_a_run_without_plugins_reads_the_prompt_it_did_before(self):
         backend = Mock()
-        plain = SkillsMiddleware(backend=backend, sources=[("/skills", "Global")], copy_global_skills=False)
+        plain = SkillsMiddleware(backend=backend, sources=[("/skills", "Global")])
 
         assert _prompt(_middleware(), REPO_OTHER) == _prompt(plain, REPO_OTHER)
         assert "plugin" not in _prompt(plain, REPO_OTHER).lower()
@@ -217,6 +217,15 @@ class TestInvocation:
         assert text.endswith("Greet Ana")
         assert recorded == [("demo:greet", SkillInvocation.Source.PLUGIN)]
 
+    @pytest.mark.parametrize("name", ["demo:hello", "demo:greet"], ids=["skill", "command"])
+    async def test_records_the_id_of_its_plugin(self, name):
+        plugin = replace(_plugin(FILES), plugin_id=42)
+
+        with patch("automation.agent.middlewares.skills.record_invocation", AsyncMock()) as record:
+            await _invoke(_middleware(plugin), name)
+
+        assert record.await_args.kwargs["plugin_id"] == 42
+
     async def test_a_command_in_a_folder_keeps_the_folder_in_its_name(self):
         text, recorded = await _invoke(_middleware(_plugin(FILES)), "demo:db:migrate")
 
@@ -269,7 +278,7 @@ class TestInvocation:
         request = ToolCallRequest(
             tool_call=call, tool=None, state={"messages": [ai], "skills_metadata": [REPO_HELLO]}, runtime=Mock()
         )
-        written = object()
+        written = ToolMessage("ok", tool_call_id="w")
 
         assert await _middleware(_plugin(FILES)).awrap_tool_call(request, AsyncMock(return_value=written)) is written
 

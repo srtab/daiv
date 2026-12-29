@@ -13,7 +13,7 @@ NOBODY = User()
 
 @pytest.fixture
 def custom_skills_root(skill_roots):
-    """Two built-ins so ordering is observable, and the empty custom root the test writes uploads into."""
+    """Two built-ins so ordering is observable, and the empty custom root the test writes mounted skills into."""
     builtin, custom = skill_roots
     write_skill(builtin, "zeta-skill", "last alphabetically")
     write_skill(builtin, "alpha-skill", "first alphabetically")

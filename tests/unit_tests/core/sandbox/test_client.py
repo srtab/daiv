@@ -66,27 +66,6 @@ async def test_seed_session_posts_repo_archive(fake_settings, mock_post):
     assert content_type == "application/octet-stream"
 
 
-async def test_seed_session_posts_both_archives(fake_settings, mock_post):
-    from core.sandbox.client import DAIVSandboxClient
-
-    async with DAIVSandboxClient() as client:
-        await client.seed_session("sid", repo_archive=b"r", skills_archive=b"s")
-
-    files = mock_post["kwargs"]["files"]
-    assert set(files.keys()) == {"repo_archive", "skills_archive"}
-    assert files["repo_archive"][1] == b"r"
-    assert files["skills_archive"][1] == b"s"
-
-
-async def test_seed_session_skills_only(fake_settings, mock_post):
-    from core.sandbox.client import DAIVSandboxClient
-
-    async with DAIVSandboxClient() as client:
-        await client.seed_session("sid", skills_archive=b"s")
-
-    assert set(mock_post["kwargs"]["files"].keys()) == {"skills_archive"}
-
-
 async def test_seed_session_treats_409_as_already_seeded(fake_settings, mock_post):
     from core.sandbox.client import DAIVSandboxClient
 

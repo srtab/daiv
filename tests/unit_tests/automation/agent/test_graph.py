@@ -17,6 +17,7 @@ from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool
 from langchain_core.utils.function_calling import convert_to_openai_tool
+from skills.catalog import SkillCatalog
 
 from automation.agent.artifacts import FETCH_ARTIFACT_TOOL_NAME, PUBLISH_ARTIFACT_TOOL_NAME
 from automation.agent.constants import BROWSER_TOOL_NAMES
@@ -47,7 +48,7 @@ from automation.agent.workspace.disk import DiskWorkspace
 from automation.agent.workspace.sandbox import SandboxWorkspace
 from automation.agent.workspace.session import SandboxSession
 from codebase.base import GitPlatform
-from core.model_choice import EMPTY_CHOICE, ModelChoice
+from core.model_choice import ModelChoice
 from tests.unit_tests.conftest import (
     FakeArtifactStore,
     FakeSandboxClient,
@@ -71,7 +72,6 @@ def _patches() -> dict[str, tuple[str, dict]]:
         "prompt_caching_middleware": ("AnthropicPromptCachingMiddleware", {}),
         "tool_call_logging_middleware": ("ToolCallLoggingMiddleware", {}),
         "summarization": ("build_summarization_middleware", {}),
-        "declared_skill_choice": ("adeclared_skill_choice", {"new": AsyncMock(return_value=EMPTY_CHOICE)}),
     }
 
 
@@ -96,6 +96,7 @@ async def _build(workspace, *, site_overrides: dict | None = None, **agent_kwarg
         ctx = MagicMock()
         ctx.sandbox = sandbox_spec()
         ctx.config.context_file_name = "AGENTS.md"
+        ctx.skills = SkillCatalog()
         await create_daiv_agent(
             settings=agent_settings(site=site), ctx=ctx, workspace=workspace, auto_commit_changes=False, **agent_kwargs
         )
@@ -105,6 +106,7 @@ async def _build(workspace, *, site_overrides: dict | None = None, **agent_kwarg
 def _disk_workspace() -> DiskWorkspace:
     ctx = MagicMock()
     ctx.gitrepo.working_dir = "/repo"
+    ctx.skills = SkillCatalog()
     return DiskWorkspace(ctx)
 
 
@@ -123,7 +125,7 @@ def _filesystem_middleware(built: SimpleNamespace) -> DAIVFilesystemMiddleware:
 
 
 async def test_disk_mode_builds_no_sandbox():
-    """B10: a disk workspace gives the run no bash tool, the workspace fence, and copied global skills."""
+    """B10: a disk workspace gives the run no bash tool, and the workspace fence."""
     workspace = _disk_workspace()
     built = await _build(workspace)
 
@@ -133,7 +135,7 @@ async def test_disk_mode_builds_no_sandbox():
     assert _filesystem_middleware(built)._permissions == WORKSPACE_FENCE_PERMISSIONS
     assert not any(isinstance(m, SandboxMiddleware) for m in _middleware(built))
     assert not any(t.name == BASH_TOOL_NAME for m in _middleware(built) for t in getattr(m, "tools", None) or [])
-    assert built.skills_middleware.call_args.kwargs["copy_global_skills"] is True
+    assert built.skills_middleware.call_args.kwargs["skill_text"] is workspace.skills.text
     assert built.git_middleware.call_args.kwargs["workspace"] is workspace
     assert built.create_general_purpose.call_args.args[1] is workspace
     assert built.create_explore.call_args.args[0] is workspace
@@ -155,7 +157,7 @@ async def test_sandbox_mode_shares_one_workspace_across_the_run():
     assert built.create_explore.call_args.args[0] is workspace
     assert built.load_custom.await_args.kwargs["workspace"] is workspace
     assert built.git_middleware.call_args.kwargs["workspace"] is workspace
-    assert built.skills_middleware.call_args.kwargs["copy_global_skills"] is False
+    assert built.skills_middleware.call_args.kwargs["skill_text"] is workspace.skills.text
     [artifacts] = [m for m in _middleware(built) if isinstance(m, ArtifactsMiddleware)]
     assert artifacts._workspace is workspace
     assert client.calls == []

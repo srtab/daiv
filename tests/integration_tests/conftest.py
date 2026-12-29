@@ -3,7 +3,9 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
+from asgiref.sync import sync_to_async
 from sandbox_envs.services import build_sandbox_spec
+from skills.catalog import SkillCatalog
 
 from automation.agent.context import set_runtime_ctx
 from automation.agent.workspace.session import SandboxSession, acquire_sandbox
@@ -241,7 +243,11 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def runtime_ctx():
     async with set_runtime_ctx(
-        repo_id="srtab/daiv", scope=Scope.GLOBAL, ref="main", sandbox_spec=await build_sandbox_spec(None)
+        repo_id="srtab/daiv",
+        scope=Scope.GLOBAL,
+        ref="main",
+        sandbox_spec=await build_sandbox_spec(None),
+        skills=await sync_to_async(SkillCatalog.for_user)(None),
     ) as ctx:
         yield ctx
 
