@@ -3,6 +3,7 @@ from mcp_connectors.models import MCPServer
 from mcp_connectors.selection import (
     MAX_SELECTED_SERVERS,
     MAX_SERVER_NAME_LENGTH,
+    PluginSwitchRename,
     PoolEntry,
     apply_server_switches,
     build_selection_pool,
@@ -222,3 +223,23 @@ def test_form_context_uses_the_owner_pool(member_user, admin_user):
     assert [row.name for group in context["tools_groups"] for row in group.rows] == ["owners"]
     assert context["mcp_servers_selected"] == ["owners"]
     assert context["mcp_switches_json"] == '{"owners": true}'
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [({"a": "off", "b": "on"}, {"b": "off"}), ({"b": "on"}, {}), ({"a": "off", "ab": "on"}, {"b": "off", "ab": "on"})],
+)
+def test_a_renamed_plugins_switch_replaces_the_one_of_its_new_name(before, after):
+    assert PluginSwitchRename("a", "b").changed({"plugin_overrides": before}) == {"plugin_overrides": after}
+
+
+@pytest.mark.parametrize("field", ["mcp_overrides", "mcp_switches"])
+def test_its_servers_switches_move_and_a_custom_server_of_its_name_keeps_its_own(field):
+    before = {"plugin:a:x": "off", "plugin:b:y": "on", "plugin:ab:x": "on", "a": "on", "b": "off"}
+    after = {"plugin:b:x": "off", "plugin:ab:x": "on", "a": "on", "b": "off"}
+    assert PluginSwitchRename("a", "b").changed({field: before}) == {field: after}
+
+
+def test_a_rename_that_changes_no_switch_changes_nothing():
+    stored = {"plugin_overrides": {"c": "off"}, "mcp_overrides": {}, "text": {"a": "x"}}
+    assert PluginSwitchRename("a", "b").changed(stored) == {}

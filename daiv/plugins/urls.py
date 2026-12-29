@@ -3,6 +3,7 @@ from django.urls import path
 from plugins.marketplace_views import (
     MarketplaceAddedView,
     MarketplaceAddView,
+    MarketplaceChangesDismissView,
     MarketplaceFetchView,
     MarketplaceListView,
     MarketplaceRefreshedView,
@@ -45,6 +46,7 @@ urlpatterns = [
     path("marketplaces/<int:pk>/refresh/", MarketplaceRefreshView.as_view(), name="marketplace_refresh"),
     path("marketplaces/<int:pk>/refreshed/", MarketplaceRefreshedView.as_view(), name="marketplace_refreshed"),
     path("marketplaces/<int:pk>/remove/", MarketplaceRemoveView.as_view(), name="marketplace_remove"),
+    path("marketplaces/changes/dismiss/", MarketplaceChangesDismissView.as_view(), name="marketplace_changes_dismiss"),
     path("<int:pk>/refresh/", PluginRefreshView.as_view(), name="refresh"),
     path("<int:pk>/refreshed/", PluginRefreshedView.as_view(), name="refreshed"),
     path("<int:pk>/status/", PluginStatusView.as_view(), name="set_status"),

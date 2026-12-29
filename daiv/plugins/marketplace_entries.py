@@ -75,6 +75,14 @@ class ListedPlugin:
         entry = Listing(marketplace.document).by_name.get(name)
         if entry is None:
             raise PluginRefusedError(Code.ENTRY_GONE, marketplace=marketplace.name, plugin=name)
+        return cls.usable(marketplace, entry)
+
+    @classmethod
+    def usable(cls, marketplace: Marketplace, entry: Entry) -> Self:
+        """The plugin that ``marketplace`` lists with ``entry``.
+
+        Raises :class:`PluginRefusedError` when DAIV can't install it.
+        """
         if entry.problem is not None:
             raise PluginRefusedError(entry.problem.code, **entry.problem.params)
         return cls(marketplace, entry)

@@ -1,0 +1,43 @@
+{% load i18n icon_tags %}
+{% comment %}What marketplaces renamed or removed without an admin, until one admin dismisses it. The rows that Show all
+reveals use `:hidden`, so the first can take the focus at once.{% endcomment %}
+<div class="notice notice--attn notice--banner marketplace-changes mt-6" role="status" data-testid="marketplace-changes" x-data="{ all: false }">
+    {% icon "arrow-path" "notice__icon" %}
+    <div class="marketplace-changes__text">
+        <p class="notice__title">{{ changes.title }}</p>
+        <ul class="plugin-update__changes">
+            {% for change in changes.rows %}
+            <li{% if forloop.counter > changes.MAX_SHOWN %} :hidden="!all" x-cloak{% endif %}{% if forloop.counter0 == changes.MAX_SHOWN %} x-ref="more" tabindex="-1"{% endif %}>
+                {% with old=change.old_name new=change.new_name marketplace=change.marketplace_name date=change.created|date:"DATE_FORMAT" %}
+                {% if change.is_removal %}
+                {% blocktranslate trimmed %}<strong class="text-text">{{ old }}</strong> was removed on {{ date }}. {{ marketplace }} stopped listing it and asks DAIV to remove such plugins.{% endblocktranslate %}
+                {% else %}
+                {% if change.plugin_id %}
+                {% url "plugins:detail" change.plugin_id as plugin_url %}
+                {% blocktranslate trimmed %}<strong class="text-text">{{ old }}</strong> is now <a href="{{ plugin_url }}" class="link"><strong>{{ new }}</strong></a>, since {{ date }}.{% endblocktranslate %}
+                {% else %}
+                {% blocktranslate trimmed %}<strong class="text-text">{{ old }}</strong> is now <strong class="text-text">{{ new }}</strong>, since {{ date }}.{% endblocktranslate %}
+                {% endif %}
+                {% if change.reason == "entry_renamed" %}
+                {% blocktranslate trimmed %}{{ marketplace }} renamed it.{% endblocktranslate %}
+                {% else %}
+                {% blocktranslate trimmed %}It took the name that {{ marketplace }} lists it under.{% endblocktranslate %}
+                {% endif %}
+                {% blocktranslate trimmed %}Schedules and <span class="font-mono">.daiv.yml</span> files that use <span class="font-mono">{{ old }}:</span> need the new name.{% endblocktranslate %}
+                {% endif %}
+                {% endwith %}
+            </li>
+            {% endfor %}
+        </ul>
+        {% if changes.is_folded %}
+        <button type="button" class="btn-secondary btn-sm mt-3" x-show="!all" @click="all = true; $nextTick(() => $refs.more.focus())">
+            {% blocktranslate with count=changes.count %}Show all {{ count }}{% endblocktranslate %}
+        </button>
+        {% endif %}
+    </div>
+    <form method="post" action="{% url 'plugins:marketplace_changes_dismiss' %}{% querystring %}" class="notice__action">
+        {% csrf_token %}
+        <input type="hidden" name="changes" value="{{ changes.ids }}">
+        <button type="submit" class="btn-secondary btn-sm">{% translate "Dismiss" %}</button>
+    </form>
+</div>

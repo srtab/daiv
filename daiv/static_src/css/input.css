@@ -7654,6 +7654,12 @@ html {
     @apply mt-2 flex flex-wrap gap-x-1.5 font-mono text-[12px] text-text-faint;
     > span { @apply min-w-0 break-all; }
   }
+  .marketplace-head__removals { @apply mt-2 flex items-start gap-2 text-[13px] text-text-muted; }
+  .marketplace-changes {
+    @apply max-sm:flex-wrap;
+    > .marketplace-changes__text { @apply min-w-0 grow max-sm:basis-[calc(100%-2rem)]; }
+    > .notice__action { @apply self-start max-sm:ml-8; }
+  }
   .marketplace-search { @apply relative min-w-60 flex-1 max-sm:basis-full; }
   .marketplace-entry {
     @apply flex items-start gap-x-5 border-t border-border px-5 py-3.5 first:border-t-0 max-sm:flex-col;

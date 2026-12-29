@@ -11,6 +11,8 @@ from django.tasks.signals import task_finished, task_started
 
 from allauth.socialaccount.models import SocialAccount
 from django_tasks_db.backend import TaskResult as DatabaseTaskResult
+from mcp_connectors.selection import PluginSwitchRename
+from plugins.signals import plugin_renamed
 
 from accounts.models import User
 from core import ui_events
@@ -29,6 +31,7 @@ from sessions.models import (
     Session,
     SpendRecord,
 )
+from sessions.plugin_switches import SessionSwitches
 from sessions.queue import dispatch_next_queued, release_runs_waiting_for
 from sessions.review_entries import ReviewEntries
 from sessions.signal_defs import run_ended, run_finished, run_started
@@ -217,6 +220,11 @@ def resume_delegating_session(sender: type, run: Any, **kwargs: Any) -> None:
     Ignores ``skip_dispatch``: a leg the dispatcher failed still finishes its batch.
     """
     DelegatedBatch.resume_after(run)
+
+
+@receiver(plugin_renamed, dispatch_uid="sessions.move_plugin_switches")
+def move_plugin_switches(sender: type, plugin: Any, old_name: str, **kwargs: Any) -> None:
+    SessionSwitches(PluginSwitchRename(old_name, plugin.name)).move()
 
 
 @receiver(post_delete, sender="agent_sessions.RunArtifact", dispatch_uid="sessions.delete_artifact_file")

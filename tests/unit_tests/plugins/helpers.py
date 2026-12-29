@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import subprocess  # noqa: S404
 import uuid
 from contextlib import contextmanager
@@ -14,14 +15,19 @@ from django.utils import timezone
 import pytest
 from bs4 import BeautifulSoup
 from plugins.manifest import MANIFEST_PATH, Manifest, ManifestReader
+from plugins.marketplace_entries import EntryOrigin
 from plugins.marketplace_listing import Listing
+from plugins.marketplaces import MarketplaceService
 from plugins.models import Marketplace, Plugin, PluginScope, PluginVersion
+from plugins.platform import InstallerAccess
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.runs import RunPlugin
+from plugins.services import FetchStatus, PluginService
 from plugins.signals import plugin_changed
-from plugins.sources import PluginFile
+from plugins.sources import GitSource, PluginFile
 from plugins.storage import PluginArchive
 from plugins.tasks import refresh_plugins_cron_task
+from plugins.updates import SourceKey
 from skills.models import SkillInvocation
 
 from core.models import LoadStatus
@@ -33,6 +39,8 @@ if TYPE_CHECKING:
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 SKILL = "skills/a/SKILL.md"
+NPM = {"source": "npm", "package": "x"}
+SERVERS = {"docs": {"type": "http", "url": "https://docs.test/mcp"}}
 SECRET = {"type": "string", "title": "Token", "description": "d", "sensitive": True}
 
 
@@ -49,6 +57,55 @@ def text_of(plugin: Plugin) -> str:
     """The description of the skill the plugin's active version has."""
     plugin.refresh_from_db()
     return plugin.active_version.manifest.parts[0].description
+
+
+def problem_of(plugin: Plugin) -> str:
+    return Plugin.objects.get(pk=plugin.pk).refresh_problem
+
+
+def messages_of(caplog) -> list[str]:
+    """What the plugins logged at ERROR."""
+    records = (record for record in caplog.records if record.name == "daiv.plugins")
+    return [record.message for record in records if record.levelno == logging.ERROR]
+
+
+def source_id() -> str:
+    """The marketplace's source, as the logs name it."""
+    return SourceKey.of_marketplace(Marketplace.objects.get()).id
+
+
+class Team:
+    """The marketplace ``team-marketplace``, as its authors change it and an admin uses it."""
+
+    def __init__(self, admin, repository, url: str) -> None:
+        self.admin = admin
+        self.repository = repository
+        self.url = url
+
+    def publish(self, *entries: Any, text: str = "", **document: Any) -> str:
+        """List ``entries``, and give the plugin ``formatter`` in the repository a skill described by ``text``."""
+        files = {f"plugins/formatter/{SKILL}": skill(text)} if text else {}
+        return self.repository.commit(marketplace_json(*entries, **document) | files)
+
+    def commit_manifest(self, **fields: Any) -> None:
+        """Give the plugin ``formatter`` in the repository a ``plugin.json`` of ``fields``."""
+        files = plugin_json(**fields)
+        self.repository.commit({f"plugins/formatter/{path}": content for path, content in files.items()})
+
+    def add(self, ref: str = "") -> dict[str, Any]:
+        source = GitSource.parse(self.url, ref, platform=InstallerAccess(self.admin).addresses)
+        state = MarketplaceService(self.admin).start_add(source).read()
+        assert state["status"] == FetchStatus.ADDED
+        return state
+
+    def install(self, name: str = "formatter") -> Plugin:
+        service = PluginService(self.admin)
+        marketplace = Marketplace.objects.get()
+        reviewed = service.start_listed_review(EntryOrigin(marketplace.pk, marketplace.name, name)).read()
+        assert reviewed["status"] == FetchStatus.REVIEWED, reviewed
+        state = service.start_install(reviewed["token"]).read()
+        assert state["status"] == FetchStatus.INSTALLED, state
+        return Plugin.objects.get(pk=state["plugin_id"])
 
 
 def toasts(response) -> list[tuple[str, str]]:

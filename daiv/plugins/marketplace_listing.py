@@ -14,6 +14,7 @@ import posixpath
 import re
 from collections import Counter
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Self
 from urllib.parse import urlsplit
@@ -332,6 +333,14 @@ class EntryReader:
         return parts.scheme == "https" and bool(parts.hostname)
 
 
+class NoEntry(StrEnum):
+    """Why a name that a marketplace once listed leads to no entry of its listing."""
+
+    UNLISTED = "unlisted"
+    ENDED = "ended"
+    NOWHERE = "nowhere"
+
+
 class Listing:
     """What a marketplace lists.
 
@@ -435,6 +444,44 @@ class Listing:
     def by_name(self) -> dict[str, Entry]:
         """The entry each name stands for: the first that has it."""
         return {entry.name: entry for entry in reversed(self.entries) if entry.name}
+
+    def entry_of(self, name: str) -> Entry | NoEntry:
+        """The entry that ``name``, one a plugin was installed from, leads to now, through ``renames`` if it must."""
+        renames = self._renames or {}
+        followed = set()
+        while name not in self.by_name:
+            if name not in renames:
+                return NoEntry.NOWHERE if followed else NoEntry.UNLISTED
+            if name in followed:
+                return NoEntry.NOWHERE
+            followed.add(name)
+            target = renames[name]
+            if target is None:
+                return NoEntry.ENDED
+            if not isinstance(target, str):
+                return NoEntry.NOWHERE
+            name = target
+        return self.by_name[name]
+
+    @property
+    def _renames(self) -> Mapping[str, Any] | None:
+        """Its ``renames``; ``None`` when Claude Code couldn't read them."""
+        renames = self.document.get("renames", {})
+        return renames if isinstance(renames, dict) else None
+
+    @property
+    def asks_for_removals(self) -> bool:
+        """Whether it asks to remove an installed plugin that it stops listing."""
+        return self.document.get("forceRemoveDeletedPlugins") is True
+
+    def removes(self, dropped: NoEntry) -> bool:
+        """Whether an installed plugin whose name leads to ``dropped`` is to be removed: never while a broken
+        ``renames``, or an entry without a usable name, may hide where it went."""
+        if not self.asks_for_removals:
+            return False
+        if dropped is NoEntry.UNLISTED:
+            return self._renames is not None and all(entry.name for entry in self.entries)
+        return dropped is NoEntry.ENDED
 
     @property
     def unusable_count(self) -> int:

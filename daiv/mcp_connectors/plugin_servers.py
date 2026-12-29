@@ -14,6 +14,8 @@ from urllib.parse import urlsplit
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import F, Value
+from django.db.models.functions import Concat
 from django.utils.translation import gettext as _
 
 from plugins.runs import RunPlugin
@@ -154,6 +156,11 @@ class PluginServerRows:
         if self._loadable_rows().exists():
             transaction.on_commit(partial(self._enqueue_tool_sync, self.plugin.pk), robust=True)
 
+    def rename(self) -> None:
+        """Name the rows after the plugin's new name. ``MCPServer.save`` refuses to, so that nothing else does."""
+        prefix = Value(MCPServer.plugin_prefix(self.plugin.name))
+        self._rows().update(name=Concat(prefix, F("plugin_server")))
+
     def sync_tools(self) -> None:
         """Ask each server that can load for its tools, for the pages to show."""
         from mcp_connectors import services
@@ -172,7 +179,7 @@ class PluginServerRows:
 
     def _new_row(self, name: str, status: LoadStatus) -> MCPServer:
         return MCPServer(
-            name=f"{MCPServer.PLUGIN_NAME_PREFIX}{self.plugin.name}:{name}",
+            name=f"{MCPServer.plugin_prefix(self.plugin.name)}{name}",
             source=MCPServer.Source.PLUGIN,
             plugin=self.plugin,
             plugin_server=name,

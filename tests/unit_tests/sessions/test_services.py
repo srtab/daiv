@@ -287,6 +287,7 @@ class TestSubmitBatchRunsSync:
         with pytest.raises(ValueError):
             submit_batch_runs(user=member_user, prompt="p", repos=repos, trigger_type=SessionOrigin.UI_JOB)
 
+    @pytest.mark.usefixtures("runs_end_unannounced")
     def test_partial_enqueue_failure_is_best_effort(self, member_user):
         call_count = {"n": 0}
 
@@ -425,6 +426,7 @@ class TestAsubmitBatchRuns:
         assert len(result.runs) == 3
         assert siblings_at_enqueue == [3, 3, 3]
 
+    @pytest.mark.usefixtures("runs_end_unannounced")
     async def test_the_outcomes_follow_the_targets_order(self, member_user):
         patcher, _ = _patch_run_job_task(side_effect=[RuntimeError("broker down"), await _make_db_task_result()])
         with patcher:

@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
 from django.core.cache import cache
-from django.urls import reverse
+from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 
 import pytest
 from plugins.forms import MarketplaceSourceForm
 from plugins.marketplaces import MarketplaceService
-from plugins.models import Marketplace, Plugin, RefreshState
+from plugins.models import ChangeReason, Marketplace, MarketplaceChange, Plugin, RefreshState
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.services import Fetch, FetchStatus, ReviewToken
 from plugins.sources import GitSource, MarketplaceFetcher, PluginFetcher
@@ -776,3 +776,113 @@ class TestOrigin:
             rail = text(soup(admin_client.get(address)).select_one(".schedule-page__rail"))
             assert COMMIT in rail
             assert ("b" * 40 not in rail, "cd" * 32 not in rail) == (True, True)
+
+
+CHANGES = "[data-testid=marketplace-changes]"
+REMOVALS = "[data-testid=marketplace-removals]"
+ASKS = "The marketplace asks DAIV to remove a plugin that it stops listing."
+
+
+def changed(old: str, new: str = "", *, day: int = 1, **fields) -> MarketplaceChange:
+    reason = ChangeReason.ENTRY_RENAMED if new else ChangeReason.UNLISTED
+    defaults = {"marketplace_name": "team-marketplace", "reason": reason}
+    change = MarketplaceChange.objects.create(old_name=old, new_name=new, **defaults | fields)
+    MarketplaceChange.objects.filter(pk=change.pk).update(created=datetime(2026, 12, day, 12, tzinfo=UTC))
+    return change
+
+
+class TestChanges:
+    LIST = reverse_lazy("plugins:list")
+    DISMISS = reverse_lazy("plugins:marketplace_changes_dismiss")
+
+    def notice(self, client) -> BeautifulSoup | None:
+        return soup(client.get(self.LIST)).select_one(CHANGES)
+
+    def dismiss(self, client, page: BeautifulSoup):
+        form = page.select_one("form")
+        return client.post(form["action"], {"changes": form.select_one("[name=changes]")["value"]})
+
+    def test_says_what_happened_to_each_and_what_is_left_to_do(self, admin_client, member_client, admin_user):
+        plugin = install_for_everyone(admin_user, plugin_json(name="tidier"))
+        changed("formatter", "tidier", day=3, plugin=plugin)
+        changed("polisher", "waxer", day=2, reason=ChangeReason.PLUGIN_RENAMED)
+        changed("linter", day=1)
+
+        notice = self.notice(admin_client)
+
+        assert text(notice.select_one(".notice__title")) == "Marketplaces changed 3 plugins"
+        rename, own, removal = texts(notice, "li")
+        assert rename.startswith("formatter is now tidier , since ")
+        assert rename.endswith(
+            "team-marketplace renamed it. Schedules and .daiv.yml files that use formatter: need the new name."
+        )
+        assert "It took the name that team-marketplace lists it under." in own
+        assert removal.startswith("linter was removed on ")
+        assert removal.endswith("team-marketplace stopped listing it and asks DAIV to remove such plugins.")
+        assert [link["href"] for link in notice.select("li a")] == [reverse("plugins:detail", args=[plugin.pk])]
+        assert self.notice(member_client) is None
+
+    def test_folds_the_older_ones_and_clears_only_what_the_page_held(
+        self, admin_client, member_client, client, second_admin
+    ):
+        client.force_login(second_admin)
+        for number in range(1, 8):
+            changed(f"p{number}", day=number)
+        notice = self.notice(admin_client)
+        assert [line.partition(" ")[0] for line in texts(notice, "li")] == [f"p{n}" for n in range(7, 0, -1)]
+        assert [line.has_attr(":hidden") for line in notice.select("li")] == [False] * 5 + [True] * 2
+        assert texts(notice, "button") == ["Show all 7", "Dismiss"]
+        changed("p8", day=8)
+        assert self.dismiss(member_client, notice).status_code == 403
+        assert MarketplaceChange.objects.shown().count() == 8
+
+        landed = self.dismiss(admin_client, notice)
+
+        assert landed.url == f"{self.LIST}#installed-tab"
+        assert soup(admin_client.get(self.LIST)).select_one("a#installed-tab")["href"] == self.LIST
+        for admin in (admin_client, client):
+            left = self.notice(admin)
+            assert text(left.select_one(".notice__title")) == "A marketplace changed a plugin"
+            assert [line.partition(" ")[0] for line in texts(left, "li")] == ["p8"]
+            assert texts(left, "button") == ["Dismiss"]
+
+    def test_a_dismissal_keeps_the_lists_filters(self, admin_client, admin_user):
+        changed("linter")
+        filtered = reverse("plugins:list", query={"owner": admin_user.pk})
+        notice = soup(admin_client.get(filtered)).select_one(CHANGES)
+        assert self.dismiss(admin_client, notice).url == f"{filtered}#installed-tab"
+
+    @pytest.mark.parametrize("ids", ["", "1,x", "²", "1;2"])
+    def test_ids_that_are_none_are_refused(self, admin_client, ids):
+        changed("linter")
+        assert admin_client.post(self.DISMISS, {"changes": ids}).status_code == 400
+        assert MarketplaceChange.objects.shown().exists()
+
+    def test_shows_above_the_empty_list_but_not_for_what_an_admin_did(self, admin_client, admin_user):
+        plugin = install_listed(admin_user, store_marketplace(entry()), "formatter")
+        admin_client.post(reverse("plugins:remove", args=[plugin.pk]))
+        changed("polisher", "waxer", is_dismissed=True)
+        assert self.notice(admin_client) is None
+
+        changed("linter")
+
+        page = soup(admin_client.get(self.LIST))
+        notice, empty = page.select(f"{CHANGES}, .empty-state")
+        assert notice["data-testid"] == "marketplace-changes"
+        assert empty
+
+
+class TestRemovalsAsked:
+    @pytest.mark.parametrize("asks", [True, False])
+    def test_the_marketplace_and_the_review_say_so(self, admin_client, git_server, asks):
+        repository = git_server.repository("team/marketplace")
+        commit = repository.commit(marketplace_json(entry("p-55")) | {"plugins/p-55/skills/a/SKILL.md": skill()})
+        marketplace = store_marketplace(
+            entry("p-55"),
+            document={"forceRemoveDeletedPlugins": asks},
+            url=git_server.url("team/marketplace"),
+            commit=commit,
+        )
+        _address, review = open_review(admin_client, marketplace)
+        for page in (soup(admin_client.get(url(marketplace))), review):
+            assert texts(page, REMOVALS) == [ASKS] * asks

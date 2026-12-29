@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from django.contrib import messages
 from django.core.paginator import Paginator
-from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.http import HttpRequest, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils.decorators import method_decorator
@@ -22,7 +22,7 @@ from plugins.manifest import PLUGIN_NAME_MAX_LENGTH, SafeText
 from plugins.marketplace_entries import EntryOrigin
 from plugins.marketplace_listing import Listing
 from plugins.marketplaces import MarketplaceRefreshRequest, MarketplaceService
-from plugins.models import Marketplace
+from plugins.models import Marketplace, MarketplaceChange
 from plugins.pages import EntryRow, InstalledPlugins, MarketplaceNews
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.services import Fetch, FetchStatus, PluginService
@@ -291,3 +291,17 @@ class MarketplaceRemoveView(AdminMixin, View):
         MarketplaceService.remove(marketplace)
         messages.success(request, MarketplaceNews(marketplace).removed)
         return redirect("plugins:marketplaces")
+
+
+class MarketplaceChangesDismissView(AdminMixin, View):
+    """**Dismiss** on the notice of what marketplaces changed: clears, for every admin, the changes the page held. The
+    list then opens with the focus on its tab."""
+
+    http_method_names = ["post"]
+
+    def post(self, request: HttpRequest) -> HttpResponse:
+        ids = request.POST.get("changes", "").split(",")
+        if not all(change.isascii() and change.isdecimal() for change in ids):
+            return HttpResponseBadRequest("invalid changes")
+        MarketplaceChange.objects.shown().filter(pk__in=ids).update(is_dismissed=True)
+        return redirect(reverse("plugins:list", query=request.GET, fragment="installed-tab"))

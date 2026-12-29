@@ -19,6 +19,12 @@
         <span class="schedule-about__icon" aria-hidden="true">{% icon "users" "h-4 w-4" %}</span>
         <span class="schedule-about__text">{% translate "Installs for everyone." %}</span>
     </li>
+    {% if origin.asks_for_removals %}
+    <li class="schedule-about__item">
+        <span class="schedule-about__icon" aria-hidden="true">{% icon "exclamation-triangle" "h-4 w-4 text-status-found" %}</span>
+        <span class="schedule-about__text" data-testid="marketplace-removals">{% translate "The marketplace asks DAIV to remove a plugin that it stops listing." %}</span>
+    </li>
+    {% endif %}
     {% endif %}
     {% endif %}
     <li class="schedule-about__item">
