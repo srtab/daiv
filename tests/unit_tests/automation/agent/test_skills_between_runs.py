@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from langchain_core.exceptions import ContextOverflowError
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.tools import StructuredTool
 from langgraph.types import Command
@@ -75,6 +76,10 @@ def _personal(root: Path, person: int) -> SkillCatalog:
 
 def _call(name: str, **args) -> AIMessage:
     return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": f"call_{name}"}])
+
+
+def _too_long() -> AIMessage:
+    raise ContextOverflowError("prompt is too long")
 
 
 async def _memory_of(session: AgentSession, skills: SkillCatalog, prompt: str = "hi", *calls: AIMessage) -> str:
@@ -186,15 +191,20 @@ class TestKeptSandbox:
     LINES = "\n".join(f"{PASSAGE} ({i})" for i in range(3000))
     ZELDA, QUINCY = 1, 2
 
-    async def _long_result(self, session: AgentSession, text: str, *, delegated: bool = False, **run) -> str:
-        """The file that a run of Zelda's, or its subagent, saves the result ``text`` to."""
+    async def _long_result(
+        self, session: AgentSession, text: str, *, delegated: bool = False, rejected: bool = False, **run
+    ) -> str:
+        """The file that a run of Zelda's, or its subagent, saves the result ``text`` to: once the tool answers, or,
+        when ``rejected``, once the model and its fallback reject the call that holds the start of it as too long."""
+        if rejected:
+            text = "\n".join(text.splitlines()[:100])
 
         async def dump() -> tuple[list[dict[str, str]], None]:
             """Print it."""
             return [{"type": "text", "text": text}], None
 
         tool = StructuredTool.from_function(coroutine=dump, name="mcp_dump", response_format="content_and_artifact")
-        replies = [_call("mcp_dump"), AIMessage(content="ok")]
+        replies = [_call("mcp_dump"), *([_too_long] * 2 if rejected else []), AIMessage(content="ok")]
         if delegated:
             task = _call("task", subagent_type="general-purpose", description="Dump it")
             replies = [task, *replies, AIMessage(content="ok")]
@@ -222,13 +232,16 @@ class TestKeptSandbox:
         start = max(i for i, message in enumerate(thread) if message.text == "again")
         return thread[-1].text, serialize_transcript(thread[start:])
 
+    @pytest.mark.parametrize("rejected", [False, True], ids=["long", "rejected"])
     @pytest.mark.parametrize("delegated", [False, True], ids=["main-agent", "subagent"])
     @pytest.mark.parametrize("person", [QUINCY, None], ids=["someone-else", "nobody"])
     async def test_the_next_person_cannot_read_a_long_result_that_holds_a_skill(
-        self, session, skills, person, delegated
+        self, session, skills, person, delegated, rejected
     ):
         _replace(skills, "harbour", "Opens the harbour", {"notes.md": self.LINES})
-        path = await self._long_result(session, self.LINES, skills=_personal(skills, self.ZELDA), delegated=delegated)
+        path = await self._long_result(
+            session, self.LINES, skills=_personal(skills, self.ZELDA), delegated=delegated, rejected=rejected
+        )
         assert (session.root / path.lstrip("/")).is_file()
 
         await self._continue_as(session, person)
@@ -238,10 +251,11 @@ class TestKeptSandbox:
         assert "[human] again" in memory
         assert "launch code" not in memory
 
-    async def test_the_same_person_reads_it_back_and_memory_does_not(self, session, skills):
+    @pytest.mark.parametrize("rejected", [False, True], ids=["long", "rejected"])
+    async def test_the_same_person_reads_it_back_and_memory_does_not(self, session, skills, rejected):
         """Also once the skill is gone, when nothing but the file's place tells what it holds."""
         _replace(skills, "harbour", "Opens the harbour", {"notes.md": self.LINES})
-        path = await self._long_result(session, self.LINES, skills=_personal(skills, self.ZELDA))
+        path = await self._long_result(session, self.LINES, skills=_personal(skills, self.ZELDA), rejected=rejected)
 
         await self._continue_as(session, self.ZELDA)
         result, memory = await self._read(session, path, self.ZELDA)
@@ -261,16 +275,19 @@ class TestKeptSandbox:
         await self._continue_as(session, self.QUINCY)
         assert list((session.root / "workspace/tmp").iterdir()) == []
 
-    async def test_the_next_person_reads_a_long_result_without_skill_text(self, session, skills):
+    @pytest.mark.parametrize(("person", "kept"), [(ZELDA, True), (QUINCY, False)], ids=["same", "someone-else"])
+    async def test_a_long_result_without_skill_text_is_kept_for_the_same_person_alone(
+        self, session, skills, person, kept
+    ):
         path = await self._long_result(
             session, "A line of the build log.\n" * 5000, skills=_personal(skills, self.ZELDA)
         )
 
-        await self._continue_as(session, self.QUINCY)
-        result, memory = await self._read(session, path, self.QUINCY)
+        await self._continue_as(session, person)
+        result, memory = await self._read(session, path, person)
 
-        assert "A line of the build log." in result
-        assert "A line of the build log." in memory
+        assert ("A line of the build log." in result) is kept
+        assert ("A line of the build log." in memory) is kept
 
 
 @pytest.mark.parametrize(("answer", "kept"), [(f"It says: {PASSAGE}", False), ("The harbour is open", True)])

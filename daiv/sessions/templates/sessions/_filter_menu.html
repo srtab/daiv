@@ -14,19 +14,19 @@ value until then.
                placeholder="{% translate 'Filter by…' %}" aria-label="{% translate 'Filter by' %}">
         {% for property in filter_properties %}
         <button type="button" class="filter-menu-item w-full" data-filter-property="{{ property.key }}" data-name="{{ property.name }}"
-                x-show="matches($el.dataset.name, propertyQuery)" @click="drill('{{ property.key }}')">
+                x-show="matches($el.dataset.name, propertyQuery)" @click="drill('{{ property.key|escapejs }}')">
             <span class="filter-menu-item__lead">{% icon property.icon "h-4 w-4" %}</span>
             <span>{{ property.name }}</span>
             <span class="filter-menu-item__end">
-                <span class="truncate" x-show="isSet('{{ property.key }}')" x-text="valueLabel('{{ property.key }}')"></span>
-                <span x-show="!isSet('{{ property.key }}')">{% icon "chevron-right" "h-3.5 w-3.5" %}</span>
+                <span class="truncate" x-show="isSet('{{ property.key|escapejs }}')" x-text="valueLabel('{{ property.key|escapejs }}')"></span>
+                <span x-show="!isSet('{{ property.key|escapejs }}')">{% icon "chevron-right" "h-3.5 w-3.5" %}</span>
             </span>
         </button>
         {% endfor %}
     </div>
 
     {% for property in filter_properties %}
-    <div data-filter-panel="{{ property.key }}" x-show="property === '{{ property.key }}'" style="display:none">
+    <div data-filter-panel="{{ property.key }}" x-show="property === '{{ property.key|escapejs }}'" style="display:none">
         <button type="button" class="filter-menu__back" @click="back()">
             {% icon "chevron-right" "h-3.5 w-3.5 rotate-180" %}{{ property.name }}
         </button>

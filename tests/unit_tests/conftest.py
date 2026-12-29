@@ -1,4 +1,6 @@
 import asyncio
+import functools
+import gc
 import io
 import json
 import os
@@ -15,7 +17,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal
-from unittest.mock import DEFAULT, AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from django.conf import settings
 from django.core import mail
@@ -83,6 +85,7 @@ from core.sandbox.schemas import (
 from core.site_settings import SiteSnapshot, site_settings
 from core.ssrf import parse_network
 from tests.unit_tests.fake_network import FakeDNS, FakeNetwork
+from tests.unit_tests.migrated_database import MigratedDatabase
 from tests.unit_tests.page_crawl import FIRST_PK, LONG, PageObjects
 
 if TYPE_CHECKING:
@@ -631,6 +634,48 @@ def skill_roots(tmp_path, monkeypatch) -> tuple[Path, Path]:
     return builtin, custom
 
 
+def pytest_collection():
+    gc.disable()
+
+
+def pytest_collection_finish():
+    """Collecting makes hundreds of thousands of objects that live as long as the run: no pass over them frees any."""
+    gc.freeze()
+    gc.enable()
+
+
+@pytest.fixture(scope="session")
+def migrated_database(request) -> MigratedDatabase:
+    return MigratedDatabase(request.config.cache.mkdir("migrated_database"))
+
+
+@pytest.fixture(scope="session")
+def django_db_modify_db_settings(
+    django_db_modify_db_settings, migrated_database, django_db_use_migrations, django_db_createdb
+):
+    """The database is loaded from the last run's; ``--create-db`` applies the migrations again."""
+    if django_db_createdb or not django_db_use_migrations:
+        yield
+        return
+    with migrated_database.loaded_by_migrate():
+        yield
+
+
+@pytest.fixture(scope="session")
+def django_db_setup(django_db_setup, django_db_blocker, migrated_database):
+    with django_db_blocker.unblock():
+        migrated_database.keep()
+    with migrated_database.restored_after_transactional_tests():
+        yield
+
+
+@pytest.fixture
+def migrate_from_empty(transactional_db, migrated_database):
+    """Call with ``(app label, migration name)`` pairs to test the migration that comes next. The test need not put
+    anything back."""
+    return migrated_database.migrate_from_empty
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _git_without_user_or_system_config():
     """Git reads no user or system config here: a machine's ``git lfs install`` would filter and hook the repositories
@@ -704,8 +749,8 @@ def _clear_site_settings_overrides():
     # was already gone. The setup clear is sufficient for isolation.
 
 
-@pytest.fixture(autouse=True)
-def _postgres_row_lock_rules(monkeypatch):
+@pytest.fixture(autouse=True, scope="session")
+def _postgres_row_lock_rules():
     """Refuse ``select_for_update()`` over a nullable outer join, as PostgreSQL does and SQLite (which drops
     ``FOR UPDATE``) cannot."""
     original = SQLCompiler.as_sql
@@ -713,12 +758,16 @@ def _postgres_row_lock_rules(monkeypatch):
     def as_sql(self, *args, **kwargs):
         compiled = original(self, *args, **kwargs)
         query = self.query
-        outer = any(getattr(join, "join_type", None) == LOUTER for join in query.alias_map.values())
-        if query.select_for_update and not query.select_for_update_of and outer:
+        if (
+            query.select_for_update
+            and not query.select_for_update_of
+            and any(getattr(join, "join_type", None) == LOUTER for join in query.alias_map.values())
+        ):
             raise NotSupportedError("FOR UPDATE cannot be applied to the nullable side of an outer join")
         return compiled
 
-    monkeypatch.setattr(SQLCompiler, "as_sql", as_sql)
+    with patch.object(SQLCompiler, "as_sql", as_sql):
+        yield
 
 
 @pytest.fixture
@@ -752,7 +801,7 @@ def _no_repo_access_backstop():
     fixture it asserts on; nested patches of one target are safe.
     """
     cache.delete("repo-access:backstop-probe")
-    with patch("codebase.authorization._enqueue_sync"):
+    with patch("codebase.authorization._enqueue_sync", lambda: None):
         yield
 
 
@@ -917,30 +966,51 @@ def mock_settings(monkeypatch):
         yield codebase_settings
 
 
-@pytest.fixture(autouse=True)
-def mock_generate_title_task():
+async def _do_nothing(*args, **kwargs) -> None:
+    """Stand in for a task's ``aenqueue``."""
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_titling_tasks():
     """Stub the titling tasks so the ImmediateBackend doesn't fire real LLM calls.
 
-    Without this, every test that hits ``submit_batch_runs`` / chat thread creation
-    pays for two failed LLM retries plus the fallback model — adding tens of seconds
-    to the suite. Tests that exercise titling itself import the ``.func`` attribute
-    directly, so they bypass this patch.
+    Tests that exercise titling itself import the tasks' ``.func``, so they bypass this patch; one that asserts on the
+    enqueue requests ``mock_generate_title_task``.
 
     Patching the module-level binding at each import site (rather than the frozen
     ``Task`` instance) avoids ``patch.object`` teardown issues on slotted dataclasses.
     """
-    with patch("chat.api.threads.generate_title_task") as m3:
-        m3.aenqueue = AsyncMock(return_value=None)
-        with patch("sessions.services.generate_batch_title_task") as m1:
-            m1.aenqueue = AsyncMock(return_value=None)
-            yield m1
+    stub = SimpleNamespace(aenqueue=_do_nothing)
+    with (
+        patch("chat.api.threads.generate_title_task", stub),
+        patch("sessions.services.generate_batch_title_task", stub),
+    ):
+        yield
 
 
-@pytest.fixture(autouse=True)
-def session_archive():
+@pytest.fixture
+def mock_generate_title_task():
+    """The batch titling task, to assert on."""
+    with patch("sessions.services.generate_batch_title_task") as task:
+        task.aenqueue = AsyncMock(return_value=None)
+        yield task
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_session_archive():
     """Stub the executor's archive and restore steps so the suite's runs neither write nor read ``SessionArchive``
-    rows. Request it by name to assert on them; ``tests/unit_tests/sessions/test_archive.py`` tests
-    ``sessions.archive`` itself."""
+    rows; ``tests/unit_tests/sessions/test_archive.py`` tests ``sessions.archive`` itself."""
+
+    async def skip(*args, **kwargs) -> bool:
+        return False
+
+    with patch("sessions.executor.run.aarchive_thread", skip), patch("sessions.executor.run.arestore_thread", skip):
+        yield
+
+
+@pytest.fixture
+def session_archive():
+    """The executor's archive and restore steps, to assert on."""
     with (
         patch("sessions.executor.run.aarchive_thread", new=AsyncMock(return_value=False)) as archive,
         patch("sessions.executor.run.arestore_thread", new=AsyncMock(return_value=False)) as restore,
@@ -948,88 +1018,91 @@ def session_archive():
         yield SimpleNamespace(archive=archive, restore=restore)
 
 
-@pytest.fixture(autouse=True)
-def mock_repo_client():
-    """
-    Global fixture that automatically mocks RepoClient.create_instance for all tests.
+def _make_repo_client() -> Mock:
+    """A client that answers every abstract method of ``RepoClient`` with a reasonable default."""
+    mock_client = Mock(spec=RepoClient)
 
-    This fixture returns a comprehensive mock that implements all the abstract methods
-    of RepoClient to prevent AttributeError during tests. The factory keeps the real,
-    argument-less signature, so a caller that tries to pick a platform fails here too.
-    """
-    with patch.object(RepoClient, "create_instance") as mock_create_instance:
-        # Create a mock that implements the RepoClient interface
-        mock_client = Mock(spec=RepoClient)
+    # Set up commonly used properties and methods with reasonable defaults
+    mock_client.current_user = User(id=1, username="test-user", name="Test User")
+    mock_client.codebase_url = "https://test-repo.com"
+    mock_client.git_platform = GitPlatform.GITLAB
 
-        # Set up commonly used properties and methods with reasonable defaults
-        mock_client.current_user = User(id=1, username="test-user", name="Test User")
-        mock_client.codebase_url = "https://test-repo.com"
-        mock_client.git_platform = GitPlatform.GITLAB
+    # Mock basic repository operations
+    mock_client.get_repository.return_value = Repository(
+        pk=1,
+        slug="test/test-repo",
+        name="test-repo",
+        default_branch="main",
+        git_platform=GitPlatform.GITLAB,
+        clone_url="https://test-repo.com",
+        html_url="https://test-repo.com",
+    )
+    mock_client.list_repositories.return_value = []
+    mock_client.list_repository_members.return_value = []
+    mock_client.get_repository_languages.return_value = {}
+    mock_client.get_repository_file.return_value = None
 
-        # Mock basic repository operations
-        mock_client.get_repository.return_value = Repository(
-            pk=1,
-            slug="test/test-repo",
-            name="test-repo",
-            default_branch="main",
-            git_platform=GitPlatform.GITLAB,
-            clone_url="https://test-repo.com",
-            html_url="https://test-repo.com",
-        )
-        mock_client.list_repositories.return_value = []
-        mock_client.list_repository_members.return_value = []
-        mock_client.get_repository_languages.return_value = {}
-        mock_client.get_repository_file.return_value = None
+    # Mock repository modification operations
+    mock_client.set_repository_webhooks.return_value = True
 
-        # Mock repository modification operations
-        mock_client.set_repository_webhooks.return_value = True
+    # Mock issue operations
+    mock_client.get_issue.return_value = Mock()
+    mock_client.create_issue_comment.return_value = None
+    mock_client.create_issue_emoji.return_value = None
+    mock_client.get_issue_note.return_value = Mock()
 
-        # Mock issue operations
-        mock_client.get_issue.return_value = Mock()
-        mock_client.create_issue_comment.return_value = None
-        mock_client.create_issue_emoji.return_value = None
-        mock_client.get_issue_note.return_value = Mock()
+    # Mock merge request operations
+    merge_request = MergeRequest(
+        repo_id="test/test-repo",
+        merge_request_id=1,
+        source_branch="feature/test",
+        target_branch="main",
+        title="Test merge request",
+        description="Test merge request description",
+        labels=["daiv"],
+        web_url="https://test-repo.com/merge_requests/1",
+        sha="testsha",
+        author=mock_client.current_user,
+    )
+    mock_client.update_or_create_merge_request.return_value = merge_request
+    mock_client.update_merge_request.return_value = merge_request
+    mock_client.get_merge_request.return_value = merge_request
+    mock_client.get_merge_request_note.return_value = Mock()
+    mock_client.create_merge_request_comment.return_value = None
+    mock_client.create_merge_request_note_emoji.return_value = None
+    mock_client.get_merge_request_commits.return_value = []
+    mock_client.get_bot_commit_email.return_value = "daiv@users.noreply.gitlab.com"
+    mock_client.set_review_check.return_value = None
 
-        # Mock merge request operations
-        merge_request = MergeRequest(
-            repo_id="test/test-repo",
-            merge_request_id=1,
-            source_branch="feature/test",
-            target_branch="main",
-            title="Test merge request",
-            description="Test merge request description",
-            labels=["daiv"],
-            web_url="https://test-repo.com/merge_requests/1",
-            sha="testsha",
-            author=mock_client.current_user,
-        )
-        mock_client.update_or_create_merge_request.return_value = merge_request
-        mock_client.update_merge_request.return_value = merge_request
-        mock_client.get_merge_request.return_value = merge_request
-        mock_client.get_merge_request_note.return_value = Mock()
-        mock_client.create_merge_request_comment.return_value = None
-        mock_client.create_merge_request_note_emoji.return_value = None
-        mock_client.get_merge_request_commits.return_value = []
-        mock_client.get_bot_commit_email.return_value = "daiv@users.noreply.gitlab.com"
-        mock_client.set_review_check.return_value = None
+    # Mock load_repo to return a temporary directory context manager
+    @contextmanager
+    def mock_load_repo(repo_id: str, sha: str):
+        with TemporaryDirectory() as temp_dir:
+            yield Path(temp_dir)
 
-        # Mock load_repo to return a temporary directory context manager
-        @contextmanager
-        def mock_load_repo(repo_id: str, sha: str):
-            with TemporaryDirectory() as temp_dir:
-                yield Path(temp_dir)
+    mock_client.load_repo = mock_load_repo
 
-        mock_client.load_repo = mock_load_repo
-
-        # Set up the create_instance mock to return our comprehensive mock
-        mock_create_instance.return_value = mock_client
-
-        mock_create_instance.side_effect = lambda: DEFAULT
-
-        yield mock_client
+    return mock_client
 
 
 @pytest.fixture(autouse=True)
+def _repo_client_factory():
+    """Answer ``RepoClient.create_instance`` with one mock client per test, built when something first asks for it.
+
+    The factory keeps the real, argument-less signature, so a caller that tries to pick a platform fails here too.
+    """
+    make_client = functools.cache(_make_repo_client)
+    with patch.object(RepoClient, "create_instance", Mock(side_effect=lambda: make_client())):
+        yield make_client
+
+
+@pytest.fixture
+def mock_repo_client(_repo_client_factory) -> Mock:
+    """The client ``RepoClient.create_instance`` answers with in this test."""
+    return _repo_client_factory()
+
+
+@pytest.fixture(autouse=True, scope="session")
 def mock_repo_authorization():
     """Grant repository access by default.
 
@@ -1042,15 +1115,22 @@ def mock_repo_authorization():
     picker, or MCP ``list_repositories`` must seed ``RepositoryCatalog`` rows or patch the query
     themselves; otherwise they will see ``[]`` against an empty test catalog.
     """
+
+    def allow(*args, **kwargs) -> bool:
+        return True
+
+    def every_repo(user, ids) -> set[str]:
+        return set(ids)
+
     with (
-        patch("sessions.admission.assert_can_run", new=Mock(return_value=None)),
-        patch("sessions.page_state.runnable_repo_ids", new=Mock(side_effect=lambda user, ids: set(ids))),
-        patch("dashboard.sidebar.runnable_repo_ids", new=Mock(side_effect=lambda user, ids: set(ids))),
-        patch("sessions.api.views.can_run", new=Mock(return_value=True)),
-        patch("codebase.views.can_view", new=Mock(return_value=True)),
-        patch("chat.api.views.can_view", new=Mock(return_value=True)),
-        patch("memory.views.can_view", new=Mock(return_value=True)),
-        patch("memory.views.viewable_repo_ids", new=Mock(side_effect=lambda user, ids: set(ids))),
+        patch("sessions.admission.assert_can_run", lambda *args, **kwargs: None),
+        patch("sessions.page_state.runnable_repo_ids", every_repo),
+        patch("dashboard.sidebar.runnable_repo_ids", every_repo),
+        patch("sessions.api.views.can_run", allow),
+        patch("codebase.views.can_view", allow),
+        patch("chat.api.views.can_view", allow),
+        patch("memory.views.can_view", allow),
+        patch("memory.views.viewable_repo_ids", every_repo),
     ):
         yield
 

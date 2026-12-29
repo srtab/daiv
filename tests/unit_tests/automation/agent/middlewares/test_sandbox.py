@@ -890,7 +890,7 @@ class TestPinnedSessionLifecycle:
             runtime.context.acting_user_id = person
             mark = len(client.commands)
             state = await _turn(client, state, runtime)
-            cleared.append(any("rm -rf /workspace/large_tool_results/skills" in c for c in client.commands[mark:]))
+            cleared.append(any("rm -rf /workspace/large_tool_results;" in c for c in client.commands[mark:]))
 
         assert cleared == [False, False, True, False, True, False, True]
         assert len(client.sessions) == 1

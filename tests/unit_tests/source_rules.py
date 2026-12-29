@@ -28,7 +28,7 @@ HTMX_HEADERS = {"HX-Request", "HTTP_HX_REQUEST"}
 INSIDE_AN_ELEMENT = re.compile(r">\{\{\s*[A-Za-z_][\w.]*\s*\}\}</")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class SourceRule:
     """``find`` yields the offending nodes of one module; ``remedy`` tells the author what to write instead."""
 

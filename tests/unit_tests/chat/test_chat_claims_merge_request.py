@@ -13,6 +13,8 @@ from ag_ui.core import EventType
 from chat.api.streaming import ChatRunStreamer
 from tests.unit_tests.sessions.executor.conftest import agent_stack, disk_ctx
 
+pytestmark = pytest.mark.usefixtures("chat_inbox")
+
 MR = {"merge_request_id": 7, "source_branch": "daiv/chat-branch"}
 
 
