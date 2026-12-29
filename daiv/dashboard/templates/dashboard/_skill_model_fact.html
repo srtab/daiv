@@ -1,0 +1,25 @@
+{% load i18n %}
+{% comment %}
+The Model fact of a skill's page, which saving it renders again. Context: `model_fact`, a `dashboard.skill_model.ModelFact`.
+{% endcomment %}
+{% with picker=model_fact.picker %}
+<div id="skill-model"{% if not model_fact.is_on_tab and not model_fact.is_locked %}
+     x-data="skillModel('{{ model_fact.save_url|escapejs }}')" @skill-model-closed="save($event.detail)"{% endif %}>
+    <dt>{% translate "Model" %}</dt>
+    <dd>
+        {% if model_fact.is_on_tab %}
+        <span{% if not picker.model %} class="text-text-muted"{% endif %}>{{ picker.name }}{% if picker.level_name %} · {{ picker.level_name }}{% endif %}</span>
+        <a href="{{ model_fact.tab_url }}" class="link ml-1.5 text-[12px]" aria-label="{% translate 'Change the models' %}">{% translate "Change" context "verb" %}</a>
+        {% elif model_fact.is_locked %}
+        {% include "automation/_agent_picker.html" with disabled=True locked_title=model_fact.lock_notice %}
+        {% else %}
+        <fieldset class="contents" :disabled="saving">
+            {% csrf_token %}
+            {% include "automation/_agent_picker.html" with subtitle=model_fact.subtitle closed_event="skill-model-closed" %}
+        </fieldset>
+        {% endif %}
+        {% if model_fact.stale_notice %}<p class="skill-fact__note skill-fact__note--warn">{{ model_fact.stale_notice }}</p>{% endif %}
+        {% if model_fact.lock_notice %}<p class="skill-fact__note">{{ model_fact.lock_notice }}</p>{% endif %}
+    </dd>
+</div>
+{% endwith %}

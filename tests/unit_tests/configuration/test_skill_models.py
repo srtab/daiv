@@ -1,14 +1,11 @@
-import io
-import zipfile
-
 from django.urls import reverse
 
 import pytest
-from skills.services import SkillPackage, SkillStorage, skill_subagents
+from skills.services import skill_subagents
 
 from core.models import Provider, SiteConfiguration
 
-MODELS_URL = reverse("skills:models", args=["code-review"])
+MODELS_URL = reverse("skills:models", kwargs={"name": "code-review"})
 SKILL_FIELD = "agent_skill_models__code-review"
 SECURITY_FIELD = "agent_subagent_models__cr-security"
 
@@ -20,15 +17,6 @@ def usable_openai(db):
     provider.is_enabled = True
     provider.save()
     return provider
-
-
-@pytest.fixture
-def storage(tmp_path, monkeypatch):
-    monkeypatch.setattr("skills.services.settings.CUSTOM_SKILLS_PATH", tmp_path / "custom")
-    monkeypatch.setattr("skills.services.SKILLS_CACHE_PATH", tmp_path / "cache")
-    (tmp_path / "custom").mkdir()
-    (tmp_path / "cache").mkdir()
-    return SkillStorage()
 
 
 def _post(client, **fields):
@@ -43,7 +31,15 @@ def test_the_tab_lists_the_skill_and_each_detector(admin_client):
     assert f'name="{SKILL_FIELD}"' in content
     for detector in skill_subagents("code-review"):
         assert f'name="agent_subagent_models__{detector.name}"' in content
-    assert "Save models" in content
+    assert "Save changes" in content
+
+
+@pytest.mark.django_db
+def test_the_tab_loads_the_scripts_it_calls(admin_client):
+    content = admin_client.get(MODELS_URL).content.decode()
+
+    for script in ("core/js/unsaved-edits.js", "automation/js/agent-picker.js", "configuration/js/skill-models.js"):
+        assert f'{script}"' in content
 
 
 def test_the_detectors_are_read_from_the_code_review_charters():
@@ -162,7 +158,23 @@ def test_an_entry_whose_provider_went_away_is_flagged(admin_client, usable_opena
     content = admin_client.get(MODELS_URL).content.decode()
 
     assert "agent-pill--stale" in content
-    assert "Runs use the default until you pick another model." in content
+    assert "gpt-5.4 is no longer available. This skill uses the run’s model until you pick another." in content
+
+
+@pytest.mark.django_db
+def test_a_detectors_entry_whose_provider_went_away_names_what_it_inherits(admin_client, usable_openai):
+    Provider.objects.filter(slug="zai").update(is_enabled=False)
+    Provider.invalidate_cache()
+    config = SiteConfiguration.objects.get_instance()
+    config.agent_skill_models = {"code-review": "openai:gpt-5.4"}
+    config.agent_subagent_models = {"cr-security": "nosuch:old", "cr-tests": {"thinking_level": "low"}}
+    config.save()
+
+    content = admin_client.get(MODELS_URL).content.decode()
+
+    assert "old is no longer available. This detector uses the skill’s model until you pick another." in content
+    assert "Skill’s: gpt-5.4" in content
+    assert content.count("no longer available. This") == 1
 
 
 @pytest.mark.django_db
@@ -192,12 +204,35 @@ def test_the_skill_s_map_locked_by_its_variable_leaves_the_detectors_editable(ad
     content = admin_client.get(MODELS_URL).content.decode()
     _post(admin_client, **{SKILL_FIELD: "openai:gpt-5.4", SECURITY_FIELD: "openai:gpt-5.4"})
 
-    assert "DAIV_AGENT_SKILL_MODELS" in content
+    assert "fix the skill’s model. To edit it here, unset DAIV_AGENT_SKILL_MODELS." in content
     assert f'name="{SKILL_FIELD}"' not in content
-    assert "Save models" in content
+    assert "Save changes" in content
     config = SiteConfiguration.objects.get_instance()
     assert config.agent_skill_models == {}
     assert config.agent_subagent_models == {"cr-security": "openai:gpt-5.4"}
+
+
+@pytest.mark.django_db
+def test_the_detectors_map_locked_by_its_variable_leaves_the_skill_editable(admin_client, monkeypatch):
+    monkeypatch.setenv("DAIV_AGENT_SUBAGENT_MODELS", "{}")
+
+    content = admin_client.get(MODELS_URL).content.decode()
+
+    assert "fix the detectors’ models. To edit them here, unset DAIV_AGENT_SUBAGENT_MODELS." in content
+    assert f'name="{SKILL_FIELD}"' in content
+    assert f'name="{SECURITY_FIELD}"' not in content
+    assert "Save changes" in content
+
+
+@pytest.mark.django_db
+def test_both_maps_locked_name_both_variables_and_leave_nothing_to_save(admin_client, monkeypatch):
+    monkeypatch.setenv("DAIV_AGENT_SKILL_MODELS", "{}")
+    monkeypatch.setenv("DAIV_AGENT_SUBAGENT_MODELS", "{}")
+
+    content = admin_client.get(MODELS_URL).content.decode()
+
+    assert "unset DAIV_AGENT_SKILL_MODELS, DAIV_AGENT_SUBAGENT_MODELS." in content
+    assert "Save changes" not in content
 
 
 @pytest.mark.django_db
@@ -214,24 +249,18 @@ def test_a_locked_row_keeps_its_level_when_the_form_comes_back_with_errors(admin
     assert picker.thinking_level == "high"
 
 
-def _skill_zip(skill_md: str) -> bytes:
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr("notes/SKILL.md", skill_md)
-    return buffer.getvalue()
-
-
 @pytest.mark.django_db
-def test_a_skill_without_detectors_names_the_model_its_skill_md_declares(admin_client, admin_user, storage):
-    data = _skill_zip("---\nname: notes\ndescription: Takes notes\nmetadata:\n  model: zai:glm-5.2\n---\n\nBody.\n")
-    storage.replace(SkillPackage.inspect(io.BytesIO(data)), uploaded_by=admin_user)
+@pytest.mark.parametrize(
+    ("field", "subtitle"),
+    [
+        (SKILL_FIELD, "The skill, and every detector without a model of its own"),
+        (SECURITY_FIELD, "Only cr-security, in every run"),
+    ],
+)
+def test_each_picker_says_what_a_change_affects(admin_client, field, subtitle):
+    form = admin_client.get(MODELS_URL).context["form"]
 
-    response = admin_client.get(reverse("skills:models", args=["notes"]))
-
-    content = response.content.decode()
-    assert "Detectors" not in content
-    assert "zai:glm-5.2" in content
-    assert response.context["form"].fields["agent_skill_models__notes"].widget.default_name == "glm-5.2"
+    assert form.fields[field].widget.subtitle == subtitle
 
 
 @pytest.mark.django_db

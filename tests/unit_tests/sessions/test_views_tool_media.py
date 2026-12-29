@@ -5,8 +5,9 @@ from django.urls import reverse
 
 import pytest
 from sessions.models import Run, Session, ToolResultMedia
-from sessions.views import ARTIFACT_RAW_HEADERS, TOOL_MEDIA_RAW_HEADERS
+from sessions.views import TOOL_MEDIA_RAW_HEADERS
 
+from core.untrusted_files import ARTIFACT_HEADERS
 from tests.unit_tests.sessions.test_views_artifacts import _create_run, _create_session
 
 pytestmark = pytest.mark.django_db
@@ -34,7 +35,7 @@ def test_owner_gets_the_bytes_with_the_artifact_headers(member_client, member_us
     assert b"".join(response.streaming_content) == b"png"
     assert response["Content-Type"] == "image/png"
     assert all(response[key] == value for key, value in TOOL_MEDIA_RAW_HEADERS.items())
-    assert response["Content-Security-Policy"] == ARTIFACT_RAW_HEADERS["Content-Security-Policy"]
+    assert response["Content-Security-Policy"] == ARTIFACT_HEADERS["Content-Security-Policy"]
     assert response["Cache-Control"] == "private, max-age=86400, immutable"
 
 

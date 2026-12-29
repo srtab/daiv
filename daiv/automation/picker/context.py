@@ -45,6 +45,7 @@ class AgentPicker:
     ``model`` and ``thinking_level`` are empty while the person left them to the default. ``account`` is what the
     service account that owns a schedule sets, ahead of any repository's default. ``default_name`` names what serves
     where no one model does ("Run's model"), and ``default_label`` is its wording on the trigger when that differs.
+    ``unset_label`` is what the option that leaves an optional field unset reads, "Use default" when empty.
     ``level_varies`` says that the level an unset field gets can differ from one repository to the next.
     """
 
@@ -54,6 +55,7 @@ class AgentPicker:
     account: AgentDefault | None = None
     default_name: str = ""
     default_label: str = ""
+    unset_label: str = ""
     level_varies: bool = False
     recent_models: Sequence[str] = ()
     is_admin: bool = False
@@ -133,7 +135,12 @@ class AgentPicker:
             "modelProvider": provider_label_for(self.model) if self.model else "",
             "thinkingLevel": self.thinking_level,
             "stale": self.is_stale,
-            "default": self._default_config(self.default) | {"name": self.default_name, "label": self.default_label},
+            "default": {
+                **self._default_config(self.default),
+                "name": self.default_name,
+                "label": self.default_label,
+                "option": self.unset_label,
+            },
             "account": self._default_config(self.account) if self.account else None,
             "levelVaries": self.level_varies,
             "required": not self.is_optional,

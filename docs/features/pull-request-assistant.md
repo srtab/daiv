@@ -131,7 +131,7 @@ To review every push without a comment, run `/code-review` from CI through the j
 
 ## Review status
 
-While DAIV runs `/code-review` on a pull request, the commit it reviews shows a `daiv/code-review` entry among the pull request's checks: a commit status on GitLab, a check run on GitHub. Every `/code-review` on a pull request gets one, whether it came from the jobs API, the MCP endpoint or a mention. The entry links to the review's run on its session page, unless the repository turned [`session_link`](../customization/repository-config.md#repository-settings) off.
+While DAIV runs `/code-review` on a pull request, the commit it reviews shows a `daiv/code-review` entry among the pull request's checks: a commit status on GitLab, a check run on GitHub. Every `/code-review` on a pull request gets one, whether it came from the jobs API, the MCP endpoint or a mention, unless an admin [disabled the skill](../customization/agent-skills.md#turn-a-skill-off-or-on). The entry links to the review's run on its session page, unless the repository turned [`session_link`](../customization/repository-config.md#repository-settings) off.
 
 | The review | GitLab status | GitHub check | Description |
 |---|---|---|---|
@@ -151,6 +151,7 @@ No outcome is a failure, so the entry never fails a pipeline or a required check
 - When you push while a review waits, the entry on the older commit finishes superseded, and the review shows in progress on the commit it starts on.
 - The entry stays on the commit DAIV reviewed. A push during the review leaves it there, and the new commit has no entry until a review of it starts.
 - Reviews of one commit share its entry: it stays in progress until the last of them ends, then shows how that one ended.
+- While an admin has [`/code-review` disabled](../customization/agent-skills.md#turn-a-skill-off-or-on), DAIV answers a request for it by saying so, and the commit gets no entry. A review that was already queued ends as one that did not start. A repository's own `code-review` skill still runs, without an entry.
 
 ### Review status on GitLab
 

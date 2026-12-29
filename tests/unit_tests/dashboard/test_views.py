@@ -45,6 +45,7 @@ from sessions.models import (
     SpendTask,
 )
 from sessions.spend_ledger import COLUMNS
+from skills.models import DisabledBuiltinSkill
 
 from accounts.models import APIKey, User
 from codebase.base import GitPlatform
@@ -837,6 +838,17 @@ class TestWaysToUse:
         member_client.get(reverse("dashboard"))
 
         RepoClient.create_instance.assert_not_called()
+
+    def test_suggests_no_skill_that_the_viewers_runs_do_not_load(self, member_client):
+        def suggested() -> set[str]:
+            ways = member_client.get(reverse("dashboard")).context["ways"]
+            return {command["name"] for command in ways["slash_commands"]}
+
+        before = suggested()
+        DisabledBuiltinSkill.objects.create(name="code-review")
+
+        assert {"/code-review", "/help", "/clear"} <= before
+        assert suggested() == before - {"/code-review"}
 
     def test_a_fold_that_starts_open_after_your_week(self, member_user, member_client):
         _make_session(member_user, SessionOrigin.CHAT)

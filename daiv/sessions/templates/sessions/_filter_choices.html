@@ -1,5 +1,5 @@
 {% load i18n %}
-{% include "sessions/_filter_options.html" %}
+{% include "core/_filter_options.html" with lead_template="sessions/_filter_lead.html" %}
 {% if not options %}
 <p class="filter-menu__note">{% translate "No matches." %}</p>
 {% elif more %}

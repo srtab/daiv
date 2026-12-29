@@ -1,8 +1,7 @@
 {% load i18n %}
 {% comment %}
-Asks before deleting a custom skill. Context: `name`. `core/_confirm_dialog.html` says how to open it.
+Asks before deleting an uploaded skill. Context: `dialogs`, a `skills.controls.SkillDialogs`. `core/_confirm_dialog.html` says how to open it.
 {% endcomment %}
-{% url 'skills:delete' name as action %}
-{% translate "The skill is moved to a recycle bin for 24 hours before being permanently removed." as body %}
-{% translate "Delete skill" as confirm_label %}
-{% include "core/_delete_dialog.html" with dialog_id="delete-skill-"|add:name %}
+{% url 'skills:delete' pk=dialogs.skill.skill_id as action %}
+{% translate "Delete" as confirm_label %}
+{% include "core/_confirm_dialog.html" with dialog_id="delete-skill-"|add:dialogs.skill.key title=dialogs.delete_title body=dialogs.delete_body %}

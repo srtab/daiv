@@ -23,11 +23,7 @@ Context:
 
 <div class="mt-6 flex flex-wrap items-center justify-between gap-3">
     <div class="flex flex-wrap gap-2.5">
-        <nav aria-label="{% translate 'Period' %}" class="segmented-nav">
-            {% for p in periods %}
-            <a href="{% querystring period=p.key %}" class="segmented-nav__item"{% if p.key == current_period %} aria-current="true"{% endif %}>{{ p.label }}</a>
-            {% endfor %}
-        </nav>
+        {% include "dashboard/_period_nav.html" %}
         {% block insights_filters %}{% endblock %}
     </div>
     {% block insights_actions %}{% endblock %}

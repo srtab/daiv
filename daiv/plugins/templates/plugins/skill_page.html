@@ -1,0 +1,40 @@
+{% extends "base_app.html" %}
+{% load i18n icon_tags %}
+{% comment %}
+The page of a plugin's skill or command, which each tab extends with its own `skill_tab` block. Context comes from
+`plugins.skill_pages.PluginSkillPageMixin`.
+{% endcomment %}
+
+{% block title %}{{ skill.name }} — {% translate "Plugins" %} — DAIV{% endblock %}
+
+{% block breadcrumb %}
+{% include "core/_breadcrumb.html" %}
+{% endblock breadcrumb %}
+
+{% block app_content %}
+<div class="page-header">
+    <div class="page-header__title">
+        <div class="flex items-center gap-3.5">
+            <span class="schedule-head__tile skill-head__tile">{% icon skill.icon "h-5 w-5" %}</span>
+            <div class="schedule-head__line min-w-0">
+                <h1 class="min-w-0 break-words text-2xl font-bold tracking-tight text-text-strong">{{ skill.name }}</h1>
+                {% if skill.is_command %}<span class="meta-pill">{% translate "Command" %}</span>{% endif %}
+                <span class="status-badge status-badge-{{ skill.status_tone }} schedule-head__badge"><span class="status-dot status-dot-{{ skill.status_tone }}"></span>{{ skill.status_label }}</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% include "skills/_skill_tabs.html" %}
+
+{% for notice in skill.notices %}
+<div class="notice{% if notice.tone %} notice--{{ notice.tone }}{% endif %} mt-5">
+    {% icon notice.icon "notice__icon" %}
+    <p>{{ notice.text }}{% if notice.link_url %} <a href="{{ notice.link_url }}" class="link">{{ notice.link_label }}</a>{% endif %}</p>
+</div>
+{% endfor %}
+
+<div class="mt-5">
+    {% block skill_tab %}{% endblock %}
+</div>
+{% endblock app_content %}

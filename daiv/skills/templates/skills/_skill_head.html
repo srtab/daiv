@@ -1,0 +1,37 @@
+{% load i18n icon_tags %}
+{% comment %}
+The skill page's header, which a switch renders again. Context: `skill`, a `skills.pages.SkillPage`, and `has_save_bar`, where the switch would lose what the tab hasn't saved.
+{% endcomment %}
+<div id="skill-head" data-part class="page-header">
+    <div class="page-header__title">
+        <div class="flex items-center gap-3.5">
+            <span class="schedule-head__tile skill-head__tile">{% icon "puzzle-piece" "h-5 w-5" %}</span>
+            <div class="schedule-head__line min-w-0">
+                <h1 class="min-w-0 break-words text-2xl font-bold tracking-tight text-text-strong">{{ skill.name }}</h1>
+                {% if not skill.switch and not skill.is_always_on %}
+                {% with status=skill.skill.status %}<span class="status-badge status-badge-{{ status.tone }} schedule-head__badge"><span class="status-dot status-dot-{{ status.tone }}"></span>{{ status.label }}</span>{% endwith %}
+                {% endif %}
+                {% if skill.skill.is_shadowed %}
+                <span class="status-badge status-badge-waiting schedule-head__badge"><span class="status-dot status-dot-waiting"></span>{{ skill.state.label }}</span>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% if skill.switch or skill.is_editable or skill.is_always_on %}
+    <div class="page-header__actions">
+        {% if skill.is_always_on %}
+        {% include "skills/_always_on.html" %}
+        {% elif skill.switch and has_save_bar %}
+        <span class="skill-switch">{{ skill.skill.status.label }}</span>
+        {% elif skill.switch %}
+        {% include "skills/_switch.html" with switch=skill.switch shown_in="page" %}
+        {% endif %}
+        {% if skill.is_editable %}
+        <div class="relative" x-data="menuButton" @keydown.escape="onEscape($event)" @click.outside="close()">
+            {% include "skills/_menu.html" with menu_id="skill-menu" name=skill.name skill_id=skill.upload.pk has_files=skill.has_files is_personal=skill.is_personal menu_class="skill-head__menu" %}
+            {% include "skills/_delete_dialog.html" with dialogs=skill.dialogs %}
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>

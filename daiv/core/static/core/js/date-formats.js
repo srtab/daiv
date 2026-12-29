@@ -30,7 +30,7 @@
     return interpolate(template, Object.fromEntries(shown), true);
   };
 
-  globalThis.namedDateFormat = function (name, extra = {}) {
+  globalThis.namedDateFormat = function (name) {
     const format = String(get_format(name));
     const options = {};
     for (let i = 0; i < format.length; i += 1) {
@@ -42,6 +42,6 @@
       if (part) options[part[0]] = part[1];
     }
     if (options.hour) options.hourCycle = "h23";
-    return new Intl.DateTimeFormat(lang, { ...options, ...extra });
+    return new Intl.DateTimeFormat(lang, options);
   };
 })();

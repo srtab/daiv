@@ -1,28 +1,56 @@
 {% extends "base_app.html" %}
-{% load i18n %}
+{% load i18n icon_tags static %}
 
 {% block title %}{% translate "Skills" %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-6xl{% endblock %}
 
+{% block alpine_plugins %}
+<script defer src="{% static 'core/js/results-swap.js' %}"></script>
+<script defer src="{% static 'core/js/filter-dropdown.js' %}"></script>
+<script defer src="{% static 'skills/js/skill-filters.js' %}"></script>
+<script defer src="{% static 'core/js/fetch-html.js' %}"></script>
+<script defer src="{% static 'skills/js/skill-switch.js' %}"></script>
+{% endblock alpine_plugins %}
+
 {% block app_content %}
 <div class="page-header">
     <div class="page-header__title">
         <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Skills" %}</h1>
-        <p class="page-lede">
-            {% translate "Skills uploaded as zip archives are available to every agent run." %}
-        </p>
+        <p class="page-lede">{% translate "Each skill teaches the agent one task. Type its name after / in a chat, or just ask." %}</p>
     </div>
-    <a href="{% url 'skills:upload' %}" class="btn-accent">{% translate "Upload skill" %}</a>
+    <div class="page-header__actions">
+        <a href="{% url 'skills:upload' %}" class="btn-accent gap-2">
+            {% icon "plus" "h-4 w-4" %}
+            {% translate "Upload skill" %}
+        </a>
+    </div>
 </div>
 
-<section class="mt-8">
-    <h2 class="schedule-card__title">{% translate "Custom skills" %}</h2>
-    {% include "skills/_custom_skills.html" %}
-</section>
+{% if skills.is_full %}
+<div class="notice mt-5">
+    <p>{% translate "You have 50 skills, the most one person can have. Delete one to upload another." %}</p>
+</div>
+{% endif %}
 
-<section class="mt-8">
-    <h2 class="schedule-card__title">{% translate "Built-in skills" %}</h2>
-    {% include "skills/_builtin_skills.html" %}
-</section>
+<div class="filter-toolbar relative z-10 mt-6" x-data="skillFilters()" @skills:clear.window="clearAll()">
+    <div class="relative min-w-60 flex-1">
+        <span class="filter-search__icon">{% icon "magnifying-glass" "h-4 w-4" %}</span>
+        <input type="text" class="filter-search" x-ref="search" x-model="q" value="{{ current_q }}"
+               placeholder="{% translate 'Search skills' %}" aria-label="{% translate 'Search skills' %}"
+               @input.debounce.350ms="_apply()" @keydown.enter.prevent="_apply()">
+    </div>
+    {% translate "Status" as status_label %}{% translate "Any status" as any_status %}
+    {% include "core/_filter_dropdown.html" with key="status" label=status_label icon="funnel" all_label=any_status options=states current=current_status lead="state" lead_template="skills/_state_dot.html" %}
+    {% translate "Owner" as owner_label %}{% translate "Any owner" as any_owner %}
+    {% if skills.has_member_owners %}{% translate "Search members..." as find_label %}{% endif %}
+    {% include "core/_filter_dropdown.html" with key="owner" label=owner_label icon="users" all_label=any_owner options=skills.owners current=current_owner align="end" %}
+    <a href="{% url 'skills:list' %}" class="filter-clear" @click.prevent="clearAll()" x-show="q || status || owner"
+       {% if not skills.filter.is_active %}style="display:none"{% endif %}>{% translate "Clear all" %}</a>
+</div>
+<p id="skill-matches" class="sr-only" role="status"></p>
+
+<div id="skill-results" class="isolate mt-3">
+    {% include "skills/_list_results.html" %}
+</div>
 {% endblock app_content %}

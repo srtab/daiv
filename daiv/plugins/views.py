@@ -12,6 +12,7 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from django_filters.views import FilterView
+from skills.views import SkillRawFileView
 
 from accounts.owners import OwnerPicker
 from codebase.clients.addresses import PlatformAddresses
@@ -26,6 +27,7 @@ from plugins.pages import HeldBanner, UpdateNews, VersionPage
 from plugins.platform import RecordedRepository
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.services import Fetch, FetchStatus, PluginService
+from plugins.skill_pages import PluginSkillPage, PluginSkillRows
 from plugins.updates import HeldUpdate, RefreshRequest, RefreshSchedule
 from plugins.user_config import UserConfig
 
@@ -33,6 +35,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from accounts.models import User
+    from core.file_viewer import FileSet
     from plugins.holds import UpdateHolds
     from plugins.models import Attention, PluginQuerySet, PluginScope
     from plugins.sources import ArchiveSource, GitSource
@@ -285,6 +288,10 @@ class PluginDetailView(BreadcrumbMixin, PersonMixin, TemplateView):
             "has_edits": False,
             "held": HeldBanner(self.plugin, holds, self._held_form(holds).rows()) if holds else None,
         }
+        group = page.group(self.request.GET.get("parts", ""))
+        rows = None
+        if group is not None and group.kind.is_prompt:
+            rows = PluginSkillRows(self.plugin, group.parts, self.person, self.request.GET.get("at", ""))
         return super().get_context_data(
             plugin=self.plugin,
             page=page,
@@ -295,7 +302,8 @@ class PluginDetailView(BreadcrumbMixin, PersonMixin, TemplateView):
             schedule=RefreshSchedule(),
             server_prefix=self.SERVER_PREFIX,
             statuses=LoadStatus,
-            current_group=page.group(self.request.GET.get("parts", "")),
+            current_group=group,
+            skill_rows=rows,
             **defaults | kwargs,
         )
 
@@ -429,3 +437,13 @@ class PluginRemoveView(PersonMixin, View):
         PluginService(self.person).remove(plugin)
         messages.success(request, gettext("Removed %(name)s.") % {"name": plugin.name})
         return redirect("plugins:list")
+
+
+class PluginSkillRawFileView(SkillRawFileView):
+    """One image of a skill's folder, for its page to show. No other file has an address: none can be downloaded."""
+
+    def _page(self, **address: Any) -> PluginSkillPage:
+        return PluginSkillPage.of(cast("User", self.request.user), **address)
+
+    def _is_served(self, files: FileSet, path: str) -> bool:
+        return super()._is_served(files, path) and files.image_url(path) is not None

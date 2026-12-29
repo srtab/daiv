@@ -6,28 +6,35 @@ from urllib.parse import urljoin
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import AnonymousUser
+from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
 from django.db import Error as DatabaseError
-from django.http import Http404, HttpResponse, HttpResponseRedirect, StreamingHttpResponse
+from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseRedirect, StreamingHttpResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import redirect, render
 from django.templatetags.static import static
 from django.urls import reverse
+from django.utils.decorators import method_decorator
 from django.utils.html import format_html
 from django.utils.http import urlencode
 from django.utils.translation import gettext
+from django.views.decorators.vary import vary_on_headers
 from django.views.generic import DetailView, ListView, TemplateView, View
 
 from notifications.needs_you import NeedsYou
+from plugins.skill_pages import PluginSkillPage, PluginSkillPageMixin
 from sessions.filters import SCOPE_ALL, SCOPE_CHOICES, SCOPE_MINE
 from sessions.spend_ledger import COLUMNS, SpendLedger
 from skills.models import SkillInvocation
-from skills.pages import SkillPageMixin
+from skills.pages import SkillPage, SkillPageMixin
 
 from accounts.forms import ServiceAccountAPIKeyCreateForm
 from accounts.models import User
 from accounts.views import ServiceAccountCreateView
+from codebase.base import Scope
 from core.api.throttling import SpendExportThrottle
+from core.file_viewer import FileViewer
 from core.mixins import AdminRequiredMixin, BreadcrumbMixin
+from core.utils import is_htmx
 from daiv import CANONICAL_ORIGIN, __version__
 from dashboard import home, insights, landing, spend
 from dashboard.comparisons import CHECKED, COMPARISONS, COMPARISONS_BY_SLUG
@@ -35,10 +42,12 @@ from dashboard.conf import settings as dashboard_settings
 from dashboard.schedule_list import DONE, STOPPED, ScheduleBoard
 from dashboard.service_accounts import ServiceAccountPage
 from dashboard.sidebar import SESSIONS_PAGE, Sidebar
-from dashboard.skill_usage import RECENT_RUNS, match_runs, skill_usage
+from dashboard.skill_model import PluginSkillModelFact, SkillModelFact
+from dashboard.skill_usage import SkillUsage
 from schedules.cadence import countdown_formats
 from schedules.models import ScheduleTemplate
 from schedules.views import ScheduleUpdateView
+from slash_commands.registry import slash_command_registry
 
 logger = logging.getLogger("daiv.dashboard")
 
@@ -169,7 +178,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             "needs_you": home.needs_you_panel(NeedsYou.of_request(self.request)),
             "has_started_runs": has_started_runs,
             "your_week": home.your_week(user) if has_started_runs else None,  # ty: ignore[invalid-argument-type]
-            "ways": home.ways_to_use(),
+            "ways": home.ways_to_use(user),  # ty: ignore[invalid-argument-type]
         })
         return context
 
@@ -294,19 +303,114 @@ class SpendExportView(LoginRequiredMixin, SpendScopeMixin, View):
         return str(value)
 
 
-class SkillUsageView(AdminRequiredMixin, SkillPageMixin, TemplateView):
+@method_decorator(vary_on_headers("HX-Request"), name="dispatch")
+class SkillFilesMixin:
+    """An Overview with the skill's files, ``?file=`` open; a script gets that file alone."""
+
+    skill_tab = "overview"
+    page_template: str
+
+    def dispatch(self, request, *args, **kwargs):
+        return super().dispatch(request, *args, **kwargs)  # ty: ignore[missing-attribute]
+
+    def get_template_names(self) -> list[str]:
+        return ["core/_open_file.html" if is_htmx(self.request) else self.page_template]  # ty: ignore[missing-attribute]
+
+    def get_context_data(self, **kwargs):
+        page = self.skill_page  # ty: ignore[missing-attribute]
+        viewer = FileViewer(page.files, self.request.GET.get("file", ""))  # ty: ignore[missing-attribute]
+        if is_htmx(self.request):  # ty: ignore[missing-attribute]
+            if not page.has_files:
+                raise Http404("the skill's files are missing")
+            return {"file": viewer.open}
+        return super().get_context_data(viewer=viewer if page.has_files else None, **self._facts(), **kwargs)  # ty: ignore[missing-attribute]
+
+
+class SkillOverviewView(SkillFilesMixin, SkillPageMixin, TemplateView):
+    """The skill page's Overview: its facts, what it does and its files."""
+
+    page_template = "dashboard/skill_overview.html"
+
+    def _facts(self):
+        page = self.skill_page
+        return {
+            "model_fact": SkillModelFact(page),
+            "is_run_by_name": page.facts.is_run_by_viewer
+            and not slash_command_registry.get_commands(scope=Scope.GLOBAL, command=page.name),
+        }
+
+
+class PluginSkillOverviewView(SkillFilesMixin, PluginSkillPageMixin, TemplateView):
+    """The Overview of the page of a plugin's skill or command."""
+
+    page_template = "dashboard/plugin_skill_overview.html"
+
+    def _facts(self):
+        return {"model_fact": PluginSkillModelFact(self.skill_page), "is_run_by_name": self.skill_page.is_run_by_viewer}
+
+
+class SkillModelView(LoginRequiredMixin, View):
+    """Sets the one model of a skill, and answers with the rendered fact."""
+
+    http_method_names = ["post"]
+
+    def _fact(self):
+        return SkillModelFact(SkillPage.of(self.request.user, **self.kwargs))  # ty: ignore[invalid-argument-type]
+
+    def post(self, request, **kwargs):
+        fact = self._fact()
+        if not fact.is_shown or fact.is_locked:
+            raise PermissionDenied("this model can't be set here")
+        if fact.is_on_tab:
+            raise Http404("the Models tab sets this skill's model")
+        try:
+            fact.save(request.POST.get("model", ""), request.POST.get("thinking_level", ""))
+        except ValidationError as err:
+            return HttpResponseBadRequest(" ".join(err.messages), content_type="text/plain; charset=utf-8")
+        except ObjectDoesNotExist as err:
+            raise Http404("skill not found") from err
+        return render(request, "dashboard/_skill_model_fact.html", {"model_fact": self._fact()})
+
+
+class PluginSkillModelView(SkillModelView):
+    """Sets the model of a plugin's skill or command."""
+
+    def _fact(self):
+        return PluginSkillModelFact(PluginSkillPage.of(self.request.user, **self.kwargs))  # ty: ignore[invalid-argument-type]
+
+
+class SkillUsageMixin:
+    """A Usage tab, over the days ``?period=`` names."""
+
+    skill_tab = "usage"
+
+    def _usage(self, uses):
+        return SkillUsage(uses, self.request.GET.get("period", ""), shows_people=not self.skill_page.is_personal)  # ty: ignore[missing-attribute]
+
+
+class SkillUsageView(SkillUsageMixin, SkillPageMixin, TemplateView):
     """The skill page's Usage tab."""
 
     template_name = "dashboard/skill_usage.html"
-    skill_tab = "usage"
+
+    def get_context_data(self, **kwargs):
+        uses = SkillInvocation.objects.of(self.skill_page.skill)
+        return super().get_context_data(usage=self._usage(uses), **kwargs)
+
+
+class PluginSkillUsageView(SkillUsageMixin, PluginSkillPageMixin, TemplateView):
+    """The Usage tab of the page of a plugin's skill or command."""
+
+    template_name = "dashboard/plugin_skill_usage.html"
 
     def get_context_data(self, **kwargs):
         page = self.skill_page
-        recent = list(
-            SkillInvocation.objects.filter(name=page.name, source=page.source).order_by("-created")[:RECENT_RUNS]
-        )
+        usage = self._usage(page.uses)
         return super().get_context_data(
-            usage=skill_usage(page.name, page.source), recent_runs=match_runs(recent), **kwargs
+            usage=usage,
+            was_used=usage.total > 0 or page.last_unrecorded_use is not None,
+            since_label=page.since_label(usage.total),
+            **kwargs,
         )
 
 

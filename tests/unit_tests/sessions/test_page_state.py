@@ -4,11 +4,13 @@ import uuid
 from datetime import timedelta
 from unittest.mock import AsyncMock, Mock, call, patch
 
+from django.urls import reverse
 from django.utils import timezone
 
 import pytest
 from asgiref.sync import sync_to_async
 from gitlab.exceptions import GitlabError
+from langchain_core.messages import AIMessage, HumanMessage
 from sessions.hydration import HydratedThread
 from sessions.models import (
     MergeRequestOwnership,
@@ -20,6 +22,7 @@ from sessions.models import (
     SessionSubmodule,
 )
 from sessions.page_state import aload_session_state, turns_payload
+from skills.models import Skill, SkillInvocation, SkillScope
 
 from codebase.authorization import runnable_repo_ids
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
@@ -69,6 +72,36 @@ async def test_the_revision_is_read_before_the_state_is_built(member_user):
 
     assert order.mock_calls == [call.revision(session.thread_id), call.hydrate(session.thread_id)]
     assert state.revision == 7
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_personal_skill_links_only_for_a_viewer_who_may_open_it(member_user, other_user):
+    session = await _session(member_user, in_flight=False)
+    skill = await Skill.objects.acreate(
+        name="notes", scope=SkillScope.USER, user=member_user, size_bytes=1, file_count=1
+    )
+    await SkillInvocation.objects.acreate(
+        name="notes",
+        source="personal",
+        repo_slug=session.repo_id,
+        thread_id=session.thread_id,
+        tool_call_id="t1",
+        skill=skill,
+    )
+    call_skill = AIMessage(content="", tool_calls=[{"id": "t1", "name": "skill", "args": {"skill": "notes"}}])
+    hydrated = HydratedThread([HumanMessage(content="hi"), call_skill], False, None, None, None)
+
+    async def links(viewer) -> list[str | None]:
+        with (
+            patch("sessions.page_state.ahydrate_thread", AsyncMock(return_value=hydrated)),
+            patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
+        ):
+            state = await aload_session_state(session, viewer, always_look_up_merge_request=False)
+        segments = [segment for turn in state.turns for segment in turn["segments"]]
+        return [segment.get("skill_url") for segment in segments if segment.get("name") == "skill"]
+
+    assert await links(member_user) == [reverse("skills:detail", kwargs={"pk": skill.pk})]
+    assert await links(other_user) == [None]
 
 
 @pytest.mark.django_db(transaction=True)

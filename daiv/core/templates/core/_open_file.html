@@ -1,0 +1,34 @@
+{% load i18n icon_tags %}
+{% comment %}The open file of `core/_file_viewer.html`. Context: `file`, a `core.file_viewer.OpenFile`.{% endcomment %}
+<article class="file-pane" id="open-file" data-path="{{ file.path }}" tabindex="-1">
+    <header class="file-pane__head">
+        <h3 class="file-pane__path">{{ file.path }}</h3>
+        {% if file.text is not None %}
+        <span>{% blocktranslate count counter=file.line_count %}{{ counter }} line{% plural %}{{ counter }} lines{% endblocktranslate %} · {{ file.size|filesizeformat }}</span>
+        {% elif file.image_url %}
+        <span>{{ file.size|filesizeformat }}</span>
+        {% endif %}
+        {% if file.markdown.parts %}<button type="button" class="link file-pane__open-all" data-open-all>{% translate "Open all" %}</button>{% endif %}
+    </header>
+    {% if not file.is_readable %}
+    {% include "core/_unopened_file.html" %}
+    {% elif file.image_url %}
+    <div class="file-pane__image"><img src="{{ file.image_url }}" alt="{{ file.path }}"></div>
+    {% elif file.text is None %}
+    <p class="file-pane__note">{{ file.size|filesizeformat }}</p>
+    {% elif file.markdown %}
+    {% if file.markdown.opening %}<div class="prose-dark file-pane__prose">{{ file.markdown.opening }}</div>{% endif %}
+    {% for part in file.markdown.parts %}
+    <details class="file-part" id="{{ part.heading_id }}">
+        <summary class="file-part__head">
+            {% icon "chevron-right" "file-part__chevron" %}
+            <h2 class="min-w-0 flex-1">{{ part.title }}</h2>
+            <span class="file-part__lines">{% blocktranslate count counter=part.line_count %}{{ counter }} line{% plural %}{{ counter }} lines{% endblocktranslate %}</span>
+        </summary>
+        <div class="prose-dark file-part__body">{{ part.html }}</div>
+    </details>
+    {% endfor %}
+    {% else %}
+    <pre class="file-pane__code" tabindex="0"><code>{{ file.text }}</code></pre>
+    {% endif %}
+</article>

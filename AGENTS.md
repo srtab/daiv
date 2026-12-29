@@ -59,7 +59,7 @@ import which.
 | `daiv/codebase/` | Git-platform access only: the GitLab and GitHub clients (`clients/`), `.daiv.yml`, repository authorization, the repository catalog |
 | `daiv/sandbox_envs/` | Sandbox environments: image, resources, egress policy, secrets |
 | `daiv/accounts/` | Identity: users, sign-in (allauth adapters, OAuth), API keys, user admin, the avatar and owner partials, the owner filter (`owners.py`). `api/` also holds the admin endpoints for a service account's repository list and its subscribers |
-| `daiv/skills/` | Global custom skills and their usage |
+| `daiv/skills/` | Skills: the uploaded ones and their archives, the catalog of a run's skills (`catalog.py`), their usage |
 | `daiv/plugins/` | Claude Code plugins a person installs from git: the locked-down fetcher (`sources.py`), the manifest reader, the version store, the install review, the refresh and the updates it holds (`updates.py`, `holds.py`), the set a run loads (`runs.py`) |
 | `daiv/slash_commands/` | The composer's `/` commands: parser, registry, actions |
 | `daiv/automation/` | The agent. `agent/` is runtime only: middlewares, built-in skills (`agent/skills/`), deferred tools, a run's context (`agent/context.py`); the model picker is `picker/` |

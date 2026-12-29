@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import uuid
 from typing import TYPE_CHECKING, Any
+
+from django.core.files.storage import default_storage
 
 import pytest
 from plugins.manifest import MANIFEST_PATH, Manifest, ManifestReader
@@ -11,6 +14,7 @@ from plugins.runs import RunPlugin
 from plugins.signals import plugin_changed
 from plugins.sources import PluginFile
 from plugins.storage import PluginArchive
+from skills.models import SkillInvocation
 
 from core.models import LoadStatus
 
@@ -92,6 +96,16 @@ def install_for_everyone(admin, files: Mapping[str, str | bytes] = FULL_PLUGIN, 
     return _store(files, scope=PluginScope.GLOBAL, installed_by=admin, **fields)
 
 
+def use(plugin_id: int | None, name: str, **fields: Any) -> SkillInvocation:
+    """One use of a plugin's skill ``name``, recorded as of plugin ``plugin_id``."""
+    defaults = {"source": "plugin", "repo_slug": "a/b", "thread_id": uuid.uuid4()}
+    return SkillInvocation.objects.create(name=name, plugin_id=plugin_id, **defaults | fields)
+
+
+def lose_files(plugin: Plugin) -> None:
+    default_storage.delete(PluginArchive.key(plugin.active_version.archive_digest))
+
+
 def archive_of(files: Mapping[str, str | bytes], *, executable: Collection[str] = ()) -> PluginArchive:
     return PluginArchive.build({
         path: PluginFile(content.encode() if isinstance(content, str) else content, executable=path in executable)
@@ -99,13 +113,24 @@ def archive_of(files: Mapping[str, str | bytes], *, executable: Collection[str] 
     })
 
 
-def _store(files: Mapping[str, str | bytes], *, option_values: OptionValues | None = None, **fields: Any) -> Plugin:
+def _store(
+    files: Mapping[str, str | bytes],
+    *,
+    option_values: OptionValues | None = None,
+    has_files: bool = False,
+    **fields: Any,
+) -> Plugin:
     manifest = read(files)
+    digest = "a" * 96
+    if has_files:
+        archive = archive_of(files)
+        archive.store()
+        digest = archive.digest
     plugin = Plugin.objects.create(**{"name": manifest.name, "url": "https://github.com/owner/repo.git"} | fields)
     plugin.active_version = PluginVersion.objects.create(
         plugin=plugin,
         commit=COMMIT,
-        archive_digest="a" * 96,
+        archive_digest=digest,
         manifest_digest=manifest.digest,
         manifest_data=manifest.as_dict(),
     )

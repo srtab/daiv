@@ -13,6 +13,7 @@
 <script defer src="{% static 'plugins/js/follow.js' %}"></script>
 <script defer src="{% static 'plugins/js/plugin-page.js' %}"></script>
 {% endif %}
+{% if skill_rows %}<script defer src="{% static 'plugins/js/plugin-parts.js' %}"></script>{% endif %}
 {% endblock alpine_plugins %}
 
 {% block breadcrumb %}
@@ -83,11 +84,11 @@
             {% elif not owned and plugin.user %}
             <div class="notice" data-testid="plugin-owner-notice">
                 {% icon "lock-closed" "notice__icon" %}
-                <p>{% blocktranslate with owner=plugin.user.name|default:plugin.user.email %}{{ owner }}’s personal plugin. Only {{ owner }} can change it.{% endblocktranslate %}</p>
+                <p>{% blocktranslate with owner=plugin.user.name|default:plugin.user.email %}{{ owner }}’s personal plugin. You can change its skills’ models, and nothing else.{% endblocktranslate %}</p>
             </div>
             {% endif %}
             {% if owned %}
-            <form id="{{ form_id }}" method="post" action="{{ request.get_full_path }}" x-ref="form" hidden>{% csrf_token %}</form>
+            <form id="{{ form_id }}" method="post" action="{{ request.path }}{% querystring at=None %}" x-ref="form" hidden>{% csrf_token %}</form>
             {% include "plugins/_card_loads.html" %}
             {% else %}
             {% include "plugins/_card_loads.html" with form_id=None %}
@@ -103,7 +104,7 @@
                     </nav>
                 </div>
                 {% block plugin_parts %}
-                {% include "plugins/_plugin_parts.html" with group=current_group %}
+                {% include "plugins/_plugin_parts.html" with group=skill_rows|default:current_group %}
                 {% endblock plugin_parts %}
             </section>
             {% else %}

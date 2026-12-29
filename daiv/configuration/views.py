@@ -8,7 +8,6 @@ from django.http import Http404
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import translation
-from django.utils.html import format_html
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 from django.views import View
@@ -16,10 +15,11 @@ from django.views.generic import RedirectView, TemplateView
 
 from asgiref.sync import async_to_sync
 from sessions.models import Session
-from skills.pages import SkillPage, SkillPageMixin
-from skills.services import list_global_skills, skill_subagents
+from skills.catalog import SkillCatalog
+from skills.pages import SkillPageMixin
 
 from automation.agent.constants import BUILTIN_SUBAGENT_NAMES, EXPLORE_MODEL_NAME, EXPLORE_NAME, GENERAL_PURPOSE_NAME
+from automation.picker.forms import model_spec_error
 from configuration.forms import (
     PROVIDERS_FORMSET_PREFIX,
     RUN_MODEL_LABEL,
@@ -29,10 +29,9 @@ from configuration.forms import (
     SiteConfigurationForm,
     build_provider_formset,
     build_web_fetch_auth_header_formset,
-    model_spec_error,
 )
+from configuration.skill_models import SkillModels
 from core.mixins import AdminRequiredMixin
-from core.model_choice import EMPTY_CHOICE
 from core.models import FieldGroup, Provider, SiteConfiguration, WebFetchAuthHeader
 from core.sandbox.capabilities import SandboxCapabilityProbe
 from core.site_settings import legacy_explore_model, site_settings
@@ -63,7 +62,11 @@ def _unlisted_entries(instance: SiteConfiguration) -> list[ModelEntry]:
     """Stored entries no page lists, a repository's skill or subagent, so they can still be changed or cleared."""
     unlisted = (
         ("agent_subagent_models", lambda: BUILTIN_SUBAGENT_NAMES, _("A subagent only repositories or plugins define")),
-        ("agent_skill_models", list_global_skills, _("A skill only repositories define")),
+        (
+            "agent_skill_models",
+            lambda: {skill.name for skill in SkillCatalog.for_user(None).entries},
+            _("A skill only repositories define"),
+        ),
     )
     entries: list[ModelEntry] = []
     for site_field, listed, help_text in unlisted:
@@ -359,73 +362,32 @@ class SignInSettingsView(SettingsGroupView):
     group_key = "authentication"
 
 
-def _mono(text: str) -> str:
-    return format_html('<span class="font-mono text-[12px]">{}</span>', text)
-
-
-def skill_model_entries(page: SkillPage) -> list[ModelEntry]:
-    """The model entries of ``page``'s skill: its own, then one per subagent it ships."""
-    declared = page.declared_choice
-    skill_help = format_html(
-        gettext("Serves the run from the moment {} is invoked until the next message."), _mono(page.name)
-    )
-    if declared.model:
-        declares = format_html(gettext("Its SKILL.md declares {}."), _mono(declared.model))
-        skill_help = format_html("{} {}", skill_help, declares)
-    skill_default = short_model_name(declared.model) or RUN_MODEL_LABEL
-    entries = [
-        ModelEntry("agent_skill_models", page.name, _("Skill"), skill_help, skill_default, declared.thinking_level)
-    ]
-    detector_fallback = site_settings.agent_skill_models.get(page.name, EMPTY_CHOICE).over(declared)
-    for subagent in skill_subagents(page.name):
-        default = subagent.choice.over(detector_fallback)
-        entries.append(
-            ModelEntry(
-                "agent_subagent_models",
-                subagent.name,
-                subagent.name,
-                subagent.summary,
-                short_model_name(default.model) or RUN_MODEL_LABEL,
-                default.thinking_level,
-            )
-        )
-    return entries
-
-
-class SkillModelsView(AdminRequiredMixin, SkillPageMixin, TemplateView):
+class SkillModelsView(SkillPageMixin, TemplateView):
     """The skill page's Models tab: the site's model entries for the skill and the subagents it ships."""
 
     template_name = "configuration/skill_models.html"
     skill_tab = "models"
 
+    @cached_property
+    def models(self) -> SkillModels:
+        return SkillModels(self.skill_page)
+
+    def _form(self, data=None):
+        return self.models.form(data, recent_models=Session.objects.recent_agent_models(self.viewer))
+
     def get(self, request, *args, **kwargs):
-        return self.render_to_response(self.get_context_data(form=self._build_form(data=None)))
+        return self.render_to_response(self.get_context_data(form=self._form()))
 
     def post(self, request, *args, **kwargs):
-        form = self._build_form(data=request.POST)
+        form = self._form(request.POST)
         if not form.is_valid():
             return self.render_to_response(self.get_context_data(form=form))
         form.save()
         messages.success(request, _("Models saved."))
-        return redirect("skills:models", name=self.skill_page.name)
-
-    def _build_form(self, *, data) -> ModelEntriesForm:
-        entries = skill_model_entries(self.skill_page)
-        return ModelEntriesForm(
-            entries,
-            data,
-            stored=SiteConfiguration.objects.get_instance(),
-            recent_models=Session.objects.recent_agent_models(self.request.user),
-        )
+        return redirect("skills:models", **self.kwargs)
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        context = super().get_context_data(**kwargs)
-        form: ModelEntriesForm = context["form"]
-        rows = form.rows
-        return {
-            **context,
-            "skill_row": rows[0],
-            "subagent_rows": rows[1:],
-            "skill_models_env_var": site_settings.get_env_var_name("agent_skill_models"),
-            "subagent_models_env_var": site_settings.get_env_var_name("agent_subagent_models"),
-        }
+        skill_row, *subagent_rows = self.models.rows(kwargs["form"])
+        return super().get_context_data(
+            skill_row=skill_row, subagent_rows=subagent_rows, lock_notice=self.models.lock_notice, **kwargs
+        )

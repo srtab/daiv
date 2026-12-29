@@ -767,7 +767,7 @@
       });
     },
 
-    // A streamed call lacks what the server adds to it: a skill's Skills link, a delegate call's legs from the
+    // A streamed call lacks what the server adds to it: a link to a skill's page, a delegate call's legs from the
     // database, which win over its tool result. The turns fetched after its run carry both.
     applyServerSegments(turns) {
       if (this.streaming || this.resuming || !Array.isArray(turns)) return;
@@ -782,7 +782,10 @@
         for (const seg of turn.segments ?? []) {
           const fresh = served.get(seg.id);
           if (!fresh) continue;
-          if (fresh.skill_url && !seg.skill_url) seg.skill_url = fresh.skill_url;
+          if (fresh.skill_url && !seg.skill_url) {
+            seg.skill_url = fresh.skill_url;
+            seg.skill_in = fresh.skill_in;
+          }
           if (Array.isArray(fresh.legs) && JSON.stringify(fresh.legs) !== JSON.stringify(seg.legs)) seg.legs = fresh.legs;
         }
       }

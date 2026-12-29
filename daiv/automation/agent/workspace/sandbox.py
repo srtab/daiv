@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
     from deepagents.backends.protocol import FileDownloadResponse
     from plugins.runs import RunPlugin
+    from skills.bundle import SkillBundle
 
     from automation.agent.context import RepoHandle
     from automation.agent.workspace.base import PublishWorkspace
@@ -37,12 +38,11 @@ class SandboxWorkspace:
     """A sandbox run's workspace: the file tools, the ``bash`` tool and git all reach the container ``session`` holds,
     through one ``SandboxFileBackend``.
 
-    The seed provisions the global skills. Bash reaches the whole container, so the file tools are fenced off the plugin
-    roots alone: a skill reads as its plugin's author wrote it unless a command changes it.
+    Acquiring the session places the run's skills. Bash reaches the whole container, so the file tools are fenced off
+    the plugin roots alone: a skill reads as its plugin's author wrote it unless a command changes it.
     """
 
     fs_permissions = PLUGIN_ROOTS_READ_ONLY
-    provisions_skills = True
     repo_path = REPO_PATH
 
     def __init__(self, session: SandboxSession) -> None:
@@ -83,8 +83,15 @@ class SandboxWorkspace:
             await self.plugins.aplace(plugins)
 
     @property
+    def skills(self) -> SkillBundle:
+        return self.session.skills
+
+    @property
     def skills_provisioning_errors(self) -> list[str]:
-        return self.session.skills_seed_errors
+        return self.skills.warnings
+
+    async def aplace_skills(self) -> None:
+        return None
 
     async def authenticated_git(self) -> GitManager:
         """Re-mint the git-platform tokens onto the container, unless a refresh in the last

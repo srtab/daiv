@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 00:24+0000\n"
+"POT-Creation-Date: 2026-12-28 19:51+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,15 +18,140 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "Skill zip"
-msgstr "Zip da competência"
+#, python-brace-format
+msgid "Disable this {name} for everyone?"
+msgstr "Desativar esta {name} para todos?"
 
-msgid "Replace existing"
-msgstr "Substituir existente"
+#, python-brace-format
+msgid "Disable {name} for everyone?"
+msgstr "Desativar a {name} para todos?"
 
-#, python-format
-msgid "Zip exceeds maximum size of %(max)d bytes."
-msgstr "O zip excede o tamanho máximo de %(max)d bytes."
+#, python-brace-format
+msgid "Runs that start from now on won’t load it, and DAIV answers /{name} by saying it’s disabled. You can turn it on again here."
+msgstr "As execuções que começarem a partir de agora não a carregam, e o DAIV responde a /{name} que está desativada. Pode voltar a ativá-la aqui."
+
+#, python-brace-format
+msgid "Runs that start from now on load the {name} installed on the server instead."
+msgstr "As execuções que começarem a partir de agora carregam a {name} instalada no servidor em vez desta."
+
+#, python-brace-format
+msgid "Runs that start from now on load DAIV’s built-in {name} instead."
+msgstr "As execuções que começarem a partir de agora carregam a {name} integrada do DAIV em vez desta."
+
+#, python-brace-format
+msgid "Delete {name}?"
+msgstr "Eliminar a {name}?"
+
+#, python-brace-format
+msgid "Delete {name} for everyone?"
+msgstr "Eliminar a {name} para todos?"
+
+msgid "Runs that start from now on won’t load it. Download it first if you may need it."
+msgstr "As execuções que começarem a partir de agora não a carregam. Transfira-a primeiro se ainda puder precisar dela."
+
+#, python-brace-format
+msgid "The {name} installed on the server loads again."
+msgstr "A {name} instalada no servidor volta a ser carregada."
+
+#, python-brace-format
+msgid "DAIV’s built-in {name} loads again."
+msgstr "A {name} integrada do DAIV volta a ser carregada."
+
+msgctxt "skill"
+msgid "Shadowed"
+msgstr "Sobreposta"
+
+msgid "You"
+msgstr "Eu"
+
+msgid "Everyone"
+msgstr "Todos"
+
+msgctxt "skill owner"
+msgid "Built in"
+msgstr "Integrada"
+
+#, python-brace-format
+msgid "Replaces the {name} installed on the server."
+msgstr "Substitui a {name} instalada no servidor."
+
+#, python-brace-format
+msgid "Replaces DAIV’s built-in {name}."
+msgstr "Substitui a {name} integrada do DAIV."
+
+#, python-brace-format
+msgid "Runs load DAIV’s built-in {name} instead."
+msgstr "As execuções carregam a {name} integrada do DAIV em vez desta."
+
+#, python-brace-format
+msgid "Runs load the {name} installed on the server instead."
+msgstr "As execuções carregam a {name} instalada no servidor em vez desta."
+
+msgid "An admin disabled this skill."
+msgstr "Um administrador desativou esta competência."
+
+msgid "An admin disabled this skill for everyone, so no run loads it."
+msgstr "Um administrador desativou esta competência para todos, por isso nenhuma execução a carrega."
+
+msgid "Doesn’t load: its files are missing."
+msgstr "Não é carregada: faltam os seus ficheiros."
+
+msgid "Doesn’t load: DAIV has a built-in skill with this name."
+msgstr "Não é carregada: o DAIV tem uma competência integrada com este nome."
+
+msgid "Doesn’t load: everyone has a skill with this name."
+msgstr "Não é carregada: há uma competência para todos com este nome."
+
+msgid "Doesn’t load: the one installed on the server replaces it."
+msgstr "Não é carregada: a que está instalada no servidor substitui-a."
+
+msgid "Doesn’t load: an admin’s skill replaces it."
+msgstr "Não é carregada: a competência de um administrador substitui-a."
+
+#, python-brace-format
+msgid "The {name} installed on the server replaces this one."
+msgstr "A {name} instalada no servidor substitui esta."
+
+msgid "Only whoever runs the server can remove it."
+msgstr "Só quem gere o servidor a pode remover."
+
+#, python-brace-format
+msgid "An admin’s skill named {name} replaces this one."
+msgstr "A competência de um administrador com o nome {name} substitui esta."
+
+msgid "It loads again if that one is disabled or deleted."
+msgstr "Volta a ser carregada se essa for desativada ou eliminada."
+
+#, python-brace-format
+msgid "DAIV has a built-in skill named {name}, so {owner}’s doesn’t load."
+msgstr "O DAIV tem uma competência integrada com o nome {name}, por isso a de {owner} não é carregada."
+
+#, python-brace-format
+msgid "Everyone has a skill named {name}, so {owner}’s doesn’t load."
+msgstr "Há uma competência para todos com o nome {name}, por isso a de {owner} não é carregada."
+
+#, python-brace-format
+msgid "DAIV has a built-in skill named {name}, so yours doesn’t load."
+msgstr "O DAIV tem uma competência integrada com o nome {name}, por isso a sua não é carregada."
+
+#, python-brace-format
+msgid "Everyone has a skill named {name}, so yours doesn’t load."
+msgstr "Há uma competência para todos com o nome {name}, por isso a sua não é carregada."
+
+msgid "To use yours, rename it and upload it again."
+msgstr "Para usar a sua, mude-lhe o nome e volte a carregá-la."
+
+msgid "This skill’s files are missing, so no run loads it."
+msgstr "Os ficheiros desta competência não foram encontrados, por isso nenhuma execução a carrega."
+
+msgid "Global"
+msgstr "Global"
+
+msgid "Personal"
+msgstr "Pessoal"
+
+msgid "scope"
+msgstr "âmbito"
 
 msgid "name"
 msgstr "nome"
@@ -34,14 +159,41 @@ msgstr "nome"
 msgid "description"
 msgstr "descrição"
 
+msgid "summary"
+msgstr "resumo"
+
+msgid "status"
+msgstr "estado"
+
+msgid "archive digest"
+msgstr "digest do arquivo"
+
 msgid "size (bytes)"
 msgstr "tamanho (bytes)"
 
 msgid "file count"
 msgstr "número de ficheiros"
 
-msgid "checksum"
-msgstr "checksum"
+msgid "uploaded at"
+msgstr "carregada em"
+
+msgid "model"
+msgstr "modelo"
+
+msgid "thinking level"
+msgstr "nível de raciocínio"
+
+msgid "skill"
+msgstr "competência"
+
+msgid "skills"
+msgstr "competências"
+
+msgid "disabled built-in skill"
+msgstr "competência integrada desativada"
+
+msgid "disabled built-in skills"
+msgstr "competências integradas desativadas"
 
 msgctxt "skill"
 msgid "Built-in"
@@ -57,6 +209,14 @@ msgctxt "skill"
 msgid "Plugin"
 msgstr "Plugin"
 
+msgctxt "skill"
+msgid "Personal"
+msgstr "Pessoal"
+
+msgctxt "skill"
+msgid "Mounted"
+msgstr "Montada"
+
 msgid "source"
 msgstr "origem"
 
@@ -66,11 +226,17 @@ msgstr "repositório"
 msgid "thread id"
 msgstr "id da thread"
 
-msgid "SKILL.md"
-msgstr "SKILL.md"
+msgid "run id"
+msgstr "id da execução"
 
-msgid "Files"
-msgstr "Ficheiros"
+msgid "tool call id"
+msgstr "id da chamada de ferramenta"
+
+msgid "plugin id"
+msgstr "id do plugin"
+
+msgid "Overview"
+msgstr "Resumo"
 
 msgid "Models"
 msgstr "Modelos"
@@ -78,241 +244,449 @@ msgstr "Modelos"
 msgid "Usage"
 msgstr "Utilização"
 
+msgctxt "whose runs load it"
+msgid "No runs"
+msgstr "Nenhuma execução"
+
+msgid "Everyone’s runs"
+msgstr "Execuções de todos"
+
+#, python-format
+msgid "%(owner)s’s runs"
+msgstr "Execuções de %(owner)s"
+
+msgid "Your runs"
+msgstr "As suas execuções"
+
+msgid "DAIV, built in"
+msgstr "DAIV, integrada"
+
+msgid "An admin"
+msgstr "Um administrador"
+
+#, python-format
+msgid "%(person)s, %(date)s"
+msgstr "%(person)s, %(date)s"
+
 msgid "Skills"
 msgstr "Competências"
 
+msgid "The ZIP is over 5 MB, the most a skill can hold."
+msgstr "O ZIP tem mais de 5 MB, o máximo que uma competência pode ter."
+
+msgid "The ZIP has a password. Zip the folder again without one."
+msgstr "O ZIP tem palavra-passe. Volte a comprimir a pasta sem ela."
+
+msgid "The ZIP has over 200 files, the most a skill can hold."
+msgstr "O ZIP tem mais de 200 ficheiros, o máximo que uma competência pode ter."
+
+msgid "The files take over 25 MB once unpacked, the most a skill can hold."
+msgstr "Os ficheiros ocupam mais de 25 MB depois de descomprimidos, o máximo que uma competência pode ter."
+
+#, python-brace-format
+msgid "{folder} can’t be a skill’s name. Use up to 63 lowercase letters, digits and hyphens, and don’t start with a hyphen."
+msgstr "{folder} não pode ser o nome de uma competência. Use até 63 letras minúsculas, algarismos e hífenes, e não comece por um hífen."
+
+#, python-brace-format
+msgid "{path} is missing. Every skill needs one."
+msgstr "Falta {path}. Todas as competências precisam de um."
+
+#, python-brace-format
+msgid "{path} isn’t saved as UTF-8 text."
+msgstr "{path} não está guardado como texto UTF-8."
+
+msgid "This isn’t a ZIP file, or it’s damaged."
+msgstr "Este ficheiro não é um ZIP ou está danificado."
+
+#, python-brace-format
+msgid "{path} is a link or points outside the folder. Remove it and zip the folder again."
+msgstr "{path} é uma ligação ou aponta para fora da pasta. Remova-o e volte a comprimir a pasta."
+
+#, python-brace-format
+msgid "{path} has a name that’s too long. Shorten it and zip the folder again."
+msgstr "{path} tem um nome demasiado longo. Encurte-o e volte a comprimir a pasta."
+
+#, python-brace-format
+msgid "{path} is hidden. Remove it and zip the folder again."
+msgstr "{path} está oculto. Remova-o e volte a comprimir a pasta."
+
+#, python-brace-format
+msgid "{path} isn’t a file type a skill can hold. Remove it and zip the folder again."
+msgstr "{path} não é de um tipo de ficheiro que uma competência possa ter. Remova-o e volte a comprimir a pasta."
+
+#, python-brace-format
+msgid "{path} is more than 8 folders deep."
+msgstr "{path} está a mais de 8 pastas de profundidade."
+
+#, python-brace-format
+msgid "{path} is over 1 MB, the most one file can be."
+msgstr "{path} tem mais de 1 MB, o máximo que um ficheiro pode ter."
+
+#, python-brace-format
+msgid "{path} is compressed in a way DAIV can’t read. Zip the folder again."
+msgstr "{path} está comprimido de uma forma que o DAIV não consegue ler. Volte a comprimir a pasta."
+
+msgid "Put the skill in one folder, then zip that folder."
+msgstr "Coloque a competência numa única pasta e comprima essa pasta."
+
+msgid "SKILL.md must start with a block between two <code>---</code> lines that sets <code>name</code> and <code>description</code>."
+msgstr "O SKILL.md tem de começar com um bloco entre duas linhas <code>---</code> que defina <code>name</code> e <code>description</code>."
+
+#, python-brace-format
+msgid "Line {line} isn’t valid."
+msgstr "A linha {line} não é válida."
+
+msgid "SKILL.md doesn’t set a <code>name</code>."
+msgstr "O SKILL.md não define <code>name</code>."
+
+#, python-brace-format
+msgid "The folder is {folder}, but SKILL.md says {name}. Make them the same."
+msgstr "A pasta é {folder}, mas o SKILL.md indica {name}. Use o mesmo nome nos dois."
+
+msgid "SKILL.md doesn’t set a <code>description</code>. The agent needs it to know when to use the skill."
+msgstr "O SKILL.md não define <code>description</code>. O agente precisa dela para saber quando usar a competência."
+
+msgid "The description is over 1,024 characters. Shorten it."
+msgstr "A descrição tem mais de 1024 caracteres. Encurte-a."
+
+msgid "You have 50 skills, the most one person can have. Delete one first, or replace one by uploading a ZIP with its name."
+msgstr "Tem 50 competências, o máximo por pessoa. Elimine uma primeiro ou substitua uma carregando um ZIP com o nome dela."
+
+msgid "With this ZIP, your skills would take over 50 MB in total, the most one person can have. Delete one first, or make this ZIP smaller."
+msgstr "Com este ZIP, as suas competências ocupariam mais de 50 MB no total, o máximo por pessoa. Elimine uma primeiro ou reduza este ZIP."
+
+msgid "Always on"
+msgstr "Sempre ativa"
+
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "Loads in"
+msgstr "Carrega em"
+
+msgid "You haven’t added a skill of your own."
+msgstr "Ainda não adicionou nenhuma competência sua."
+
+msgid "How to write one"
+msgstr "Como escrever uma"
+
+msgid "No skills match"
+msgstr "Nenhuma competência corresponde"
+
+msgid "Clear filters"
+msgstr "Limpar filtros"
+
+msgid "Skills from plugins are on their plugin’s page."
+msgstr "As competências dos plugins estão na página do respetivo plugin."
+
+msgid "Open Plugins"
+msgstr "Abrir Plugins"
+
 #, python-format
-msgid "zip exceeds maximum size of %(max)d bytes"
-msgstr "o zip excede o tamanho máximo de %(max)d bytes"
-
-msgid "not a valid zip archive"
-msgstr "não é um arquivo zip válido"
-
-#, python-format
-msgid "zip has too many files (max %(max)d)"
-msgstr "o zip tem demasiados ficheiros (máx. %(max)d)"
+msgid "%(counter)s of %(total)s skill"
+msgid_plural "%(counter)s of %(total)s skills"
+msgstr[0] "%(counter)s de %(total)s competência"
+msgstr[1] "%(counter)s de %(total)s competências"
 
 #, python-format
-msgid "unpacked total exceeds %(max)d bytes"
-msgstr "o total descompactado excede %(max)d bytes"
+msgid "%(counter)s skill"
+msgid_plural "%(counter)s skills"
+msgstr[0] "%(counter)s competência"
+msgstr[1] "%(counter)s competências"
 
 #, python-format
-msgid "top-level directory name '%(name)s' is not a valid skill slug"
-msgstr "o nome do diretório de topo '%(name)s' não é um slug de competência válido"
+msgctxt "skill"
+msgid "%(counter)s active"
+msgid_plural "%(counter)s active"
+msgstr[0] "%(counter)s ativa"
+msgstr[1] "%(counter)s ativas"
 
 #, python-format
-msgid "missing %(path)s"
-msgstr "falta %(path)s"
+msgctxt "skill"
+msgid "%(counter)s disabled"
+msgid_plural "%(counter)s disabled"
+msgstr[0] "%(counter)s desativada"
+msgstr[1] "%(counter)s desativadas"
 
 #, python-format
-msgid "%(path)s is not valid UTF-8"
-msgstr "%(path)s não é UTF-8 válido"
+msgctxt "skill"
+msgid "%(counter)s shadowed"
+msgid_plural "%(counter)s shadowed"
+msgstr[0] "%(counter)s sobreposta"
+msgstr[1] "%(counter)s sobrepostas"
 
 #, python-format
-msgid "symlinks are not permitted: %(path)s"
-msgstr "não são permitidas ligações simbólicas: %(path)s"
+msgid "More actions for %(name)s"
+msgstr "Mais ações para %(name)s"
+
+msgid "Download zip"
+msgstr "Transferir zip"
+
+msgid "Replace…"
+msgstr "Substituir…"
 
 #, python-format
-msgid "absolute paths are not permitted: %(path)s"
-msgstr "não são permitidos caminhos absolutos: %(path)s"
+msgid "%(owner)s’s own skill. You can change its model, and nothing else."
+msgstr "Competência pessoal de %(owner)s. Só pode alterar o modelo, e nada mais."
+
+msgid "Upload its ZIP again"
+msgstr "Carregue o ZIP novamente"
 
 #, python-format
-msgid "path traversal is not permitted: %(path)s"
-msgstr "não é permitido percorrer caminhos para cima: %(path)s"
+msgid "%(owner)s can upload it again."
+msgstr "%(owner)s pode voltar a carregá-la."
 
-#, python-format
-msgid "path contains hidden segment '%(segment)s': %(path)s"
-msgstr "o caminho contém um segmento oculto '%(segment)s': %(path)s"
+msgid "An admin can upload it again."
+msgstr "Um administrador pode voltar a carregá-la."
 
-#, python-format
-msgid "file type not permitted: %(path)s"
-msgstr "tipo de ficheiro não permitido: %(path)s"
-
-#, python-format
-msgid "path is nested too deeply: %(path)s"
-msgstr "o caminho está demasiado aninhado: %(path)s"
-
-#, python-format
-msgid "file '%(path)s' exceeds %(max)d bytes"
-msgstr "o ficheiro '%(path)s' excede %(max)d bytes"
-
-msgid "zip contains an entry at the root with no enclosing directory"
-msgstr "o zip contém uma entrada na raiz sem diretório envolvente"
-
-msgid "zip must contain exactly one top-level directory"
-msgstr "o zip tem de conter exatamente um diretório de topo"
-
-msgid "SKILL.md has no YAML frontmatter"
-msgstr "O SKILL.md não tem frontmatter YAML"
-
-#, python-format
-msgid "SKILL.md frontmatter is not valid YAML: %(error)s"
-msgstr "O frontmatter do SKILL.md não é YAML válido: %(error)s"
-
-msgid "SKILL.md frontmatter must be a mapping"
-msgstr "O frontmatter do SKILL.md tem de ser um mapeamento"
-
-msgid "SKILL.md frontmatter is missing 'name'"
-msgstr "Falta 'name' no frontmatter do SKILL.md"
-
-#, python-format
-msgid "SKILL.md frontmatter name '%(name)s' does not match top-level directory '%(directory)s'"
-msgstr "O nome '%(name)s' no frontmatter do SKILL.md não corresponde ao diretório de topo '%(directory)s'"
-
-msgid "SKILL.md frontmatter is missing 'description'"
-msgstr "Falta 'description' no frontmatter do SKILL.md"
-
-msgid "SKILL.md frontmatter 'description' exceeds 1024 characters"
-msgstr "O campo 'description' do frontmatter do SKILL.md excede 1024 caracteres"
-
-#, python-format
-msgid "staged extraction did not produce '%(name)s/' top-level dir"
-msgstr "a extração temporária não produziu o diretório de topo '%(name)s/'"
-
-msgid "Lifetime invocations"
-msgstr "Invocações totais"
-
-#, python-format
-msgid "%(counter)s invocation"
-msgid_plural "%(counter)s invocations"
-msgstr[0] "%(counter)s invocação"
-msgstr[1] "%(counter)s invocações"
-
-msgid "No built-in skills shipped."
-msgstr "Nenhuma competência incorporada disponibilizada."
+msgid "This skill can’t be disabled. DAIV starts every issue labelled <code>daiv</code> with it, so nothing changes before someone approves the plan."
+msgstr "Esta competência não pode ser desativada. O DAIV começa por ela em cada issue com a etiqueta <code>daiv</code>, para que nada mude antes de alguém aprovar o plano."
 
 #, python-format
 msgid "Open %(name)s"
 msgstr "Abrir %(name)s"
 
-msgid "Skill actions"
-msgstr "Ações da competência"
-
-msgid "Download zip"
-msgstr "Transferir zip"
-
-msgid "Delete"
-msgstr "Eliminar"
-
-msgid "Overrides built-in"
-msgstr "Substitui a incorporada"
-
-msgid "Uploaded by"
-msgstr "Carregada por"
-
-msgid "Uploaded by (unknown)"
-msgstr "Carregada por (desconhecido)"
-
-#, python-format
-msgid ""
-"\n"
-"                Uploaded %(when)s ago · %(size)s · %(counter)s file\n"
-"                "
-msgid_plural ""
-"\n"
-"                Uploaded %(when)s ago · %(size)s · %(counter)s files\n"
-"                "
-msgstr[0] ""
-"\n"
-"                Carregada há %(when)s · %(size)s · %(counter)s ficheiro\n"
-"                "
-msgstr[1] ""
-"\n"
-"                Carregada há %(when)s · %(size)s · %(counter)s ficheiros\n"
-"                "
-
-msgid "No custom skills uploaded yet."
-msgstr "Ainda não foram carregadas competências personalizadas."
-
-msgid "The skill is moved to a recycle bin for 24 hours before being permanently removed."
-msgstr "A competência é movida para a reciclagem durante 24 horas antes de ser removida permanentemente."
-
-msgid "Delete skill"
-msgstr "Eliminar competência"
-
-msgid "Model entry"
-msgstr "Entrada de modelo"
-
-msgid "Detectors with a model entry"
-msgstr "Detetores com uma entrada de modelo"
-
-#, python-format
-msgid "%(counter)s detector"
-msgid_plural "%(counter)s detectors"
-msgstr[0] "%(counter)s detetor"
-msgstr[1] "%(counter)s detetores"
-
-msgid "Skills uploaded as zip archives are available to every agent run."
-msgstr "As competências carregadas como arquivos zip estão disponíveis para todas as execuções do agente."
-
-msgid "Upload skill"
-msgstr "Carregar competência"
-
-msgid "Custom skills"
-msgstr "Competências personalizadas"
-
-msgid "Built-in skills"
-msgstr "Competências incorporadas"
-
-#, python-format
-msgid "Are you sure you want to delete <strong>%(name)s</strong>?"
-msgstr "Tem a certeza de que pretende eliminar <strong>%(name)s</strong>?"
-
-msgid "Cancel"
-msgstr "Cancelar"
-
-msgid "Show more"
-msgstr "Mostrar mais"
-
-msgid "Show less"
-msgstr "Mostrar menos"
-
-msgid "(unknown)"
-msgstr "(desconhecido)"
+msgid "Model"
+msgstr "Modelo"
 
 msgid "Skill"
 msgstr "Competência"
 
-msgid "Replace existing skill"
-msgstr "Substituir competência existente"
-
-msgid "Upload a zip archive containing a single skill directory with a SKILL.md at its root."
-msgstr "Carregue um arquivo zip que contenha um único diretório de competência com um SKILL.md na sua raiz."
+msgid "Disable"
+msgstr "Desativar"
 
 #, python-format
-msgid "A skill named \"%(name)s\" already exists."
-msgstr "Já existe uma competência com o nome \"%(name)s\"."
+msgid "%(counter)s file"
+msgid_plural "%(counter)s files"
+msgstr[0] "%(counter)s ficheiro"
+msgstr[1] "%(counter)s ficheiros"
 
-#, python-format
-msgid ""
-"\n"
-"        Uploaded by %(by)s on %(at)s."
-msgstr ""
-"\n"
-"        Carregada por %(by)s em %(at)s."
+msgid "Choose another"
+msgstr "Escolher outro"
 
-msgid "Choose the zip again to replace the existing version. The previous version is kept in a recycle bin for 24 hours."
-msgstr "Escolha novamente o zip para substituir a versão existente. A versão anterior é mantida na reciclagem durante 24 horas."
+msgid "Each skill teaches the agent one task. Type its name after / in a chat, or just ask."
+msgstr "Cada competência ensina uma tarefa ao agente. Escreva o nome dela a seguir a / numa conversa ou peça o que precisa."
 
-msgid "Replace"
-msgstr "Substituir"
+msgid "Upload skill"
+msgstr "Carregar competência"
+
+msgid "You have 50 skills, the most one person can have. Delete one to upload another."
+msgstr "Tem 50 competências, o máximo por pessoa. Elimine uma para carregar outra."
+
+msgid "Search skills"
+msgstr "Pesquisar competências"
+
+msgid "Status"
+msgstr "Estado"
+
+msgid "Any status"
+msgstr "Qualquer estado"
+
+msgid "Owner"
+msgstr "Proprietário"
+
+msgid "Any owner"
+msgstr "Qualquer proprietário"
+
+msgid "Search members..."
+msgstr "Pesquisar membros..."
+
+msgid "Clear all"
+msgstr "Limpar tudo"
+
+msgid "Delete skill"
+msgstr "Eliminar competência"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "A skill teaches the agent one task."
+msgstr "Uma competência ensina uma tarefa ao agente."
+
+msgid "A skill teaches the agent one task. Only your runs load the ones you upload."
+msgstr "Uma competência ensina uma tarefa ao agente. Só as suas execuções carregam as que adicionar."
+
+msgid "Who it’s for"
+msgstr "Para quem é"
+
+msgid "Just me"
+msgstr "Só para mim"
+
+msgid "Only your runs load it."
+msgstr "Só as suas execuções a carregam."
+
+msgid "Every member’s runs load it."
+msgstr "As execuções de todos os membros carregam-na."
+
+msgid "Skill ZIP"
+msgstr "ZIP da competência"
+
+msgid "Choose a ZIP"
+msgstr "Escolha um ZIP"
+
+msgid "or drop it here"
+msgstr "ou largue-o aqui"
+
+msgid "What the ZIP needs"
+msgstr "O que o ZIP precisa de ter"
+
+msgid "One folder, named with up to 63 lowercase letters, digits and hyphens, such as <code>release-notes</code>"
+msgstr "Uma pasta, com um nome de até 63 letras minúsculas, algarismos e hífenes, como <code>release-notes</code>"
+
+msgid "A <code>SKILL.md</code> in it, whose <code>name</code> matches the folder and whose <code>description</code> says when to use it"
+msgstr "Um <code>SKILL.md</code> nessa pasta, com <code>name</code> igual ao nome da pasta e <code>description</code> a dizer quando a usar"
+
+msgid "Up to 200 files and 5 MB, or 25 MB once unpacked, with no file over 1 MB"
+msgstr "Até 200 ficheiros e 5 MB, ou 25 MB depois de descomprimidos, sem nenhum ficheiro com mais de 1 MB"
+
+msgid "Only text, scripts and images: md, txt, py, sh, json, yaml, toml, png, jpg, gif, svg"
+msgstr "Só texto, scripts e imagens: md, txt, py, sh, json, yaml, toml, png, jpg, gif, svg"
+
+msgid "No password, links, hidden files, or folders more than 8 deep"
+msgstr "Sem palavra-passe, ligações, ficheiros ocultos ou pastas a mais de 8 níveis de profundidade"
 
 msgid "Upload"
 msgstr "Carregar"
 
-msgid "Could not save the skill. Please try again."
+#, python-brace-format
+msgid "DAIV has a built-in skill named {name}, and built-in skills come first. To use yours, rename its folder and the name in SKILL.md, then zip it again."
+msgstr "O DAIV tem uma competência integrada com o nome {name}, e as integradas têm prioridade. Para usar a sua, mude o nome da pasta e o nome no SKILL.md e volte a comprimi-la."
+
+#, python-brace-format
+msgid "Everyone has a skill named {name}, and skills for everyone come first. To use yours, rename its folder and the name in SKILL.md, then zip it again."
+msgstr "Há uma competência para todos com o nome {name}, e as que são para todos têm prioridade. Para usar a sua, mude o nome da pasta e o nome no SKILL.md e volte a comprimi-la."
+
+msgid "Yours won’t load"
+msgstr "A sua não será carregada"
+
+#, python-format
+msgid "Uploading replaces the version from %(date)s. It keeps its status and its model."
+msgstr "O carregamento substitui a versão de %(date)s. A competência mantém o estado e o modelo."
+
+#, python-brace-format
+msgid "You already have a skill named {name}"
+msgstr "Já tem uma competência com o nome {name}"
+
+#, python-format
+msgid "Replace %(name)s"
+msgstr "Substituir %(name)s"
+
+msgid "Upload anyway"
+msgstr "Carregar mesmo assim"
+
+#, python-brace-format
+msgid "This replaces {name} for everyone"
+msgstr "Isto substitui a {name} para todos"
+
+msgid "The current one is installed on the server. It loads again if you disable or delete yours."
+msgstr "A atual está instalada no servidor. Volta a ser carregada se desativar ou eliminar a sua."
+
+#, python-brace-format
+msgid "This replaces DAIV’s own {name} for everyone"
+msgstr "Isto substitui a {name} do próprio DAIV para todos"
+
+msgid "The built-in one is disabled, and stays so."
+msgstr "A integrada está desativada, e assim continua."
+
+msgid "The built-in one loads again if you disable or delete yours."
+msgstr "A integrada volta a ser carregada se desativar ou eliminar a sua."
+
+#, python-format, python-brace-format
+msgid "%(count)s member has their own {name}"
+msgid_plural "%(count)s members have their own {name}"
+msgstr[0] "%(count)s membro tem a sua própria {name}"
+msgstr[1] "%(count)s membros têm a sua própria {name}"
+
+msgid "Theirs stops loading, and their Skills page says why."
+msgid_plural "Theirs stop loading, and their Skills page says why."
+msgstr[0] "A dele deixa de ser carregada, e a respetiva página Competências explica porquê."
+msgstr[1] "As deles deixam de ser carregadas, e a respetiva página Competências explica porquê."
+
+msgid "Replace for everyone"
+msgstr "Substituir para todos"
+
+#, python-format
+msgid "The current version is from %(date)s."
+msgstr "A versão atual é de %(date)s."
+
+#, python-format
+msgid "%(admin)s uploaded the current version on %(date)s. The new one keeps its status and its model."
+msgstr "%(admin)s carregou a versão atual em %(date)s. A nova mantém o estado e o modelo."
+
+#, python-brace-format
+msgid "Someone changed {name} while you were here. Check what this upload replaces, then upload again."
+msgstr "Alguém alterou a {name} enquanto estava aqui. Verifique o que este carregamento substitui e carregue novamente."
+
+msgid "Couldn’t save the skill. Try again."
 msgstr "Não foi possível guardar a competência. Tente novamente."
 
 #, python-format
-msgid "Skill '%(name)s' uploaded."
-msgstr "Competência '%(name)s' carregada."
-
-msgid "Could not delete the skill."
-msgstr "Não foi possível eliminar a competência."
+msgid "Uploaded %(name)s. It’s still disabled."
+msgstr "%(name)s carregada para o DAIV. Continua desativada."
 
 #, python-format
-msgid "Skill '%(name)s' deleted."
-msgstr "Competência '%(name)s' eliminada."
+msgid "Uploaded %(name)s. It doesn’t load, because its name is taken."
+msgstr "%(name)s carregada para o DAIV. As execuções não a carregam, porque o nome já está ocupado."
+
+#, python-format
+msgid "Uploaded %(name)s. Runs that start from now on load it."
+msgstr "%(name)s carregada. As execuções que começarem a partir de agora carregam-na."
+
+#, python-format
+msgid "Deleted %(name)s."
+msgstr "%(name)s eliminada."
+
+msgid "Not used in 30 days"
+msgstr "Sem utilização em 30 dias"
+
+#, python-format
+msgid "%(count)s use in 30 days"
+msgid_plural "%(count)s uses in 30 days"
+msgstr[0] "%(count)s utilização em 30 dias"
+msgstr[1] "%(count)s utilizações em 30 dias"
+
+#, python-format
+msgid "%(count)s time in 30 days"
+msgid_plural "%(count)s times in 30 days"
+msgstr[0] "%(count)s vez em 30 dias"
+msgstr[1] "%(count)s vezes em 30 dias"
+
+msgid "Not in 30 days"
+msgstr "Nenhuma em 30 dias"
+
+msgid "Never"
+msgstr "Nunca"
+
+#~ msgid "SKILL.md"
+#~ msgstr "SKILL.md"
+
+#~ msgid "Files"
+#~ msgstr "Ficheiros"
+
+#~ msgid "Lifetime invocations"
+#~ msgstr "Invocações totais"
+
+#, python-format
+#~ msgid "%(counter)s invocation"
+#~ msgid_plural "%(counter)s invocations"
+#~ msgstr[0] "%(counter)s invocação"
+#~ msgstr[1] "%(counter)s invocações"
+
+#~ msgid "Show more"
+#~ msgstr "Mostrar mais"
+
+#~ msgid "Show less"
+#~ msgstr "Mostrar menos"
+
+#~ msgid "Uploaded by"
+#~ msgstr "Carregada por"
+
+#~ msgid "(unknown)"
+#~ msgstr "(desconhecido)"
+
+#, python-format
+#~ msgid "Are you sure you want to delete <strong>%(name)s</strong>?"
+#~ msgstr "Tem a certeza de que pretende eliminar <strong>%(name)s</strong>?"
 
 #~ msgctxt "switch"
 #~ msgid "Off"
@@ -323,9 +697,6 @@ msgstr "Competência '%(name)s' eliminada."
 
 #~ msgid "Last 30 days"
 #~ msgstr "Últimos 30 dias"
-
-#~ msgid "No usage in the last 30 days."
-#~ msgstr "Sem utilização nos últimos 30 dias."
 
 #~ msgid "Recent activity"
 #~ msgstr "Atividade recente"

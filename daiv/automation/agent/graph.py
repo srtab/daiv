@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, cast
 
@@ -8,7 +9,6 @@ from django.utils import timezone
 from deepagents import create_deep_agent
 from langchain.agents.middleware import AgentMiddleware, InterruptOnConfig, ModelRequest, TodoListMiddleware
 from skills.constants import CODE_REVIEW_SKILL, SKILLS_PATH
-from skills.services import adeclared_skill_choice
 
 from automation.agent.base import get_model
 from automation.agent.configured_models import ConfiguredModels
@@ -291,7 +291,9 @@ async def create_daiv_agent(
         "subagent", settings.subagent_models, chain=chain, builds={(chain.names[0], chain.thinking_level): model}
     )
     skill_models = ConfiguredModels("skill", settings.skill_models, chain=chain, builds=subagent_models.builds)
-    code_review = skill_models.skill_choice(CODE_REVIEW_SKILL, await adeclared_skill_choice(CODE_REVIEW_SKILL))
+    review_skill = ctx.skills.loading.get(CODE_REVIEW_SKILL)
+    declared = await asyncio.to_thread(lambda: review_skill.declared_choice) if review_skill else EMPTY_CHOICE
+    code_review = skill_models.skill_choice(CODE_REVIEW_SKILL, skill_models.entry(CODE_REVIEW_SKILL), declared)
     general_purpose_model = subagent_models.for_subagent(GENERAL_PURPOSE_NAME, EMPTY_CHOICE, model)
     explore_model = subagent_models.for_subagent(
         EXPLORE_NAME, ModelChoice(model=EXPLORE_MODEL_NAME), model, never_skip=True
@@ -308,15 +310,16 @@ async def create_daiv_agent(
             mcp_tools=mcp_tools,  # ty: ignore[invalid-argument-type]
         ),
         create_explore_subagent(workspace, working_directory, model=explore_model, fallback_models=fallback_models),
-        *load_builtin_code_review_detectors(
+    ]
+    if ctx.skills.loads_review:
+        subagents += load_builtin_code_review_detectors(
             model,
-            backend,
+            workspace,
             working_directory,
             fallback_models=fallback_models,
             configured_models=subagent_models,
             inherited=code_review,
-        ),
-    ]
+        )
 
     subagents += await load_plugin_subagents(
         plugin_subagents,
@@ -358,6 +361,7 @@ async def create_daiv_agent(
             backend=backend,
             custom_tool_descriptions=CUSTOM_TOOL_DESCRIPTIONS,
             tools=WORKSPACE_FS_TOOLS,
+            skill_text=workspace.skills.text,
             _permissions=workspace.fs_permissions,
         ),
         # Like the filesystem middleware above, these two take the slots of deepagents' same-named defaults.
@@ -371,7 +375,6 @@ async def create_daiv_agent(
         SkillsMiddleware(
             backend=backend,
             sources=[(global_skills_source, "Global"), *[f"{agent_root}/{source}" for source in SKILLS_SOURCES]],
-            copy_global_skills=not workspace.provisions_skills,
             provisioning_errors=workspace.skills_provisioning_errors,
             configured_models=skill_models,
             plugin_skills=PluginSkills.of(workspace.plugins),

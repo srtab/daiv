@@ -1,0 +1,28 @@
+{% load i18n icon_tags %}
+{% comment %}
+What the check says about the chosen ZIP. Context: `file`, `shows_size`, `package` once the ZIP itself passed, and the
+`refusal`, which is HTML.
+Its button calls the `skillUpload` component the form puts it in.
+{% endcomment %}
+<div class="zip-file">
+    {% icon "archive-box" "h-4 w-4 shrink-0" %}
+    <code class="zip-file__name">{{ file.name }}</code>
+    <span class="zip-file__size">
+        {% if package %}{% blocktranslate count counter=package.file_count %}{{ counter }} file{% plural %}{{ counter }} files{% endblocktranslate %} · {% endif %}{% if shows_size %}{{ file.size|filesizeformat }}{% endif %}
+    </span>
+    <button type="button" class="link zip-file__again" :disabled="uploading" @click="chooseAnother()">{% translate "Choose another" %}</button>
+</div>
+{% if not refusal %}
+<div class="zip-verdict">
+    <span class="schedule-row__tile">{% icon "puzzle-piece" "h-4 w-4" %}</span>
+    <div class="min-w-0">
+        <p class="zip-verdict__name">{{ package.name }}</p>
+        <p class="zip-verdict__description">{{ package.description }}</p>
+    </div>
+</div>
+{% else %}
+<div class="zip-verdict" role="alert">
+    {% icon "exclamation-circle" "mt-0.5 h-4 w-4 shrink-0 text-status-fail" %}
+    <p class="zip-verdict__refusal">{{ refusal }}</p>
+</div>
+{% endif %}

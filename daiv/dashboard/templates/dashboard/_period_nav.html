@@ -1,0 +1,10 @@
+{% load i18n %}
+{% comment %}
+The periods a page can show, each kept in its address. Context: `periods`, dicts of `key` and `label`, and
+`current_period`, a key.
+{% endcomment %}
+<nav aria-label="{% translate 'Period' %}" class="segmented-nav">
+    {% for p in periods %}
+    <a href="{% querystring period=p.key %}" class="segmented-nav__item"{% if p.key == current_period %} aria-current="true"{% endif %}>{{ p.label }}</a>
+    {% endfor %}
+</nav>

@@ -54,3 +54,13 @@ code belongs to, and the `Workspace`, are [layering](layering.md)'s.
    calls keep `ToolRuntime[RuntimeCtx]`, which pydantic never reads. _Prevents_: every run
    starting slower, and a chat turn's build holding up the web process's other requests and
    streams.
+7. **A run's skills are resolved once, for the person it acts for.** The executor builds one
+   `SkillCatalog` before the agent, and `RuntimeCtx.skills` carries it; nothing else in a run
+   looks skills up. The workspace places exactly those that load in `/workspace/skills`, in
+   place of whatever an earlier run of the session left there, and `SkillsMiddleware` lists the
+   skills anew at every run, so neither holds another. Repository memory leaves skills out:
+   `automation/agent/memory_marks.py` marks the messages that hold a skill's text and the
+   replies of slash commands, and `memory/transcript.py` drops them. Code that puts skill text
+   or names in a message marks it. _Prevents_: a replaced or deleted skill that an open session
+   keeps following, a run whose list and files disagree, and one person's skill reaching
+   another person's run, through the session or through the repository's memory.

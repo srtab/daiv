@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import json
+import shutil
 from dataclasses import dataclass, field
 from datetime import date
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from deepagents.backends import FilesystemBackend
+from deepagents.backends import CompositeBackend, FilesystemBackend
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import StructuredTool
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from langgraph.checkpoint.memory import InMemorySaver
+from skills.bundle import SkillBundle
+from skills.catalog import SkillCatalog
 
 from automation.agent.context import RuntimeCtx
 from automation.agent.deferred.conf import settings as deferred_settings
@@ -23,7 +26,6 @@ from automation.agent.mcp.schemas import PERSONAL_SERVER_KEY
 from automation.agent.session_links import SessionLinks
 from automation.agent.synthetic import CHANGED_FACTS_KIND, synthetic_kind
 from codebase.base import GitPlatform, Scope
-from core.model_choice import EMPTY_CHOICE
 from core.sandbox.schemas import EgressConfigRequest
 from tests.unit_tests.automation.agent.conftest import make_repo_handle
 from tests.unit_tests.conftest import FakeArtifactStore, FakeWorkspace, agent_settings, sandbox_spec, site_snapshot
@@ -141,6 +143,7 @@ class AgentSession:
         mcp: Sequence[str | StructuredTool] = ("mcp_a",),
         person: int | None = 1,
         own_mcp: Mapping[str, str] | None = None,
+        skills: SkillCatalog | None = None,
         plugins: Sequence[RunPlugin] = (),
         unplaced_plugins: Sequence[RunPlugin] = (),
         deferred: bool = True,
@@ -149,13 +152,18 @@ class AgentSession:
         docker: bool = False,
         claude: str = "",
         scope: Scope = Scope.GLOBAL,
+        requests: tuple[str, ...] | None = None,
         before: Callable[[Pregel], Any] | None = None,
     ) -> list[ModelCall]:
         """Run one turn, on the direct Anthropic model ``claude`` if given, and return its model calls.
 
-        ``person`` is whom it acts for, with the tools of their own MCP servers in ``own_mcp``, by description, and
-        ``plugins``.
+        ``skills`` are the ones in its workspace. ``person`` is whom it acts for, with the tools of their own MCP
+        servers in ``own_mcp``, by description, and ``plugins``.
         """
+        skills = skills or SkillCatalog()
+        bundle = SkillBundle(skills)
+        shutil.rmtree(self.root / "workspace/skills", ignore_errors=True)
+        bundle.extract(self.root / "workspace/skills")
         handle = make_repo_handle("group/repo", current_ref=branch, workspace_path="/workspace/repo")
         handle.client.git_platform = self.platform
         handle.repository.html_url = "https://git.example.com/group/repo"
@@ -168,12 +176,17 @@ class AgentSession:
             scope=scope,
             issue=issue,
             acting_user_id=person,
+            skills=skills,
+            requests=requests,
         )
         workspace = FakeWorkspace(
-            backend=FilesystemBackend(root_dir=self.root, virtual_mode=True),
+            backend=CompositeBackend(
+                default=FilesystemBackend(root_dir=self.root, virtual_mode=True), routes={}, artifacts_root="/workspace"
+            ),
             bash=MagicMock(),
             session=SimpleNamespace(session_id=None, spec=spec),
-            provisions_skills=True,
+            skills=bundle,
+            skills_provisioning_errors=bundle.warnings,
             plugins=SimpleNamespace(placed=tuple(plugins), unplaced=tuple(unplaced_plugins)),
         )
         calls: list[ModelCall] = []
@@ -188,7 +201,6 @@ class AgentSession:
             patch("automation.agent.graph.get_model", side_effect=model),
             patch("automation.agent.configured_models.get_model", side_effect=model),
             patch("automation.agent.graph.load_custom_subagents", AsyncMock(return_value=[])),
-            patch("automation.agent.graph.adeclared_skill_choice", AsyncMock(return_value=EMPTY_CHOICE)),
             patch("automation.agent.middlewares.sandbox.site_settings", sandbox_api_key="key"),
             patch(
                 "automation.agent.middlewares.memory.RepositoryMemoryMiddleware._load_content",

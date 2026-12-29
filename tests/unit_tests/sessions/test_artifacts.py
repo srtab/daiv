@@ -28,7 +28,6 @@ from sessions.artifacts import (
     astore_artifact,
     bind_active_run,
     content_types_for_kind,
-    guess_content_type,
     serialize_artifact,
 )
 from sessions.conf import settings as sessions_settings
@@ -68,29 +67,6 @@ def _runtime(thread_id: str) -> ToolRuntime:
         tool_call_id="c1",
         store=None,
     )
-
-
-@pytest.mark.parametrize(
-    ("filename", "expected"),
-    [
-        ("report.html", "text/html"),
-        ("REPORT.HTM", "text/html"),
-        ("findings.md", "text/markdown"),
-        ("notes.markdown", "text/markdown"),
-        ("data.csv", "text/csv"),
-        ("data.json", "application/json"),
-        ("chart.svg", "image/svg+xml"),
-        ("chart.png", "image/png"),
-        ("out.log", "text/plain"),
-        ("archive.tar.gz", "application/octet-stream"),
-        ("report.html.gz", "application/octet-stream"),
-        ("chart.svgz", "application/octet-stream"),
-        ("mystery.bin", "application/octet-stream"),
-        ("noext", "application/octet-stream"),
-    ],
-)
-def test_guess_content_type(filename, expected):
-    assert guess_content_type(filename) == expected
 
 
 @pytest.mark.parametrize(

@@ -26,7 +26,7 @@ from tests.unit_tests.plugins.helpers import plugin_json, run_plugin, skill
 @pytest.fixture(autouse=True)
 def storage(monkeypatch):
     store = InMemoryStorage()
-    monkeypatch.setattr("plugins.storage.default_storage", store)
+    monkeypatch.setattr("core.archives.default_storage", store)
     return store
 
 
@@ -124,7 +124,7 @@ class TestDisk:
         clone, plugins = tmp_path / "repo", tmp_path / "plugins"
         clone.mkdir()
         await DiskPluginRoots(plugins).aplace([_plugin()])
-        backend = build_disk_workspace_backend(clone, plugins_dir=plugins, skills_cache=tmp_path / "skills")
+        backend = build_disk_workspace_backend(clone, plugins_dir=plugins)
         path = "/workspace/plugins/demo/run.sh"
 
         [read] = await backend.adownload_files([path])

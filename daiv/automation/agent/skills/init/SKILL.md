@@ -1,6 +1,8 @@
 ---
 name: init
 description: This skill should be used when a user asks to initialize a repository for AI agents, create or update an AGENTS.md file, scaffold agent instructions for a codebase, or improve existing agent guidance. Triggers include phrases like 'create an AGENTS.md', 'set up agent instructions', 'initialize this repo for coding agents', 'update my AGENTS file', or 'analyze this repo and generate agent docs'.
+metadata:
+  summary: Writes or improves the AGENTS.md that tells agents how to work in a repository.
 ---
 
 Analyze this repository and produce the full contents of `AGENTS.md` for future coding agents.

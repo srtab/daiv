@@ -1,232 +1,33 @@
 from __future__ import annotations
 
+import io
 import logging
 import uuid
+from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from django.core.exceptions import PermissionDenied
+from django.db import IntegrityError
+from django.db.models.sql.compiler import SQLCompiler
+
 import pytest
-from skills.models import GlobalSkill, SkillInvocation
-from skills.services import _classify_source, global_skill_dirs, global_skill_files, list_builtins, list_global_skills
+from skills.catalog import CatalogSkill, SkillCatalog, SkillOrigin
+from skills.constants import MAX_PERSONAL_SKILLS
+from skills.models import DisabledBuiltinSkill, Skill, SkillInvocation, SkillScope, SkillVersion
+from skills.services import (
+    AlwaysOnError,
+    SkillChangedError,
+    SkillLimitError,
+    SkillPackage,
+    SkillService,
+    record_invocation,
+)
+from skills.storage import SkillArchive
 
+from accounts.models import Role, User
+from core.model_choice import EMPTY_CHOICE, ModelChoice
+from core.models import LoadStatus
 from tests.unit_tests.conftest import write_skill
-
-
-def test_list_global_skills_reads_builtin_and_custom(skill_roots):
-    builtin, custom = skill_roots
-    write_skill(builtin, "code-review", "Review a diff")
-    write_skill(custom, "deploy", "Deploy the app")
-
-    assert list_global_skills() == {"code-review": "Review a diff", "deploy": "Deploy the app"}
-
-
-def test_custom_global_skill_shadows_builtin(skill_roots):
-    builtin, custom = skill_roots
-    write_skill(builtin, "shared", "builtin version")
-    write_skill(custom, "shared", "custom version")
-
-    assert global_skill_dirs() == ({"shared": custom / "shared"}, [])
-    assert list_global_skills() == {"shared": "custom version"}
-
-
-def test_global_skill_dirs_skip_storage_dirs_and_pycache(skill_roots):
-    builtin, custom = skill_roots
-    write_skill(builtin, "plan", "x")
-    (builtin / "__pycache__").mkdir()
-    write_skill(custom, "demo", "real skill")
-    write_skill(custom / ".trash", "demo.123", "trashed copy")
-    write_skill(custom / ".tmp", "leftover", "staging leftover")
-    (custom / ".zips").mkdir()
-
-    assert global_skill_dirs() == ({"demo": custom / "demo", "plan": builtin / "plan"}, [])
-
-
-@pytest.mark.parametrize("custom", [None, "missing"])
-def test_global_skill_dirs_keep_builtins_without_a_custom_root(skill_roots, monkeypatch, caplog, custom):
-    builtin, _ = skill_roots
-    write_skill(builtin, "only-builtin", "x")
-    monkeypatch.setattr(
-        "skills.services.settings.CUSTOM_SKILLS_PATH", None if custom is None else builtin.parent / custom
-    )
-
-    with caplog.at_level(logging.DEBUG, logger="daiv.skills"):
-        assert global_skill_dirs() == ({"only-builtin": builtin / "only-builtin"}, [])
-    assert caplog.records == []
-
-
-def test_global_skill_dirs_report_an_unreadable_root(skill_roots, caplog, chmod):
-    builtin, custom = skill_roots
-    write_skill(builtin, "code-review", "x")
-    write_skill(custom, "deploy", "x")
-    chmod(custom, 0)
-
-    with caplog.at_level(logging.ERROR, logger="daiv.skills"):
-        dirs, errors = global_skill_dirs()
-
-    assert dirs == {"code-review": builtin / "code-review"}
-    assert errors == ["Some global skills failed to load: Permission denied"]
-    (record,) = caplog.records
-    assert str(custom) in record.getMessage()
-
-
-def test_custom_dir_without_skill_md_does_not_shadow_the_builtin(skill_roots):
-    builtin, custom = skill_roots
-    write_skill(builtin, "plan", "builtin plan")
-    (custom / "plan" / "scripts").mkdir(parents=True)
-
-    dirs, errors = global_skill_dirs()
-
-    assert dirs == {"plan": builtin / "plan"}
-    assert errors == ["Cannot load skill 'plan': no readable SKILL.md"]
-    assert list_global_skills() == {"plan": "builtin plan"}
-
-
-def test_global_skill_files_leave_out_bytecode(skill_roots):
-    builtin, _ = skill_roots
-    write_skill(
-        builtin,
-        "plan",
-        "x",
-        {"scripts/run.py": "print()", "scripts/run.pyc": "", "scripts/__pycache__/run.cpython-314.pyc": ""},
-    )
-
-    dirs, files, errors = global_skill_files()
-
-    assert list(dirs) == ["plan", "plan/scripts"]
-    assert files == {
-        "plan/SKILL.md": builtin / "plan" / "SKILL.md",
-        "plan/scripts/run.py": builtin / "plan" / "scripts" / "run.py",
-    }
-    assert errors == []
-
-
-@pytest.mark.parametrize(
-    ("unreadable", "mode", "expected"),
-    [
-        pytest.param(
-            "scripts",
-            0,
-            "Skill 'secret-skill' may be incomplete: failed to read a directory (Permission denied)",
-            id="asset-dir",
-        ),
-        pytest.param(".", 0o100, "Cannot load skill 'secret-skill': Permission denied", id="skill-dir"),
-    ],
-)
-def test_global_skill_files_report_an_unreadable_directory(skill_roots, chmod, unreadable, mode, expected):
-    builtin, _ = skill_roots
-    write_skill(builtin, "secret-skill", "x", {"scripts/run.py": "print()"})
-    chmod(builtin / "secret-skill" / unreadable, mode)
-
-    assert global_skill_files().errors == [expected]
-
-
-@pytest.mark.parametrize(
-    ("path", "expected"),
-    [
-        pytest.param("plan/SKILL.md", "Cannot load skill 'plan': Permission denied", id="skill-md"),
-        pytest.param(
-            "plan/scripts/helper.py",
-            "Skill 'plan' may be incomplete: failed to load 'helper.py' (Permission denied)",
-            id="asset",
-        ),
-    ],
-)
-def test_global_skill_files_read_reports_an_unreadable_file(skill_roots, chmod, caplog, path, expected):
-    builtin, _ = skill_roots
-    write_skill(builtin, "plan", "x", {"scripts/helper.py": "print()"})
-    chmod(builtin / path, 0)
-    skills = global_skill_files()
-
-    with caplog.at_level(logging.WARNING, logger="daiv.skills"):
-        assert skills.read(path) is None
-
-    assert skills.errors == [expected]
-    assert str(builtin / path) in caplog.text
-
-
-def test_list_global_skills_keys_by_frontmatter_name(skill_roots):
-    _, custom = skill_roots
-    (custom / "team-review").mkdir()
-    (custom / "team-review" / "SKILL.md").write_text("---\nname: review-team\ndescription: Review as a team\n---\n")
-
-    assert list_global_skills() == {"review-team": "Review as a team"}
-
-
-@pytest.mark.parametrize(
-    "content",
-    [
-        pytest.param(b"no frontmatter at all\n", id="no-frontmatter"),
-        pytest.param(b"---\nname: [unclosed\n---\n", id="malformed-yaml"),
-        pytest.param(b"---\n- a list\n---\n", id="not-a-mapping"),
-        pytest.param(b"\xff\xfe---\n", id="not-utf8"),
-        pytest.param(b"---\nname: broken\n---\n", id="no-description"),
-    ],
-)
-def test_list_global_skills_leave_out_skills_the_agent_cannot_load(skill_roots, content):
-    builtin, custom = skill_roots
-    write_skill(builtin, "plan", "Plan work")
-    (custom / "broken").mkdir()
-    (custom / "broken" / "SKILL.md").write_bytes(content)
-
-    assert list_global_skills() == {"plan": "Plan work"}
-
-
-def test_list_builtins_returns_dicts_with_name_and_description():
-    builtins = list_builtins()
-    assert builtins, "expected at least one shipped built-in skill"
-    sample = builtins[0]
-    assert set(sample.keys()) >= {"name", "description"}
-    # Sanity: every name is a non-empty string
-    for entry in builtins:
-        assert entry["name"]
-        # Description may be empty if a built-in lacks frontmatter, but it
-        # should always be a string.
-        assert isinstance(entry["description"], str)
-
-
-@pytest.mark.django_db(transaction=True)
-async def test_classify_source_builtin_when_no_override_row():
-    # No GlobalSkill row for this name → built-in resolution wins.
-    with patch("skills.services.BUILTIN_SKILL_NAMES", frozenset({"code-review"})):
-        assert (
-            await _classify_source("code-review", "/workspace/skills/code-review/SKILL.md")
-            == SkillInvocation.Source.BUILTIN
-        )
-
-
-@pytest.mark.django_db(transaction=True)
-async def test_classify_source_global_overrides_builtin_when_row_exists():
-    """When a custom global skill shadows a built-in of the same name, the
-    invocation must be classified GLOBAL — that's the version the agent actually
-    ran. Classifying as BUILTIN here would split the counts and hide overrides
-    from telemetry."""
-    await GlobalSkill.objects.acreate(name="code-review", description="x", size_bytes=1, file_count=1, checksum="c")
-    with patch("skills.services.BUILTIN_SKILL_NAMES", frozenset({"code-review"})):
-        assert (
-            await _classify_source("code-review", "/workspace/skills/code-review/SKILL.md")
-            == SkillInvocation.Source.GLOBAL
-        )
-
-
-@pytest.mark.django_db(transaction=True)
-async def test_classify_source_global_when_path_under_global_skills_path():
-    await GlobalSkill.objects.acreate(name="custom-thing", description="x", size_bytes=1, file_count=1, checksum="c")
-    with patch("skills.services.BUILTIN_SKILL_NAMES", frozenset()):
-        assert (
-            await _classify_source("custom-thing", "/workspace/skills/custom-thing/SKILL.md")
-            == SkillInvocation.Source.GLOBAL
-        )
-
-
-@pytest.mark.django_db(transaction=True)
-async def test_classify_source_repo_when_path_outside_global_skills_path():
-    # Pin the invariant that SKILLS_PATH is the only gate to BUILTIN —
-    # a per-repo skill whose name happens to match a built-in must still be
-    # classified REPO, so per-repo overrides aren't mis-attributed in telemetry.
-    with patch("skills.services.BUILTIN_SKILL_NAMES", frozenset({"repo-skill"})):
-        assert (
-            await _classify_source("repo-skill", "/workspace/repo/.agents/skills/repo-skill/SKILL.md")
-            == SkillInvocation.Source.REPO
-        )
 
 
 @pytest.mark.django_db(transaction=True)
@@ -234,43 +35,126 @@ async def test_record_invocation_warns_on_unclassified_path(caplog):
     """A REPO classification on a path that doesn't look like a per-repo
     .agents/skills layout should surface a warning so a new skill location
     doesn't silently land in the REPO bucket."""
-    import logging
-
-    from skills.services import record_invocation
-
     rt = _runtime()
     caplog.set_level(logging.WARNING, logger="daiv.skills")
-    with patch("skills.services.BUILTIN_SKILL_NAMES", frozenset()):
-        await record_invocation(name="weird", skill_path="/some/weird/location/weird/SKILL.md", runtime=rt)
+    await record_invocation(name="weird", skill_path="/some/weird/location/weird/SKILL.md", runtime=rt)
     assert any("unclassified skill path" in rec.message for rec in caplog.records)
 
 
-def _runtime(*, repo_slug: str = "org/repo", thread_id: str | None = None) -> MagicMock:
+RUN_ID = "5b1d2f8e-0000-4000-8000-000000000001"
+
+
+def _runtime(
+    *,
+    repo_slug: str = "org/repo",
+    thread_id: str | None = None,
+    skills: SkillCatalog | None = None,
+    run_id: str = RUN_ID,
+    call: str = "call-1",
+) -> MagicMock:
     rt = MagicMock()
     rt.context.repository.slug = repo_slug
+    rt.context.skills = skills or SkillCatalog()
+    rt.context.run_id = run_id
+    rt.tool_call_id = call
     rt.config = {"configurable": {"thread_id": thread_id or str(uuid.uuid4())}}
     return rt
 
 
+def _catalog(name: str, origin: SkillOrigin, skill_id: int | None = None) -> SkillCatalog:
+    owner_id = 1 if origin == SkillOrigin.PERSONAL else None
+    skill = CatalogSkill(name, origin, "x", MagicMock(), skill_id=skill_id, owner_id=owner_id)
+    return SkillCatalog((skill,), person_id=1)
+
+
 @pytest.mark.django_db(transaction=True)
 async def test_record_invocation_creates_row():
-    from skills.services import record_invocation
-
     tid = str(uuid.uuid4())
-    rt = _runtime(repo_slug="org/repo", thread_id=tid)
-    with patch("skills.services.BUILTIN_SKILL_NAMES", frozenset({"code-review"})):
-        await record_invocation(name="code-review", skill_path="/workspace/skills/code-review/SKILL.md", runtime=rt)
+    rt = _runtime(repo_slug="org/repo", thread_id=tid, skills=_catalog("code-review", SkillOrigin.BUILTIN))
+    await record_invocation(name="code-review", skill_path="/workspace/skills/code-review/SKILL.md", runtime=rt)
     row = await SkillInvocation.objects.aget()
     assert row.name == "code-review"
     assert row.source == SkillInvocation.Source.BUILTIN
     assert row.repo_slug == "org/repo"
     assert str(row.thread_id) == tid
+    assert (str(row.run_id), row.tool_call_id, row.skill_id, row.plugin_id) == (RUN_ID, "call-1", None, None)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("origin", SkillOrigin)
+async def test_a_use_takes_its_source_from_the_runs_skills(origin):
+    rt = _runtime(skills=_catalog("demo", origin))
+
+    await record_invocation(name="demo", skill_path="/workspace/skills/demo/SKILL.md", runtime=rt)
+
+    assert (await SkillInvocation.objects.aget()).source == origin.value
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_repository_skill_is_not_the_runs_skill_of_the_same_name(caplog):
+    rt = _runtime(skills=_catalog("demo", SkillOrigin.BUILTIN))
+
+    await record_invocation(name="demo", skill_path="/workspace/repo/.agents/skills/demo/SKILL.md", runtime=rt)
+
+    assert (await SkillInvocation.objects.aget()).source == SkillInvocation.Source.REPO
+    assert caplog.records == []
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_each_run_of_a_session_records_its_own_run_call_and_skill():
+    skill = await Skill.objects.acreate(name="code-review", size_bytes=1, file_count=1)
+    thread_id = str(uuid.uuid4())
+    runs = {call: str(uuid.uuid4()) for call in ("call-a", "call-b")}
+
+    for call, run_id in runs.items():
+        rt = _runtime(
+            thread_id=thread_id,
+            skills=_catalog("code-review", SkillOrigin.UPLOADED, skill.pk),
+            run_id=run_id,
+            call=call,
+        )
+        await record_invocation("code-review", "/workspace/skills/code-review/SKILL.md", rt)
+
+    uses = [use async for use in SkillInvocation.objects.order_by("tool_call_id")]
+    assert {use.tool_call_id: str(use.run_id) for use in uses} == runs
+    assert {use.skill_id for use in uses} == {skill.pk}
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_skill_deleted_during_the_run_is_still_recorded_without_it(caplog):
+    rt = _runtime(skills=_catalog("gone", SkillOrigin.UPLOADED, skill_id=1))
+    create, refused = SkillInvocation.objects.acreate, []
+
+    async def refuse_the_deleted_skill(**fields):
+        if fields.get("skill_id"):
+            refused.append(fields["skill_id"])
+            raise IntegrityError("no such skill")
+        return await create(**fields)
+
+    with patch.object(SkillInvocation.objects, "acreate", new=refuse_the_deleted_skill):
+        await record_invocation("gone", "/workspace/skills/gone/SKILL.md", rt)
+
+    use = await SkillInvocation.objects.aget()
+    assert (use.name, use.source, use.skill_id, refused) == ("gone", "global", None, [1])
+    assert caplog.records == []
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_two_people_using_their_own_plugins_of_one_name_record_their_own(member_user, admin_user):
+    for plugin_id in (11, 12):
+        await record_invocation(
+            "demo:hello",
+            "/workspace/plugins/demo/skills/hello/SKILL.md",
+            _runtime(),
+            source=SkillInvocation.Source.PLUGIN,
+            plugin_id=plugin_id,
+        )
+
+    assert {use.plugin_id async for use in SkillInvocation.objects.all()} == {11, 12}
 
 
 @pytest.mark.django_db(transaction=True)
 async def test_record_invocation_keeps_a_plugin_skills_full_name_and_source(caplog):
-    from skills.services import record_invocation
-
     name = f"{'p' * 128}:{'folder:' * 10}migrate"
     await record_invocation(
         name=name,
@@ -289,13 +173,8 @@ async def test_record_invocation_keeps_a_plugin_skills_full_name_and_source(capl
 async def test_record_invocation_swallows_db_errors(caplog):
     from django.db import DatabaseError
 
-    from skills.services import record_invocation
-
     rt = _runtime()
-    with (
-        patch("skills.services.BUILTIN_SKILL_NAMES", frozenset()),
-        patch.object(SkillInvocation.objects, "acreate", new=AsyncMock(side_effect=DatabaseError("db down"))),
-    ):
+    with patch.object(SkillInvocation.objects, "acreate", new=AsyncMock(side_effect=DatabaseError("db down"))):
         # Must not raise — telemetry failure cannot abort a skill invocation.
         await record_invocation(name="anything", skill_path="/workspace/skills/anything/SKILL.md", runtime=rt)
     assert any("Failed to record skill invocation" in rec.message for rec in caplog.records)
@@ -303,13 +182,9 @@ async def test_record_invocation_swallows_db_errors(caplog):
 
 @pytest.mark.django_db(transaction=True)
 async def test_record_invocation_swallows_missing_thread_id(caplog):
-    from skills.services import record_invocation
-
-    rt = MagicMock()
-    rt.context.repository.slug = "org/repo"
+    rt = _runtime()
     rt.config = {"configurable": {}}  # no thread_id
-    with patch("skills.services.BUILTIN_SKILL_NAMES", frozenset()):
-        await record_invocation(name="anything", skill_path="/workspace/skills/anything/SKILL.md", runtime=rt)
+    await record_invocation(name="anything", skill_path="/workspace/skills/anything/SKILL.md", runtime=rt)
     # No row created and the failure was logged.
     assert await SkillInvocation.objects.acount() == 0
     assert any("Failed to record skill invocation" in rec.message for rec in caplog.records)
@@ -319,120 +194,327 @@ async def test_record_invocation_swallows_missing_thread_id(caplog):
 async def test_record_invocation_swallows_none_config(caplog):
     """A None runtime.config subscripted yields TypeError, not KeyError. The
     handler must still swallow it so a broken runtime can't abort the agent."""
-    from skills.services import record_invocation
-
-    rt = MagicMock()
-    rt.context.repository.slug = "org/repo"
+    rt = _runtime()
     rt.config = None
-    with patch("skills.services.BUILTIN_SKILL_NAMES", frozenset()):
-        await record_invocation(name="anything", skill_path="/workspace/skills/anything/SKILL.md", runtime=rt)
+    await record_invocation(name="anything", skill_path="/workspace/skills/anything/SKILL.md", runtime=rt)
     assert await SkillInvocation.objects.acount() == 0
     assert any("Failed to record skill invocation" in rec.message for rec in caplog.records)
 
 
-def test_site_model_entries_counts_a_level_only_detector_entry():
-    from skills.services import site_model_entries
-
-    from core.model_choice import EMPTY_CHOICE, ModelChoice
-
-    snapshot = MagicMock(agent_skill_models={}, agent_subagent_models={"cr-tests": ModelChoice(thinking_level="low")})
-
-    assert site_model_entries("code-review", snapshot) == (EMPTY_CHOICE, 1)
+def _package(content: bytes) -> SkillPackage:
+    return SkillPackage.inspect(io.BytesIO(content))
 
 
-def test_declared_skill_choice_reads_the_metadata_model_and_level(tmp_path):
-    from skills.services import declared_skill_choice
-
-    from core.model_choice import ModelChoice
-
-    (tmp_path / "demo").mkdir()
-    (tmp_path / "demo" / "SKILL.md").write_text(
-        "---\nname: demo\ndescription: d\nmetadata:\n  model: a:b\n  thinking_level: High\n---\n\n# demo\n"
-    )
-
-    assert declared_skill_choice(tmp_path / "demo") == ModelChoice("a:b", "high")
+def _stored(media) -> set[str]:
+    return set(media.listdir("skills")[1]) if media.exists("skills") else set()
 
 
-def _write_skill_md(root, level):
-    (root / "code-review").mkdir()
-    (root / "code-review" / "SKILL.md").write_text(
-        f"---\nname: code-review\ndescription: d\nmetadata:\n  thinking_level: {level}\n---\n\n# code-review\n"
-    )
+@pytest.mark.django_db
+class TestSkillService:
+    def test_an_upload_stores_its_zip_unchanged_and_needs_no_mounted_folder(
+        self, admin_user, build_skill_zip, media, monkeypatch
+    ):
+        monkeypatch.setattr("skills.conf.settings.CUSTOM_SKILLS_PATH", None)
+        content = build_skill_zip(extra_files={"scripts/run.py": b"print()"})
+
+        skill = SkillService(admin_user).upload(_package(content), scope=SkillScope.GLOBAL, replaces=None)
+
+        assert SkillArchive.load(skill.archive_digest).content == content
+        assert (skill.scope, skill.user, skill.uploaded_by) == (SkillScope.GLOBAL, None, admin_user)
+        assert (skill.size_bytes, skill.file_count) == (len(content), 2)
+
+    def test_a_replacement_keeps_the_row_and_drops_the_old_zip(self, upload, media, django_capture_on_commit_callbacks):
+        first = upload(description="v1")
+        with django_capture_on_commit_callbacks(execute=True):
+            second = upload(description="v2")
+
+        assert (second.pk, second.description) == (first.pk, "v2")
+        assert second.uploaded_at > first.uploaded_at
+        assert _stored(media) == {second.archive_digest}
+
+    def test_a_deletion_drops_the_zip_that_is_there_by_then(
+        self, upload, admin_user, media, django_capture_on_commit_callbacks
+    ):
+        seen = upload(description="v1")
+        with django_capture_on_commit_callbacks(execute=True):
+            upload(description="v2")
+            SkillService(admin_user).delete(seen)
+
+        assert not Skill.objects.exists()
+        assert _stored(media) == set()
+
+    @pytest.mark.parametrize("taken", [True, False], ids=["another-has-the-name", "the-seen-one-is-gone"])
+    def test_an_upload_that_would_replace_what_the_person_did_not_see_stores_nothing(
+        self, admin_user, upload, build_skill_zip, media, taken
+    ):
+        seen = upload(description="v1")
+        if taken:
+            upload(description="v2")
+        else:
+            Skill.objects.all().delete()
+        before = _stored(media)
+
+        with pytest.raises(SkillChangedError):
+            SkillService(admin_user).upload(
+                _package(build_skill_zip(description="v3")), scope=SkillScope.GLOBAL, replaces=seen.version
+            )
+
+        assert _stored(media) == before
+        assert [skill.description for skill in Skill.objects.all()] == (["v2"] if taken else [])
+
+    def test_a_name_someone_else_took_meanwhile_is_a_change_and_leaves_no_zip(self, admin_user, build_skill_zip, media):
+        with patch.object(Skill, "save", side_effect=IntegrityError("taken")), pytest.raises(SkillChangedError):
+            SkillService(admin_user).upload(_package(build_skill_zip()), scope=SkillScope.GLOBAL, replaces=None)
+
+        assert _stored(media) == set()
+
+    def test_a_failed_upload_leaves_no_zip_behind(self, admin_user, build_skill_zip, media):
+        with patch.object(Skill, "save", side_effect=OSError("disk full")), pytest.raises(OSError, match="disk full"):
+            SkillService(admin_user).upload(_package(build_skill_zip()), scope=SkillScope.GLOBAL, replaces=None)
+
+        assert _stored(media) == set()
+        assert not Skill.objects.exists()
+
+    def test_a_member_can_change_no_shared_skill(self, member_user, upload, build_skill_zip, media):
+        skill = upload(description="v1")
+        service = SkillService(member_user)
+        new, over = (_package(build_skill_zip(skill_name=name, description="v2")) for name in ("mine", "demo"))
+
+        for attempt in (
+            lambda: service.upload(new, scope=SkillScope.GLOBAL, replaces=None),
+            lambda: service.upload(over, scope=SkillScope.GLOBAL, replaces=skill.version),
+            lambda: service.upload(over, scope=SkillScope.USER, replaces=skill.version),
+            lambda: service.delete(skill),
+        ):
+            with pytest.raises(PermissionDenied):
+                attempt()
+
+        assert [(row.name, row.description) for row in Skill.objects.all()] == [("demo", "v1")]
+        assert _stored(media) == {skill.archive_digest}
+
+    @pytest.mark.parametrize("scope", SkillScope)
+    def test_an_admin_can_not_change_a_member_s_skill(self, admin_user, member_user, upload, build_skill_zip, scope):
+        skill = upload(owner=member_user, description="v1")
+        service = SkillService(admin_user)
+
+        with pytest.raises(PermissionDenied):
+            service.upload(_package(build_skill_zip(description="v2")), scope=scope, replaces=skill.version)
+        with pytest.raises(PermissionDenied):
+            service.delete(skill)
+
+        assert [(row.user, row.description) for row in Skill.objects.all()] == [(member_user, "v1")]
+
+    def test_naming_a_skill_the_person_may_not_see_tells_nothing_of_it(
+        self, member_user, admin_user, upload, build_skill_zip
+    ):
+        skill = upload(owner=admin_user)
+
+        for version in (skill.version, SkillVersion(skill.pk + 1000, "x")):
+            with pytest.raises(SkillChangedError):
+                SkillService(member_user).upload(_package(build_skill_zip()), scope=SkillScope.USER, replaces=version)
+
+    def test_a_personal_upload_is_its_owner_s_and_active(self, member_user, upload):
+        skill = upload(owner=member_user)
+
+        assert (skill.scope, skill.user, skill.uploaded_by) == (SkillScope.USER, member_user, None)
+        assert skill.status == LoadStatus.ACTIVE
+
+    def test_replacing_or_deleting_one_s_own_leaves_the_namesakes(self, admin_user, member_user, upload):
+        shared = upload(description="shared")
+        theirs = upload(owner=admin_user, description="theirs")
+        first = upload(owner=member_user, description="v1")
+
+        second = upload(owner=member_user, description="v2")
+        SkillService(member_user).delete(second)
+
+        assert second.pk == first.pk
+        assert set(Skill.objects.values_list("pk", "description")) == {(shared.pk, "shared"), (theirs.pk, "theirs")}
+
+    def test_a_fifty_first_skill_is_refused_and_a_replacement_or_one_for_everyone_is_not(
+        self, admin_user, upload, fill_skills, media
+    ):
+        fill_skills(admin_user)
+
+        with pytest.raises(SkillLimitError, match="You have 50 skills"):
+            upload("one-more", owner=admin_user)
+        assert _stored(media) == set()
+
+        upload("own-7", owner=admin_user)
+        upload("one-more")
+        assert Skill.objects.of_owner(admin_user, SkillScope.USER).count() == MAX_PERSONAL_SKILLS
+
+    def test_a_person_s_zips_are_refused_over_50_mb_and_a_replacement_counts_once(
+        self, admin_user, member_user, upload, build_skill_zip
+    ):
+        mib = 1024 * 1024
+        for name, size in (("big", 5 * mib), ("rest", 43 * mib)):
+            Skill.objects.create(name=name, scope=SkillScope.USER, user=member_user, size_bytes=size, file_count=1)
+        package = _package(build_skill_zip())
+        service = SkillService(member_user)
+
+        with pytest.raises(SkillLimitError, match="over 50 MB in total"):
+            service.check_limits(replace(package, zip_size_bytes=3 * mib))
+        service.check_limits(replace(package, zip_size_bytes=2 * mib))
+        service.check_limits(replace(package, name="big", zip_size_bytes=4 * mib))
+        SkillService(admin_user).check_limits(replace(package, zip_size_bytes=5 * mib))
+
+        with pytest.raises(SkillLimitError):
+            service.upload(replace(package, zip_size_bytes=3 * mib), scope=SkillScope.USER, replaces=None)
+
+    def test_the_limits_are_checked_with_the_person_locked(self, member_user, upload):
+        steps = []
+        compile_sql, check_limits = SQLCompiler.as_sql, SkillService.check_limits
+
+        def note_lock(compiler, *args, **kwargs):
+            if compiler.query.select_for_update:
+                steps.append(compiler.query.model)
+            return compile_sql(compiler, *args, **kwargs)
+
+        def note_check(service, package):
+            steps.append("limits")
+            check_limits(service, package)
+
+        with patch.object(SQLCompiler, "as_sql", note_lock), patch.object(SkillService, "check_limits", note_check):
+            upload(owner=member_user)
+
+        assert steps == [User, Skill, "limits"]
+
+    def test_an_old_upload_of_a_shared_namesake_stays_when_a_personal_skill_changes(
+        self, member_user, upload, skill_roots, django_capture_on_commit_callbacks
+    ):
+        _, custom = skill_roots
+        write_skill(custom, "demo", "x")
+        (custom / ".zips").mkdir()
+        (custom / ".zips" / "demo.zip").write_bytes(b"old")
+
+        with django_capture_on_commit_callbacks(execute=True):
+            SkillService(member_user).delete(upload(owner=member_user))
+
+        assert (custom / "demo").exists()
+        assert (custom / ".zips" / "demo.zip").exists()
+
+    @pytest.mark.parametrize("action", ["replace", "delete"])
+    def test_what_an_old_upload_left_goes_and_a_mounted_folder_stays(
+        self, upload, admin_user, skill_roots, action, django_capture_on_commit_callbacks
+    ):
+        _, custom = skill_roots
+        skill = upload()
+        for name in ("demo", "mounted"):
+            write_skill(custom, name, "x")
+        (custom / ".zips").mkdir()
+        (custom / ".zips" / "demo.zip").write_bytes(b"old")
+
+        with django_capture_on_commit_callbacks(execute=True):
+            if action == "replace":
+                upload(description="v2")
+            else:
+                SkillService(admin_user).delete(skill)
+
+        assert not (custom / "demo").exists()
+        assert not (custom / ".zips" / "demo.zip").exists()
+        assert (custom / "mounted" / "SKILL.md").exists()
 
 
-def test_declared_skill_choice_reads_an_unquoted_off_level(tmp_path):
-    from skills.services import declared_skill_choice
+@pytest.mark.django_db
+class TestStatus:
+    def test_an_owner_sets_the_status_of_their_own_and_keeps_the_rest(self, member_user, upload):
+        skill = upload("notes", owner=member_user)
+        before = Skill.objects.filter(pk=skill.pk).values().get()
 
-    from core.model_choice import ModelChoice
+        SkillService(member_user).set_status(skill, LoadStatus.DISABLED)
 
-    (tmp_path / "demo").mkdir()
-    (tmp_path / "demo" / "SKILL.md").write_text(
-        "---\nname: demo\ndescription: Demo skill.\nmetadata:\n  thinking_level: off\n---\nBody\n"
-    )
+        after = Skill.objects.filter(pk=skill.pk).values().get()
+        assert after["modified"] > before["modified"]
+        assert {key for key in after if after[key] != before[key]} == {"status", "modified"}
 
-    assert declared_skill_choice(tmp_path / "demo") == ModelChoice(thinking_level="off")
+    def test_only_its_owner_may(self, admin_user, member_user, other_user, upload):
+        shared, personal = upload("demo"), upload("notes", owner=member_user)
 
+        for user, skill in ((member_user, shared), (admin_user, personal), (other_user, personal)):
+            with pytest.raises(PermissionDenied):
+                SkillService(user).set_status(skill, LoadStatus.DISABLED)
 
-async def test_adeclared_skill_choice_reads_a_global_skill_before_the_builtin(skill_roots):
-    from skills.services import adeclared_skill_choice
+        assert not Skill.objects.filter(status=LoadStatus.DISABLED).exists()
 
-    from core.model_choice import ModelChoice
+    def test_a_skill_deleted_meanwhile_does_not_exist(self, admin_user, upload):
+        skill = upload("demo")
+        Skill.objects.all().delete()
 
-    builtin, custom = skill_roots
-    _write_skill_md(builtin, "low")
-    _write_skill_md(custom, "high")
+        with pytest.raises(Skill.DoesNotExist):
+            SkillService(admin_user).set_status(skill, LoadStatus.DISABLED)
 
-    assert await adeclared_skill_choice("code-review") == ModelChoice(thinking_level="high")
+    def test_two_admins_disabling_a_built_in_skill_agree(self, admin_user):
+        second = User.objects.create_user("second", "second@x.test", "x", role=Role.ADMIN)
 
+        for user in (admin_user, second):
+            SkillService(user).set_builtin_status("init", LoadStatus.DISABLED)
 
-async def test_adeclared_skill_choice_reads_the_builtin_without_a_global_skill(skill_roots):
-    from skills.services import adeclared_skill_choice
+        assert DisabledBuiltinSkill.objects.get().disabled_by == admin_user
+        for user in (admin_user, second):
+            SkillService(user).set_builtin_status("init", LoadStatus.ACTIVE)
+        assert not DisabledBuiltinSkill.objects.exists()
 
-    from core.model_choice import ModelChoice
+    def test_a_member_sets_no_built_in_one(self, member_user):
+        for status in (LoadStatus.DISABLED, LoadStatus.ACTIVE):
+            with pytest.raises(PermissionDenied):
+                SkillService(member_user).set_builtin_status("init", status)
 
-    builtin, _ = skill_roots
-    _write_skill_md(builtin, "low")
+    def test_the_built_in_plan_stays_on(self, admin_user):
+        with pytest.raises(AlwaysOnError):
+            SkillService(admin_user).set_builtin_status("plan", LoadStatus.DISABLED)
 
-    assert await adeclared_skill_choice("code-review") == ModelChoice(thinking_level="low")
+        assert not DisabledBuiltinSkill.objects.exists()
 
+    def test_a_replacement_stays_disabled(self, admin_user, upload):
+        SkillService(admin_user).set_status(upload("demo"), LoadStatus.DISABLED)
 
-async def test_adeclared_skill_choice_is_empty_for_an_unknown_skill(skill_roots):
-    from skills.services import adeclared_skill_choice
-
-    from core.model_choice import EMPTY_CHOICE
-
-    assert await adeclared_skill_choice("nosuch") == EMPTY_CHOICE
-
-
-async def test_adeclared_skill_choice_needs_no_custom_skills_path(skill_roots, monkeypatch):
-    from skills.services import adeclared_skill_choice
-
-    from core.model_choice import ModelChoice
-
-    builtin, _ = skill_roots
-    _write_skill_md(builtin, "low")
-    monkeypatch.setattr("skills.services.settings.CUSTOM_SKILLS_PATH", None)
-
-    assert await adeclared_skill_choice("code-review") == ModelChoice(thinking_level="low")
-
-
-async def test_adeclared_skill_choice_tolerates_a_missing_custom_root(skill_roots, monkeypatch, tmp_path):
-    from skills.services import adeclared_skill_choice
-
-    from core.model_choice import ModelChoice
-
-    builtin, _ = skill_roots
-    _write_skill_md(builtin, "low")
-    monkeypatch.setattr("skills.services.settings.CUSTOM_SKILLS_PATH", tmp_path / "absent")
-
-    assert await adeclared_skill_choice("code-review") == ModelChoice(thinking_level="low")
+        assert upload("demo", description="v2").status == LoadStatus.DISABLED
 
 
-async def test_adeclared_skill_choice_is_empty_when_the_lookup_fails(skill_roots, caplog):
-    from skills.services import adeclared_skill_choice
+@pytest.mark.django_db
+class TestSetModel:
+    CHOICE = ModelChoice("openai:gpt-5.4", "low")
 
-    from core.model_choice import EMPTY_CHOICE
+    def test_its_owner_and_an_admin_set_that_of_a_personal_one_and_nothing_else(self, admin_user, member_user, upload):
+        skill = upload(owner=member_user)
+        kept = {"archive_digest": skill.archive_digest, "status": skill.status, "user": skill.user}
 
-    with patch("skills.services._global_skill_root", side_effect=OSError("boom")):
-        assert await adeclared_skill_choice("code-review") == EMPTY_CHOICE
-    assert any("code-review" in r.message and r.levelno == logging.WARNING for r in caplog.records)
+        for user, choice in ((member_user, self.CHOICE), (admin_user, ModelChoice(thinking_level="off"))):
+            SkillService(user).set_model(skill, choice)
+            skill.refresh_from_db()
+            assert skill.choice == choice
+            assert {field: getattr(skill, field) for field in kept} == kept
+
+    def test_nobody_else_may_and_nobody_sets_a_shared_one_s(self, admin_user, member_user, other_user, upload):
+        shared, own = upload(), upload(owner=member_user)
+
+        for user, skill in ((other_user, own), (member_user, shared), (admin_user, shared)):
+            with pytest.raises(PermissionDenied):
+                SkillService(user).set_model(skill, self.CHOICE)
+        assert not Skill.objects.exclude(model="").exists()
+
+    def test_of_a_skill_deleted_meanwhile_does_not_exist(self, member_user, upload):
+        skill = upload(owner=member_user)
+        Skill.objects.all().delete()
+
+        with pytest.raises(Skill.DoesNotExist):
+            SkillService(member_user).set_model(skill, self.CHOICE)
+
+    def test_a_replacement_keeps_it_and_a_deletion_drops_it(self, member_user, upload):
+        skill = upload(owner=member_user)
+        SkillService(member_user).set_model(skill, self.CHOICE)
+
+        replaced = upload(owner=member_user, description="v2")
+        assert (replaced.pk, Skill.objects.get().choice) == (skill.pk, self.CHOICE)
+
+        SkillService(member_user).delete(replaced)
+        assert upload(owner=member_user).choice == EMPTY_CHOICE
+
+    def test_only_the_owner_s_runs_take_it(self, admin_user, member_user, other_user, upload):
+        """Namesakes: an admin's choice on one member's skill reaches no other person's."""
+        skill, _ = upload("notes", owner=member_user), upload("notes", owner=other_user)
+
+        SkillService(admin_user).set_model(skill, self.CHOICE)
+
+        choices = [SkillCatalog.for_user(user.pk).loading["notes"].choice for user in (member_user, other_user)]
+        assert choices == [self.CHOICE, EMPTY_CHOICE]

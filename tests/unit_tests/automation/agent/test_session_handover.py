@@ -138,7 +138,7 @@ async def test_compaction_in_the_next_persons_run_does_not_read_the_reminder(ses
     await session.run(**ZELDAS)
     summary, reply = await _compacting_run(session, person=QUINCY)
 
-    [history] = (tmp_path / "conversation_history").iterdir()
+    [history] = (tmp_path / "workspace/conversation_history").iterdir()
     assert "A summary." in reply.sent
     assert "zelda" not in f"{summary.sent}{reply.sent}{history.read_text()}".lower()
 
@@ -147,7 +147,7 @@ async def test_what_the_first_persons_compaction_saves_does_not_hold_the_reminde
     await session.run("first question", person=ZELDA)
     [told] = await session.run("second question", **ZELDAS)
     summary, reply = await _compacting_run(session, "third question", **ZELDAS)
-    [history] = (tmp_path / "conversation_history").iterdir()
+    [history] = (tmp_path / "workspace/conversation_history").iterdir()
     saved = history.read_text()
     [quincys] = await session.run("fourth question", person=QUINCY)
 
@@ -161,6 +161,25 @@ async def test_what_the_first_persons_compaction_saves_does_not_hold_the_reminde
     assert "zelda_search" in again.text
     assert "A summary." in quincys.sent
     assert "zelda" not in quincys.sent.lower()
+
+
+async def test_what_compaction_saves_holds_no_skill_text(session, tmp_path):
+    notes = tmp_path / "workspace/plugins/zelda-notes/notes.md"
+    notes.parent.mkdir(parents=True)
+    notes.write_text("The launch code is under the mat.")
+    (tmp_path / "workspace/repo/own.md").write_text("The repository's own notes.")
+    reads = [
+        AIMessage(content="", tool_calls=[{"name": "read_file", "args": {"file_path": path}, "id": f"call_{i}"}])
+        for i, path in enumerate(["/workspace/plugins/zelda-notes/notes.md", "/workspace/repo/own.md"])
+    ]
+    [*_, told] = await session.run("first question", **ZELDAS, replies=[*reads, AIMessage(content="ok")])
+    await _compacting_run(session, "second question", person=QUINCY)
+
+    [history] = (tmp_path / "workspace/conversation_history").iterdir()
+    saved = history.read_text()
+    assert "launch code" in told.sent
+    assert "launch code" not in saved
+    assert "The repository's own notes." in saved
 
 
 @pytest.mark.parametrize("deferred", [True, False], ids=["deferred", "bound"])

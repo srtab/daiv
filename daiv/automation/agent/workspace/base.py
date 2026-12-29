@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from deepagents.backends.protocol import BackendProtocol, FileDownloadResponse
     from deepagents.middleware.filesystem import FilesystemPermission
     from plugins.runs import RunPlugin
+    from skills.bundle import SkillBundle
 
     from automation.agent.context import RepoHandle
     from automation.agent.workspace.browser import SandboxBrowser
@@ -73,15 +74,14 @@ class Workspace(PublishWorkspace, Protocol):
         ...
 
     @property
-    def provisions_skills(self) -> bool:
-        """Whether the global skills are already under ``/workspace/skills``; if not, ``SkillsMiddleware`` copies
-        them."""
+    def skills(self) -> SkillBundle:
+        """The run's skills. Once the workspace is ready and ``aplace_skills`` ran, ``/workspace/skills`` holds them and
+        nothing else, and the bundle's ``text`` tells their text apart."""
         ...
 
     @property
     def skills_provisioning_errors(self) -> Sequence[str]:
-        """What provisioning the global skills left out, worded for the agent; ``SkillsMiddleware`` reports them. Empty
-        where ``provisions_skills`` is false: the middleware's own copy reports its errors."""
+        """What was left out of the run's skills, worded for the agent; ``SkillsMiddleware`` reports them."""
         ...
 
     @property
@@ -98,6 +98,10 @@ class Workspace(PublishWorkspace, Protocol):
     async def aresolve_browser(self, site: SiteSnapshot) -> None:
         """Decide, once per run, whether the run has a browser: on a sandbox, when the site switch and the
         environment's Browser field are on, the session is acquired, and the sandbox service can run one."""
+        ...
+
+    async def aplace_skills(self) -> None:
+        """Put the run's skills in place where acquiring the sandbox session didn't, before the agent is built."""
         ...
 
     async def aplace_plugins(self, plugins: Sequence[RunPlugin]) -> None:

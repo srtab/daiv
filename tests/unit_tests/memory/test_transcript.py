@@ -61,3 +61,16 @@ def test_keeps_the_issue_a_run_started_from_truncated():
     assert transcript.startswith("[issue] Issue #42 <title>Use the v2 client</title>")
     assert "truncated" in transcript
     assert transcript.endswith("[human] Address the issue #42.")
+
+
+def test_a_later_call_that_reuses_a_skill_calls_id_is_kept():
+    transcript = serialize_transcript([
+        AIMessage(content="", tool_calls=[{"name": "skill", "args": {"skill": "harbour"}, "id": "call_0"}]),
+        ToolMessage(content="The tide tables", tool_call_id="call_0", name="skill"),
+        AIMessage(content="", tool_calls=[{"name": "bash", "args": {"command": "make test"}, "id": "call_0"}]),
+        ToolMessage(content="3 failed", tool_call_id="call_0", name="bash"),
+    ])
+    assert "harbour" not in transcript
+    assert "tide tables" not in transcript
+    assert "make test" in transcript
+    assert "[tool:bash] 3 failed" in transcript

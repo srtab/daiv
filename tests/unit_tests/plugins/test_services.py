@@ -5,6 +5,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.core.cache import cache
+from django.core.exceptions import PermissionDenied
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import connection
@@ -12,7 +13,7 @@ from django.utils import timezone
 
 import pytest
 from plugins.conf import settings
-from plugins.models import Plugin, PluginScope, PluginVersion
+from plugins.models import Plugin, PluginScope, PluginSkillModel, PluginVersion
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.services import Fetch, FetchStatus, PluginService, ReviewedVersion, ReviewToken
 from plugins.sources import FetchWatch, GitSource, PluginFetcher
@@ -20,6 +21,7 @@ from plugins.storage import PluginArchive
 from plugins.tasks import install_plugin_task, review_plugin_task
 
 from accounts.models import Role
+from core.model_choice import ModelChoice
 from core.ssrf import BlockedAddressError, PublicResolver
 from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json, refusal, skill
 
@@ -404,7 +406,7 @@ class TestStoredArchive:
         self, member_user, admin_user, caplog, django_capture_on_commit_callbacks
     ):
         with (
-            patch("plugins.storage.default_storage.delete", side_effect=OSError("read-only")),
+            patch("core.archives.default_storage.delete", side_effect=OSError("read-only")),
             django_capture_on_commit_callbacks(execute=True),
         ):
             Plugin.objects.all().delete()
@@ -418,3 +420,41 @@ def test_no_log_holds_a_url_credential(member_client, caplog):
     assert response.json() == {"refusal": "Remove the user name and password."}
     assert "someone" not in caplog.text
     assert "hunter2" not in caplog.text
+
+
+class TestSkillModel:
+    CHOICE = ModelChoice("p:m", "high")
+
+    @staticmethod
+    def _stored(plugin) -> dict[str, ModelChoice]:
+        return {row.name: row.choice for row in plugin.skill_models.all()}
+
+    def test_an_owner_and_an_admin_set_and_clear_it(self, member_user, admin_user):
+        plugin = install(member_user)
+        for user in (member_user, admin_user):
+            PluginService(user).set_skill_model(plugin, "s1", self.CHOICE)
+            assert self._stored(plugin) == {"s1": self.CHOICE}
+            PluginService(user).set_skill_model(plugin, "s1", ModelChoice(thinking_level="low"))
+            assert self._stored(plugin) == {"s1": ModelChoice(thinking_level="low")}
+
+            PluginService(user).set_skill_model(plugin, "s1", ModelChoice())
+            assert self._stored(plugin) == {}
+
+    def test_nobody_else_may(self, member_user, admin_user):
+        shared, theirs = install_for_everyone(admin_user), install(admin_user)
+
+        for plugin in (shared, theirs):
+            with pytest.raises(PermissionDenied):
+                PluginService(member_user).set_skill_model(plugin, "s1", self.CHOICE)
+            assert self._stored(plugin) == {}
+
+    def test_goes_with_its_plugin(self, member_user):
+        plugin = install(member_user)
+        PluginService(member_user).set_skill_model(plugin, "s1", self.CHOICE)
+        stale = Plugin.objects.get(pk=plugin.pk)
+        plugin.delete()
+
+        assert not PluginSkillModel.objects.exists()
+        with pytest.raises(Plugin.DoesNotExist):
+            PluginService(member_user).set_skill_model(stale, "s1", self.CHOICE)
+        assert not PluginSkillModel.objects.exists()

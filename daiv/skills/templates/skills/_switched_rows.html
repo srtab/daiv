@@ -1,0 +1,7 @@
+{% comment %}
+What a switch in the list changes: the header, and the rows of its skill's name. Context: `skills` and `rows`.
+{% endcomment %}
+{% include "skills/_list_summary.html" %}
+{% for row in rows %}
+{% include "skills/_skill_row.html" %}
+{% endfor %}

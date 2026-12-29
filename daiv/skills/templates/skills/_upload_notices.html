@@ -1,0 +1,17 @@
+{% load icon_tags l10n %}
+{% comment %}
+What the upload changes, and the version it replaces, which the form posts back. Context: `notices`, `version`.
+{% endcomment %}
+{% for notice in notices %}
+<div class="notice{% if notice.is_warning %} notice--found{% endif %}{% if not forloop.first %} mt-3{% endif %}">
+    {% if notice.is_warning %}{% icon "exclamation-triangle" "notice__icon" %}{% else %}{% icon "exclamation-circle" "notice__icon" %}{% endif %}
+    <div class="min-w-0">
+        <p class="notice__title">{{ notice.title }}</p>
+        <p class="notice__body">{{ notice.body }}</p>
+    </div>
+</div>
+{% endfor %}
+{% if version %}
+<input type="hidden" name="replaces_skill" value="{{ version.skill_id|unlocalize }}">
+<input type="hidden" name="replaces_digest" value="{{ version.archive_digest }}">
+{% endif %}

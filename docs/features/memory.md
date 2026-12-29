@@ -34,6 +34,8 @@ DAIV extracts observations from every finished run, failed ones included. It ext
 - A run that failed or was cancelled before it started.
 - A run in a session where the agent has not replied yet.
 
+DAIV leaves the content of skills and plugins out of what the extraction model reads: the calls that run a skill, the tool results where it recognizes a skill's text or the path of a plugin's files, and the replies to slash commands such as `/help`, which list skills. It recognizes a skill's text by its lines of 40 characters or more, so shorter lines and text that a command changed can still reach the model, and so can what the agent itself writes about a skill.
+
 ### When a repository is consolidated
 
 A repository is due when either of these holds:

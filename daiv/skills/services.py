@@ -1,224 +1,99 @@
 from __future__ import annotations
 
-import asyncio
-import fcntl
-import hashlib
 import io
 import logging
-import shutil
-import tempfile
-import time
 import zipfile
-from collections.abc import Mapping
-from contextlib import contextmanager
 from dataclasses import dataclass
-from functools import lru_cache
-from pathlib import Path
+from functools import lru_cache, partial
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, BinaryIO, NamedTuple
 
-from django.core.exceptions import ValidationError
-from django.db import DatabaseError, transaction
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import IntegrityError, transaction
 from django.db.utils import Error as DjangoDBError
+from django.utils import timezone
+from django.utils.html import format_html
 from django.utils.translation import gettext
 
 import yaml
+from yaml.reader import ReaderError
 
-from core.model_choice import EMPTY_CHOICE, parse_model_choice
-from core.site_settings import site_settings
-from skills.conf import settings
+from accounts.models import User
+from core.constants import FRONTMATTER_RE
+from core.model_choice import parse_model_choice
+from core.models import LoadStatus
 from skills.constants import (
     ALLOWED_SUFFIXES,
-    BUILTIN_SKILLS_PATH,
     CODE_REVIEW_AGENTS_PATH,
     CODE_REVIEW_SKILL,
-    FORBIDDEN_PATH_PARTS,
-    FORBIDDEN_SUFFIXES,
-    FRONTMATTER_RE,
     MAX_FILES,
     MAX_PATH_DEPTH,
+    MAX_PATH_SEGMENT_BYTES,
     MAX_PER_FILE_BYTES,
+    MAX_PERSONAL_SKILLS,
+    MAX_PERSONAL_ZIPS_BYTES,
     MAX_UNPACKED_BYTES,
     MAX_ZIP_BYTES,
+    PLAN_SKILL,
     SKILL_NAME_RE,
-    SKILLS_CACHE_PATH,
-    SKILLS_PATH,
-    TMP_DIR,
-    TRASH_DIR,
-    TRASH_TTL_SECONDS,
-    TRASH_ZIPS_DIR,
-    ZIPS_DIR,
 )
-from skills.models import GlobalSkill, SkillInvocation
+from skills.files import SKILL_MD, SkillDocument, SkillFile
+from skills.models import DisabledBuiltinSkill, Skill, SkillInvocation, SkillScope
+from skills.storage import OldUpload, SkillArchive
 
 if TYPE_CHECKING:
-    from deepagents.middleware.skills import SkillMetadata, SkillsState
+    from deepagents.middleware.skills import SkillsState
     from langchain.tools import ToolRuntime
 
     from core.model_choice import ModelChoice
-    from core.site_settings import SiteSettings, SiteSnapshot
+    from skills.catalog import CatalogSkill
+    from skills.models import SkillVersion
 
 logger = logging.getLogger("daiv.skills")
 
+ENCRYPTED_FLAG = 0x1
+# ``zipfile`` bounds what one read unpacks for these alone: a tiny bzip2 or LZMA member can fill the memory.
+READABLE_COMPRESSION = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 
-def _log_rmtree_error(func, path, exc: BaseException) -> None:
-    # shutil.rmtree onexc callback: log instead of raising so cleanup is best-effort but visible.
-    # The "not present" case is normal (e.g. cache never populated) — don't warn on it.
-    if isinstance(exc, FileNotFoundError):
-        return
-    logger.warning("rmtree failed in %s on %s", func.__name__, path, exc_info=exc)
+
+class FrontmatterLoader(yaml.SafeLoader):
+    """``SafeLoader`` without aliases: a few nested ones make a value whose text fills the memory."""
+
+    def compose_node(self, parent: yaml.Node | None, index: Any) -> yaml.Node | None:
+        if self.check_event(yaml.AliasEvent):
+            raise yaml.MarkedYAMLError(problem="aliases are refused", problem_mark=self.peek_event().start_mark)
+        return super().compose_node(parent, index)
 
 
 class SkillValidationError(Exception):
-    """Raised when an uploaded zip fails validation."""
+    """An uploaded ZIP is refused. ``reason`` is HTML for whoever uploaded it.
 
-    def __init__(self, reason: str, code: str) -> None:
+    Args:
+        text: The reason, trusted HTML with ``{placeholders}``.
+        code: Which requirement it breaks.
+        names: What fills the placeholders, set as code; it comes from the ZIP, so it is escaped.
+    """
+
+    def __init__(self, text: str, code: str, **names: str) -> None:
+        # ``code`` is never a placeholder: ``format_html`` refuses a call without arguments.
+        reason = format_html(
+            text, code=code, **{key: format_html("<code>{}</code>", name) for key, name in names.items()}
+        )
         super().__init__(reason)
         self.reason = reason
         self.code = code
 
 
-class SkillStorageError(Exception):
-    """Raised when storing or removing a skill on disk fails."""
+class SkillChangedError(Exception):
+    """The skill that now has the name isn't the one the upload was meant to replace; nothing was stored."""
 
 
-class GlobalSkillDirs(NamedTuple):
-    dirs: dict[str, Path]
-    """The skills' directories by name, each holding a ``SKILL.md``."""
-    errors: list[str]
-    """What was left out and why, worded for the agent: no host paths."""
+class SkillLimitError(Exception):
+    """The upload would take a person's own skills over a limit; nothing was stored. ``reason`` is for that person."""
 
-
-def _skill_dirs(root: Path) -> GlobalSkillDirs:
-    """The skill directories directly under ``root``. Dot-prefixed directories hold the storage layer's own state
-    (``.tmp``, ``.trash``, ``.zips``), and ``__pycache__`` is no skill. An unreadable ``root``, or a directory without
-    a readable ``SKILL.md``, is logged, left out and reported in ``errors``."""
-    try:
-        entries = sorted(root.iterdir())
-    except OSError as exc:
-        logger.exception("Could not read global skills root '%s'; leaving its skills out", root)
-        return GlobalSkillDirs({}, [f"Some global skills failed to load: {exc.strerror or type(exc).__name__}"])
-    dirs: dict[str, Path] = {}
-    errors: list[str] = []
-    for entry in entries:
-        if not entry.is_dir() or entry.name.startswith(".") or entry.name == "__pycache__":
-            continue
-        if (entry / "SKILL.md").is_file():
-            dirs[entry.name] = entry
-        else:
-            logger.warning("Global skill directory '%s' has no readable SKILL.md; leaving it out", entry)
-            errors.append(f"Cannot load skill '{entry.name}': no readable SKILL.md")
-    return GlobalSkillDirs(dirs, errors)
-
-
-def global_skill_dirs() -> GlobalSkillDirs:
-    """The built-in skills and the custom ones under ``CUSTOM_SKILLS_PATH``, a custom skill shadowing the built-in of
-    the same name; a custom root that doesn't exist yet just holds no skills."""
-    builtin = _skill_dirs(BUILTIN_SKILLS_PATH)
-    if settings.CUSTOM_SKILLS_PATH is None or not settings.CUSTOM_SKILLS_PATH.exists():
-        return builtin
-    custom = _skill_dirs(settings.CUSTOM_SKILLS_PATH)
-    return GlobalSkillDirs({**builtin.dirs, **custom.dirs}, builtin.errors + custom.errors)
-
-
-class GlobalSkillFiles(NamedTuple):
-    dirs: dict[str, Path]
-    """The skills' directories by their path relative to the skills root, parents before children."""
-    files: dict[str, Path]
-    """The skills' files by their path relative to the skills root (``<skill>/<path in the skill>``); ``__pycache__``
-    and ``.pyc`` are left out."""
-    errors: list[str]
-    """What was left out and why, worded for the agent: no host paths."""
-
-    def read(self, path: str) -> bytes | None:
-        """The bytes of the file at ``path``; ``None`` when it can't be read, which is logged and reported in
-        ``errors``: a skill's ``SKILL.md`` as ``Cannot load skill``, any other file as ``may be incomplete``."""
-        source = self.files[path]
-        try:
-            return source.read_bytes()
-        except OSError as exc:
-            name = path.split("/", 1)[0]
-            fatal = path == f"{name}/SKILL.md"
-            _report_unreadable(name, exc, self.errors, fatal=fatal, failed_to=f"load '{source.name}'")
-            return None
-
-
-def global_skill_files() -> GlobalSkillFiles:
-    """The directories and files of the global skills (:func:`global_skill_dirs`), hygiene noise such as
-    ``__pycache__`` left out. A directory that can't be listed is logged, left out and reported in ``errors``: the
-    skill's own as ``Cannot load skill``, one below it as ``may be incomplete``. ``read`` reads a file."""
-    skill_dirs, errors = global_skill_dirs()
-    found = GlobalSkillFiles({}, {}, errors)
-    for name, skill_dir in skill_dirs.items():
-        _walk_skill(name, skill_dir, found)
-    return found
-
-
-def _walk_skill(name: str, skill_dir: Path, found: GlobalSkillFiles) -> None:
-    def on_error(exc: OSError) -> None:
-        fatal = Path(exc.filename) == skill_dir
-        _report_unreadable(name, exc, found.errors, fatal=fatal, failed_to="read a directory")
-
-    for root, subdirs, filenames in skill_dir.walk(on_error=on_error):
-        subdirs[:] = [subdir for subdir in subdirs if not _is_noise_part(subdir)]
-        rel_root = Path(name) / root.relative_to(skill_dir)
-        found.dirs[rel_root.as_posix()] = root
-        for filename in filenames:
-            if not _is_noise_part(filename):
-                found.files[(rel_root / filename).as_posix()] = root / filename
-
-
-def _report_unreadable(name: str, exc: OSError, errors: list[str], *, fatal: bool, failed_to: str) -> None:
-    # ``exc.strerror`` omits the host path (it lives in ``exc.filename``), so the path stays in the log.
-    logger.warning("Failed to read '%s' (skill='%s'), skipping", exc.filename, name)
-    reason = exc.strerror or type(exc).__name__
-    if fatal:
-        errors.append(f"Cannot load skill '{name}': {reason}")
-    else:
-        errors.append(f"Skill '{name}' may be incomplete: failed to {failed_to} ({reason})")
-
-
-def _is_noise_part(part: str) -> bool:
-    """Whether a skill path segment is hygiene noise (``__pycache__``, ``.git``, bytecode), dropped silently."""
-    _, dot, suffix = part.rpartition(".")
-    return part in FORBIDDEN_PATH_PARTS or (bool(dot) and f".{suffix.lower()}" in FORBIDDEN_SUFFIXES)
-
-
-def _skill_metadata(skill_dir: Path) -> SkillMetadata | None:
-    """The metadata the agent loads ``skill_dir`` with; ``None``, logged, when it can't load it."""
-    from deepagents.middleware.skills import _parse_skill_metadata
-
-    skill_md = skill_dir / "SKILL.md"
-    try:
-        content = skill_md.read_text(encoding="utf-8")
-    except OSError, UnicodeDecodeError:
-        logger.warning("Failed to read SKILL.md at %s", skill_md, exc_info=True)
-        return None
-    return _parse_skill_metadata(content, str(skill_md), skill_dir.name)
-
-
-BUILTIN_SKILL_DIRS: dict[str, Path] = _skill_dirs(BUILTIN_SKILLS_PATH).dirs
-BUILTIN_SKILL_NAMES: frozenset[str] = frozenset(BUILTIN_SKILL_DIRS)
-
-
-@lru_cache(maxsize=1)
-def list_builtins() -> list[dict[str, str]]:
-    """Return ``[{"name", "description"}, ...]`` for each skill shipped under
-    ``BUILTIN_SKILLS_PATH``. Memoised — built-ins are fixed at deploy time."""
-    return [
-        {"name": name, "description": metadata["description"] if (metadata := _skill_metadata(path)) else ""}
-        for name, path in _skill_dirs(BUILTIN_SKILLS_PATH).dirs.items()
-    ]
-
-
-def list_global_skills() -> dict[str, str]:
-    """Return ``{name: description}`` for the global skills the agent loads (see :func:`global_skill_dirs`), keyed by
-    the frontmatter ``name`` the agent invokes them by."""
-    skills = {
-        metadata["name"]: metadata["description"]
-        for path in global_skill_dirs().dirs.values()
-        if (metadata := _skill_metadata(path)) is not None
-    }
-    return dict(sorted(skills.items()))
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 class BundledSubagent(NamedTuple):
@@ -253,88 +128,51 @@ def skill_subagents(name: str) -> tuple[BundledSubagent, ...]:
     return _code_review_detectors() if name == CODE_REVIEW_SKILL else ()
 
 
-def declared_skill_choice(root: Path) -> ModelChoice:
-    """The model and thinking level the SKILL.md in ``root`` declares under ``metadata``; empty when none."""
-    metadata = (_skill_metadata(root) or {}).get("metadata")
-    if not isinstance(metadata, Mapping):
-        return EMPTY_CHOICE
-    return parse_model_choice(metadata, source=f"{root.name} SKILL.md", log_level=logging.WARNING)
-
-
-def _global_skill_root(name: str) -> Path | None:
-    """The directory of the global skill ``name``: the custom one, else the built-in; ``None`` when neither exists."""
-    for base in (settings.CUSTOM_SKILLS_PATH, BUILTIN_SKILLS_PATH):
-        if base is not None and (base / name / "SKILL.md").is_file():
-            return base / name
-    return None
-
-
-def _declared_choice_of(name: str) -> ModelChoice:
-    try:
-        root = _global_skill_root(name)
-        return declared_skill_choice(root) if root is not None else EMPTY_CHOICE
-    except Exception:
-        logger.warning("Could not read the declared model of skill '%s'", name, exc_info=True)
-        return EMPTY_CHOICE
-
-
-async def adeclared_skill_choice(name: str) -> ModelChoice:
-    """The choice the skill ``name``'s SKILL.md declares: the custom global skill's, else the built-in's; empty when
-    none or unreadable. The file reads run off the event loop."""
-    return await asyncio.to_thread(_declared_choice_of, name)
-
-
-def site_model_entries(name: str, site: SiteSettings | SiteSnapshot = site_settings) -> tuple[ModelChoice, int]:
-    """Skill ``name``'s site model entry (empty when unset), and how many of the subagents it ships have one; a caller
-    that asks for several skills passes one ``site_settings.snapshot()``."""
-    subagents = skill_subagents(name)
-    subagent_models = site.agent_subagent_models if subagents else {}
-    return (
-        site.agent_skill_models.get(name, EMPTY_CHOICE),
-        sum(1 for subagent in subagents if subagent_models.get(subagent.name)),
-    )
-
-
 @dataclass(frozen=True, slots=True)
 class SkillPackage:
     """The validated contents of an uploaded skill zip.
 
-    Constructed only by ``SkillPackage.inspect``. Holds the original zip bytes
-    so the storage layer can write the ``.zips/<name>.zip`` sidecar without
-    re-reading from the upload stream.
+    Constructed only by ``SkillPackage.inspect``. Holds the original zip bytes,
+    which are stored unchanged.
     """
 
     name: str
     description: str
+    summary: str
     zip_bytes: bytes
     zip_size_bytes: int
-    unpacked_size_bytes: int
     file_count: int
-    checksum: str
 
     @classmethod
     def inspect(cls, stream: BinaryIO) -> SkillPackage:
-        zip_bytes = stream.read()
+        """The skill in ``stream``, a ZIP. Raises :class:`SkillValidationError` for the first requirement it breaks."""
+        zip_bytes = stream.read(MAX_ZIP_BYTES + 1)
         if len(zip_bytes) > MAX_ZIP_BYTES:
             raise SkillValidationError(
-                gettext("zip exceeds maximum size of %(max)d bytes") % {"max": MAX_ZIP_BYTES}, code="zip_too_large"
+                gettext("The ZIP is over 5 MB, the most a skill can hold."), code="zip_too_large"
             )
-        checksum = hashlib.sha256(zip_bytes).hexdigest()
 
         try:
             zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
-        except zipfile.BadZipFile as err:
-            raise SkillValidationError(gettext("not a valid zip archive"), code="bad_zip") from err
+        # A crafted file makes ``zipfile`` raise more than ``BadZipFile``.
+        except Exception as err:
+            logger.warning("Refused a skill ZIP that can't be opened", exc_info=True)
+            raise cls._damaged("bad_zip") from err
 
         with zf:
+            entries = zf.infolist()
+            if any(info.flag_bits & ENCRYPTED_FLAG for info in entries):
+                raise SkillValidationError(
+                    gettext("The ZIP has a password. Zip the folder again without one."), code="encrypted"
+                )
             # __pycache__/*.pyc and similar hygiene noise routinely sneak into
             # uploaded zips. Drop them silently rather than refusing the whole
             # upload — they're not a security risk, the user almost always
             # wants the rest of the zip, and the agent never reads bytecode.
-            infos = [i for i in zf.infolist() if not i.is_dir() and not cls._is_noise(i)]
+            infos = [i for i in entries if not i.is_dir() and not SkillFile.is_noise(i.filename)]
             if len(infos) > MAX_FILES:
                 raise SkillValidationError(
-                    gettext("zip has too many files (max %(max)d)") % {"max": MAX_FILES}, code="too_many_files"
+                    gettext("The ZIP has over 200 files, the most a skill can hold."), code="too_many_files"
                 )
 
             total = 0
@@ -343,74 +181,79 @@ class SkillPackage:
                 total += info.file_size
                 if total > MAX_UNPACKED_BYTES:
                     raise SkillValidationError(
-                        gettext("unpacked total exceeds %(max)d bytes") % {"max": MAX_UNPACKED_BYTES},
+                        gettext("The files take over 25 MB once unpacked, the most a skill can hold."),
                         code="unpacked_too_large",
                     )
 
             top_level = cls._single_top_level(infos)
             if not SKILL_NAME_RE.match(top_level):
                 raise SkillValidationError(
-                    gettext("top-level directory name '%(name)s' is not a valid skill slug") % {"name": top_level},
+                    gettext(
+                        "{folder} can’t be a skill’s name. Use up to 63 lowercase letters, digits and hyphens, and "
+                        "don’t start with a hyphen."
+                    ),
                     code="bad_skill_name",
+                    folder=top_level,
                 )
+            cls._check_unpacks(zf, infos)
 
-            skill_md_path = f"{top_level}/SKILL.md"
+            skill_md_path = f"{top_level}/{SKILL_MD}"
             try:
-                skill_md_bytes = zf.read(skill_md_path)
+                skill_md_bytes = SkillArchive.read_member(zf, zf.getinfo(skill_md_path))
             except KeyError as err:
                 raise SkillValidationError(
-                    gettext("missing %(path)s") % {"path": skill_md_path}, code="missing_skill_md"
+                    gettext("{path} is missing. Every skill needs one."), code="missing_skill_md", path=skill_md_path
                 ) from err
 
             try:
                 skill_md_text = skill_md_bytes.decode("utf-8")
             except UnicodeDecodeError as err:
                 raise SkillValidationError(
-                    gettext("%(path)s is not valid UTF-8") % {"path": skill_md_path}, code="bad_skill_md_encoding"
+                    gettext("{path} isn’t saved as UTF-8 text."), code="bad_skill_md_encoding", path=skill_md_path
                 ) from err
             frontmatter = cls._parse_frontmatter(skill_md_text)
-            cls._require_frontmatter_fields(frontmatter, top_level)
+            description = cls._require_frontmatter_fields(frontmatter, top_level)
 
             return cls(
                 name=top_level,
-                description=str(frontmatter["description"]),
+                description=cls._storable(description),
+                summary=cls._storable(SkillDocument(skill_md_text, name=top_level).summary),
                 zip_bytes=zip_bytes,
                 zip_size_bytes=len(zip_bytes),
-                unpacked_size_bytes=total,
                 file_count=len(infos),
-                checksum=checksum,
             )
 
     @staticmethod
-    def _is_noise(info: zipfile.ZipInfo) -> bool:
-        """Hygiene-only filter for entries we drop silently (vs reject)."""
-        return any(_is_noise_part(part) for part in info.filename.split("/"))
+    def _storable(text: str) -> str:
+        """``text`` without what a YAML escape can write and the database can't hold: a NUL, half a surrogate pair."""
+        return text.encode("utf-8", "ignore").decode("utf-8").replace("\x00", "")
+
+    @staticmethod
+    def _damaged(code: str) -> SkillValidationError:
+        return SkillValidationError(gettext("This isn’t a ZIP file, or it’s damaged."), code=code)
 
     @staticmethod
     def _check_entry(info: zipfile.ZipInfo) -> None:
+        name = info.filename
+        outside = gettext("{path} is a link or points outside the folder. Remove it and zip the folder again.")
         # Symlink check on unix-mode bits in external_attr (high 16 bits)
         if (info.external_attr >> 16) & 0o170000 == 0o120000:
-            raise SkillValidationError(
-                gettext("symlinks are not permitted: %(path)s") % {"path": info.filename}, code="symlink"
-            )
-
-        name = info.filename
-        if name.startswith("/") or (len(name) >= 2 and name[1] == ":"):
-            raise SkillValidationError(
-                gettext("absolute paths are not permitted: %(path)s") % {"path": name}, code="unsafe_path"
-            )
+            raise SkillValidationError(outside, code="symlink", path=name)
 
         parts = name.split("/")
-        if ".." in parts:
-            raise SkillValidationError(
-                gettext("path traversal is not permitted: %(path)s") % {"path": name}, code="unsafe_path"
-            )
+        if name.startswith("/") or (len(name) >= 2 and name[1] == ":") or ".." in parts:
+            raise SkillValidationError(outside, code="unsafe_path", path=name)
 
         for part in parts:
+            if len(part.encode()) > MAX_PATH_SEGMENT_BYTES:
+                raise SkillValidationError(
+                    gettext("{path} has a name that’s too long. Shorten it and zip the folder again."),
+                    code="path_segment_too_long",
+                    path=name,
+                )
             if part.startswith("."):
                 raise SkillValidationError(
-                    gettext("path contains hidden segment '%(segment)s': %(path)s") % {"segment": part, "path": name},
-                    code="hidden_path_part",
+                    gettext("{path} is hidden. Remove it and zip the folder again."), code="hidden_path_part", path=name
                 )
 
         leaf = parts[-1]
@@ -420,98 +263,129 @@ class SkillPackage:
 
         if suffix not in ALLOWED_SUFFIXES:
             raise SkillValidationError(
-                gettext("file type not permitted: %(path)s") % {"path": name}, code="disallowed_suffix"
+                gettext("{path} isn’t a file type a skill can hold. Remove it and zip the folder again."),
+                code="disallowed_suffix",
+                path=name,
             )
 
         # Depth = number of "/" in the path. "demo/foo.md" has depth 1.
         if name.count("/") > MAX_PATH_DEPTH:
-            raise SkillValidationError(
-                gettext("path is nested too deeply: %(path)s") % {"path": name}, code="path_too_deep"
-            )
+            raise SkillValidationError(gettext("{path} is more than 8 folders deep."), code="path_too_deep", path=name)
 
         if info.file_size > MAX_PER_FILE_BYTES:
             raise SkillValidationError(
-                gettext("file '%(path)s' exceeds %(max)d bytes") % {"path": name, "max": MAX_PER_FILE_BYTES},
-                code="per_file_too_large",
+                gettext("{path} is over 1 MB, the most one file can be."), code="per_file_too_large", path=name
             )
+
+        if info.compress_type not in READABLE_COMPRESSION:
+            raise SkillValidationError(
+                gettext("{path} is compressed in a way DAIV can’t read. Zip the folder again."),
+                code="unsupported_compression",
+                path=name,
+            )
+
+    @classmethod
+    def _check_unpacks(cls, zf: zipfile.ZipFile, infos: list[zipfile.ZipInfo]) -> None:
+        """Refuse what a run could not unpack, since the ZIP is stored without unpacking it."""
+        directories = {parent for info in infos for parent in PurePosixPath(info.filename).parents}
+        for info in infos:
+            if PurePosixPath(info.filename) in directories:
+                raise cls._damaged("path_conflict")
+            try:
+                SkillArchive.read_member(zf, info)
+            # Each kind of damage raises its own unrelated type.
+            except Exception as err:
+                logger.warning("Refused a skill ZIP over %r, which can't be unpacked", info.filename, exc_info=True)
+                raise cls._damaged("unreadable_file") from err
 
     @staticmethod
     def _single_top_level(infos: list[zipfile.ZipInfo]) -> str:
-        roots: set[str] = set()
-        for info in infos:
-            head, sep, _ = info.filename.partition("/")
-            if not sep:
-                raise SkillValidationError(
-                    gettext("zip contains an entry at the root with no enclosing directory"), code="no_top_level_dir"
-                )
-            roots.add(head)
-        if len(roots) != 1:
+        folders = {info.filename.partition("/")[0] for info in infos if "/" in info.filename}
+        if len(folders) != 1 or any("/" not in info.filename for info in infos):
             raise SkillValidationError(
-                gettext("zip must contain exactly one top-level directory"), code="multiple_top_level_dirs"
+                gettext("Put the skill in one folder, then zip that folder."), code="not_one_folder"
             )
-        return next(iter(roots))
+        return folders.pop()
 
-    @staticmethod
-    def _parse_frontmatter(content: str) -> dict:
+    @classmethod
+    def _parse_frontmatter(cls, content: str) -> dict:
         match = FRONTMATTER_RE.match(content)
         if not match:
-            raise SkillValidationError(gettext("SKILL.md has no YAML frontmatter"), code="missing_frontmatter")
+            raise cls._bad_frontmatter("missing_frontmatter")
         try:
-            data = yaml.safe_load(match.group(1))
-        except yaml.YAMLError as err:
-            raise SkillValidationError(
-                gettext("SKILL.md frontmatter is not valid YAML: %(error)s") % {"error": err},
-                code="bad_frontmatter_yaml",
-            ) from err
+            data = yaml.load(match.group(1), Loader=FrontmatterLoader)  # noqa: S506
+        # A value PyYAML can't convert raises more than ``YAMLError``: ``ValueError``, ``KeyError``, ``AttributeError``.
+        except Exception as err:
+            line = cls._yaml_error_line(err, match.group(1))
+            # The line counts from the top of the file, not of the block.
+            offset = content[: match.start(1)].count("\n")
+            raise cls._bad_frontmatter("bad_frontmatter_yaml", None if line is None else offset + line) from err
         if not isinstance(data, dict):
-            raise SkillValidationError(gettext("SKILL.md frontmatter must be a mapping"), code="bad_frontmatter_type")
+            raise cls._bad_frontmatter("bad_frontmatter_type")
         return data
 
     @staticmethod
-    def _require_frontmatter_fields(data: dict, top_level: str) -> None:
+    def _yaml_error_line(err: Exception, block: str) -> int | None:
+        """The line of ``block`` at fault, from 1; ``None`` when PyYAML doesn't say."""
+        if isinstance(err, yaml.MarkedYAMLError) and err.problem_mark is not None:
+            return err.problem_mark.line + 1
+        if isinstance(err, ReaderError):
+            return block[: err.position].count("\n") + 1
+        return None
+
+    @staticmethod
+    def _bad_frontmatter(code: str, line: int | None = None) -> SkillValidationError:
+        text = gettext(
+            "SKILL.md must start with a block between two <code>---</code> lines that sets <code>name</code> and "
+            "<code>description</code>."
+        )
+        if line is None:
+            return SkillValidationError(text, code=code)
+        at_fault = gettext("Line {line} isn’t valid.")
+        return SkillValidationError(f"{text} {at_fault}", code=code, line=str(line))
+
+    @staticmethod
+    def _require_frontmatter_fields(data: dict, top_level: str) -> str:
+        """Check the name and the description, and return the description."""
         raw_name = data.get("name")
         raw_description = data.get("description")
         name = "" if raw_name is None else str(raw_name).strip()
         description = "" if raw_description is None else str(raw_description).strip()
         if not name:
-            raise SkillValidationError(gettext("SKILL.md frontmatter is missing 'name'"), code="missing_name")
+            raise SkillValidationError(gettext("SKILL.md doesn’t set a <code>name</code>."), code="missing_name")
         if name != top_level:
             raise SkillValidationError(
-                gettext("SKILL.md frontmatter name '%(name)s' does not match top-level directory '%(directory)s'")
-                % {"name": name, "directory": top_level},
+                gettext("The folder is {folder}, but SKILL.md says {name}. Make them the same."),
                 code="name_mismatch",
+                folder=top_level,
+                name=name,
             )
         if not description:
             raise SkillValidationError(
-                gettext("SKILL.md frontmatter is missing 'description'"), code="missing_description"
+                gettext(
+                    "SKILL.md doesn’t set a <code>description</code>. The agent needs it to know when to use the skill."
+                ),
+                code="missing_description",
             )
         if len(description) > 1024:
             raise SkillValidationError(
-                gettext("SKILL.md frontmatter 'description' exceeds 1024 characters"), code="description_too_long"
+                gettext("The description is over 1,024 characters. Shorten it."), code="description_too_long"
             )
-
-
-async def _classify_source(name: str, skill_path: str) -> SkillInvocation.Source:
-    """Classify a skill invocation by name + virtual path.
-
-    A custom global skill shadows a built-in of the same name, so a
-    ``GlobalSkill`` row wins over ``BUILTIN_SKILL_NAMES`` membership when both
-    match. Anything outside ``SKILLS_PATH`` is treated as per-repo; if
-    a new skill location is introduced and not added here, the caller logs a
-    warning.
-    """
-    if skill_path.startswith(SKILLS_PATH + "/"):
-        if await GlobalSkill.objects.filter(name=name).aexists():
-            return SkillInvocation.Source.GLOBAL
-        if name in BUILTIN_SKILL_NAMES:
-            return SkillInvocation.Source.BUILTIN
-    return SkillInvocation.Source.REPO
+        return description
 
 
 async def record_invocation(
-    name: str, skill_path: str, runtime: ToolRuntime[Any, SkillsState], *, source: SkillInvocation.Source | None = None
+    name: str,
+    skill_path: str,
+    runtime: ToolRuntime[Any, SkillsState],
+    *,
+    source: SkillInvocation.Source | None = None,
+    plugin_id: int | None = None,
 ) -> None:
-    """Persist a SkillInvocation row, classified by ``skill_path`` unless the caller knows the ``source``.
+    """Persist a SkillInvocation row: which skill of ``name`` ran, in which run and call.
+
+    The run's skills and ``skill_path`` tell which one it was, unless the caller knows the ``source``; ``plugin_id`` is
+    the plugin whose skill it was.
 
     Telemetry failure must never abort a skill invocation, so DB and
     validation errors are logged and discarded. Invariant violations
@@ -520,226 +394,184 @@ async def record_invocation(
     they still cannot be allowed to block the agent.
     """
     try:
-        if source is None:
-            source = await _classify_source(name, skill_path)
-            # A repo-classified path that doesn't look like a per-repo .agents/skills
-            # layout means a new skill location appeared and _classify_source needs
-            # updating — surface it instead of silently lumping it into REPO.
-            if source is SkillInvocation.Source.REPO and "/.agents/skills/" not in skill_path:
-                logger.warning("unclassified skill path %r for skill %r", skill_path, name)
+        context = runtime.context
+        skill = context.skills.placed(name, skill_path)
+        use = {
+            "name": name,
+            "source": source or _source_of(name, skill_path, skill),
+            "repo_slug": context.repository.slug,
+            "thread_id": runtime.config["configurable"]["thread_id"],
+            "run_id": context.run_id,
+            "tool_call_id": runtime.tool_call_id,
+            "plugin_id": plugin_id,
+        }
+    except KeyError, AttributeError, TypeError:
+        # TypeError: ``runtime.config`` or its "configurable" entry is None.
+        logger.exception("Failed to record skill invocation for %r: missing thread_id or repository context", name)
+        return
+    skill_id = skill.skill_id if skill is not None else None
+    try:
         try:
-            thread_id = runtime.config["configurable"]["thread_id"]
-            repo_slug = runtime.context.repository.slug
-        except KeyError, AttributeError, TypeError:
-            # TypeError covers the case where runtime.config or its
-            # "configurable" entry is None (subscripting None raises TypeError,
-            # not KeyError). All three are invariant violations rather than
-            # transient telemetry failures, but the docstring guarantee that
-            # recording cannot abort the agent still applies.
-            logger.exception("Failed to record skill invocation for %r: missing thread_id or repository context", name)
-            return
-        await SkillInvocation.objects.acreate(name=name, source=source, repo_slug=repo_slug, thread_id=thread_id)
+            await SkillInvocation.objects.acreate(**use, skill_id=skill_id)
+        except IntegrityError:
+            if skill_id is None:
+                raise
+            # The skill was deleted while the run used it.
+            await SkillInvocation.objects.acreate(**use)
     except DjangoDBError, ValidationError:
-        # ``DjangoDBError`` is the common base of ``DatabaseError`` and
-        # ``InterfaceError`` — needed because ``_classify_source`` hits the DB,
-        # so a broken connection can surface here too.
         logger.exception("Failed to record skill invocation for %r", name)
 
 
-class SkillStorage:
-    """Owns the on-disk layout under ``CUSTOM_SKILLS_PATH`` and the DB row for
-    each global skill. The agent's skills middleware reads from ``self.root``
-    directly; this class is the only thing that writes to it."""
+def _source_of(name: str, skill_path: str, skill: CatalogSkill | None) -> SkillInvocation.Source:
+    if skill is not None:
+        return SkillInvocation.Source(skill.origin.value)
+    # A path that doesn't look like a per-repo .agents/skills layout means a new skill location
+    # appeared — surface it instead of silently lumping it into REPO.
+    if "/.agents/skills/" not in skill_path:
+        logger.warning("unclassified skill path %r for skill %r", skill_path, name)
+    return SkillInvocation.Source.REPO
 
-    def __init__(self) -> None:
-        if settings.CUSTOM_SKILLS_PATH is None:
-            raise SkillStorageError("CUSTOM_SKILLS_PATH is not configured")
-        self.root: Path = Path(settings.CUSTOM_SKILLS_PATH)
-        self.root.mkdir(parents=True, exist_ok=True)
-        (self.root / TMP_DIR).mkdir(exist_ok=True)
-        (self.root / TRASH_DIR).mkdir(exist_ok=True)
-        (self.root / TRASH_ZIPS_DIR).mkdir(parents=True, exist_ok=True)
-        (self.root / ZIPS_DIR).mkdir(exist_ok=True)
 
-    @contextmanager
-    def _lock(self, name: str):
-        # Per-skill exclusive lock under .tmp so concurrent replace/delete for the
-        # same name can't race on the FS swap. flock is released when the fd
-        # closes; the .lock file itself can persist (zero-byte).
-        lock_path = self.root / TMP_DIR / f"{name}.lock"
-        with lock_path.open("a") as lock_f:
-            fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
+class AlwaysOnError(ValueError):
+    """The built-in skill can't be disabled."""
 
-    def replace(self, pkg: SkillPackage, *, uploaded_by) -> GlobalSkill:
-        staged = self._stage_extract(pkg)
-        try:
-            with self._lock(pkg.name):
-                try:
-                    trashed_tree, trashed_zip = self._swap_in(pkg, staged)
-                    try:
-                        with transaction.atomic():
-                            skill, _created = GlobalSkill.objects.update_or_create(
-                                name=pkg.name,
-                                defaults={
-                                    "description": pkg.description,
-                                    "uploaded_by": uploaded_by,
-                                    "size_bytes": pkg.unpacked_size_bytes,
-                                    "file_count": pkg.file_count,
-                                    "checksum": pkg.checksum,
-                                },
-                            )
-                    except DatabaseError, OSError:
-                        logger.exception("DB swap failed for skill %r; rolling back filesystem", pkg.name)
-                        self._rollback_swap(pkg, trashed_tree, trashed_zip)
-                        raise
-                finally:
-                    # Cache + trash housekeeping must run under the same lock as the swap so a
-                    # concurrent replace/delete can't observe a stale cache for this name.
-                    self._invalidate_cache(pkg.name)
-                    self.sweep_trash()
-        finally:
-            shutil.rmtree(staged, ignore_errors=True)
-        return skill
 
-    def delete(self, name: str) -> None:
-        with self._lock(name):
-            old_tree = self.root / name
-            old_zip = self.root / ZIPS_DIR / f"{name}.zip"
-            ts = str(time.time_ns())
-            trashed_tree = self.root / TRASH_DIR / f"{name}.{ts}"
-            trashed_zip = self.root / TRASH_ZIPS_DIR / f"{name}.{ts}.zip"
+class SkillService:
+    """What ``user`` may do to stored skills; nothing else writes their rows and ZIPs.
 
-            moved_tree = False
-            moved_zip = False
-            if old_tree.exists():
-                old_tree.replace(trashed_tree)
-                moved_tree = True
-            if old_zip.exists():
-                old_zip.replace(trashed_zip)
-                moved_zip = True
+    Raises :class:`PermissionDenied` when they may not.
+    """
 
-            try:
-                with transaction.atomic():
-                    GlobalSkill.objects.filter(name=name).delete()
-            except DatabaseError, OSError:
-                logger.exception("DB delete failed for skill %r; restoring filesystem", name)
-                if moved_tree and trashed_tree.exists():
-                    try:
-                        trashed_tree.replace(old_tree)
-                    except OSError:
-                        logger.exception("Failed to restore old tree during delete rollback for %r", name)
-                if moved_zip and trashed_zip.exists():
-                    try:
-                        trashed_zip.replace(old_zip)
-                    except OSError:
-                        logger.exception("Failed to restore old zip during delete rollback for %r", name)
-                raise
-            finally:
-                self._invalidate_cache(name)
-                self.sweep_trash()
+    def __init__(self, user: User) -> None:
+        self.user = user
 
-    def _stage_extract(self, pkg: SkillPackage) -> Path:
-        staged_parent = self.root / TMP_DIR
-        staged = Path(tempfile.mkdtemp(prefix=f"{pkg.name}.", dir=staged_parent))
-        with zipfile.ZipFile(io.BytesIO(pkg.zip_bytes)) as zf:
-            for info in zf.infolist():
-                # Mirror ``SkillPackage.inspect``'s noise filter so dropped
-                # entries never land on disk even though they ride along in
-                # the stored zip.
-                if info.is_dir() or SkillPackage._is_noise(info):
-                    continue
-                target = staged / info.filename
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(info) as src, Path(target).open("wb") as dst:
-                    shutil.copyfileobj(src, dst)
-        return staged
+    @property
+    def scopes(self) -> tuple[SkillScope, ...]:
+        """Whom ``user`` may upload for: themselves; an admin, everyone too."""
+        return (SkillScope.USER, SkillScope.GLOBAL) if self.user.is_admin else (SkillScope.USER,)
 
-    def _swap_in(self, pkg: SkillPackage, staged: Path) -> tuple[Path | None, Path | None]:
-        new_tree = self.root / pkg.name
-        staged_tree = staged / pkg.name
-        if not staged_tree.is_dir():
-            raise SkillStorageError(
-                gettext("staged extraction did not produce '%(name)s/' top-level dir") % {"name": pkg.name}
+    def require_scope(self, scope: SkillScope) -> None:
+        """Refuse a skill for everyone to anyone but an admin."""
+        if scope not in self.scopes:
+            raise PermissionDenied("Only an admin can change the skills for everyone")
+
+    def check_limits(self, package: SkillPackage) -> None:
+        """Raise :class:`SkillLimitError` when ``package``, as the person's own skill, would pass one of the limits on
+        them. It counts in place of the one it replaces."""
+        sizes = dict(Skill.objects.of_owner(self.user, SkillScope.USER).values_list("name", "size_bytes"))
+        if package.name not in sizes and len(sizes) >= MAX_PERSONAL_SKILLS:
+            raise SkillLimitError(
+                gettext(
+                    "You have 50 skills, the most one person can have. Delete one first, or replace one by uploading a "
+                    "ZIP with its name."
+                )
+            )
+        if sum((sizes | {package.name: package.zip_size_bytes}).values()) > MAX_PERSONAL_ZIPS_BYTES:
+            raise SkillLimitError(
+                gettext(
+                    "With this ZIP, your skills would take over 50 MB in total, the most one person can have. Delete "
+                    "one first, or make this ZIP smaller."
+                )
             )
 
-        ts = str(time.time_ns())
-        old_tree_target = self.root / TRASH_DIR / f"{pkg.name}.{ts}"
-        old_zip_target = self.root / TRASH_ZIPS_DIR / f"{pkg.name}.{ts}.zip"
-        old_zip = self.root / ZIPS_DIR / f"{pkg.name}.zip"
+    def upload(self, package: SkillPackage, *, scope: SkillScope, replaces: SkillVersion | None) -> Skill:
+        """Store ``package`` as the skill of its name of ``scope``'s owner, in place of ``replaces``, the version the
+        person saw, or ``None`` when they saw none.
 
-        trashed_tree: Path | None = None
-        trashed_zip: Path | None = None
-        if new_tree.exists():
-            new_tree.replace(old_tree_target)
-            trashed_tree = old_tree_target
-        if old_zip.exists():
-            old_zip.replace(old_zip_target)
-            trashed_zip = old_zip_target
-
+        Raises :class:`SkillChangedError` when another one has the name by now, and :class:`SkillLimitError` when the
+        person has no room for it.
+        """
+        self.require_scope(scope)
+        if replaces is not None:
+            seen = Skill.objects.visible_to(self.user).filter(pk=replaces.skill_id).first()
+            if seen is not None and not seen.is_owned_by(self.user):
+                raise PermissionDenied("Only the skill's owner can replace it")
+        archive = SkillArchive(package.zip_bytes)
         try:
-            staged_tree.replace(new_tree)
-            tmp_zip = self.root / ZIPS_DIR / f"{pkg.name}.zip.tmp"
-            tmp_zip.write_bytes(pkg.zip_bytes)
-            tmp_zip.replace(self.root / ZIPS_DIR / f"{pkg.name}.zip")
-        except OSError:
-            self._rollback_swap(pkg, trashed_tree, trashed_zip)
+            with transaction.atomic():
+                skill = self._write(package, archive, scope, replaces)
+        except Exception:
+            SkillArchive.delete_unused(archive.digest)
             raise
+        return skill
 
-        return trashed_tree, trashed_zip
+    def set_status(self, skill: Skill, status: LoadStatus) -> None:
+        """Make ``skill`` Active or Disabled from the next run on."""
+        if not skill.is_owned_by(self.user):
+            raise PermissionDenied("Only the skill's owner can change its status")
+        # Only the status: a replacement made meanwhile keeps its files.
+        if not Skill.objects.filter(pk=skill.pk).update(status=status, modified=timezone.now()):
+            raise Skill.DoesNotExist
 
-    def _rollback_swap(self, pkg: SkillPackage, trashed_tree: Path | None, trashed_zip: Path | None) -> None:
-        new_tree = self.root / pkg.name
-        new_zip = self.root / ZIPS_DIR / f"{pkg.name}.zip"
-        # Move the new tree (if any) aside so we can restore old.
-        if new_tree.exists():
-            quarantine = self.root / TMP_DIR / f"{pkg.name}.failed.{time.time_ns()}"
-            try:
-                new_tree.replace(quarantine)
-            except OSError:
-                logger.exception("Failed to quarantine new tree during rollback for %r", pkg.name)
-        if new_zip.exists():
-            try:
-                new_zip.unlink()
-            except OSError:
-                logger.exception("Failed to remove new zip during rollback for %r", pkg.name)
-        if trashed_tree is not None and trashed_tree.exists():
-            try:
-                trashed_tree.replace(new_tree)
-            except OSError:
-                logger.exception("Failed to restore old tree during rollback for %r", pkg.name)
-        if trashed_zip is not None and trashed_zip.exists():
-            try:
-                trashed_zip.replace(new_zip)
-            except OSError:
-                logger.exception("Failed to restore old zip during rollback for %r", pkg.name)
+    def set_model(self, skill: Skill, choice: ModelChoice) -> None:
+        """Make ``choice`` the model and thinking level of the personal ``skill`` from the next run on; an admin may, on
+        any member's."""
+        if skill.scope != SkillScope.USER or not (self.user.is_admin or skill.is_owned_by(self.user)):
+            raise PermissionDenied("Only its owner or an admin can set a personal skill's model")
+        updated = Skill.objects.filter(pk=skill.pk).update(
+            model=choice.model, thinking_level=choice.thinking_level, modified=timezone.now()
+        )
+        if not updated:
+            raise Skill.DoesNotExist
 
-    def sweep_trash(self) -> None:
-        """Remove .trash entries older than ``TRASH_TTL_SECONDS``."""
-        cutoff = time.time() - TRASH_TTL_SECONDS
-        for parent in (self.root / TRASH_DIR, self.root / TRASH_ZIPS_DIR):
-            if not parent.is_dir():
-                continue
-            for entry in parent.iterdir():
-                # Skip dotfiles (e.g. the nested .zips dir under .trash) — they belong to the storage layer.
-                if entry.name.startswith("."):
-                    continue
-                try:
-                    mtime = entry.stat().st_mtime
-                except FileNotFoundError:
-                    continue
-                if mtime < cutoff:
-                    if entry.is_dir():
-                        shutil.rmtree(entry, onexc=_log_rmtree_error)
-                    else:
-                        try:
-                            entry.unlink()
-                        except OSError:
-                            logger.exception("Failed to sweep trash entry: %s", entry)
+    def set_builtin_status(self, name: str, status: LoadStatus) -> None:
+        """Make the built-in skill ``name`` Active or Disabled for everyone from the next run on.
 
-    def _invalidate_cache(self, name: str) -> None:
-        # Drop the per-skill cache dir so the next turn re-uploads.
-        shutil.rmtree(SKILLS_CACHE_PATH / name, onexc=_log_rmtree_error)
+        Raises :class:`AlwaysOnError` for the one that can't be disabled.
+        """
+        self.require_scope(SkillScope.GLOBAL)
+        if status == LoadStatus.ACTIVE:
+            DisabledBuiltinSkill.objects.filter(name=name).delete()
+        elif name == PLAN_SKILL:
+            raise AlwaysOnError(name)
+        else:
+            DisabledBuiltinSkill.objects.get_or_create(name=name, defaults={"disabled_by": self.user})
+
+    def delete(self, skill: Skill) -> None:
+        """Delete ``skill``, and its ZIP once no other row holds it."""
+        if not skill.is_owned_by(self.user):
+            raise PermissionDenied("Only the skill's owner can delete it")
+        with transaction.atomic():
+            # Read again: a replacement since ``skill`` was loaded has another ZIP.
+            stored = Skill.objects.select_for_update().filter(pk=skill.pk).first()
+            if stored is not None:
+                stored.delete()
+            self._remove_old_upload(skill)
+
+    def _write(
+        self, package: SkillPackage, archive: SkillArchive, scope: SkillScope, replaces: SkillVersion | None
+    ) -> Skill:
+        is_personal = scope == SkillScope.USER
+        if is_personal:
+            # Two uploads at once would each see room for one more.
+            User.objects.select_for_update(no_key=True).get(pk=self.user.pk)
+        skill = Skill.objects.of_owner(self.user, scope).select_for_update().filter(name=package.name).first()
+        if (skill.version if skill is not None else None) != replaces:
+            raise SkillChangedError(package.name)
+        if is_personal:
+            self.check_limits(package)
+        archive.store()
+        if skill is None:
+            skill = Skill(name=package.name, scope=scope, user=self.user if is_personal else None)
+        elif skill.archive_digest and skill.archive_digest != archive.digest:
+            transaction.on_commit(partial(SkillArchive.delete_unused, skill.archive_digest))
+        skill.description = package.description
+        skill.summary = package.summary
+        skill.uploaded_by = None if is_personal else self.user
+        skill.uploaded_at = timezone.now()
+        skill.archive_digest = archive.digest
+        skill.size_bytes = package.zip_size_bytes
+        skill.file_count = package.file_count
+        try:
+            with transaction.atomic():
+                skill.save()
+        except IntegrityError as err:
+            raise SkillChangedError(package.name) from err
+        self._remove_old_upload(skill)
+        return skill
+
+    @staticmethod
+    def _remove_old_upload(skill: Skill) -> None:
+        """On commit. Only skills for everyone were ever uploaded to the mounted folder."""
+        if skill.scope == SkillScope.GLOBAL:
+            transaction.on_commit(OldUpload(skill.name).remove)

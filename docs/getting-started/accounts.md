@@ -4,7 +4,7 @@ description: "How sign-in works in the DAIV dashboard: admin and member roles, G
 
 # Accounts and roles
 
-DAIV's web dashboard requires you to sign in. Every signed-in user has one of two roles, **admin** or **member**, which decide what they can see and change. Members manage their own work: agent runs, chats, schedules and API keys. Admins also manage the deployment: users, site configuration, schedule templates, skills, and global MCP servers, plugins and sandbox environments.
+DAIV's web dashboard requires you to sign in. Every signed-in user has one of two roles, **admin** or **member**, which decide what they can see and change. Members manage their own work: agent runs, chats, schedules, API keys and the skills only their runs load. Admins also manage the deployment: users, site configuration, schedule templates, and the skills, MCP servers, plugins and sandbox environments for everyone.
 
 DAIV does not offer email-and-password signup. Signup through your Git platform is off by default: an admin turns it on with **Open social signup**, described in [Turn on OAuth login](../reference/site-configuration.md#turn-on-oauth-login). Otherwise an admin creates each user, who then signs in with a one-time email code, a passkey, or the Git platform account when OAuth login is on.
 
@@ -24,9 +24,15 @@ DAIV has two roles. New users are members.
 | **Service accounts**: create, rename, deactivate and delete them, and manage their API keys and personal MCP servers | No | Yes |
 | **Configuration**: edit the site configuration | No | Yes |
 | **Schedule templates**: create, edit and delete them | No | Yes |
-| **Skills**: open the skills dashboard | No | Yes |
+| **Skills**: open the list, a skill's instructions and its files | Their own, the built-in ones and those for everyone | All, including every member's own |
+| [Upload, replace, download and delete skills for their own runs](../customization/agent-skills.md#skills-for-your-own-runs) | Their own | Their own |
+| [Set the model of a skill someone uploaded for their own runs](../customization/agent-skills.md#set-the-model-of-your-skill) | Their own | Every member's |
+| [Upload, replace, download and delete skills for everyone](../customization/agent-skills.md#upload-a-global-skill), and set the models of those and of the built-in ones | No | Yes |
+| See how often each skill is used | No | Yes |
 | Add and change the global MCP servers every user gets | No | Yes |
 | Install, refresh and remove the global [plugins](../customization/plugins.md#install-a-plugin-for-everyone), approve their updates, and set when they load | No | Yes |
+| [Read the skills of a plugin](../customization/plugins.md#read-a-plugins-skill), with their files | Their own plugins and the global ones | Every plugin |
+| [Set the models of a plugin's skills and commands](../customization/plugins.md#set-the-model-of-a-plugins-skill) | Their own plugins | Every plugin |
 | See every member's personal plugins | No | Yes |
 | Create and change global sandbox environments | No | Yes |
 | Change the [sandbox settings](../features/sandbox.md#change-the-sandbox-settings) on the **Sandbox environments** page | No | Yes |

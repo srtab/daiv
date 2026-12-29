@@ -30,7 +30,7 @@ def _make_runtime(*, scope: Scope = Scope.ISSUE) -> Mock:
     runtime = Mock()
     runtime.context = Mock()
     runtime.context.scope = scope
-    runtime.context.replies_on_platform = False
+    runtime.context.has_public_reply = False
     runtime.context.merge_request = None
     runtime.context.repository = Mock(slug="a/b")
     runtime.context.config = Mock(default_branch="main", checkout=Checkout())
@@ -65,7 +65,7 @@ def _build_runtime_for_prompt(*, scope: Scope = Scope.GLOBAL) -> Mock:
     runtime = Mock()
     runtime.context = Mock()
     runtime.context.scope = scope
-    runtime.context.replies_on_platform = False
+    runtime.context.has_public_reply = False
     runtime.context.merge_request = None
     runtime.context.issue = None
     runtime.context.repository = Mock(slug="a/b")
@@ -239,7 +239,7 @@ class TestMergeRequestFromAFork:
         self, dispatched, platform, portuguese_default, scope, language
     ):
         runtime = self._fork_runtime(platform)
-        runtime.context.scope = scope
+        runtime.context.has_public_reply = scope == Scope.MERGE_REQUEST
         noun = "merge request" if platform == GitPlatform.GITLAB else "pull request"
         msgid = (
             f"I didn't push these changes: this {noun} comes from a fork, and I never push to a {noun} from a fork, so "
@@ -643,6 +643,27 @@ class TestGitMiddleware:
         result = await mw.aafter_agent({"merge_request": None, **previous}, _make_runtime(scope=Scope.GLOBAL))
 
         assert result == {"published": False, "repo_publishes": [], "main_publish_error": None}
+
+    async def test_a_turn_that_ends_early_in_a_ready_workspace_clears_the_previous_turns_publish_results(self):
+        """A request for a disabled skill jumps past ``abefore_agent`` too, in a run whose sandbox was acquired."""
+        mw = GitMiddleware(settings=SETTINGS, workspace=FakeWorkspace(), auto_commit_changes=True)
+        previous = {
+            "published": True,
+            "repo_publishes": [{"repo_id": "g/mod", "published": True}],
+            "main_publish_error": "Publishing to g/app failed (RuntimeError)",
+            "protected_branch_fallback_source": "release",
+        }
+
+        with patch("automation.agent.middlewares.git.GitChangePublisher") as pub_cls:
+            pub_cls.return_value.publish = AsyncMock(return_value=PublishOutcome(merge_request=None, published=False))
+            result = await mw.aafter_agent({"merge_request": None, **previous}, _make_runtime(scope=Scope.GLOBAL))
+
+        assert {key: (result or {}).get(key, value) for key, value in previous.items()} == {
+            "published": False,
+            "repo_publishes": [],
+            "main_publish_error": None,
+            "protected_branch_fallback_source": None,
+        }
 
     async def test_aafter_agent_skips_patch_capture_when_the_workspace_is_not_ready(self):
         """The capture-patch branch runs git too, so the not-ready short-circuit must skip it — before the publish
@@ -1119,7 +1140,7 @@ class TestGitMiddleware:
         runtime = Mock(
             context=SimpleNamespace(
                 scope=Scope.GLOBAL,
-                replies_on_platform=False,
+                has_public_reply=False,
                 merge_request=None,
                 issue=None,
                 repository=repository,

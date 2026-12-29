@@ -1,0 +1,11 @@
+{% extends "plugins/skill_page.html" %}
+{% load i18n %}
+
+{% block skill_tab %}
+{% if was_used %}
+{% include "dashboard/_usage.html" %}
+{% else %}
+{% if skill.is_command %}{% translate "No run has used this command yet" as title %}{% else %}{% translate "No run has used this skill yet" as title %}{% endif %}
+{% include "dashboard/_usage_empty.html" %}
+{% endif %}
+{% endblock skill_tab %}

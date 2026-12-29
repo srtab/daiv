@@ -685,6 +685,11 @@ def test_skill_link_opens_in_a_new_tab(url):
     assert f'href="{url}" target="_blank" rel="noopener noreferrer">Open x in Skills ↗</a>' in html
 
 
+def test_a_plugins_skill_links_to_plugins():
+    seg = _seg("skill", {"skill": "kit:cut"}, result="body", skill_url="/plugins/1/skills/cut/", skill_in="plugins")
+    assert ">Open kit:cut in Plugins ↗</a>" in _body_seg(seg)
+
+
 def test_skill_without_a_skills_page_has_no_link():
     html = _body_seg(_seg("skill", {"skill": "repo-skill"}, result="body"))
     assert "<a " not in html and "in Skills" not in html

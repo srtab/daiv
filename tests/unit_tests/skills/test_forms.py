@@ -2,39 +2,51 @@ from __future__ import annotations
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 
+import pytest
 from skills.forms import SkillUploadForm
+from skills.models import SkillScope, SkillVersion
 from skills.services import SkillPackage
 
 
-def test_form_valid_with_good_zip(build_skill_zip):
-    data = build_skill_zip(skill_name="demo")
-    uploaded = SimpleUploadedFile("demo.zip", data, content_type="application/zip")
-    form = SkillUploadForm(data={"force": ""}, files={"zip": uploaded})
+def _form(content: bytes, **data: str) -> SkillUploadForm:
+    return SkillUploadForm(data=data, files={"zip": SimpleUploadedFile("demo.zip", content)})
+
+
+def test_the_zip_cleans_to_its_package(build_skill_zip):
+    form = _form(build_skill_zip())
+
     assert form.is_valid(), form.errors
-    assert isinstance(form.cleaned_data["package"], SkillPackage)
-    assert form.cleaned_data["package"].name == "demo"
+    assert isinstance(form.cleaned_data["zip"], SkillPackage)
+    assert form.cleaned_data["zip"].name == "demo"
 
 
-def test_form_invalid_with_bad_zip():
-    uploaded = SimpleUploadedFile("bad.zip", b"not a zip", content_type="application/zip")
-    form = SkillUploadForm(data={"force": ""}, files={"zip": uploaded})
-    assert not form.is_valid()
-    assert "zip" in form.errors
+@pytest.mark.parametrize("content", [b"", b"not a zip"])
+def test_a_refused_zip_keeps_its_reason_and_code(content):
+    [error] = _form(content).errors.as_data()["zip"]
+
+    assert (error.code, error.message) == ("bad_zip", "This isn’t a ZIP file, or it’s damaged.")
 
 
-def test_force_field_is_optional_boolean(build_skill_zip):
-    data = build_skill_zip(skill_name="demo")
-    uploaded = SimpleUploadedFile("demo.zip", data, content_type="application/zip")
-    form = SkillUploadForm(data={"force": "true"}, files={"zip": uploaded})
+@pytest.mark.parametrize(
+    ("data", "version"),
+    [
+        ({"replaces_skill": "7", "replaces_digest": "abc"}, SkillVersion(7, "abc")),
+        ({"replaces_skill": "7"}, SkillVersion(7, "")),
+        ({"replaces_skill": "x", "replaces_digest": "abc"}, None),
+        ({}, None),
+    ],
+)
+def test_the_version_is_the_pair_the_check_wrote(build_skill_zip, data, version):
+    form = _form(build_skill_zip(), **data)
+
     assert form.is_valid()
-    assert form.cleaned_data["force"] is True
+    assert form.version == version
 
 
-def test_form_rejects_zip_over_max_size(build_skill_zip, monkeypatch):
-    data = build_skill_zip(skill_name="demo")
-    monkeypatch.setattr("skills.forms.MAX_ZIP_BYTES", len(data) - 1)
-    uploaded = SimpleUploadedFile("demo.zip", data, content_type="application/zip")
-    form = SkillUploadForm(data={"force": ""}, files={"zip": uploaded})
-    assert not form.is_valid()
-    # The form's own check, not SkillPackage.inspect's ("zip exceeds ...", code zip_too_large), rejects it.
-    assert form.errors["zip"] == [f"Zip exceeds maximum size of {len(data) - 1} bytes."]
+@pytest.mark.parametrize(
+    ("data", "scope"),
+    [({"scope": "global"}, SkillScope.GLOBAL), ({"scope": "user"}, SkillScope.USER), ({"scope": "x"}, SkillScope.USER)]
+    + [({}, SkillScope.USER)],
+)
+def test_a_skill_is_for_everyone_only_when_the_form_says_so(data, scope):
+    assert _form(b"", **data).scope == scope

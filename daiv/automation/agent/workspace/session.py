@@ -10,6 +10,7 @@ recovery. Subagents share their parent's session.
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import io
 import logging
@@ -21,14 +22,16 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import httpx
-from skills.services import global_skill_files
+from skills.bundle import SkillBundle
+from skills.constants import SKILLS_PATH
 
+from automation.agent.constants import SKILL_RESULTS_PATH, TMP_PATH, WORKSPACE_PATH
 from automation.agent.context import in_threads, wait_out
 from automation.agent.setup_progress import SetupProgress, SetupStep, StepState
 from core.sandbox.capabilities import SandboxCapabilityProbe
 from core.sandbox.egress import is_platform_secret_name, with_platform_credentials
 from core.sandbox.registries import PackageRegistries
-from core.sandbox.schemas import StartSessionRequest
+from core.sandbox.schemas import FsWriteRequest, RunCommandsRequest, StartSessionRequest
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
@@ -55,6 +58,22 @@ _DOCKER_UNSUPPORTED = (
     "sandbox deployment."
 )
 
+_SKILL_PARTS_PATH = f"{WORKSPACE_PATH}/.skills"
+
+
+def clear_path_command(path: str) -> str:
+    """Delete ``path``, which an agent's commands may have locked or turned into a link; a link is never followed."""
+    return f"{{ [ -L {path} ] || [ ! -d {path} ] || chmod -R u+rwX {path}; rm -rf {path}; }}"
+
+
+_CLEAR_SKILLS_COMMAND = (
+    f"{clear_path_command(SKILLS_PATH)} && {clear_path_command(_SKILL_PARTS_PATH)} && mkdir -p {SKILLS_PATH}"
+)
+
+_CLEAR_PERSONAL_FILES_COMMAND = (
+    f"{clear_path_command(SKILL_RESULTS_PATH)} && {clear_path_command(TMP_PATH)} && mkdir -p {TMP_PATH}"
+)
+
 
 class SandboxEgressUnavailableError(RuntimeError):
     """Raised when a session's resolved egress policy cannot be provisioned because the sandbox has
@@ -77,6 +96,8 @@ class SandboxAcquisition(StrEnum):
     """A fresh container: the warm one was started from another spec, or holds other submodules."""
     EGRESS_FAILED = "egress_failed"
     """A fresh container: the run's egress could not be pushed onto the warm one."""
+    SKILLS_FAILED = "skills_failed"
+    """A fresh container: the run's skills could not be placed in the warm one, or another person's taken out of it."""
     NOT_ACQUIRED = "not_acquired"
     """No container: the run ended before ``acquire`` succeeded."""
 
@@ -85,9 +106,6 @@ class SessionSeed(NamedTuple):
     """What a freshly started container is seeded with."""
 
     repo_archive: bytes
-    skills_archive: bytes | None
-    skills_seed_errors: list[str]
-    """What the global-skills archive left out, worded for the agent."""
     repos_archive: bytes | None = None
 
 
@@ -97,9 +115,11 @@ class SandboxSession:
     ``acquire`` reuses the thread's warm container when it still exists and was started from the same spec (a
     checkpoint with no recorded fingerprint counts as the same, unless the spec asks for Docker), and otherwise starts
     and seeds a fresh one. Either way the container runs with the egress this run provisions, when it provisions any:
-    the environment's policy plus the git-platform rules and a freshly minted token per repository.
-    ``refresh_credential`` re-mints them before a publish. ``release`` stops the container so the thread's next turn can
-    reuse it, or removes it for a one-shot run and for a container no checkpoint names, which no later turn could find.
+    the environment's policy plus the git-platform rules and a freshly minted token per repository, and with the run's
+    skills in ``/workspace/skills`` in place of whatever was there. A container that another person's run used loses the
+    scratchpad and the long results that hold skill text. ``refresh_credential`` re-mints them before a publish.
+    ``release`` stops the container so the thread's next turn can reuse it, or removes it for a one-shot run and for a
+    container no checkpoint names, which no later turn could find.
 
     A spec that asks for Docker where the sandbox service has none, or can't start its engine, runs without it:
     ``acquire`` turns ``spec.docker`` off, so ``spec`` and ``fingerprint`` say what the held container has, and a later
@@ -135,7 +155,8 @@ class SandboxSession:
         self._credentials: list[GitEgressCredential | None] = []
         self._acquisition = SandboxAcquisition.NOT_ACQUIRED
         self._checkpointed = False
-        self._skills_seed_errors: list[str] = []
+        self._person: str | None = None
+        self._skills = SkillBundle()
         self._cleanups: set[asyncio.Task[None]] = set()
         self._added_slots: dict[str, int] = {}
 
@@ -166,10 +187,15 @@ class SandboxSession:
         return self._acquisition
 
     @property
-    def skills_seed_errors(self) -> list[str]:
-        """What this run's seed left out of the global skills, worded for the agent; empty for a warm container, whose
-        seed an earlier run reported."""
-        return self._skills_seed_errors
+    def skills(self) -> SkillBundle:
+        """What the last ``acquire`` placed in ``/workspace/skills``; empty before it."""
+        return self._skills
+
+    @property
+    def person(self) -> str | None:
+        """Whom the run of the last ``acquire`` acts for, recorded beside the container's id so a later turn can tell
+        another person's container; ``None`` before it."""
+        return self._person
 
     @property
     def fingerprint(self) -> str:
@@ -184,21 +210,30 @@ class SandboxSession:
         self._checkpointed = True
 
     async def acquire(
-        self, *, prior_id: str | None, prior_fingerprint: str | None, seed: Callable[[], Awaitable[SessionSeed]]
+        self,
+        *,
+        prior_id: str | None,
+        prior_fingerprint: str | None,
+        seed: Callable[[], Awaitable[SessionSeed]],
+        skills: SkillBundle | None = None,
+        prior_person: str | None = None,
+        person_id: int | None = None,
     ) -> None:
-        """Hold a container for this run.
+        """Hold a container for this run, which acts for ``person_id``, ``None`` for nobody.
 
-        ``prior_id`` and ``prior_fingerprint`` are what the thread's checkpoint recorded. ``seed`` builds the repository
-        and global-skills archives, and runs only when no warm container is reused, before one is started: a failed
-        build (a clone, say) leaves no container behind. Raises ``SandboxEgressUnavailableError`` when the sandbox has
-        no egress proxy for an environment that needs one, and re-raises a failed build or start, or a failed seed
-        after removing the new container. A reuse that fails or is cancelled stops the warm container, and a start
-        cancelled in flight removes the container the sandbox still creates, before the error propagates.
+        ``prior_id``, ``prior_fingerprint`` and ``prior_person`` are what the thread's checkpoint recorded. ``seed``
+        builds the repository archives, and runs only when no warm container is reused, before one is started: a failed
+        build (a clone, say) leaves no container behind. ``skills`` is what the run may load, nothing when omitted.
+        Raises ``SandboxEgressUnavailableError`` when the sandbox has no egress proxy for an environment that needs one,
+        and re-raises a failed build or start, or a failed seed after removing the new container. A reuse that fails or
+        is cancelled stops the warm container, and a start cancelled in flight removes the container the sandbox still
+        creates, before the error propagates.
         """
         if self._session_id is not None:
             raise RuntimeError(f"Sandbox session {self._session_id} is already acquired")
         self._checkpointed = False
-        self._skills_seed_errors = []
+        self._person = "nobody" if person_id is None else str(person_id)
+        self._skills = SkillBundle() if skills is None else skills
         wants_docker = self._spec.docker
         await self._resolve_docker(prior_fingerprint)
         egress = await self._provision_egress()
@@ -206,7 +241,7 @@ class SandboxSession:
         if prior_id is not None:
             try:
                 async with self._progress.step(SetupStep.WAKE):
-                    acquisition = await self._reuse(prior_id, prior_fingerprint, egress)
+                    acquisition = await self._reuse(prior_id, prior_fingerprint, prior_person, egress)
                     if acquisition is not SandboxAcquisition.WARM:
                         await self._progress.finish(SetupStep.WAKE, StepState.SKIPPED, reason=acquisition.value)
             except BaseException:
@@ -375,13 +410,13 @@ class SandboxSession:
         return with_platform_credentials(egress, credentials)
 
     async def _reuse(
-        self, prior_id: str, prior_fingerprint: str | None, egress: EgressConfigRequest | None
+        self, prior_id: str, prior_fingerprint: str | None, prior_person: str | None, egress: EgressConfigRequest | None
     ) -> SandboxAcquisition:
         """Ready the thread's warm container for this run; return ``WARM`` when it may be reused, else the reason it
-        may not (``ENV_CHANGED``, ``GONE`` or ``EGRESS_FAILED``).
+        may not (``ENV_CHANGED``, ``GONE``, ``EGRESS_FAILED`` or ``SKILLS_FAILED``).
 
-        One started from another spec is removed without being woken first; one whose egress push failed is removed too.
-        A checkpoint without a fingerprint predates Docker, so its container never has an engine.
+        One started from another spec is removed without being woken first; one that could not be readied is
+        removed too. A checkpoint without a fingerprint predates Docker, so its container never has an engine.
         """
         if prior_fingerprint != self.fingerprint and (prior_fingerprint is not None or self._spec.docker):
             logger.info(
@@ -394,6 +429,18 @@ class SandboxSession:
         if not await self._push_egress(prior_id, egress):
             await self._close(prior_id, force=True, after="egress refresh failure")
             return SandboxAcquisition.EGRESS_FAILED
+        try:
+            if prior_person != self._person:
+                await self._run(prior_id, _CLEAR_PERSONAL_FILES_COMMAND)
+            await self._place_skills(prior_id)
+        except Exception:
+            logger.warning(
+                "Could not clear and refill warm sandbox session %s; recreating the session instead",
+                prior_id,
+                exc_info=True,
+            )
+            await self._close(prior_id, force=True, after="a failure to place the run's skills")
+            return SandboxAcquisition.SKILLS_FAILED
         logger.info("Reusing warm sandbox session %s", prior_id)
         return SandboxAcquisition.WARM
 
@@ -507,18 +554,42 @@ class SandboxSession:
     async def _seed(self, session_id: str, archives: SessionSeed) -> None:
         try:
             await self._client.seed_session(
-                session_id,
-                repo_archive=archives.repo_archive,
-                skills_archive=archives.skills_archive,
-                repos_archive=archives.repos_archive,
+                session_id, repo_archive=archives.repo_archive, repos_archive=archives.repos_archive
             )
-            self._skills_seed_errors = archives.skills_seed_errors
+            await self._place_skills(session_id)
         # BaseException: a stopped turn must not leave the new container behind.
         except BaseException as exc:
             if isinstance(exc, Exception):
                 logger.exception("Failed to seed sandbox session %s", session_id)
             await self._finish(self._close(session_id, force=True, after="an interrupted seed"))
             raise
+
+    async def _place_skills(self, session_id: str) -> None:
+        """Make ``/workspace/skills`` hold the run's skills and nothing else."""
+        await self._run(session_id, _CLEAR_SKILLS_COMMAND)
+        parts = self._skills.parts()
+
+        def pack() -> bytes | None:
+            return next(parts, None)
+
+        number = 0
+        while (part := await asyncio.to_thread(pack)) is not None:
+            path = f"{_SKILL_PARTS_PATH}/{number}.tar.gz"
+            # ``content`` is what the wire carries, so ``Base64Bytes`` takes it encoded.
+            response = await self._client.fs_write(
+                session_id, FsWriteRequest(path=path, content=base64.b64encode(part))
+            )
+            if response.error is not None:
+                raise RuntimeError(f"Uploading {path} failed: {response.error}")
+            await self._run(session_id, f"gzip -dc {path} | tar -xmf - -C {SKILLS_PATH} && rm -f {path}")
+            number += 1
+
+    async def _run(self, session_id: str, command: str) -> None:
+        # No per-command limit: the request's own timeout still bounds the call.
+        response = await self._client.run_commands(session_id, RunCommandsRequest(commands=[command], timeout=0))
+        (result,) = response.results
+        if result.exit_code != 0:
+            raise RuntimeError(f"Preparing the sandbox's files failed (exit {result.exit_code}): {result.output}")
 
 
 def _make_repo_archive(working_dir: str) -> bytes:
@@ -584,52 +655,19 @@ def _platform_secrets(egress: EgressConfigRequest | None) -> dict[str, EgressSec
     return {name: secret for name, secret in egress.secrets.items() if is_platform_secret_name(name)}
 
 
-def _make_global_skills_archive() -> tuple[bytes | None, list[str]]:
-    """Tar the global skills (``skills.services.global_skill_files``), each under ``<name>/``, with what was left out,
-    worded for the agent.
-
-    These are the only-disk sources for global skills; seeding them into the sandbox's ``/workspace/skills`` is the
-    single provisioning step (one RPC), replacing per-file uploads. The archive is ``None`` when there is nothing to
-    pack, or when it can't be built, which leaves the sandbox without global skills.
-    """
-    skills = global_skill_files()
-    if not skills.files:
-        return None, skills.errors
-
-    buf = io.BytesIO()
-    try:
-        # ``dereference``: the sandbox rejects symlinks, so a linked file is packed as the file it points to.
-        with tarfile.open(fileobj=buf, mode="w:gz", dereference=True) as tf:
-            # Directory entries let the sandbox stamp their ownership; extraction would otherwise create them as root.
-            for path, source in skills.dirs.items():
-                tf.add(source, arcname=path, recursive=False)
-            for path, source in skills.files.items():
-                if (content := skills.read(path)) is None:
-                    continue
-                info = tf.gettarinfo(source, arcname=path)
-                info.size = len(content)
-                tf.addfile(info, io.BytesIO(content))
-    except OSError, tarfile.TarError:
-        logger.warning("Failed to build global skills archive; seeding without skills", exc_info=True)
-        return None, [*skills.errors, "Global skills failed to load: the sandbox could not be seeded with them"]
-    return buf.getvalue(), skills.errors
-
-
 async def _seed_archives(working_dir: str, extra_dirs: Mapping[str, str] | None = None) -> SessionSeed:
-    """The repository, global-skills and extra-repositories archives a fresh sandbox session is seeded with."""
-    repo_archive, (skills_archive, skills_seed_errors), repos_archive = await asyncio.gather(
-        asyncio.to_thread(_make_repo_archive, working_dir),
-        asyncio.to_thread(_make_global_skills_archive),
-        asyncio.to_thread(_make_repos_archive, extra_dirs or {}),
+    """The repository and extra-repositories archives a fresh sandbox session is seeded with."""
+    repo_archive, repos_archive = await asyncio.gather(
+        asyncio.to_thread(_make_repo_archive, working_dir), asyncio.to_thread(_make_repos_archive, extra_dirs or {})
     )
-    return SessionSeed(repo_archive, skills_archive, skills_seed_errors, repos_archive)
+    return SessionSeed(repo_archive, repos_archive)
 
 
 async def acquire_sandbox(session: SandboxSession, ctx: RuntimeCtx, checkpointed: Mapping[str, Any]) -> RuntimeCtx:
     """Acquire the run's container, reusing the warm one ``checkpointed`` (the thread's last checkpoint values) names
     when ``SandboxSession.acquire`` can, else starting one seeded from the worker's clones, taken then if deferred,
-    once the LFS content their checkouts deferred is downloaded. Returns ``ctx``, or for a seeded container ``ctx`` with
-    that download's reports."""
+    once the LFS content their checkouts deferred is downloaded. Either way it holds ``ctx.skills``. Returns ``ctx``, or
+    for a seeded container ``ctx`` with that download's reports."""
     acquired = ctx
 
     async def seed() -> SessionSeed:
@@ -651,6 +689,11 @@ async def acquire_sandbox(session: SandboxSession, ctx: RuntimeCtx, checkpointed
             )
 
     await session.acquire(
-        prior_id=checkpointed.get("session_id"), prior_fingerprint=checkpointed.get("sandbox_fingerprint"), seed=seed
+        prior_id=checkpointed.get("session_id"),
+        prior_fingerprint=checkpointed.get("sandbox_fingerprint"),
+        seed=seed,
+        skills=SkillBundle(ctx.skills),
+        prior_person=checkpointed.get("sandbox_person"),
+        person_id=ctx.acting_user_id,
     )
     return acquired

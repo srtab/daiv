@@ -159,6 +159,7 @@
 
     skill_whole: gettext("The whole skill, always: skills are never cut to a file."),
     open_in_skills: gettext("Open %(name)s in Skills ↗"),
+    open_in_plugins: gettext("Open %(name)s in Plugins ↗"),
     show_prompt: gettext("Show the whole prompt"),
     subagent_hidden: gettext("What the subagent did inside is not shown."),
     web_page: gettext("Page"),

@@ -1,5 +1,7 @@
 import asyncio
 import io
+import os
+import subprocess  # noqa: S404
 import tarfile
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, PropertyMock, patch
@@ -7,13 +9,15 @@ from unittest.mock import AsyncMock, Mock, PropertyMock, patch
 import httpx
 import pytest
 from sandbox_envs.spec import SandboxSpec
+from skills.bundle import SkillBundle
+from skills.catalog import SkillCatalog
 
 from automation.agent.setup_progress import SetupProgress, SetupStep
 from automation.agent.workspace.session import (
+    _CLEAR_SKILLS_COMMAND,
     SandboxAcquisition,
     SandboxSession,
     SessionSeed,
-    _make_global_skills_archive,
     _make_repo_archive,
     _make_repos_archive,
     acquire_sandbox,
@@ -31,12 +35,19 @@ from core.sandbox.schemas import (
     SandboxVersion,
     StartSessionRequest,
 )
-from tests.unit_tests.conftest import FakeSandboxClient, acquired_session, sandbox_spec, write_skill
+from tests.unit_tests.conftest import (
+    FakeSandboxClient,
+    acquired_session,
+    disabled_catalog,
+    folder_catalog,
+    sandbox_spec,
+    write_skill,
+)
 
 
 def _ctx(**attrs) -> Mock:
     """A run's context stub for ``acquire_sandbox``: ``g/app`` on ``main``, with any ``extra_repos``."""
-    attrs = {"extra_repos": (), "repo": Mock(repo_id="g/app", ref="main")} | attrs
+    attrs = {"extra_repos": (), "skills": SkillCatalog(), "repo": Mock(repo_id="g/app", ref="main")} | attrs
     ctx = Mock(repos=(attrs["repo"], *attrs["extra_repos"]), **attrs)
     ctx.adownload_deferred_lfs = attrs.get("adownload_deferred_lfs") or AsyncMock(return_value=ctx)
     return ctx
@@ -56,8 +67,8 @@ def _repo_archive() -> bytes:
     return buf.getvalue()
 
 
-def _seed(*skills_seed_errors: str) -> AsyncMock:
-    return AsyncMock(return_value=SessionSeed(_repo_archive(), None, list(skills_seed_errors)))
+def _seed() -> AsyncMock:
+    return AsyncMock(return_value=SessionSeed(_repo_archive()))
 
 
 def _credential(token: str | None, *, host: str = "github.com") -> GitEgressCredential:
@@ -225,10 +236,12 @@ class TestAcquire:
 
         fresh = _credential("tok-2")
         second = _session(client, spec, credential=fresh)
-        await second.acquire(prior_id=session_id, prior_fingerprint=spec.fingerprint, seed=_seed())
+        await second.acquire(
+            prior_id=session_id, prior_fingerprint=spec.fingerprint, prior_person=first.person, seed=_seed()
+        )
 
         assert second.session_id == session_id
-        assert client.method_names()[-2:] == ["session_exists", "update_egress"]
+        assert client.method_names()[-3:] == ["session_exists", "update_egress", "run_commands"]
         assert _injected(client.sessions[session_id].egress) == [fresh.value.get_secret_value()]
 
     async def test_acquiring_twice_is_refused(self):
@@ -627,20 +640,6 @@ class TestAcquisition:
 
         assert (session_id, session.acquisition) == (prior_id, SandboxAcquisition.WARM)
 
-    async def test_only_a_fresh_seed_reports_what_it_left_out_of_the_skills(self):
-        client = FakeSandboxClient.opened()
-        fresh = _session(client)
-        await fresh.acquire(prior_id=None, prior_fingerprint=None, seed=_seed("Cannot load skill 'plan': x"))
-        session_id = fresh.session_id
-        fresh.mark_checkpointed()
-        await fresh.release(resumable=True)
-        warm = _session(client)
-
-        await warm.acquire(prior_id=session_id, prior_fingerprint=sandbox_spec().fingerprint, seed=_seed("unseen"))
-
-        assert fresh.skills_seed_errors == ["Cannot load skill 'plan': x"]
-        assert (warm.acquisition, warm.skills_seed_errors) == (SandboxAcquisition.WARM, [])
-
     @pytest.mark.parametrize("status", [404, None], ids=["reaped", "unconfirmed"])
     async def test_a_container_that_is_gone_is_replaced(self, status):
         client = FakeSandboxClient.opened()
@@ -892,21 +891,20 @@ def _tar_members(archive: bytes | None) -> dict[str, bytes]:
         return {member.name: member.type for member in tf.getmembers()}
 
 
-async def test_acquire_sandbox_seeds_a_fresh_session_with_the_repo_and_the_global_skills(tmp_path: Path, skill_roots):
+async def test_acquire_sandbox_seeds_a_fresh_session_with_the_repo_and_the_runs_skills(tmp_path: Path):
     repo_dir = tmp_path / "repoX"
     repo_dir.mkdir(parents=True)
     (repo_dir / "README.md").write_text("hello")
-    builtin, _ = skill_roots
-    write_skill(builtin, "skill-one", "x")
+    write_skill(tmp_path / "skills", "skill-one", "x")
     client = FakeSandboxClient.opened()
     session = _session(client)
-    ctx = _ctx(gitrepo=Mock(working_dir=str(repo_dir)))
+    ctx = _ctx(gitrepo=Mock(working_dir=str(repo_dir)), skills=folder_catalog(tmp_path / "skills"))
 
     await acquire_sandbox(session, ctx, {})
 
     seeded = client.sessions[session.session_id]
     assert seeded.repo_files == {"README.md"}
-    assert seeded.skills_files == {"skill-one/SKILL.md"}
+    assert set(seeded.skills) == {"skill-one/SKILL.md"}
     assert seeded.repos_files is None
 
 
@@ -931,7 +929,7 @@ async def test_a_warm_container_downloads_no_lfs():
     client = FakeSandboxClient.opened()
     prior_id = await _running(client, None)
     session = _session(client)
-    ctx = Mock(adownload_deferred_lfs=AsyncMock())
+    ctx = Mock(adownload_deferred_lfs=AsyncMock(), skills=SkillCatalog())
 
     checkpointed = {"session_id": prior_id, "sandbox_fingerprint": sandbox_spec().fingerprint}
     assert await acquire_sandbox(session, ctx, checkpointed) is ctx
@@ -943,7 +941,7 @@ async def test_reusing_a_warm_container_never_takes_the_worker_clone():
     client = FakeSandboxClient.opened()
     prior_id = await _running(client, None)
     session = _session(client)
-    ctx = Mock(extra_repos=())
+    ctx = Mock(extra_repos=(), skills=SkillCatalog())
     type(ctx).gitrepo = PropertyMock(side_effect=AssertionError("a warm container needs no clone"))
 
     await acquire_sandbox(session, ctx, {"session_id": prior_id, "sandbox_fingerprint": sandbox_spec().fingerprint})
@@ -1020,61 +1018,180 @@ class TestSetupSteps:
         assert _steps(progress) == [("clone", "done"), ("start", "failed"), ("copy", "pending")]
 
 
-class TestGlobalSkillsArchive:
-    def test_make_global_skills_archive_packs_builtin_and_custom(self, skill_roots):
-        builtin, custom = skill_roots
-        write_skill(builtin, "code-review", "x")
-        write_skill(custom, "deploy", "x")
+class TestSkills:
+    """Every acquired container holds the run's skills and nothing else in ``/workspace/skills``."""
 
-        archive, errors = _make_global_skills_archive()
+    def _bundle(self, root: Path, **skills: str) -> SkillBundle:
+        for name, description in skills.items():
+            write_skill(root, name, description)
+        root.mkdir(exist_ok=True)
+        return SkillBundle(folder_catalog(root))
 
-        assert _tar_members(archive) == {
-            "code-review": tarfile.DIRTYPE,
-            "code-review/SKILL.md": tarfile.REGTYPE,
-            "deploy": tarfile.DIRTYPE,
-            "deploy/SKILL.md": tarfile.REGTYPE,
-        }
-        assert errors == []
+    async def _acquire(self, client, bundle: SkillBundle, prior_id: str | None) -> SandboxSession:
+        session = _session(client)
+        await session.acquire(
+            prior_id=prior_id, prior_fingerprint=sandbox_spec().fingerprint, seed=_seed(), skills=bundle
+        )
+        return session
 
-    def test_make_global_skills_archive_skips_and_reports_an_unreadable_file(self, skill_roots, chmod):
-        builtin, _ = skill_roots
-        write_skill(builtin, "code-review", "x")
-        write_skill(builtin, "plan", "x", {"scripts/helper.py": "print()"})
-        chmod(builtin / "plan" / "scripts" / "helper.py", 0)
+    async def test_a_reused_container_holds_only_the_new_runs_skills(self, tmp_path):
+        client = FakeSandboxClient.opened()
+        first = await self._acquire(client, self._bundle(tmp_path / "one", kept="first", deleted="x"), None)
+        held = client.sessions[first.session_id]
 
-        archive, errors = _make_global_skills_archive()
+        second = await self._acquire(client, self._bundle(tmp_path / "two", kept="second"), first.session_id)
 
-        members = _tar_members(archive)
-        assert {"code-review/SKILL.md", "plan/SKILL.md"} <= set(members)
-        assert "plan/scripts/helper.py" not in members
-        assert errors == ["Skill 'plan' may be incomplete: failed to load 'helper.py' (Permission denied)"]
+        assert second.acquisition is SandboxAcquisition.WARM
+        assert set(held.skills) == {"kept/SKILL.md"}
+        assert b"description: second" in held.skills["kept/SKILL.md"]
 
-    def test_make_global_skills_archive_packs_a_symlinked_file_as_a_regular_file(self, skill_roots, tmp_path: Path):
-        builtin, _ = skill_roots
-        write_skill(builtin, "plan", "x")
-        (tmp_path / "shared.md").write_text("shared")
-        (builtin / "plan" / "shared.md").symlink_to(tmp_path / "shared.md")
-        write_skill(builtin, "zeta", "x")
+        third = await self._acquire(client, self._bundle(tmp_path / "three"), first.session_id)
 
-        archive, _ = _make_global_skills_archive()
+        assert (third.acquisition, held.skills) == (SandboxAcquisition.WARM, {})
 
-        members = _tar_members(archive)
-        assert members["plan/shared.md"] == tarfile.REGTYPE
-        assert "zeta/SKILL.md" in members
+    async def test_a_reused_container_loses_the_files_of_a_skill_disabled_since(self, tmp_path):
+        client = FakeSandboxClient.opened()
+        write_skill(tmp_path, "deploy", "x")
+        catalog = folder_catalog(tmp_path)
+        first = await self._acquire(client, SkillBundle(catalog), None)
+        assert set(client.sessions[first.session_id].skills) == {"deploy/SKILL.md"}
 
-    def test_make_global_skills_archive_none_when_no_skills(self, skill_roots):
-        assert _make_global_skills_archive() == (None, [])
+        second = await self._acquire(client, SkillBundle(disabled_catalog(catalog)), first.session_id)
 
-    def test_make_global_skills_archive_reports_a_tar_error(self, skill_roots):
-        """A TarError mid-build must not abort the whole sandbox seed: it seeds without skills and says so."""
-        builtin, _ = skill_roots
-        write_skill(builtin, "code-review", "x")
+        assert second.acquisition is SandboxAcquisition.WARM
+        assert client.sessions[first.session_id].skills == {}
 
-        with patch("automation.agent.workspace.session.tarfile.open", side_effect=tarfile.TarError("boom")):
-            archive, errors = _make_global_skills_archive()
+    async def test_a_reused_container_reports_what_this_run_left_out(self, tmp_path):
+        client = FakeSandboxClient.opened()
+        (tmp_path / "skills" / "broken").mkdir(parents=True)
 
-        assert archive is None
-        assert errors == ["Global skills failed to load: the sandbox could not be seeded with them"]
+        session = await self._acquire(client, self._bundle(tmp_path / "skills"), await _running(client, None))
+
+        assert session.skills.warnings == ["Cannot load skill 'broken': no readable SKILL.md"]
+
+    @pytest.mark.parametrize("failing", ["rm -rf", "gzip -dc"], ids=["clearing", "refilling"])
+    async def test_a_kept_container_that_cannot_be_refilled_is_replaced(self, tmp_path, failing):
+        client = FakeSandboxClient.opened()
+        prior_id = await _running(client, None)
+        run_commands = client.run_commands
+
+        async def fail_in_the_kept_one(session_id, request):
+            client.responses.pop(failing, None)
+            if session_id == prior_id:
+                client.responses[failing] = (1, "Permission denied")
+            return await run_commands(session_id, request)
+
+        client.run_commands = fail_in_the_kept_one
+
+        session = await self._acquire(client, self._bundle(tmp_path / "skills", plan="x"), prior_id)
+
+        assert session.acquisition is SandboxAcquisition.SKILLS_FAILED
+        assert prior_id not in client.sessions
+        assert set(client.sessions[session.session_id].skills) == {"plan/SKILL.md"}
+
+    @pytest.mark.parametrize("prior_person", ["1", None], ids=["someone-else", "not-recorded"])
+    async def test_a_kept_container_that_cannot_lose_another_persons_files_is_replaced(self, prior_person):
+        client = FakeSandboxClient.opened({"rm -rf /workspace/tmp": (1, "Permission denied")})
+        prior_id = await _running(client, None)
+        session = _session(client)
+
+        await session.acquire(
+            prior_id=prior_id,
+            prior_fingerprint=sandbox_spec().fingerprint,
+            prior_person=prior_person,
+            person_id=2,
+            seed=_seed(),
+        )
+
+        assert session.acquisition is SandboxAcquisition.SKILLS_FAILED
+        assert prior_id not in client.sessions
+
+    async def test_a_fresh_container_that_cannot_hold_the_skills_fails_the_run_and_is_removed(self, tmp_path):
+        client = FakeSandboxClient.opened()
+        client.responses["gzip -dc"] = (1, "tar: not found")
+        session = _session(client)
+
+        with pytest.raises(RuntimeError, match="tar: not found"):
+            await session.acquire(
+                prior_id=None, prior_fingerprint=None, seed=_seed(), skills=self._bundle(tmp_path / "skills", plan="x")
+            )
+
+        assert (client.sessions, session.acquisition) == ({}, SandboxAcquisition.NOT_ACQUIRED)
+
+    async def test_no_setup_step_names_a_skill_or_a_warning(self, tmp_path):
+        (tmp_path / "skills" / "secret-broken").mkdir(parents=True)
+        write_skill(tmp_path / "skills", "secret-plan", "x")
+        progress = SetupProgress()
+        session = SandboxSession(FakeSandboxClient.opened(), sandbox_spec(), progress=progress)
+        ctx = _ctx(gitrepo=Mock(working_dir=str(tmp_path)), skills=folder_catalog(tmp_path / "skills"))
+
+        await acquire_sandbox(session, ctx, {})
+
+        assert session.skills.warnings
+        assert "secret" not in str(progress.as_dict())
+
+
+class TestClearSkillsCommand:
+    def _clear(self, workspace: Path) -> None:
+        command = _CLEAR_SKILLS_COMMAND.replace("/workspace", str(workspace))
+        subprocess.run(["sh", "-c", command], check=True)  # noqa: S603, S607
+
+        assert (workspace / "skills").is_dir()
+        assert not (workspace / "skills").is_symlink()
+        assert list((workspace / "skills").iterdir()) == []
+
+    def test_clears_a_locked_folder_and_an_earlier_part(self, tmp_path):
+        write_skill(tmp_path / "skills", "old", "x")
+        (tmp_path / ".skills").mkdir()
+        (tmp_path / ".skills" / "0.tar.gz").write_bytes(b"part")
+        (tmp_path / "skills" / "old").chmod(0)
+
+        self._clear(tmp_path)
+
+        assert not (tmp_path / ".skills").exists()
+
+    @pytest.mark.parametrize("path", ["skills", ".skills"])
+    def test_removes_a_link_and_leaves_what_it_points_to(self, tmp_path, path):
+        (tmp_path / "repo").mkdir()
+        (tmp_path / "repo" / "a.py").write_text("x")
+        (tmp_path / path).symlink_to(tmp_path / "repo")
+
+        self._clear(tmp_path)
+
+        assert (tmp_path / "repo" / "a.py").read_text() == "x"
+
+    def test_replaces_a_file_and_creates_a_missing_folder(self, tmp_path):
+        self._clear(tmp_path)
+        (tmp_path / "skills").rmdir()
+        (tmp_path / "skills").write_text("x")
+
+        self._clear(tmp_path)
+
+
+async def test_the_unpack_command_places_the_files_and_removes_the_part(tmp_path):
+    source = tmp_path / "source"
+    write_skill(source, "deploy", "Deploys", {"scripts/run.sh": "echo hi"})
+    (source / "deploy" / "scripts" / "run.sh").chmod(0o755)
+    client = FakeSandboxClient.opened()
+    session = SandboxSession(client, sandbox_spec())
+    skills = SkillBundle(folder_catalog(source))
+    await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed(), skills=skills)
+    [unpack] = [command for command in client.commands if "gzip -dc" in command]
+    workspace = tmp_path / "workspace"
+    (workspace / "skills").mkdir(parents=True)
+    (workspace / ".skills").mkdir()
+    [part] = skills.parts()
+    (workspace / ".skills" / "0.tar.gz").write_bytes(part)
+
+    command = ["sh", "-c", unpack.replace("/workspace", str(workspace))]
+    await asyncio.to_thread(subprocess.run, command, check=True)
+
+    placed = workspace / "skills" / "deploy"
+    assert "Deploys" in (placed / "SKILL.md").read_text()
+    assert (placed / "scripts" / "run.sh").read_text() == "echo hi"
+    assert os.access(placed / "scripts" / "run.sh", os.X_OK)
+    assert not os.access(placed / "SKILL.md", os.X_OK)
+    assert list((workspace / ".skills").iterdir()) == []
 
 
 def _extra_handle(slug: str, working_dir: Path) -> Mock:
@@ -1117,7 +1234,7 @@ async def test_seed_capability_error_removes_container():
 
     with pytest.raises(SandboxCapabilityError):
         await session.acquire(
-            prior_id=None, prior_fingerprint=None, seed=AsyncMock(return_value=SessionSeed(b"r", None, [], b"x"))
+            prior_id=None, prior_fingerprint=None, seed=AsyncMock(return_value=SessionSeed(b"r", b"x"))
         )
 
     [(session_id, force)] = client.calls_to("close_session")

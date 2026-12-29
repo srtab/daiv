@@ -1,3 +1,4 @@
+import re
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -13,6 +14,8 @@ BOT_AUTO_LABEL = "daiv-auto"
 BOT_LABELS = (BOT_LABEL, BOT_AUTO_LABEL, BOT_MAX_LABEL)
 REVIEW_CHECK_NAME = "daiv/code-review"
 DEFAULT_TIME_ZONE = "Europe/Lisbon"
+# No ``\s*`` on the first line: it takes line breaks too, and a file of them alone would backtrack for hours.
+FRONTMATTER_RE: re.Pattern[str] = re.compile(r"^---[^\S\n]*\n(.*?)\n---\s*\n", re.DOTALL)
 
 
 def has_bot_label(label_names: Iterable[str], among: Collection[str] = BOT_LABELS) -> bool:

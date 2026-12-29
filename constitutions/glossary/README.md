@@ -20,13 +20,15 @@ as far as the next reader is concerned.
 | Browser profile | What a session's browser keeps from one run to the next: its cookies, site storage and open tab addresses | browser state, session cookies |
 | Provider | A configured LLM provider (`Provider` row) that model specs resolve against | vendor, backend |
 | Model spec | A `provider:model` string naming one model on one provider | — |
-| Skill | A packaged set of instructions the agent loads (`SKILL.md`): built-in, or from a repository's `.agents/skills/` | — |
+| Skill | A packaged set of instructions the agent loads (`SKILL.md`): built-in, uploaded in the dashboard (`Skill`), mounted on the server by an operator, or from a repository's `.agents/skills/` | — |
+| Shared skill | A skill every run may load: built-in, mounted, or uploaded by an admin for everyone (`SkillScope.GLOBAL`) | — |
+| Personal skill | A skill a person uploaded for themselves (`SkillScope.USER`), which only the runs that act for them load | private skill |
 | Plugin | A package of skills, commands and other parts in Claude Code's plugin format that a person installs from a git repository or an https archive (`Plugin`); an install runs one immutable version at a time (`PluginVersion`), its active one | extension, add-on |
 | Personal plugin, global plugin | A plugin one person installed for themselves, which only the runs that act for them can load; and one an admin installed for everyone, owned by the admins as one group, which every run can load (`PluginScope`) | user plugin; admin plugin, shared plugin |
-| Status (of a plugin or an MCP server) | When it loads: Active, in every run; On-demand, only where a session or schedule switches it on; Disabled, never (`LoadStatus`). A session or schedule stores only the switches that deviate from it | state, enabled flag |
+| Status (of a skill, a plugin or an MCP server) | When it loads: Active, in every run; On-demand, only where a session or schedule switches it on, which a skill can't be; Disabled, never (`LoadStatus`). A session or schedule stores only the switches that deviate from it | state, enabled flag |
 | Refresh (of a plugin) | A check of a plugin's source for a commit it does not have yet, on a schedule or when its owner asks | sync, poll |
 | Held update | A plugin's version that waits for its owner's approval or for an option's value, while the active one keeps running (`Plugin.held_version`) | pending update, blocked update |
-| Shadowed | Said of a personal plugin or MCP server that does not load because a global one has its name | overridden, hidden |
+| Shadowed | Said of a personal plugin or MCP server that does not load because a global one has its name, of a personal skill that does not load because a shared one has its name, and of a built-in skill that an uploaded or mounted one of its name replaces | overridden, hidden |
 | Subagent | A specialised agent the main agent delegates to: built-in, from a plugin (`<plugin>:<name>`), or from `.agents/subagents/` | worker |
 | Detector | A `/code-review` subagent (`cr-*`) that checks one concern | reviewer |
 | Middleware | A layer of the agent stack that provides tools or shapes the model request (`automation/agent/middlewares/`) | — |

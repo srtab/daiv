@@ -261,7 +261,7 @@ def _dropdown(
 
     model = "openrouter:z-ai/glm-5.2"
     html = render_to_string(
-        "sessions/_filter_dropdown.html",
+        "core/_filter_dropdown.html",
         {
             "key": "spend_model",
             "label": "Model",
@@ -270,6 +270,7 @@ def _dropdown(
             "options": [(model, model)] if options is None else options,
             "current": current,
             "lead": lead,
+            "lead_template": "sessions/_filter_lead.html",
             "align": "",
             **context,
         },
