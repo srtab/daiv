@@ -9,7 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Change nothing in what DAIV does for its users: its features, pages and sign-in behave as before, while DAIV is brought up to date underneath ([#2060](https://github.com/srtab/daiv/pull/2060))
 - Say in one sentence what DAIV is about to do, then report findings, changes of approach and blockers while it works, in runs where it can ask you a question ([#2048](https://github.com/srtab/daiv/pull/2048))
 - Keep a session's system prompt and tool descriptions as its first run sent them, and tell the agent in a message what changed since, such as the date, the branch, the memory or an MCP tool it loaded, so a later run can reuse the provider's prompt cache and Claude keeps its earlier reasoning ([#2027](https://github.com/srtab/daiv/pull/2027), [#2028](https://github.com/srtab/daiv/pull/2028))
 - Let members open the **Skills** pages, under **Agent setup** in **Settings**, to read what each skill does, whose runs load it, how to run it and why one doesn't load, and to open each of its files in place ([#2052](https://github.com/srtab/daiv/pull/2052), [#2055](https://github.com/srtab/daiv/pull/2055))
