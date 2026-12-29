@@ -150,6 +150,7 @@ class AgentSession:
         networked: bool = False,
         claude: str = "",
         scope: Scope = Scope.GLOBAL,
+        requests: tuple[str, ...] | None = None,
         before: Callable[[Pregel], Any] | None = None,
     ) -> list[ModelCall]:
         """Run one turn, on the direct Anthropic model ``claude`` if given, and return its model calls.
@@ -173,6 +174,7 @@ class AgentSession:
             issue=issue,
             acting_user_id=person,
             skills=skills,
+            requests=requests,
         )
         workspace = FakeWorkspace(
             backend=FilesystemBackend(root_dir=self.root, virtual_mode=True),

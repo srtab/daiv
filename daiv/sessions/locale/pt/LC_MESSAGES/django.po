@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-25 17:08+0000\n"
+"POT-Creation-Date: 2026-12-28 05:26+0000\n"
 "PO-Revision-Date: 2026-07-08 09:00+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -1226,16 +1226,6 @@ msgstr "Sem resultados."
 msgid "Showing the %(limit)s most recent. Type to find others."
 msgstr "A mostrar os %(limit)s mais recentes. Escreva para encontrar outros."
 
-#, python-format
-msgid "Clear %(label)s filter"
-msgstr "Limpar filtro %(label)s"
-
-msgid "Couldn't load these choices."
-msgstr "Não foi possível carregar estas opções."
-
-msgid "Loading…"
-msgstr "A carregar…"
-
 msgid "Filter by…"
 msgstr "Filtrar por…"
 
@@ -1260,6 +1250,12 @@ msgstr "Procurar…"
 #, python-format
 msgid "Find a %(name)s"
 msgstr "Procurar %(name)s"
+
+msgid "Couldn't load these choices."
+msgstr "Não foi possível carregar estas opções."
+
+msgid "Loading…"
+msgstr "A carregar…"
 
 msgid "Open ↗"
 msgstr "Abrir ↗"
@@ -1640,6 +1636,10 @@ msgstr "Sem execuções"
 
 msgid "Auto"
 msgstr "Automático"
+
+#, python-format
+#~ msgid "Clear %(label)s filter"
+#~ msgstr "Limpar filtro %(label)s"
 
 #~ msgid "Batch %(id)s"
 #~ msgstr "Lote %(id)s"

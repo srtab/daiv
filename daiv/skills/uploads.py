@@ -10,12 +10,13 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.formats import date_format
-from django.utils.html import format_html
 from django.utils.translation import gettext, ngettext
 
+from core.models import LoadStatus
 from skills.catalog import SkillCatalog, SkillOrigin
 from skills.models import Skill, SkillScope
 from skills.services import SkillLimitError, SkillService
+from skills.wording import SkillWording
 
 if TYPE_CHECKING:
     from django.utils.safestring import SafeString
@@ -31,11 +32,6 @@ class UploadNotice:
     title: SafeString
     body: SafeString | str
     is_warning: bool = True
-
-    @staticmethod
-    def with_name(text: str, name: str) -> SafeString:
-        """``text`` with ``name`` in place of its ``{name}``, set as code."""
-        return format_html(text, name=format_html("<code>{}</code>", name))
 
 
 class UploadEffect(ABC):
@@ -76,7 +72,7 @@ class UploadEffect(ABC):
     def _notice(self, title: str, body: str, *, is_warning: bool = True) -> UploadNotice:
         """The notice with the name in place of each ``{name}``."""
         return UploadNotice(
-            UploadNotice.with_name(title, self.name), UploadNotice.with_name(body, self.name), is_warning
+            SkillWording.with_name(self.name, title), SkillWording.with_name(self.name, body), is_warning
         )
 
     @staticmethod
@@ -137,15 +133,18 @@ class SharedUpload(UploadEffect):
         """The first that applies: the uploaded skill of the name, the mounted one, the built-in one."""
         title = gettext("This replaces {name} for everyone")
         if self.current is not None:
-            return UploadNotice(UploadNotice.with_name(title, self.name), self._current_version(self.current))
-        replaced = self.catalog.without_upload(self.name)
+            return UploadNotice(SkillWording.with_name(self.name, title), self._current_version(self.current))
+        replaced = self.catalog.without_upload(self.name) or self.catalog.disabled_builtin(self.name)
         if replaced is None:
             return None
         if replaced.origin == SkillOrigin.MOUNTED:
             body = gettext("The current one is installed on the server. It loads again if you disable or delete yours.")
         else:
             title = gettext("This replaces DAIV’s own {name} for everyone")
-            body = gettext("The built-in one loads again if you disable or delete yours.")
+            if replaced.status == LoadStatus.DISABLED:
+                body = gettext("The built-in one is disabled, and stays so.")
+            else:
+                body = gettext("The built-in one loads again if you disable or delete yours.")
         return self._notice(title, body)
 
     @property
@@ -206,7 +205,7 @@ class UploadAnswer:
         text = gettext(
             "Someone changed {name} while you were here. Check what this upload replaces, then upload again."
         )
-        return UploadNotice.with_name(text, name)
+        return SkillWording.with_name(name, text)
 
     @staticmethod
     def not_saved() -> str:

@@ -6,6 +6,7 @@ from skills.views import (
     SkillDetailView,
     SkillFilesView,
     SkillListView,
+    SkillStatusView,
     SkillUploadCheckView,
     SkillUploadView,
     SkillZipDownloadView,
@@ -23,6 +24,7 @@ urlpatterns = [
     path("upload/check/", SkillUploadCheckView.as_view(), name="upload_check"),
     *(path(skill, SkillDetailView.as_view(), name="detail") for skill in SKILL_PATHS),
     *(path(f"{skill}files/", SkillFilesView.as_view(), name="files") for skill in SKILL_PATHS),
+    *(path(f"{skill}status/", SkillStatusView.as_view(), name="status") for skill in SKILL_PATHS),
     path("uploaded/<int:pk>/delete/", SkillDeleteView.as_view(), name="delete"),
     path("uploaded/<int:pk>/download/", SkillZipDownloadView.as_view(), name="download"),
 ]

@@ -10,14 +10,15 @@ from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import DatabaseError
 from django.urls import reverse
+from django.utils.cache import has_vary_header
 
 import pytest
 from bs4 import BeautifulSoup
-from skills.models import Skill, SkillScope
+from skills.models import DisabledBuiltinSkill, Skill, SkillScope
 from skills.storage import SkillArchive
 
 from accounts.models import User
-from core.models import SiteConfiguration
+from core.models import LoadStatus, SiteConfiguration
 from tests.unit_tests.conftest import write_skill
 
 pytestmark = pytest.mark.django_db
@@ -135,6 +136,198 @@ class TestList:
 
         assert len(_rows(member_client)) == 20
         assert "21 skills" in _text(member_client.get(LIST_URL).content)
+
+
+class TestFilters:
+    def test_live_in_the_address_and_name_how_many_match(self, admin_client, skill_roots, upload):
+        for name in ("init", "init-two", "audit"):
+            write_skill(skill_roots[0], name, "x")
+
+        soup = _soup(admin_client.get(LIST_URL, {"q": "INIT", "owner": "builtin"}).content)
+
+        assert " ".join(soup.select_one("#skill-summary [data-matches]").get_text().split()) == "2 of 3 skills"
+        assert soup.select_one("input.filter-search")["value"] == "INIT"
+        assert len(soup.select(".skill-row")) == 2
+
+    def test_the_script_gets_the_results_alone(self, admin_client, upload):
+        upload("demo")
+
+        response = admin_client.get(LIST_URL, headers={"HX-Request": "true"})
+
+        assert "<html" not in response.content.decode()
+        assert len(_soup(response.content).select(".skill-row")) == 1
+        assert has_vary_header(response, "HX-Request")
+
+    def test_no_match_offers_to_clear_the_filters(self, member_client, skill_roots):
+        soup = _soup(member_client.get(LIST_URL, {"q": "nothing"}).content)
+
+        assert "No skills match" in soup.get_text()
+        [clear] = [link for link in soup.select("#skill-results a") if link.get_text() == "Clear filters"]
+        assert clear["href"] == LIST_URL
+        assert "You haven’t added a skill" not in soup.get_text()
+
+    def test_a_member_s_page_names_no_other_member(self, member_client, admin_client, personal, other_user, upload):
+        other_user.name = "Rui Costa"
+        other_user.save()
+        upload("secret", owner=other_user)
+
+        assert "Rui Costa" in admin_client.get(LIST_URL).content.decode()
+        response = member_client.get(LIST_URL, {"owner": str(other_user.pk)})
+        assert "Rui Costa" not in response.content.decode()
+        assert len(_soup(response.content).select(".skill-row")) == len(_rows(member_client))
+
+
+def _status_url(**address) -> str:
+    return reverse("skills:status", kwargs=address)
+
+
+class TestStatus:
+    @staticmethod
+    def _post(who, status="disabled", **address) -> int:
+        return who.post(_status_url(**address), {"status": status}).status_code
+
+    def test_an_owner_switches_their_own_and_it_stays_shadowed(self, member_client, member_user, skill_roots, upload):
+        write_skill(skill_roots[0], "demo", "built-in")
+        skill = upload("demo", owner=member_user)
+
+        for status in (LoadStatus.DISABLED, LoadStatus.ACTIVE):
+            response = member_client.post(_status_url(pk=skill.pk), {"status": status, "shown_in": "list"})
+
+            skill.refresh_from_db()
+            assert (response.status_code, skill.status) == (200, status)
+            assert "Shadowed" in _soup(response.content).select_one(f"#skill-row-personal-{skill.pk}").get_text()
+
+    def test_the_list_gets_its_header_and_every_row_of_the_name(self, admin_client, skill_roots, upload):
+        for name in ("init", "audit"):
+            write_skill(skill_roots[0], name, "built-in")
+        skill = upload("init")
+
+        response = admin_client.post(
+            f"{_status_url(pk=skill.pk)}?status=active", {"status": "disabled", "shown_in": "list"}
+        )
+
+        soup = _soup(response.content)
+        assert {part["id"] for part in soup.select("[data-part]")} == {
+            "skill-summary",
+            f"skill-row-global-{skill.pk}",
+            "skill-row-builtin-init",
+        }
+        assert " ".join(soup.select_one("[data-matches]").get_text().split()) == "2 of 3 skills"
+        builtin = soup.select_one("#skill-row-builtin-init")
+        assert builtin.select_one("[role=switch]")["aria-checked"] == "true"
+
+    def test_a_built_in_one_is_switched_from_its_page(self, admin_client, skill_roots):
+        write_skill(skill_roots[0], "init", "x")
+
+        off = _soup(admin_client.post(_status_url(name="init"), {"status": "disabled", "shown_in": "page"}).content)
+        assert DisabledBuiltinSkill.objects.filter(name="init").exists()
+        on = _soup(admin_client.post(_status_url(name="init"), {"status": "active", "shown_in": "page"}).content)
+
+        assert not DisabledBuiltinSkill.objects.exists()
+        for soup, checked in ((off, "false"), (on, "true")):
+            assert soup.select_one("#skill-head [role=switch]")["aria-checked"] == checked
+
+    def test_twice_the_same_changes_nothing_more(self, admin_client, skill_roots):
+        write_skill(skill_roots[0], "init", "x")
+
+        answers = [admin_client.post(_status_url(name="init"), {"status": "disabled"}) for _ in range(2)]
+
+        assert [answer.status_code for answer in answers] == [200, 200]
+        assert DisabledBuiltinSkill.objects.count() == 1
+
+    def test_who_may_not_changes_nothing(
+        self, admin_client, member_client, other_client, client, personal, skill_roots, upload
+    ):
+        write_skill(skill_roots[0], "init", "x")
+        shared = upload("demo")
+
+        assert self._post(member_client, pk=shared.pk) == 403
+        assert self._post(member_client, name="init") == 403
+        assert self._post(admin_client, pk=personal.pk) == 403
+        assert self._post(other_client, pk=personal.pk) == 404
+        assert not Skill.objects.exclude(status=LoadStatus.ACTIVE).exists()
+        assert not DisabledBuiltinSkill.objects.exists()
+
+    def test_a_crafted_request_is_refused(self, admin_client, member_client, skill_roots, upload):
+        write_skill(skill_roots[0], "plan", "x")
+        write_skill(skill_roots[1], "house-style", "x")
+        shared = upload("demo")
+
+        assert self._post(admin_client, name="plan") == 400
+        assert self._post(member_client, name="plan") == 403
+        assert self._post(admin_client, name="nope") == 404
+        assert self._post(admin_client, name="house-style") == 404
+        assert self._post(admin_client, pk=404) == 404
+        for status in ("on-demand", "shadowed", ""):
+            assert self._post(admin_client, status, pk=shared.pk) == 400
+        assert admin_client.get(_status_url(pk=shared.pk)).status_code == 405
+        assert not DisabledBuiltinSkill.objects.exists()
+
+    def test_needs_a_session(self, client, upload):
+        skill = upload("demo")
+
+        assert client.post(_status_url(pk=skill.pk), {"status": "disabled"}).status_code == 302
+        assert Skill.objects.get().status == LoadStatus.ACTIVE
+
+    @pytest.mark.parametrize("shown_in", ["list", "page"])
+    def test_only_a_shared_skill_that_loads_asks_first(self, admin_client, admin_user, skill_roots, upload, shown_in):
+        shared, own = upload("demo"), upload("notes", owner=admin_user)
+
+        def switch(skill, key: str):
+            url = LIST_URL if shown_in == "list" else reverse("skills:detail", kwargs={"pk": skill.pk})
+            soup = _soup(admin_client.get(url).content)
+            button = soup.select_one(f'form[action="{_status_url(pk=skill.pk)}"] [role=switch]')
+            return button, soup.select_one(f"dialog#disable-skill-{key}")
+
+        button, dialog = switch(shared, f"global-{shared.pk}")
+        assert button["aria-haspopup"] == "dialog"
+        assert "Disable demo for everyone?" in dialog.get_text()
+        button, dialog = switch(own, f"personal-{own.pk}")
+        assert not button.has_attr("aria-haspopup")
+        assert dialog is None
+
+    def test_plan_is_locked_for_admins_and_active_for_members(self, admin_client, member_client, skill_roots):
+        write_skill(skill_roots[0], "plan", "x")
+        url = reverse("skills:detail", kwargs={"name": "plan"})
+
+        [admins], [members] = _rows(admin_client), _rows(member_client)
+        admin_page, member_page = (client.get(url).content for client in (admin_client, member_client))
+
+        assert "Always on" in admins
+        assert "Always on" in _text(admin_page)
+        assert "This skill can’t be disabled." in _text(admin_page)
+        assert "Active" in members
+        assert "Always on" not in members
+        assert "can’t be disabled" not in _text(member_page)
+        for page in (admin_page, member_page):
+            assert not _soup(page).select("main [role=switch]")
+
+    def test_a_member_reads_that_an_admin_disabled_it(self, member_client, skill_roots):
+        write_skill(skill_roots[0], "code-review", "x")
+        DisabledBuiltinSkill.objects.create(name="code-review")
+
+        [row] = _rows(member_client)
+        page = _soup(member_client.get(reverse("skills:detail", kwargs={"name": "code-review"})).content)
+
+        assert "Disabled" in row
+        assert "An admin disabled this skill for everyone, so no run loads it." in page.get_text()
+        assert not page.select("main [role=switch]")
+
+    def test_the_models_tab_shows_the_status_without_a_switch(self, admin_client, upload):
+        skill = upload("demo")
+
+        page = _soup(admin_client.get(reverse("skills:models", kwargs={"pk": skill.pk})).content)
+
+        assert not page.select("#skill-head [role=switch]")
+        assert "Active" in page.select_one("#skill-head").get_text()
+
+    def test_the_other_tabs_have_the_switch_and_its_script(self, admin_client, upload):
+        skill = upload("demo")
+
+        for tab in ("detail", "files", "usage"):
+            html = admin_client.get(reverse(f"skills:{tab}", kwargs={"pk": skill.pk})).content.decode()
+            assert _soup(html).select("#skill-head [role=switch]")
+            assert "skill-switch.js" in html
 
 
 class TestMember:
@@ -500,6 +693,17 @@ class TestUpload:
             "Uploaded demo. Runs that start from now on load it."
         ]
 
+    def test_replacing_a_disabled_one_says_it_stays_so(self, admin_client, upload, build_skill_zip):
+        skill = upload("demo")
+        Skill.objects.update(status=LoadStatus.DISABLED)
+
+        response = _post_zip(admin_client, UPLOAD_URL, build_skill_zip(description="v2"), skill.version)
+
+        assert [str(message) for message in get_messages(response.wsgi_request)] == [
+            "Uploaded demo. It’s still disabled."
+        ]
+        assert Skill.objects.get().status == LoadStatus.DISABLED
+
     def test_one_whose_name_is_taken_is_stored_and_says_it_does_not_load(
         self, member_client, skill_roots, build_skill_zip
     ):
@@ -641,7 +845,7 @@ class TestDelete:
         delete_url = reverse("skills:delete", kwargs={"pk": skill.pk})
         link = soup.select_one(f'a[href="{delete_url}"]')
         assert "$refs.confirmDialog.showModal()" in link["@click.prevent"]
-        dialog = link.find_parent(attrs={"x-data": True}).select_one('dialog[x-ref="confirmDialog"]')
+        dialog = link.find_parent(attrs={"x-data": True}).select_one(f"dialog#delete-skill-global-{skill.pk}")
         assert "Runs that start from now on" in dialog.select_one(".confirm-dialog__body").get_text()
         assert dialog.select_one("[autofocus]").get_text(strip=True) == "Cancel"
         assert dialog.select_one('form[method="post"]')["action"] == delete_url
@@ -649,7 +853,7 @@ class TestDelete:
     def test_the_page_without_a_script_asks_first(self, admin_client, upload):
         response = admin_client.get(reverse("skills:delete", kwargs={"pk": upload().pk}))
 
-        assert "Are you sure you want to delete demo?" in _text(response.content)
+        assert "Delete demo for everyone?" in _text(response.content)
         assert Skill.objects.exists()
 
     def test_removes_the_skill(self, admin_client, upload):

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 from skills.catalog import SkillCatalog, SkillOrigin
-from skills.load_problems import LoadProblem
-from skills.models import Skill
+from skills.load_problems import DisabledByAdmin, LoadProblem
+from skills.models import DisabledBuiltinSkill, Skill
 
 from core.models import LoadStatus
 from tests.unit_tests.conftest import write_skill
@@ -19,6 +19,11 @@ def _problem(origin: SkillOrigin) -> LoadProblem | None:
 @pytest.fixture
 def builtin_plan(skill_roots) -> None:
     write_skill(skill_roots[0], "plan", "built-in")
+
+
+@pytest.fixture
+def builtin_init(skill_roots) -> None:
+    write_skill(skill_roots[0], "init", "built-in")
 
 
 def test_a_skill_that_loads_has_none(builtin_plan):
@@ -118,3 +123,35 @@ def test_a_lost_personal_skill_names_nothing_that_loads_instead(
 
     assert problem.reason == "Doesn’t load: its files are missing."
     assert problem.notice == "This skill’s files are missing, so no run loads it."
+
+
+def _disabled_by_admin(viewer, origin: SkillOrigin) -> DisabledByAdmin | None:
+    catalog = SkillCatalog.for_page(viewer)
+    return DisabledByAdmin.of(next(skill for skill in catalog.entries if skill.origin == origin), catalog, viewer)
+
+
+def test_a_member_reads_who_disabled_a_shared_skill_and_what_loads_instead(
+    builtin_init, admin_user, member_user, skill_roots, upload
+):
+    upload("init")
+    Skill.objects.update(status=LoadStatus.DISABLED)
+
+    assert _disabled_by_admin(member_user, SkillOrigin.UPLOADED).notice == (
+        "An admin disabled this skill. Runs load DAIV’s built-in <code>init</code> instead."
+    )
+    assert _disabled_by_admin(member_user, SkillOrigin.BUILTIN) is None
+    assert _disabled_by_admin(admin_user, SkillOrigin.UPLOADED) is None
+
+    DisabledBuiltinSkill.objects.create(name="init")
+
+    for origin in (SkillOrigin.UPLOADED, SkillOrigin.BUILTIN):
+        assert _disabled_by_admin(member_user, origin).notice == (
+            "An admin disabled this skill for everyone, so no run loads it."
+        )
+
+
+def test_no_admin_disabled_a_person_s_own_skill(skill_roots, member_user, upload):
+    upload("notes", owner=member_user)
+    Skill.objects.update(status=LoadStatus.DISABLED)
+
+    assert _disabled_by_admin(member_user, SkillOrigin.PERSONAL) is None

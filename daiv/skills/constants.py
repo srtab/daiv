@@ -6,6 +6,7 @@ from pathlib import Path
 BUILTIN_SKILLS_PATH = Path(__file__).resolve().parent.parent / "automation" / "agent" / "skills"
 
 CODE_REVIEW_SKILL = "code-review"
+PLAN_SKILL = "plan"
 # The only skill whose folder ships subagents: the agent loads these charters as the code-review detectors.
 CODE_REVIEW_AGENTS_PATH = BUILTIN_SKILLS_PATH / CODE_REVIEW_SKILL / "agents"
 

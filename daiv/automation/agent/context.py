@@ -240,6 +240,9 @@ class RuntimeCtx:
     replies_on_platform: bool = False
     """Whether DAIV posts this run's reply on GitLab or GitHub though its scope is not an issue or a merge request: a
     session-inbox run that took a mention, a merge request job, or the CI failure of a session with no DAIV user."""
+    requests: tuple[str, ...] | None = None
+    """What each of the run's requests says, blank for one of DAIV's own, when its latest message holds more than one
+    request's own words: several events, or where on the diff a mention was left; else ``None``."""
 
     def __post_init__(self) -> None:
         if not isinstance(self.repos, tuple):
@@ -596,6 +599,7 @@ async def set_runtime_ctx(
     submodule_pins: Mapping[str, Mapping[str, tuple[str, str]]] | None = None,
     defer_clone: bool = False,
     replies_on_platform: bool = False,
+    requests: tuple[str, ...] | None = None,
 ) -> AsyncGenerator[RuntimeCtx]:
     """Set the runtime context and load repository files to a temporary directory.
 
@@ -624,6 +628,7 @@ async def set_runtime_ctx(
             container is seeded from it (see :class:`WorkerClone`). For a run that may reuse a warm container: any other
             run seeds one, so the check would only add to its clone.
         replies_on_platform: DAIV posts the run's reply on GitLab or GitHub (:attr:`RuntimeCtx.replies_on_platform`).
+        requests: What each of the run's requests says (:attr:`RuntimeCtx.requests`).
 
     Yields:
         RuntimeCtx: The runtime context
@@ -693,6 +698,7 @@ async def set_runtime_ctx(
                 skills=SkillCatalog() if skills is None else skills,
                 run_id=run_id,
                 replies_on_platform=replies_on_platform,
+                requests=requests,
             )
             token = runtime_ctx.set(ctx)
             try:

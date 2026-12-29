@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 01:24+0000\n"
+"POT-Creation-Date: 2026-12-28 05:26+0000\n"
 "PO-Revision-Date: 2026-12-20 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -15,6 +15,18 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Couldn’t update the skills list. Check your connection and try again."
+msgstr "Não foi possível atualizar a lista de competências. Verifique a ligação e tente novamente."
+
+msgid "Couldn’t save. Check your connection and try again."
+msgstr "Não foi possível guardar. Verifique a ligação e tente novamente."
+
+msgid "%(name)s is active."
+msgstr "%(name)s está ativa."
+
+msgid "%(name)s is disabled."
+msgstr "%(name)s está desativada."
 
 msgid "Checking %(file)s…"
 msgstr "A verificar %(file)s…"

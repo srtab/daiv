@@ -19,7 +19,7 @@ from sessions.models import (
     Session,
     SessionOrigin,
 )
-from sessions.signal_defs import run_ended, run_finished
+from sessions.signal_defs import run_ended, run_finished, run_started
 
 from accounts.models import User
 from tests.unit_tests.sessions.conftest import commit_revision, make_artifact, make_run
@@ -412,3 +412,11 @@ class TestSyncReviewEntries:
             run_ended.send(sender=Run, run=run)
 
         task.enqueue.assert_not_called()
+
+
+@pytest.mark.parametrize("loads_review", [True, False])
+async def test_a_started_run_starts_its_review_entries_only_when_it_can_review(loads_review):
+    with patch("sessions.signals.ReviewEntries.astart", new_callable=AsyncMock) as start:
+        await run_started.asend(sender=Run, run_id="run-1", loads_review=loads_review)
+
+    assert start.await_count == loads_review

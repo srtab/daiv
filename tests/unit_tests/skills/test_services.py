@@ -13,11 +13,18 @@ from django.db.models.sql.compiler import SQLCompiler
 import pytest
 from skills.catalog import CatalogSkill, SkillCatalog, SkillOrigin
 from skills.constants import MAX_PERSONAL_SKILLS
-from skills.models import Skill, SkillInvocation, SkillScope, SkillVersion
-from skills.services import SkillChangedError, SkillLimitError, SkillPackage, SkillService, record_invocation
+from skills.models import DisabledBuiltinSkill, Skill, SkillInvocation, SkillScope, SkillVersion
+from skills.services import (
+    AlwaysOnError,
+    SkillChangedError,
+    SkillLimitError,
+    SkillPackage,
+    SkillService,
+    record_invocation,
+)
 from skills.storage import SkillArchive
 
-from accounts.models import User
+from accounts.models import Role, User
 from core.models import LoadStatus
 from tests.unit_tests.conftest import write_skill
 
@@ -415,3 +422,59 @@ class TestSkillService:
         assert not (custom / "demo").exists()
         assert not (custom / ".zips" / "demo.zip").exists()
         assert (custom / "mounted" / "SKILL.md").exists()
+
+
+@pytest.mark.django_db
+class TestStatus:
+    def test_an_owner_sets_the_status_of_their_own_and_keeps_the_rest(self, member_user, upload):
+        skill = upload("notes", owner=member_user)
+        before = Skill.objects.filter(pk=skill.pk).values().get()
+
+        SkillService(member_user).set_status(skill, LoadStatus.DISABLED)
+
+        after = Skill.objects.filter(pk=skill.pk).values().get()
+        assert after["modified"] > before["modified"]
+        assert {key for key in after if after[key] != before[key]} == {"status", "modified"}
+
+    def test_only_its_owner_may(self, admin_user, member_user, other_user, upload):
+        shared, personal = upload("demo"), upload("notes", owner=member_user)
+
+        for user, skill in ((member_user, shared), (admin_user, personal), (other_user, personal)):
+            with pytest.raises(PermissionDenied):
+                SkillService(user).set_status(skill, LoadStatus.DISABLED)
+
+        assert not Skill.objects.filter(status=LoadStatus.DISABLED).exists()
+
+    def test_a_skill_deleted_meanwhile_does_not_exist(self, admin_user, upload):
+        skill = upload("demo")
+        Skill.objects.all().delete()
+
+        with pytest.raises(Skill.DoesNotExist):
+            SkillService(admin_user).set_status(skill, LoadStatus.DISABLED)
+
+    def test_two_admins_disabling_a_built_in_skill_agree(self, admin_user):
+        second = User.objects.create_user("second", "second@x.test", "x", role=Role.ADMIN)
+
+        for user in (admin_user, second):
+            SkillService(user).set_builtin_status("init", LoadStatus.DISABLED)
+
+        assert DisabledBuiltinSkill.objects.get().disabled_by == admin_user
+        for user in (admin_user, second):
+            SkillService(user).set_builtin_status("init", LoadStatus.ACTIVE)
+        assert not DisabledBuiltinSkill.objects.exists()
+
+    def test_a_member_sets_no_built_in_one(self, member_user):
+        for status in (LoadStatus.DISABLED, LoadStatus.ACTIVE):
+            with pytest.raises(PermissionDenied):
+                SkillService(member_user).set_builtin_status("init", status)
+
+    def test_the_built_in_plan_stays_on(self, admin_user):
+        with pytest.raises(AlwaysOnError):
+            SkillService(admin_user).set_builtin_status("plan", LoadStatus.DISABLED)
+
+        assert not DisabledBuiltinSkill.objects.exists()
+
+    def test_a_replacement_stays_disabled(self, admin_user, upload):
+        SkillService(admin_user).set_status(upload("demo"), LoadStatus.DISABLED)
+
+        assert upload("demo", description="v2").status == LoadStatus.DISABLED

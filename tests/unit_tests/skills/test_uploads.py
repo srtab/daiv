@@ -6,7 +6,7 @@ from django.utils import timezone
 
 import pytest
 from skills.catalog import SkillCatalog
-from skills.models import Skill
+from skills.models import DisabledBuiltinSkill, Skill
 from skills.uploads import PersonalUpload, SharedUpload, UploadNotice
 
 from tests.unit_tests.conftest import write_skill
@@ -64,6 +64,17 @@ class TestSharedUpload:
         effect = _shared(admin_user)
 
         assert (effect.notices, effect.button) == ([UploadNotice(title, body)], "Replace for everyone")
+
+    def test_a_disabled_built_in_skill_stays_so(self, admin_user, skill_roots):
+        write_skill(skill_roots[0], "init", "x")
+        DisabledBuiltinSkill.objects.create(name="init")
+
+        upload = SharedUpload("init", admin_user, SkillCatalog.for_page(admin_user))
+        [notice] = upload.notices
+
+        assert notice.title == "This replaces DAIV’s own <code>init</code> for everyone"
+        assert notice.body == "The built-in one is disabled, and stays so."
+        assert upload.button == "Replace for everyone"
 
     def test_an_upload_comes_before_the_others_with_its_admin_and_date(self, admin_user, skill_roots, upload):
         for root in skill_roots:

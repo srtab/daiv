@@ -310,15 +310,16 @@ async def create_daiv_agent(
             mcp_tools=mcp_tools,  # ty: ignore[invalid-argument-type]
         ),
         create_explore_subagent(workspace, working_directory, model=explore_model, fallback_models=fallback_models),
-        *load_builtin_code_review_detectors(
+    ]
+    if ctx.skills.loads_review:
+        subagents += load_builtin_code_review_detectors(
             model,
             backend,
             working_directory,
             fallback_models=fallback_models,
             configured_models=subagent_models,
             inherited=code_review,
-        ),
-    ]
+        )
 
     subagents += await load_plugin_subagents(
         plugin_subagents,

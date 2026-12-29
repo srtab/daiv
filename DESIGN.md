@@ -657,8 +657,8 @@ a URL use `.details-tabs` (§Session sidebar) instead.
 ### Filter bar
 
 The bar above a list. Every control is 42px (`h-10.5`), the height of `segmented-nav`, and rows
-wrap rather than switch at a breakpoint. A list with three filters or fewer (Artifacts, Memory)
-gives each its own dropdown; a list with more (Sessions) puts them behind one Filter button.
+wrap rather than switch at a breakpoint. A list with three filters or fewer (Artifacts, Memory,
+Skills) gives each its own dropdown; a list with more (Sessions) puts them behind one Filter button.
 
 - **Segment or dropdown**: an always-set choice of four options or fewer is a segmented nav;
   anything with more options, or usually unset, is a dropdown or a Filter-menu entry.
@@ -667,7 +667,7 @@ gives each its own dropdown; a list with more (Sessions) puts them behind one Fi
 - **Context banner** (`.filter-context`): params another page links in with and no control here
   (the Spend drill-down) read as one sentence with one ×.
 
-**Three filters or fewer** (`sessions/_filter_dropdown.html`):
+**Three filters or fewer** (`core/_filter_dropdown.html`):
 
 - **Row 1**: `.filter-search` first, growing; then a segmented nav for a scope choice.
 - **Row 2**: one dropdown per filter, then **Clear all** (`.filter-clear`, shown while any filter
@@ -675,8 +675,9 @@ gives each its own dropdown; a list with more (Sessions) puts them behind one Fi
 - **One place per param**: a set param shows only in its control, which reads `Name: value` on
   `surface-3` with an × beside it. Chips (`.filter-chip`) are for deep-link params with no control.
 
-Dropdowns render through `sessions/_filter_dropdown.html`, against an Alpine component that has
-`open` and `_apply()` and spreads `filterDropdown` (`sessions/js/filter-dropdown.js`).
+Dropdowns render through `core/_filter_dropdown.html`, against an Alpine component that has
+`open` and `_apply()` and spreads `filterDropdown` (`core/js/filter-dropdown.js`). `find_label` puts a
+`.filter-menu__search` box over options that grow with the instance, such as people.
 
 **More than three filters** (`sessions/_filter_bar.html`):
 
@@ -698,7 +699,7 @@ that Tab reaches.
 
 ```django
 {% translate "Model" as model_label %}{% translate "Any model" as any_model %}
-{% include "sessions/_filter_dropdown.html" with key="spend_model" label=model_label icon="cpu-chip" all_label=any_model options=spend_models current=current_spend.spend_model %}
+{% include "core/_filter_dropdown.html" with key="spend_model" label=model_label icon="cpu-chip" all_label=any_model options=spend_models current=current_spend.spend_model %}
 ```
 
 ### Insights
@@ -889,6 +890,11 @@ with no save bar, and it is then a button that posts to the URL of the state it 
 Text beside it says the state and what it means. A direction that loses something asks first, in a
 §Confirm Dialog; the other doesn't. When an environment variable sets the value, the switch is
 `disabled` and the text names the variable.
+
+A switch may also sit in a list row, over the row's link, with only the state's word before it and the
+item's name as its label (`skills/_switch.html`). It is locked while it saves, and moves once the
+server has answered; a toast says the result. A row nobody can switch says its state with
+`core/_row_state.html`, and one that is always on shows a `lock-closed` icon and **Always on**.
 
 ### Choice cards
 

@@ -163,8 +163,9 @@ class CommentsAddressorManager(BaseManager):
             self._require_mention_note_id(),
             on_diff=self.mention_on_diff,
         )
-        content = note.body
+        content, requests = note.body, None
         if self.mention_location is not None:
+            requests = (note.body,)
             content = f"Comment on {self.mention_location.describe()} in the merge request's diff:\n\n{note.body}"
         return await self._run(
             HumanMessage(name=note.author.username, id=note.id, content=content),
@@ -174,6 +175,7 @@ class CommentsAddressorManager(BaseManager):
             run_id=run_id,
             use_max=use_max,
             acting_user_id=acting_user_id,
+            requests=requests,
         )
 
     async def _run(
@@ -190,6 +192,7 @@ class CommentsAddressorManager(BaseManager):
         agent_thinking_level: str | None = None,
         references: tuple[ExternalRef, ...] = (),
         mcp_overrides: dict[str, str] | None = None,
+        requests: tuple[str, ...] | None = None,
     ) -> AgentResult:
         author = await self._failure_author(acting_user_id)
         outcome = await execute_run(
@@ -212,6 +215,7 @@ class CommentsAddressorManager(BaseManager):
                 plugin_overrides={},
                 run_id=run_id,
                 recover_draft=True,
+                context_options={"requests": requests},
                 extra_metadata={
                     "author": self.merge_request.author.username,
                     "triggered_by": asker,

@@ -15,6 +15,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from plugins.runs import RunPlugin
+from skills.catalog import SkillCatalog
 from skills.models import SkillInvocation
 
 from automation.agent.middlewares.skills import UNLISTED_SKILLS_NOTE, SkillsMiddleware
@@ -80,6 +81,7 @@ def _prompt(middleware: SkillsMiddleware, *skills: dict) -> str:
 async def _invoke(middleware: SkillsMiddleware, name: str, *skills: dict, args: str | None = None):
     runtime = Mock(state={"skills_metadata": list(skills)}, tool_call_id="call_1")
     runtime.context.repository.slug = "org/repo"
+    runtime.context.skills = SkillCatalog()
     runtime.config = {"configurable": {"thread_id": str(uuid.uuid4())}}
     with patch("skills.services.SkillInvocation.objects.acreate", new_callable=AsyncMock) as recorded:
         result = await middleware.tools[0].coroutine(skill=name, runtime=runtime, skill_args=args)
@@ -294,13 +296,16 @@ async def test_a_later_run_of_the_thread_lists_its_own_plugins_alone(plugins, tm
             return super()._generate(messages, *args, **kwargs)
 
     checkpointer = InMemorySaver()
+    context = SimpleNamespace(skills=SkillCatalog(), bot_username="daiv", requests=None)
     for run_plugins in [(_plugin(FILES),), plugins]:
         middleware = _middleware(*run_plugins, unplaced=[] if run_plugins is plugins else [_plugin({}, name="broken")])
         middleware._backend = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
         agent = create_agent(
             model=_Model(messages=iter([AIMessage(content="ok")])), middleware=[middleware], checkpointer=checkpointer
         )
-        await agent.ainvoke({"messages": [HumanMessage(content="go")]}, {"configurable": {"thread_id": "t"}})
+        await agent.ainvoke(
+            {"messages": [HumanMessage(content="go")]}, {"configurable": {"thread_id": "t"}}, context=context
+        )
 
     first, second = prompts
     assert "demo:hello" in first

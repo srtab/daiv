@@ -15,14 +15,18 @@ from langgraph.types import Command
 from memory.transcript import serialize_transcript
 from skills.bundle import SkillText
 from skills.catalog import SkillCatalog, SkillOrigin
+from skills.constants import BUILTIN_SKILLS_PATH, CODE_REVIEW_SKILL
 
 from automation.agent.memory_marks import is_left_out_of_memory, leave_out_of_memory
 from automation.agent.middlewares.skills import SkillsMiddleware
+from codebase.base import GitPlatform, Scope
 from tests.unit_tests.automation.agent.agent_session import AgentSession, assert_same_prefix
-from tests.unit_tests.conftest import folder_catalog, write_skill
+from tests.unit_tests.conftest import disabled_catalog, folder_catalog, write_skill
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from langchain_core.messages import AnyMessage
 
 PASSAGE = "The launch code is kept by the harbour master and never written down."
 
@@ -207,3 +211,100 @@ def test_a_mark_survives_a_copy_of_the_message():
     leave_out_of_memory(message)
 
     assert is_left_out_of_memory(message.model_copy(update={"content": "offloaded"}))
+
+
+class TestDisabled:
+    SHARED = "`/harbour` is disabled, so I didn’t run it. An admin can turn it on again."
+
+    async def _last_message(self, session: AgentSession, prompt: str, **run) -> tuple[list, AnyMessage]:
+        """The run's model calls, and the message its thread ends with."""
+        kept = {}
+        calls = await session.run(prompt, **run)
+
+        async def keep(agent) -> None:
+            kept["messages"] = (await agent.aget_state(session.config)).values["messages"]
+
+        await session.run("next", before=keep)
+        return calls, kept["messages"][-1]
+
+    @pytest.mark.parametrize("platform", [GitPlatform.GITLAB, GitPlatform.GITHUB])
+    @pytest.mark.parametrize("prompt", ["/harbour", "/HARBOUR at noon", "@daiv /harbour\nCheck the tides"])
+    async def test_a_run_asked_for_one_alone_is_answered_without_the_model(self, session, skills, platform, prompt):
+        session.platform = platform
+
+        calls, reply = await self._last_message(
+            session, prompt, skills=disabled_catalog(folder_catalog(skills)), scope=Scope.MERGE_REQUEST
+        )
+
+        assert (calls, reply.text) == ([], self.SHARED)
+
+    @pytest.mark.parametrize(
+        "prompt", ["@daiv rename it. Then @daiv /harbour", "@daiv /harbour\n@daiv /tides", "/harbour\n/tides"]
+    )
+    async def test_other_work_in_the_same_message_keeps_the_run_going(self, session, skills, prompt):
+        assert len(await session.run(prompt, skills=disabled_catalog(folder_catalog(skills)))) == 1
+
+    async def test_a_persons_own_is_theirs_to_turn_on(self, session, skills):
+        calls, reply = await self._last_message(session, "/harbour", skills=disabled_catalog(_personal(skills, 1)))
+
+        assert (calls, reply.text) == ([], "`/harbour` is disabled, so I didn’t run it.")
+
+    async def test_another_persons_is_an_unknown_name(self, session, skills):
+        theirs = replace(disabled_catalog(_personal(skills, 2)), person_id=1)
+
+        assert len(await session.run("/harbour", skills=theirs)) == 1
+
+    async def test_the_repositorys_own_of_the_name_runs(self, session, skills):
+        write_skill(session.root / "workspace/repo/.agents/skills", "harbour", "The repository's harbour")
+
+        [call] = await session.run("/harbour", skills=disabled_catalog(folder_catalog(skills)))
+
+        assert "The repository's harbour" in call.system
+
+    async def test_every_request_naming_one_gets_a_reply_for_each_name(self, session, skills):
+        write_skill(skills, "tides", "Reads the tides")
+
+        calls, reply = await self._last_message(
+            session,
+            "/harbour and the rest",
+            skills=disabled_catalog(folder_catalog(skills)),
+            requests=("/harbour", "@daiv /tides", "/harbour now"),
+        )
+
+        assert calls == []
+        assert reply.text == f"{self.SHARED}\n\n{self.SHARED.replace('harbour', 'tides')}"
+
+    @pytest.mark.parametrize("other", ["Fix the tests", "", "/unknown"])
+    async def test_another_request_keeps_the_run_going_and_the_tool_says_it_is_disabled(self, session, skills, other):
+        calls = await session.run(
+            "/harbour",
+            skills=disabled_catalog(folder_catalog(skills)),
+            requests=("/harbour", other),
+            replies=[_call("skill", skill="harbour"), AIMessage(content="ok")],
+        )
+
+        answer = calls[1].messages[-1].text
+        assert answer.startswith("error: Skill 'harbour' is disabled, so it can't run.")
+        assert "An admin can turn it on again on the Skills page." in answer
+
+    async def test_a_session_that_used_one_is_told_it_is_gone(self, session, skills):
+        [before] = await session.run(skills=folder_catalog(skills))
+        [after] = await session.run(skills=disabled_catalog(folder_catalog(skills)))
+
+        assert "Opens the harbour" in before.sent
+        assert "harbour" not in after.sent
+
+    async def test_a_session_loses_the_review_subagents_with_the_skill(self, session):
+        review = replace(folder_catalog(BUILTIN_SKILLS_PATH), warnings=())
+        review = replace(review, entries=tuple(skill for skill in review.entries if skill.name == CODE_REVIEW_SKILL))
+
+        [before] = await session.run(skills=review)
+        [after] = await session.run(skills=disabled_catalog(review))
+
+        assert "cr-security" in before.sent
+        assert "cr-security" not in after.sent
+
+    async def test_the_reply_stays_out_of_repository_memory(self, session, skills):
+        _calls, reply = await self._last_message(session, "/harbour", skills=disabled_catalog(folder_catalog(skills)))
+
+        assert is_left_out_of_memory(reply)

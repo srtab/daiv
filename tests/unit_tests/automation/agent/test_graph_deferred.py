@@ -1,8 +1,9 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from skills.catalog import SkillCatalog
+from skills.constants import BUILTIN_SKILLS_PATH
 
-from tests.unit_tests.conftest import FakeWorkspace, agent_settings, site_snapshot
+from tests.unit_tests.conftest import FakeWorkspace, agent_settings, folder_catalog, site_snapshot
 
 
 def _common_patches():
@@ -28,7 +29,7 @@ def _common_patches():
 
 
 class TestCreateDaivAgentDeferredFlag:
-    async def _run(self, *, flag_on: bool, tools: list | None = None):
+    async def _run(self, *, flag_on: bool, tools: list | None = None, skills: SkillCatalog | None = None):
         from langchain_core.tools import StructuredTool
 
         from automation.agent.graph import create_daiv_agent
@@ -71,7 +72,7 @@ class TestCreateDaivAgentDeferredFlag:
             ctx = MagicMock()
             ctx.config.context_file_name = "AGENTS.md"
             ctx.git_platform = MagicMock()
-            ctx.skills = SkillCatalog()
+            ctx.skills = skills or SkillCatalog()
 
             workspace = FakeWorkspace()
             await create_daiv_agent(
@@ -128,11 +129,20 @@ class TestCreateDaivAgentDeferredFlag:
         # include every cr-* detector name.
         from automation.agent.subagents import CODE_REVIEW_DETECTOR_NAMES
 
-        mock_create_deep_agent, _, _, *_ = await self._run(flag_on=False)
+        mock_create_deep_agent, *_ = await self._run(flag_on=False, skills=folder_catalog(BUILTIN_SKILLS_PATH))
 
         subagents = mock_create_deep_agent.call_args.kwargs["subagents"]
         registered = {s["name"] for s in subagents if isinstance(s, dict) and "name" in s}
         assert set(CODE_REVIEW_DETECTOR_NAMES) <= registered
+
+    async def test_registers_no_detectors_when_code_review_does_not_load(self):
+        from automation.agent.subagents import CODE_REVIEW_DETECTOR_NAMES
+
+        mock_create_deep_agent, *_ = await self._run(flag_on=False)
+
+        subagents = mock_create_deep_agent.call_args.kwargs["subagents"]
+        registered = {s["name"] for s in subagents if isinstance(s, dict) and "name" in s}
+        assert not set(CODE_REVIEW_DETECTOR_NAMES) & registered
 
     async def test_threads_mcp_tools_into_general_purpose_and_custom_subagents(self):
         # P1 harness fix: a `task` delegation that needs an MCP tool fails with "command not

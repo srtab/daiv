@@ -58,6 +58,7 @@ from core.models import (
     PROVIDERS_CACHE_KEY,
     SITE_CONFIGURATION_CACHE_KEY,
     WEB_FETCH_AUTH_HEADERS_CACHE_KEY,
+    LoadStatus,
     Provider,
     ProviderType,
     WebFetchAuthHeader,
@@ -582,6 +583,11 @@ def folder_catalog(root: Path) -> SkillCatalog:
     """The catalog of a run whose skills are the folders of ``root``."""
     folder = FolderSkills(root, SkillOrigin.BUILTIN)
     return SkillCatalog(folder.skills, tuple(folder.warnings))
+
+
+def disabled_catalog(catalog: SkillCatalog) -> SkillCatalog:
+    """``catalog`` with every skill of it Disabled."""
+    return replace(catalog, entries=tuple(replace(skill, status=LoadStatus.DISABLED) for skill in catalog.entries))
 
 
 @pytest.fixture

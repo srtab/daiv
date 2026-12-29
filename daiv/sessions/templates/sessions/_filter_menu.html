@@ -31,9 +31,9 @@ value until then.
             {% icon "chevron-right" "h-3.5 w-3.5 rotate-180" %}{{ property.name }}
         </button>
         {% if property.key == "status" %}
-        {% include "sessions/_filter_options.html" with key="status" options=statuses current=current_status lead="status" %}
+        {% include "core/_filter_options.html" with key="status" options=statuses current=current_status lead="status" lead_template="sessions/_filter_lead.html" %}
         {% elif property.key == "trigger" %}
-        {% include "sessions/_filter_options.html" with key="trigger" options=origins current=current_trigger lead="origin" %}
+        {% include "core/_filter_options.html" with key="trigger" options=origins current=current_trigger lead="origin" lead_template="sessions/_filter_lead.html" %}
         {% elif property.key == "time" %}
         {% for value, label in ranges %}
         <a href="{% querystring range=value date_from=None date_to=None page=None %}"
@@ -58,7 +58,7 @@ value until then.
         <div data-filter-choices="{{ property.key }}" data-choices-url="{{ property.choices.url }}" data-reload-on="{{ property.choices.reload_on }}"
              data-error-message="{% translate "Couldn't load these choices." %}"
              @htmx:response-error="choicesFailed($el)" @htmx:send-error="choicesFailed($el)">
-            {% include "sessions/_filter_options.html" with key=property.key options=property.choices.options current=property.choices.current lead=property.lead %}
+            {% include "core/_filter_options.html" with key=property.key options=property.choices.options current=property.choices.current lead=property.lead lead_template="sessions/_filter_lead.html" %}
             <p class="filter-menu__label filter-menu__loading" role="status">{% translate "Loading…" %}</p>
         </div>
         {% endif %}

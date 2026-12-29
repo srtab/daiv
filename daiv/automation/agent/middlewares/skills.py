@@ -6,9 +6,12 @@ import shlex
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, NotRequired, cast, override
 
+from django.utils import translation
+from django.utils.translation import gettext as _
+
 from deepagents.middleware.skills import SkillMetadata, SkillsState
 from deepagents.middleware.skills import SkillsMiddleware as DeepAgentsSkillsMiddleware
-from langchain.agents.middleware import AgentMiddleware
+from langchain.agents.middleware import AgentMiddleware, hook_config
 from langchain.agents.middleware.types import PrivateStateAttr
 from langchain.tools import ToolRuntime, tool  # noqa: TC002
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
@@ -25,7 +28,7 @@ from skills.services import record_invocation
 
 from automation.agent.configured_models import ConfiguredModels
 from automation.agent.constants import SKILLS_TOOL_NAME
-from automation.agent.context import RuntimeCtx  # noqa: TC001
+from automation.agent.context import RuntimeCtx, message_language  # noqa: TC001
 from automation.agent.memory_marks import leave_out_of_memory, names_skill, result_messages
 from automation.agent.middlewares.file_system import WRITE_TOOL_NAMES
 from automation.agent.middlewares.summarization import COMPACTION_WINDOW_FRACTION
@@ -33,17 +36,19 @@ from automation.agent.plugin_skills import PluginSkills
 from automation.agent.sent_prompt import Fact, LinesFact, Mention
 from automation.agent.synthetic import is_person_message
 from automation.agent.usage_tracking import chat_model_name, resolve_context_window
-from automation.agent.utils import extract_body_from_frontmatter, extract_text_content
+from automation.agent.utils import extract_body_from_frontmatter, extract_text_content, streamed_assistant_message
 from core.model_choice import EMPTY_CHOICE, parse_model_choice
+from slash_commands.parser import parse_slash_command
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 
     from langchain.agents.middleware import ModelRequest, ModelResponse
     from langchain.agents.middleware.types import ModelCallResult, ToolCallRequest
     from langchain.chat_models import BaseChatModel
     from langchain_core.runnables import RunnableConfig
     from langchain_core.tools import BaseTool
+    from skills.catalog import CatalogSkill
 
     from core.model_choice import ModelChoice
 
@@ -253,10 +258,12 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         self._skill_text = SkillText() if skill_text is None else skill_text
         self._provisioning_errors = tuple(provisioning_errors)
 
+    @hook_config(can_jump_to=["end"])
     async def abefore_agent(
         self, state: DAIVSkillsState, runtime: Runtime[RuntimeCtx], config: RunnableConfig
     ) -> dict[str, Any]:  # ty: ignore[incompatible-method-override]
-        """Load the skills' metadata anew: the checkpoint's may be another person's, or name skills that are gone."""
+        """Load the skills' metadata anew: the checkpoint's may be another person's, or name skills that are gone. Then
+        end a run that is asked for Disabled skills alone, once the repository turns out to have none of their names."""
         active = {key: state[key] for key in ACTIVE_SKILL_KEYS if state.get(key) is not None}
         clear_skill_state = bool(active) and self._has_user_followup(state["messages"])
         if clear_skill_state:
@@ -273,7 +280,48 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         if clear_skill_state:
             skills_update |= dict.fromkeys(ACTIVE_SKILL_KEYS)
 
+        loaded_names = {skill["name"] for skill in skills_update.get("skills_metadata") or []}  # ty: ignore[not-iterable]
+        if disabled := self._only_disabled_skills(state["messages"], runtime.context, loaded_names):
+            logger.info("[%s] Ending a run asked only for disabled skills: %s", self.name, list(disabled))
+            with translation.override(message_language(runtime.context)):
+                text = "\n\n".join(self._disabled_text(skill) for skill in disabled.values())
+            reply = await streamed_assistant_message(text, config)
+            leave_out_of_memory(reply)
+            skills_update |= {"messages": [reply], "jump_to": "end"}
+
         return skills_update
+
+    def _only_disabled_skills(
+        self, messages: Sequence[AnyMessage], context: RuntimeCtx, loaded_names: Collection[str]
+    ) -> dict[str, CatalogSkill]:
+        """The Disabled skills the run's requests name, when every one of them asks for one and nothing else; else none.
+        What follows the name is the skill's, up to another command."""
+        requests = context.requests
+        if requests is None:
+            if not is_person_message(messages[-1]):
+                return {}
+            requests = (extract_text_content(messages[-1].content) or "",)
+        disabled: dict[str, CatalogSkill] = {}
+        for request in requests:
+            command = parse_slash_command(request, context.bot_username)
+            if command is None or not (text := request.strip()).startswith(command.raw):
+                return {}
+            if any(parse_slash_command(line, context.bot_username) for line in text.splitlines()[1:]):
+                return {}
+            name = command.command
+            skill = context.skills.disabled(name)
+            if skill is None or name in loaded_names or self._plugin_skills.get(name) is not None:
+                return {}
+            disabled[name] = skill
+        return disabled
+
+    @staticmethod
+    def _disabled_text(skill: CatalogSkill) -> str:
+        text = _("`/%(name)s` is disabled, so I didn’t run it.") % {"name": skill.name}
+        if skill.is_personal:
+            return text
+        remedy = _("An admin can turn it on again.")
+        return f"{text} {remedy}"
 
     @override
     def _format_skills_locations(self) -> str:
@@ -447,7 +495,14 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
                     available_skills_names = [
                         skill_metadata["name"] for skill_metadata in self._plugin_skills.listed_with(available_skills)
                     ]
-                    return f"error: Skill '{skill}' not found. Available skills: {', '.join(available_skills_names)}."
+                    available = f"Available skills: {', '.join(available_skills_names)}."
+                    if (disabled := runtime.context.skills.disabled(skill)) is not None:  # ty: ignore[missing-attribute]
+                        remedy = "They" if disabled.is_personal else "An admin"
+                        return (
+                            f"error: Skill '{skill}' is disabled, so it can't run. Tell the user that it is disabled. "
+                            f"{remedy} can turn it on again on the Skills page. {available}"
+                        )
+                    return f"error: Skill '{skill}' not found. {available}"
 
                 skill_root = str(Path(loaded_skill["path"]).parent)
                 responses = await self._backend.adownload_files([loaded_skill["path"]])

@@ -782,7 +782,7 @@ async def _prepared_run(
             if hooks.on_context_ready is not None:
                 await hooks.on_context_ready(ctx.repo.ref)
             if spec.run_id:
-                await run_started.asend_robust(sender=Run, run_id=spec.run_id)
+                await run_started.asend_robust(sender=Run, run_id=spec.run_id, loads_review=ctx.skills.loads_review)
             site = site_settings.snapshot()
             settings = resolve_agent_settings(site=site, repo=ctx.config, run=spec.overrides())
             model = settings.agent.names[0]

@@ -6,8 +6,8 @@ from django.core.files.base import ContentFile
 
 import pytest
 from skills.catalog import FolderSkills, SkillCatalog, SkillOrigin
-from skills.constants import BUILTIN_SKILLS_PATH
-from skills.models import Skill
+from skills.constants import BUILTIN_SKILLS_PATH, PLAN_SKILL
+from skills.models import DisabledBuiltinSkill, Skill
 from skills.storage import SkillArchive
 
 from core.model_choice import EMPTY_CHOICE, ModelChoice
@@ -294,3 +294,58 @@ def test_a_page_of_one_name_reads_no_stored_skill_of_another(skill_roots, admin_
 
     assert [skill.skill_id for skill in page.entries] == [None, mine.pk]
     assert page.entries == tuple(skill for skill in SkillCatalog.for_page(admin_user).entries if skill.name == "plan")
+
+
+def test_a_disabled_built_in_skill_loads_for_nobody_and_a_new_one_starts_active(skill_roots, member_user, upload):
+    for name in ("audit", "new"):
+        write_skill(skill_roots[0], name, "built-in")
+    DisabledBuiltinSkill.objects.create(name="audit")
+    upload("audit", owner=member_user)
+
+    catalog = SkillCatalog.for_user(member_user.pk)
+
+    assert _loading(catalog) == {"new": (SkillOrigin.BUILTIN, "built-in")}
+    assert catalog.disabled("audit").origin == SkillOrigin.BUILTIN
+    assert [skill.taken_by for skill in catalog.entries if skill.is_personal] == [SkillOrigin.BUILTIN]
+
+
+def test_the_status_of_a_built_in_skill_is_no_other_origin_s(skill_roots, upload):
+    for root in skill_roots:
+        write_skill(root, "audit", "folder")
+    DisabledBuiltinSkill.objects.create(name="audit")
+
+    assert _loading(SkillCatalog.for_user(None))["audit"][0] == SkillOrigin.MOUNTED
+    upload("audit")
+    assert _loading(SkillCatalog.for_user(None))["audit"][0] == SkillOrigin.UPLOADED
+
+
+def test_a_disabled_upload_makes_way_and_then_nothing_loads(skill_roots, upload):
+    write_skill(skill_roots[0], "init", "built-in")
+    upload("init")
+    Skill.objects.update(status=LoadStatus.DISABLED)
+    assert _loading(SkillCatalog.for_user(None)) == {"init": (SkillOrigin.BUILTIN, "built-in")}
+
+    DisabledBuiltinSkill.objects.create(name="init")
+
+    catalog = SkillCatalog.for_user(None)
+    assert _loading(catalog) == {}
+    assert catalog.disabled("init").origin == SkillOrigin.UPLOADED
+
+
+def test_only_a_shared_code_review_reviews(skill_roots, member_user, upload):
+    upload("code-review", owner=member_user)
+    assert "code-review" in SkillCatalog.for_user(member_user.pk).loading
+    assert not SkillCatalog.for_user(member_user.pk).loads_review
+
+    write_skill(skill_roots[0], "code-review", "built-in")
+    assert SkillCatalog.for_user(member_user.pk).loads_review
+
+    DisabledBuiltinSkill.objects.create(name="code-review")
+    assert not SkillCatalog.for_user(member_user.pk).loads_review
+
+
+def test_the_plan_skill_daiv_ships_is_always_on():
+    [plan] = [skill for skill in SkillCatalog.for_user(None).entries if skill.name == PLAN_SKILL]
+
+    assert plan.is_always_on
+    assert plan.loads

@@ -644,6 +644,27 @@ class TestGitMiddleware:
 
         assert result == {"published": False, "repo_publishes": [], "main_publish_error": None}
 
+    async def test_a_turn_that_ends_early_in_a_ready_workspace_clears_the_previous_turns_publish_results(self):
+        """A request for a disabled skill jumps past ``abefore_agent`` too, in a run whose sandbox was acquired."""
+        mw = GitMiddleware(settings=SETTINGS, workspace=FakeWorkspace(), auto_commit_changes=True)
+        previous = {
+            "published": True,
+            "repo_publishes": [{"repo_id": "g/mod", "published": True}],
+            "main_publish_error": "Publishing to g/app failed (RuntimeError)",
+            "protected_branch_fallback_source": "release",
+        }
+
+        with patch("automation.agent.middlewares.git.GitChangePublisher") as pub_cls:
+            pub_cls.return_value.publish = AsyncMock(return_value=PublishOutcome(merge_request=None, published=False))
+            result = await mw.aafter_agent({"merge_request": None, **previous}, _make_runtime(scope=Scope.GLOBAL))
+
+        assert {key: (result or {}).get(key, value) for key, value in previous.items()} == {
+            "published": False,
+            "repo_publishes": [],
+            "main_publish_error": None,
+            "protected_branch_fallback_source": None,
+        }
+
     async def test_aafter_agent_skips_patch_capture_when_the_workspace_is_not_ready(self):
         """The capture-patch branch runs git too, so the not-ready short-circuit must skip it — before the publish
         gate, so it never touches the workspace's git."""

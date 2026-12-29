@@ -8,7 +8,7 @@ from automation.agent.workspace.backends import WORKSPACE_FENCE_PERMISSIONS
 from automation.agent.workspace.disk import DiskWorkspace
 from automation.agent.workspace.git_runners import LocalGitRunner
 from codebase.clients.base import GitAuthEnv
-from tests.unit_tests.conftest import folder_catalog, write_skill
+from tests.unit_tests.conftest import disabled_catalog, folder_catalog, write_skill
 
 
 def _ctx(clone, skills=None) -> MagicMock:
@@ -52,6 +52,16 @@ async def test_it_holds_the_skills_of_its_own_run_whatever_another_run_beside_it
 
         assert f"description: {run}".encode() in response.content
         assert workspace.skills_provisioning_errors == ["Cannot load skill 'broken': no readable SKILL.md"]
+
+
+async def test_it_holds_no_file_of_a_disabled_skill(tmp_path):
+    write_skill(tmp_path / "skills", "deploy", "x")
+    workspace = DiskWorkspace(_ctx(tmp_path, disabled_catalog(folder_catalog(tmp_path / "skills"))))
+
+    await workspace.aplace_skills()
+
+    [response] = await workspace.backend.adownload_files(["/workspace/skills/deploy/SKILL.md"])
+    assert response.content is None
 
 
 def test_its_git_runs_over_the_clone_without_a_credential(tmp_path):

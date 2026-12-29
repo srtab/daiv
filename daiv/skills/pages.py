@@ -21,8 +21,10 @@ from django.utils.translation import gettext_lazy as _
 from core.mixins import BreadcrumbMixin
 from core.model_choice import EMPTY_CHOICE
 from skills.catalog import SkillCatalog
+from skills.controls import SkillDialogs, SkillSwitch
 from skills.files import SKILL_MD, SkillContent, SkillDocument, SkillFilesError
-from skills.load_problems import LoadProblem
+from skills.filters import SkillState
+from skills.load_problems import DisabledByAdmin, LoadProblem
 from skills.models import Skill, SkillInvocation
 from skills.services import site_model_entries
 
@@ -53,27 +55,28 @@ class SkillPage:
     """
 
     skill: CatalogSkill
-    content: SkillContent
     viewer: User
     catalog: SkillCatalog
     upload: Skill | None = None
 
     @classmethod
     def of(cls, viewer: User, *, pk: int | None = None, name: str | None = None) -> SkillPage:
-        """The page of upload ``pk``, or of built-in ``name``; ``Http404`` when ``viewer`` may see no such skill or its
-        files can't be read."""
+        """The page of upload ``pk``, or of built-in ``name``; ``Http404`` when ``viewer`` may see no such skill."""
         upload = None if pk is None else Skill.objects.visible_get(viewer, pk)
         catalog = SkillCatalog.for_page(viewer, name=name if upload is None else upload.name)
-        address = {"name": name} if pk is None else {"pk": pk}
-        skill = next((skill for skill in catalog.with_page if skill.address == address), None)
+        skill = catalog.at(pk=pk, name=name)
         if skill is None:
             raise Http404("skill not found")
+        return cls(skill, viewer, catalog, upload)
+
+    @cached_property
+    def content(self) -> SkillContent:
+        """Its files, read when a tab needs them; ``Http404`` when they can't be."""
         try:
-            content = skill.source.read() if skill.has_files else SkillContent({})
+            return self.skill.source.read() if self.has_files else SkillContent({})
         except SkillFilesError as err:
-            logger.exception("The files of skill %r can't be read for its page", skill.name)
+            logger.exception("The files of skill %r can't be read for its page", self.name)
             raise Http404("skill files unreadable") from err
-        return cls(skill, content, viewer, catalog, upload)
 
     @property
     def name(self) -> str:
@@ -86,6 +89,26 @@ class SkillPage:
     @cached_property
     def problem(self) -> LoadProblem | None:
         return LoadProblem.of(self.skill, self.catalog, owner=self.other_owner)
+
+    @property
+    def disabled_by_admin(self) -> DisabledByAdmin | None:
+        return DisabledByAdmin.of(self.skill, self.catalog, self.viewer)
+
+    @property
+    def is_always_on(self) -> bool:
+        return self.skill.is_always_on and self.viewer.is_admin
+
+    @property
+    def state(self) -> SkillState:
+        return SkillState.of(self.skill)
+
+    @cached_property
+    def switch(self) -> SkillSwitch | None:
+        return SkillSwitch.of(self.skill, self.catalog, self.viewer)
+
+    @cached_property
+    def dialogs(self) -> SkillDialogs:
+        return SkillDialogs(self.skill, self.catalog)
 
     @property
     def is_editable(self) -> bool:
@@ -131,6 +154,10 @@ class SkillPage:
         """The skill's files, relative to its folder."""
         return [{"path": path, "size": len(file.content)} for path, file in sorted(self.content.files.items())]
 
+    @cached_property
+    def invocations_total(self) -> int:
+        return SkillInvocation.objects.of(self.skill).count()
+
     def model_entry_count(self) -> int:
         """How many of the skill's model entries are set: its own, and those of the subagents it ships."""
         choice, subagents = site_model_entries(self.name)
@@ -173,10 +200,12 @@ class SkillPageMixin(LoginRequiredMixin, BreadcrumbMixin):
         return SkillPage.of(self.viewer, **self.kwargs)
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        context = {**super().get_context_data(**kwargs), "skill": self.skill_page, "skill_tabs": self._tabs()}
-        if self.viewer.is_admin:
-            context["invocations_total"] = SkillInvocation.objects.of(self.skill_page.skill).count()
-        return context
+        return {
+            **super().get_context_data(**kwargs),
+            "skill": self.skill_page,
+            "skill_tabs": self._tabs(),
+            "has_save_bar": self.skill_tab == "models",
+        }
 
     def _tabs(self) -> list[dict[str, Any]]:
         page = self.skill_page

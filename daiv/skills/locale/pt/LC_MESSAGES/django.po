@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 02:59+0000\n"
+"POT-Creation-Date: 2026-12-28 05:26+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,6 +17,59 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#, python-brace-format
+msgid "Disable this {name} for everyone?"
+msgstr "Desativar esta {name} para todos?"
+
+#, python-brace-format
+msgid "Disable {name} for everyone?"
+msgstr "Desativar a {name} para todos?"
+
+#, python-brace-format
+msgid "Runs that start from now on won’t load it, and DAIV answers /{name} by saying it’s disabled. You can turn it on again here."
+msgstr "As execuções que começarem a partir de agora não a carregam, e o DAIV responde a /{name} que está desativada. Pode voltar a ativá-la aqui."
+
+#, python-brace-format
+msgid "Runs that start from now on load the {name} installed on the server instead."
+msgstr "As execuções que começarem a partir de agora carregam a {name} instalada no servidor em vez desta."
+
+#, python-brace-format
+msgid "Runs that start from now on load DAIV’s built-in {name} instead."
+msgstr "As execuções que começarem a partir de agora carregam a {name} integrada do DAIV em vez desta."
+
+#, python-brace-format
+msgid "Delete {name}?"
+msgstr "Eliminar a {name}?"
+
+#, python-brace-format
+msgid "Delete {name} for everyone?"
+msgstr "Eliminar a {name} para todos?"
+
+msgid "Runs that start from now on won’t load it. Download it first if you may need it."
+msgstr "As execuções que começarem a partir de agora não a carregam. Transfira-a primeiro se ainda puder precisar dela."
+
+#, python-brace-format
+msgid "The {name} installed on the server loads again."
+msgstr "A {name} instalada no servidor volta a ser carregada."
+
+#, python-brace-format
+msgid "DAIV’s built-in {name} loads again."
+msgstr "A {name} integrada do DAIV volta a ser carregada."
+
+msgctxt "skill"
+msgid "Shadowed"
+msgstr "Sobreposta"
+
+msgid "You"
+msgstr "Eu"
+
+msgid "Everyone"
+msgstr "Todos"
+
+msgctxt "skill owner"
+msgid "Built in"
+msgstr "Integrada"
 
 #, python-brace-format
 msgid "Replaces the {name} installed on the server."
@@ -34,6 +87,20 @@ msgid "%(count)s use in 30 days"
 msgid_plural "%(count)s uses in 30 days"
 msgstr[0] "%(count)s utilização em 30 dias"
 msgstr[1] "%(count)s utilizações em 30 dias"
+
+#, python-brace-format
+msgid "Runs load DAIV’s built-in {name} instead."
+msgstr "As execuções carregam a {name} integrada do DAIV em vez desta."
+
+#, python-brace-format
+msgid "Runs load the {name} installed on the server instead."
+msgstr "As execuções carregam a {name} instalada no servidor em vez desta."
+
+msgid "An admin disabled this skill."
+msgstr "Um administrador desativou esta competência."
+
+msgid "An admin disabled this skill for everyone, so no run loads it."
+msgstr "Um administrador desativou esta competência para todos, por isso nenhuma execução a carrega."
 
 msgid "Doesn’t load: its files are missing."
 msgstr "Não é carregada: faltam os seus ficheiros."
@@ -86,14 +153,6 @@ msgstr "Para usar a sua, mude-lhe o nome e volte a carregá-la."
 msgid "This skill’s files are missing, so no run loads it."
 msgstr "Os ficheiros desta competência não foram encontrados, por isso nenhuma execução a carrega."
 
-#, python-brace-format
-msgid "Runs load DAIV’s built-in {name} instead."
-msgstr "As execuções carregam a {name} integrada do DAIV em vez desta."
-
-#, python-brace-format
-msgid "Runs load the {name} installed on the server instead."
-msgstr "As execuções carregam a {name} instalada no servidor em vez desta."
-
 msgid "Global"
 msgstr "Global"
 
@@ -132,6 +191,12 @@ msgstr "competência"
 
 msgid "skills"
 msgstr "competências"
+
+msgid "disabled built-in skill"
+msgstr "competência integrada desativada"
+
+msgid "disabled built-in skills"
+msgstr "competências integradas desativadas"
 
 msgctxt "skill"
 msgid "Built-in"
@@ -272,60 +337,29 @@ msgstr "Tem 50 competências, o máximo por pessoa. Elimine uma primeiro ou subs
 msgid "With this ZIP, your skills would take over 50 MB in total, the most one person can have. Delete one first, or make this ZIP smaller."
 msgstr "Com este ZIP, as suas competências ocupariam mais de 50 MB no total, o máximo por pessoa. Elimine uma primeiro ou reduza este ZIP."
 
-msgid "Runs that start from now on won’t load it. Download it first if you may need it."
-msgstr "As execuções que começarem a partir de agora não a carregam. Transfira-a primeiro se ainda puder precisar dela."
-
-msgid "Delete skill"
-msgstr "Eliminar competência"
-
-#, python-format
-msgid "Open %(name)s"
-msgstr "Abrir %(name)s"
-
-msgid "Model"
-msgstr "Modelo"
-
-msgctxt "skill owner"
-msgid "Built in"
-msgstr "Integrada"
-
-msgid "Everyone"
-msgstr "Todos"
-
-msgctxt "skill"
-msgid "Shadowed"
-msgstr "Sobreposta"
-
-#, python-format
-msgid "More actions for %(name)s"
-msgstr "Mais ações para %(name)s"
-
-msgid "Download zip"
-msgstr "Transferir zip"
-
-msgid "Replace…"
-msgstr "Substituir…"
+msgid "Always on"
+msgstr "Sempre ativa"
 
 msgid "Delete"
 msgstr "Eliminar"
 
+msgid "You haven’t added a skill of your own."
+msgstr "Ainda não adicionou nenhuma competência sua."
+
+msgid "How to write one"
+msgstr "Como escrever uma"
+
+msgid "No skills match"
+msgstr "Nenhuma competência corresponde"
+
+msgid "Clear filters"
+msgstr "Limpar filtros"
+
 #, python-format
-msgid "%(counter)s file"
-msgid_plural "%(counter)s files"
-msgstr[0] "%(counter)s ficheiro"
-msgstr[1] "%(counter)s ficheiros"
-
-msgid "Choose another"
-msgstr "Escolher outro"
-
-msgid "Each skill teaches the agent one task. Type its name after / in a chat, or just ask."
-msgstr "Cada competência ensina uma tarefa ao agente. Escreva o nome dela a seguir a / numa conversa ou peça o que precisa."
-
-msgid "Upload skill"
-msgstr "Carregar competência"
-
-msgid "You have 50 skills, the most one person can have. Delete one to upload another."
-msgstr "Tem 50 competências, o máximo por pessoa. Elimine uma para carregar outra."
+msgid "%(counter)s of %(total)s skill"
+msgid_plural "%(counter)s of %(total)s skills"
+msgstr[0] "%(counter)s de %(total)s competência"
+msgstr[1] "%(counter)s de %(total)s competências"
 
 #, python-format
 msgid "%(counter)s skill"
@@ -335,23 +369,24 @@ msgstr[1] "%(counter)s competências"
 
 #, python-format
 msgctxt "skill"
+msgid "%(counter)s active"
+msgid_plural "%(counter)s active"
+msgstr[0] "%(counter)s ativa"
+msgstr[1] "%(counter)s ativas"
+
+#, python-format
+msgctxt "skill"
+msgid "%(counter)s disabled"
+msgid_plural "%(counter)s disabled"
+msgstr[0] "%(counter)s desativada"
+msgstr[1] "%(counter)s desativadas"
+
+#, python-format
+msgctxt "skill"
 msgid "%(counter)s shadowed"
 msgid_plural "%(counter)s shadowed"
 msgstr[0] "%(counter)s sobreposta"
 msgstr[1] "%(counter)s sobrepostas"
-
-msgid "You haven’t added a skill of your own."
-msgstr "Ainda não adicionou nenhuma competência sua."
-
-msgid "How to write one"
-msgstr "Como escrever uma"
-
-#, python-format
-msgid "Are you sure you want to delete <strong>%(name)s</strong>?"
-msgstr "Tem a certeza de que pretende eliminar <strong>%(name)s</strong>?"
-
-msgid "Cancel"
-msgstr "Cancelar"
 
 msgid "Lifetime invocations"
 msgstr "Invocações totais"
@@ -374,6 +409,12 @@ msgstr "Carregada por"
 msgid "(unknown)"
 msgstr "(desconhecido)"
 
+msgid "Download zip"
+msgstr "Transferir zip"
+
+msgid "Delete skill"
+msgstr "Eliminar competência"
+
 #, python-format
 msgid "%(owner)s’s own skill. Only %(owner)s can change it."
 msgstr "Competência pessoal de %(owner)s. Só %(owner)s pode alterá-la."
@@ -387,6 +428,68 @@ msgstr "%(owner)s pode voltar a carregá-la."
 
 msgid "An admin can upload it again."
 msgstr "Um administrador pode voltar a carregá-la."
+
+msgid "This skill can’t be disabled. DAIV starts every issue labelled <code>daiv</code> with it, so nothing changes before someone approves the plan."
+msgstr "Esta competência não pode ser desativada. O DAIV começa por ela em cada issue com a etiqueta <code>daiv</code>, para que nada mude antes de alguém aprovar o plano."
+
+#, python-format
+msgid "Open %(name)s"
+msgstr "Abrir %(name)s"
+
+msgid "Model"
+msgstr "Modelo"
+
+#, python-format
+msgid "More actions for %(name)s"
+msgstr "Mais ações para %(name)s"
+
+msgid "Replace…"
+msgstr "Substituir…"
+
+msgid "Disable"
+msgstr "Desativar"
+
+#, python-format
+msgid "%(counter)s file"
+msgid_plural "%(counter)s files"
+msgstr[0] "%(counter)s ficheiro"
+msgstr[1] "%(counter)s ficheiros"
+
+msgid "Choose another"
+msgstr "Escolher outro"
+
+msgid "Each skill teaches the agent one task. Type its name after / in a chat, or just ask."
+msgstr "Cada competência ensina uma tarefa ao agente. Escreva o nome dela a seguir a / numa conversa ou peça o que precisa."
+
+msgid "Upload skill"
+msgstr "Carregar competência"
+
+msgid "You have 50 skills, the most one person can have. Delete one to upload another."
+msgstr "Tem 50 competências, o máximo por pessoa. Elimine uma para carregar outra."
+
+msgid "Search skills"
+msgstr "Pesquisar competências"
+
+msgid "Status"
+msgstr "Estado"
+
+msgid "Any status"
+msgstr "Qualquer estado"
+
+msgid "Owner"
+msgstr "Proprietário"
+
+msgid "Any owner"
+msgstr "Qualquer proprietário"
+
+msgid "Search members..."
+msgstr "Pesquisar membros..."
+
+msgid "Clear all"
+msgstr "Limpar tudo"
+
+msgid "Cancel"
+msgstr "Cancelar"
 
 msgid "Skill"
 msgstr "Competência"
@@ -476,6 +579,9 @@ msgstr "A atual está instalada no servidor. Volta a ser carregada se desativar 
 msgid "This replaces DAIV’s own {name} for everyone"
 msgstr "Isto substitui a {name} do próprio DAIV para todos"
 
+msgid "The built-in one is disabled, and stays so."
+msgstr "A integrada está desativada, e assim continua."
+
 msgid "The built-in one loads again if you disable or delete yours."
 msgstr "A integrada volta a ser carregada se desativar ou eliminar a sua."
 
@@ -509,6 +615,10 @@ msgid "Couldn’t save the skill. Try again."
 msgstr "Não foi possível guardar a competência. Tente novamente."
 
 #, python-format
+msgid "Uploaded %(name)s. It’s still disabled."
+msgstr "%(name)s carregada para o DAIV. Continua desativada."
+
+#, python-format
 msgid "Uploaded %(name)s. It doesn’t load, because its name is taken."
 msgstr "%(name)s carregada para o DAIV. As execuções não a carregam, porque o nome já está ocupado."
 
@@ -519,6 +629,10 @@ msgstr "%(name)s carregada. As execuções que começarem a partir de agora carr
 #, python-format
 msgid "Deleted %(name)s."
 msgstr "%(name)s eliminada."
+
+#, python-format
+#~ msgid "Are you sure you want to delete <strong>%(name)s</strong>?"
+#~ msgstr "Tem a certeza de que pretende eliminar <strong>%(name)s</strong>?"
 
 #~ msgctxt "switch"
 #~ msgid "Off"

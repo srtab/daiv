@@ -1,10 +1,7 @@
 {% load i18n %}
 {% comment %}
-Asks before deleting an uploaded skill. Context: `name` and its row's `pk`, since two skills may share a name. `core/_confirm_dialog.html` says how to open it.
+Asks before deleting an uploaded skill. Context: `dialogs`, a `skills.controls.SkillDialogs`. `core/_confirm_dialog.html` says how to open it.
 {% endcomment %}
-{% url 'skills:delete' pk=pk as action %}
-{% translate "Runs that start from now on won’t load it. Download it first if you may need it." as body %}
-{% translate "Delete skill" as confirm_label %}
-{% with row=pk|stringformat:"d" %}
-{% include "core/_delete_dialog.html" with dialog_id="delete-skill-"|add:row %}
-{% endwith %}
+{% url 'skills:delete' pk=dialogs.skill.skill_id as action %}
+{% translate "Delete" as confirm_label %}
+{% include "core/_confirm_dialog.html" with dialog_id="delete-skill-"|add:dialogs.skill.key title=dialogs.delete_title body=dialogs.delete_body %}

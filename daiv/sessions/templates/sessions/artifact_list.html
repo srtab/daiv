@@ -7,7 +7,7 @@
 
 {% block alpine_plugins %}
 <script defer src="{% static 'core/js/results-swap.js' %}"></script>
-<script defer src="{% static 'sessions/js/filter-dropdown.js' %}"></script>
+<script defer src="{% static 'core/js/filter-dropdown.js' %}"></script>
 <script defer src="{% static 'sessions/js/artifact-filters.js' %}"></script>
 {% endblock alpine_plugins %}
 
@@ -32,9 +32,9 @@
                @input.debounce.350ms="_apply()" @keydown.enter.prevent="_apply()">
     </div>
     {% translate "Kind" as kind_label %}{% translate "All kinds" as all_kinds %}
-    {% include "sessions/_filter_dropdown.html" with key="kind" label=kind_label icon="squares-2x2" all_label=all_kinds options=kinds current=current_kind lead="kind" %}
+    {% include "core/_filter_dropdown.html" with key="kind" label=kind_label icon="squares-2x2" all_label=all_kinds options=kinds current=current_kind lead="kind" lead_template="sessions/_filter_lead.html" %}
     {% translate "Repository" as repo_label %}{% translate "All repositories" as all_repos %}
-    {% include "sessions/_filter_dropdown.html" with key="repo" label=repo_label icon="repo" all_label=all_repos options=repos current=current_repo lead="repo" align="end" %}
+    {% include "core/_filter_dropdown.html" with key="repo" label=repo_label icon="repo" all_label=all_repos options=repos current=current_repo lead="repo" lead_template="sessions/_filter_lead.html" align="end" %}
     <a href="{% url 'artifact_list' %}" class="filter-clear" @click.prevent="clearAll()" x-show="q || kind || repo"
        {% if not has_active_filters %}style="display:none"{% endif %}>{% translate "Clear all" %}</a>
 </div>

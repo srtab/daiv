@@ -195,9 +195,11 @@ def archive_settled_session(sender: type, run: Any, **kwargs: Any) -> None:
 
 
 @receiver(run_started, dispatch_uid="sessions.start_review_entries")
-async def start_review_entries(sender: type, run_id: str, **kwargs: Any) -> None:
-    """Show the review entries of ``run_id`` in progress (:mod:`sessions.review_entries`)."""
-    await ReviewEntries.astart(run_id)
+async def start_review_entries(sender: type, run_id: str, loads_review: bool, **kwargs: Any) -> None:
+    """Show the review entries of ``run_id`` in progress, unless the run loads no shared ``code-review``: they then end
+    as not started (:mod:`sessions.review_entries`)."""
+    if loads_review:
+        await ReviewEntries.astart(run_id)
 
 
 @receiver(run_ended, dispatch_uid="sessions.sync_review_entries")

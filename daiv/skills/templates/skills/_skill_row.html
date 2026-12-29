@@ -1,13 +1,13 @@
 {% load i18n icon_tags l10n %}
 {% comment %}One skill of the Skills page. Context: `row`, a `skills.listing.SkillRow`, and `skills`, its list.{% endcomment %}
 {% with skill=row.skill %}
-<div class="schedule-row skill-row"
+<div class="schedule-row skill-row{% if row.is_muted %} schedule-row--muted{% endif %}" id="skill-row-{{ skill.key }}" data-part
      {% if row.is_editable %}x-data="menuButton"
      @keydown.escape="onEscape($event)"
      :class="{ 'schedule-row--raised': open }"{% endif %}>
     <a href="{{ row.url }}"
        class="schedule-row__link"
-       aria-describedby="skill-owner-{{ forloop.counter|unlocalize }}"
+       aria-describedby="skill-owner-{{ skill.key }}"
        aria-label="{% blocktranslate with name=skill.name %}Open {{ name }}{% endblocktranslate %}"></a>
 
     <div class="schedule-row__main">
@@ -29,7 +29,7 @@
     </div>
 
     <div class="schedule-row__status">
-        <div class="skill-row__owner" id="skill-owner-{{ forloop.counter|unlocalize }}">
+        <div class="skill-row__owner" id="skill-owner-{{ skill.key }}">
             {% if row.owner %}
             {% include "accounts/_row_owner.html" with owner=row.owner %}
             {% else %}
@@ -39,9 +39,12 @@
         </div>
         {% if row.uses %}<div class="skill-row__uses">{{ row.uses }}</div>{% endif %}
         <div class="skill-row__state">
-            {% if row.problem.is_shadowed %}
-            {% translate "Shadowed" context "skill" as shadowed_label %}
-            {% include "core/_row_state.html" with tone="waiting" label=shadowed_label %}
+            {% if row.switch %}
+            {% include "skills/_switch.html" with switch=row.switch shown_in="list" %}
+            {% elif row.is_always_on %}
+            {% include "skills/_always_on.html" %}
+            {% else %}
+            {% include "core/_row_state.html" with tone=row.state.tone label=row.state.label %}
             {% endif %}
         </div>
     </div>
@@ -89,6 +92,6 @@
         {% endif %}
     </div>
     {% endif %}
-    {% if row.is_editable %}{% include "skills/_delete_dialog.html" with name=skill.name pk=skill.skill_id %}{% endif %}
+    {% if row.is_editable %}{% include "skills/_delete_dialog.html" with dialogs=row.dialogs %}{% endif %}
 </div>
 {% endwith %}

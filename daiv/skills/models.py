@@ -16,7 +16,7 @@ from django.utils.translation import pgettext_lazy
 from django_extensions.db.models import TimeStampedModel
 
 from core.models import LoadStatus
-from skills.constants import INVOKED_SKILL_NAME_RE, SKILL_NAME_RE
+from skills.constants import INVOKED_SKILL_NAME_RE, PLAN_SKILL, SKILL_NAME_RE
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -132,6 +132,23 @@ class Skill(TimeStampedModel):
     def is_owned_by(self, user: User) -> bool:
         """Whether ``user`` may replace, download or delete it."""
         return user.is_admin if self.scope == SkillScope.GLOBAL else self.user_id == user.pk
+
+
+class DisabledBuiltinSkill(TimeStampedModel):
+    """A built-in skill an admin disabled for everyone. One without a row is Active, so a new one starts Active."""
+
+    name = models.CharField(_("name"), max_length=255, unique=True)
+    disabled_by = models.ForeignKey(  # ty: ignore[deprecated]
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+
+    class Meta:
+        verbose_name = _("disabled built-in skill")
+        verbose_name_plural = _("disabled built-in skills")
+        constraints = [models.CheckConstraint(condition=~Q(name=PLAN_SKILL), name="skill_plan_always_on")]
+
+    def __str__(self) -> str:
+        return self.name
 
 
 class SkillInvocationQuerySet(models.QuerySet["SkillInvocation"]):

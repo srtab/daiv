@@ -80,6 +80,7 @@ PARTIAL_MAPS = {
     "sessions.inbox.own_runs.MERGE_REQUEST_STOPS": "an open merge request stops nothing",
     "sessions.inbox.drain.OWN_RUNS": "the kinds that bring their own run",
     "sessions.inbox.render._CI_STATUS": "read only for CI events",
+    "sessions.inbox.render._WORDS_KEY": "DAIV words the other events itself",
 }
 
 #: The origins each group leaves out. A new origin fails here until someone decides which groups it belongs to.

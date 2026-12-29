@@ -14,9 +14,9 @@ from django.db import models
 from core.model_choice import EMPTY_CHOICE
 from core.models import LoadStatus
 from skills.conf import settings
-from skills.constants import BUILTIN_SKILLS_PATH, SKILLS_PATH
+from skills.constants import BUILTIN_SKILLS_PATH, CODE_REVIEW_SKILL, PLAN_SKILL, SKILLS_PATH
 from skills.files import SkillDocument, SkillFilesError, SkillFolder, SkillSource
-from skills.models import Skill, SkillScope
+from skills.models import DisabledBuiltinSkill, Skill, SkillScope
 from skills.storage import OldUpload, SkillArchive, StoredSkill
 
 if TYPE_CHECKING:
@@ -61,9 +61,22 @@ class CatalogSkill:
     def is_personal(self) -> bool:
         return self.origin == SkillOrigin.PERSONAL
 
+    def is_owned_by(self, user: User) -> bool:
+        """Whether ``user`` may change it: ``Skill.is_owned_by``, for one without a row too."""
+        return self.owner_id == user.pk if self.is_personal else user.is_admin
+
+    @property
+    def is_shadowed(self) -> bool:
+        return self.taken_by is not None
+
+    @property
+    def is_always_on(self) -> bool:
+        """Whether nobody can disable it: DAIV starts every labelled issue with its own ``plan``."""
+        return self.origin == SkillOrigin.BUILTIN and self.name == PLAN_SKILL
+
     @property
     def loads(self) -> bool:
-        return self._can_load and self.taken_by is None
+        return self._can_load and not self.is_shadowed
 
     @property
     def _can_load(self) -> bool:
@@ -73,6 +86,11 @@ class CatalogSkill:
     def address(self) -> dict[str, int | str]:
         """What the URLs of its page take: an uploaded skill's row, a built-in one's name."""
         return {"name": self.name} if self.skill_id is None else {"pk": self.skill_id}
+
+    @property
+    def key(self) -> str:
+        """What tells it from every other skill in an element's id."""
+        return f"{self.origin.value}-{self.name if self.skill_id is None else self.skill_id}"
 
     @property
     def declared_choice(self) -> ModelChoice:
@@ -111,10 +129,22 @@ class SkillCatalog:
         rows = Skill.objects.visible_to(viewer)
         return cls._of(rows if name is None else rows.filter(name=name), viewer.pk)
 
+    @staticmethod
+    def has_builtin(name: str) -> bool:
+        """Whether DAIV ships a skill ``name``."""
+        return any(skill.name == name for skill in FolderSkills(BUILTIN_SKILLS_PATH, SkillOrigin.BUILTIN).skills)
+
     @cached_property
     def loading(self) -> Mapping[str, CatalogSkill]:
         """The skill that loads in the person's runs, by name."""
         return {skill.name: skill for skill in self.entries if skill.loads and self._is_theirs(skill)}
+
+    @property
+    def loads_review(self) -> bool:
+        """Whether a run asked for ``/code-review`` reviews: a shared skill of that name loads. A person's own is
+        another skill."""
+        skill = self.loading.get(CODE_REVIEW_SKILL)
+        return skill is not None and not skill.is_personal
 
     def placed(self, name: str, path: str) -> CatalogSkill | None:
         """The run's skill ``name`` when ``path`` is where the run's skills are placed; ``None`` for a repository's."""
@@ -125,9 +155,25 @@ class SkillCatalog:
         namesakes = (skill for skill in self._shared_named(name) if skill.origin != SkillOrigin.UPLOADED)
         return next((skill for skill in namesakes if skill._can_load), None)
 
+    def replaced_by(self, skill: CatalogSkill) -> CatalogSkill | None:
+        """The skill that upload ``skill`` loads in place of, and that loads once ``skill`` no longer does."""
+        if skill.origin != SkillOrigin.UPLOADED or not skill.loads:
+            return None
+        return self.without_upload(skill.name)
+
+    def disabled_builtin(self, name: str) -> CatalogSkill | None:
+        """The built-in skill ``name`` when an admin disabled it."""
+        builtin = (skill for skill in self._shared_named(name) if skill.origin == SkillOrigin.BUILTIN)
+        return next((skill for skill in builtin if skill.status == LoadStatus.DISABLED), None)
+
     def holder(self, name: str) -> CatalogSkill | None:
         """The shared skill that keeps a personal one ``name`` from loading."""
         return self._holder(self._shared_named(name))
+
+    def at(self, *, pk: int | None = None, name: str | None = None) -> CatalogSkill | None:
+        """The skill whose page is that of upload ``pk``, or of built-in ``name``."""
+        address = {"name": name} if pk is None else {"pk": pk}
+        return next((skill for skill in self.with_page if skill.address == address), None)
 
     @property
     def with_page(self) -> tuple[CatalogSkill, ...]:
@@ -172,9 +218,17 @@ class SkillCatalog:
         folders = [FolderSkills(BUILTIN_SKILLS_PATH, SkillOrigin.BUILTIN)]
         if settings.CUSTOM_SKILLS_PATH is not None and settings.CUSTOM_SKILLS_PATH.exists():
             folders.insert(0, FolderSkills(settings.CUSTOM_SKILLS_PATH, SkillOrigin.MOUNTED))
-        entries = [*cls._stored(rows), *(skill for folder in folders for skill in folder.skills)]
+        entries = [*cls._stored(rows), *cls._with_status(skill for folder in folders for skill in folder.skills)]
         warnings = tuple(warning for folder in reversed(folders) for warning in folder.warnings)
         return cls(tuple(cls._settle(entries)), warnings, person_id)
+
+    @staticmethod
+    def _with_status(skills: Iterable[CatalogSkill]) -> Iterable[CatalogSkill]:
+        """The ``skills`` of folders, with the built-in ones an admin disabled marked so."""
+        disabled = set(DisabledBuiltinSkill.objects.values_list("name", flat=True))
+        for skill in skills:
+            is_disabled = skill.origin == SkillOrigin.BUILTIN and skill.name in disabled
+            yield replace(skill, status=LoadStatus.DISABLED) if is_disabled else skill
 
     @staticmethod
     def _stored(rows: Iterable[Skill]) -> Iterable[CatalogSkill]:

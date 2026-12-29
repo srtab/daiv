@@ -1,5 +1,5 @@
 /**
- * The contract sessions/_filter_dropdown.html binds to, spread into a filter bar that has `open` and `_apply()`,
+ * The contract core/_filter_dropdown.html binds to, spread into a filter bar that has `open` and `_apply()`,
  * and optionally `_clears`: per key, the params a pick of it empties.
  */
 window.filterDropdown = {
@@ -26,6 +26,17 @@ window.filterDropdown = {
     },
     leadFor(key) {
         return this._item(key)?.querySelector(".filter-menu-item__lead")?.innerHTML ?? "";
+    },
+    startFind(input) {
+        input.value = "";
+        this.find(input);
+        this.$nextTick(() => input.focus());
+    },
+    find(input) {
+        const text = input.value.trim().toLowerCase();
+        for (const item of input.parentElement.querySelectorAll("[data-value]")) {
+            item.hidden = !item.dataset.label.toLowerCase().includes(text);
+        }
     },
     loadFailed(loader) {
         loader.querySelector(".filter-menu__loading").textContent = loader.dataset.errorMessage;
