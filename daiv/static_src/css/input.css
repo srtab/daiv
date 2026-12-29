@@ -7645,6 +7645,24 @@ html {
   .plugin-skipped__part { @apply min-w-0 break-words text-text; }
   .plugin-skipped__path { @apply min-w-0 font-mono break-all; }
   .plugin-skipped__reason { @apply min-w-0 break-words; }
+
+  .marketplace-row__counts {
+    @apply w-48 shrink-0 font-mono text-[12px] tabular-nums text-text-muted max-sm:w-auto
+      max-sm:min-w-(--mcp-tools-min) max-sm:shrink max-sm:truncate;
+  }
+  .marketplace-head__meta {
+    @apply mt-2 flex flex-wrap gap-x-1.5 font-mono text-[12px] text-text-faint;
+    > span { @apply min-w-0 break-all; }
+  }
+  .marketplace-search { @apply relative min-w-60 flex-1 max-sm:basis-full; }
+  .marketplace-entry { @apply border-t border-border px-5 py-3.5 first:border-t-0; }
+  .marketplace-entry__name { @apply font-mono text-[14px] break-all text-text-strong; }
+  .marketplace-entry__desc { @apply mt-0.5 line-clamp-2 text-[13px] break-words text-text-muted; }
+  .marketplace-entry__meta {
+    @apply mt-1 text-[12px] break-words text-text-faint;
+    > span + span::before { content: " · "; }
+  }
+  .marketplace-entry__why { @apply mt-1.5 flex items-start gap-2 text-[13px] break-words text-status-found; }
 }
 
 /* -- Accounts and sign-in ------------------------------------------------ */

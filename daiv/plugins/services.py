@@ -108,6 +108,7 @@ class FetchStatus(StrEnum):
     RUNNING = "running"
     REVIEWED = "reviewed"
     INSTALLED = "installed"
+    ADDED = "added"
     REFUSED = "refused"
 
 
@@ -138,6 +139,7 @@ class Fetch:
         self.id = fetch_id
         self.source = source
         self.scope = scope
+        self._user_id = user_id
         self._key = f"plugins:fetch:{user_id}:{fetch_id}"
         self._slot = f"plugins:fetching:{user_id}"
 
@@ -224,6 +226,29 @@ class Fetch:
         self._write(status, self.PAGE_SECONDS if status == FetchStatus.REVIEWED else settings.REVIEW_TTL, **data)
         self.release()
 
+    def enqueue(self, task: Task) -> None:
+        """Hand the fetch to a worker that runs ``task``."""
+        try:
+            task.enqueue(user_id=self._user_id, fetch_id=self.id)
+        except Exception:
+            self.release()
+            raise
+
+    def run(self, work: Callable[[], None], *, interrupted: Code = Code.INTERRUPTED) -> None:
+        """Run ``work``, which finishes the fetch, and keep for the page why it was refused or, under the code
+        ``interrupted``, that it didn't finish."""
+        try:
+            self.begin()
+            work()
+        except PluginRefusedError as refused:
+            logger.warning("Refused the plugin source %s: %s", self.source.label, refused)
+            reason = Reason.of(interrupted) if refused.reason.code == Code.INTERRUPTED else refused.reason
+            self.finish(FetchStatus.REFUSED, reason=reason.as_dict())
+        except Exception:
+            # Safe to end here: nothing was stored, and the page says the fetch didn't finish.
+            logger.exception("Could not fetch the plugin source %s", self.source.label)
+            self.finish(FetchStatus.REFUSED, reason=Reason.of(interrupted).as_dict())
+
     def _write(self, status: FetchStatus, timeout: int, **data: Any) -> None:
         asked = {"source": self.source.as_dict(), "scope": self.scope.value}
         cache.set(self._key, {"status": status.value, **asked, **data}, timeout)
@@ -250,7 +275,7 @@ class PluginService:
         scope = self._allowed(scope)
         self._check_limit(scope)
         fetch = Fetch.start(self.user.pk, source, scope)
-        self._enqueue(review_plugin_task, fetch)
+        fetch.enqueue(review_plugin_task)
         return fetch
 
     def start_install(
@@ -272,7 +297,7 @@ class PluginService:
             load_status=status.value,
             option_values=encrypt_value(json.dumps(values or {})),
         )
-        self._enqueue(install_plugin_task, fetch)
+        fetch.enqueue(install_plugin_task)
         return fetch
 
     @staticmethod
@@ -287,13 +312,6 @@ class PluginService:
             if not PublicResolver.reaches(host, timeout=min(left, 3.0)):
                 blocked.append(host)
         return blocked
-
-    def _enqueue(self, task: Task, fetch: Fetch) -> None:
-        try:
-            task.enqueue(user_id=self.user.pk, fetch_id=fetch.id)
-        except Exception:
-            fetch.release()
-            raise
 
     def remove(self, plugin: Plugin) -> None:
         plugin.delete()
@@ -353,7 +371,7 @@ class PluginService:
                 token=ReviewToken.sign(self.user.pk, reviewed),
             )
 
-        self._run(fetch, review)
+        fetch.run(review)
 
     def run_install(
         self,
@@ -368,7 +386,7 @@ class PluginService:
             plugin = self.install(reviewed, status, values)
             fetch.finish(FetchStatus.INSTALLED, plugin_id=plugin.pk)
 
-        self._run(fetch, install)
+        fetch.run(install)
 
     def install(
         self, reviewed: ReviewedVersion, status: LoadStatus = LoadStatus.ACTIVE, values: OptionValues | None = None
@@ -395,7 +413,7 @@ class PluginService:
         if missing := config.missing:
             raise PluginRefusedError(Code.OPTION_VALUES, option=config.title(missing[0]))
         with transaction.atomic():
-            scope = self._lock_owner(reviewed.scope)
+            scope = self.lock_owner(reviewed.scope)
             self._check_name(manifest.name, scope)
             self._check_limit(scope)
             archive.store()
@@ -407,19 +425,6 @@ class PluginService:
             plugin.save(update_fields=["active_version", "_option_values_encrypted"])
             plugin_changed.send(sender=Plugin, plugin=plugin, new_server_status=LoadStatus.ACTIVE, server_statuses={})
         return plugin
-
-    @staticmethod
-    def _run(fetch: Fetch, work: Callable[[], None]) -> None:
-        try:
-            fetch.begin()
-            work()
-        except PluginRefusedError as refused:
-            logger.warning("Refused the plugin source %s: %s", fetch.source.label, refused)
-            fetch.finish(FetchStatus.REFUSED, reason=refused.reason.as_dict())
-        except Exception:
-            # Safe to end here: nothing was stored, and the page says the fetch didn't finish.
-            logger.exception("Could not fetch the plugin source %s", fetch.source.label)
-            fetch.finish(FetchStatus.REFUSED, reason=Reason.of(Code.INTERRUPTED).as_dict())
 
     def _read(
         self, source: GitSource | ArchiveSource, *, cancelled: Callable[[], bool] = lambda: False
@@ -439,7 +444,7 @@ class PluginService:
         """``scope`` for an admin; whatever a member asks for is theirs alone."""
         return scope if self.user.is_admin else PluginScope.USER
 
-    def _lock_owner(self, scope: PluginScope) -> PluginScope:
+    def lock_owner(self, scope: PluginScope) -> PluginScope:
         """Keep every other install of the same owner waiting until the transaction ends, and return the scope the
         person may still install for. The admins own the global plugins as one group, so all of them are locked.
 

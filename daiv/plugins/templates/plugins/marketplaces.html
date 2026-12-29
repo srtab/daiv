@@ -1,0 +1,55 @@
+{% extends "base_app.html" %}
+{% load i18n icon_tags %}
+
+{% block title %}{% translate "Marketplaces" %} — DAIV{% endblock %}
+
+{% block container_width %}max-w-6xl{% endblock %}
+
+{% block app_content %}
+<div class="page-header">
+    <div class="page-header__title">
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Plugins" %}</h1>
+        <p class="page-lede">{% translate "Marketplaces are git repositories that list Claude Code plugins. Add one, then install its plugins for everyone." %}</p>
+    </div>
+    {% if marketplaces %}
+    <div class="page-header__actions">
+        <a href="{% url 'plugins:marketplace_add' %}" class="btn-accent gap-2">
+            {% icon "plus" "h-4 w-4" %}
+            {% translate "Add marketplace" %}
+        </a>
+    </div>
+    {% endif %}
+</div>
+
+{% include "plugins/_admin_tabs.html" %}
+
+{% if marketplaces %}
+<section class="panel-list mt-6" aria-label="{% translate 'Marketplaces' %}">
+    <div class="list-summary">
+        <p class="label-caps text-text-muted">
+            {% blocktranslate count counter=marketplaces|length %}{{ counter }} marketplace{% plural %}{{ counter }} marketplaces{% endblocktranslate %}
+        </p>
+        {% if attention %}
+        <p class="list-summary__counts">
+            <span class="list-summary__count"><span class="status-dot status-dot-failed"></span>{% blocktranslate count counter=attention %}{{ counter }} needs attention{% plural %}{{ counter }} need attention{% endblocktranslate %}</span>
+        </p>
+        {% endif %}
+    </div>
+    <div>
+        {% for marketplace in marketplaces %}
+        {% include "plugins/_marketplace_row.html" %}
+        {% endfor %}
+    </div>
+</section>
+{% else %}
+<div class="empty-state mt-6">
+    <div class="empty-state__icon">{% icon "squares-2x2" "h-6 w-6 text-text-muted" %}</div>
+    <p class="empty-state__title">{% translate "No marketplaces yet" %}</p>
+    <p class="empty-state__body">{% translate "Add one from a git repository to browse its plugins." %}</p>
+    <a href="{% url 'plugins:marketplace_add' %}" class="btn-accent mt-5 gap-2">
+        {% icon "plus" "h-4 w-4" %}
+        {% translate "Add marketplace" %}
+    </a>
+</div>
+{% endif %}
+{% endblock app_content %}

@@ -83,6 +83,25 @@ class Code(StrEnum):
     CHANNELS = "channels"
     BIN = "bin"
 
+    NOT_ADMIN = "not_admin"
+    MARKETPLACE_LIMIT_REACHED = "marketplace_limit_reached"
+    MARKETPLACE_TOO_LARGE = "marketplace_too_large"
+    NO_MARKETPLACE = "no_marketplace"
+    INVALID_MARKETPLACE = "invalid_marketplace"
+    RESERVED_NAME = "reserved_name"
+    MARKETPLACE_NAME_TAKEN = "marketplace_name_taken"
+    MARKETPLACE_RENAMED = "marketplace_renamed"
+    MARKETPLACE_INTERRUPTED = "marketplace_interrupted"
+    DOCUMENT_SIZE = "document_size"
+    LISTING_LENGTH = "listing_length"
+
+    ENTRY_COMMAND = "entry_command"
+    ENTRY_NPM = "entry_npm"
+    ENTRY_ARCHIVE_HEADERS = "entry_archive_headers"
+    ENTRY_ARCHIVE_DIGEST = "entry_archive_digest"
+    ENTRY_INVALID = "entry_invalid"
+    ENTRY_NAME_TAKEN = "entry_name_taken"
+
 
 _TEXTS = {
     Code.URL_CREDENTIALS: _("Remove the user name and password."),
@@ -114,7 +133,7 @@ _TEXTS = {
     Code.ACCOUNT_INACTIVE: _("Your account is inactive."),
     Code.REVIEW_EXPIRED: _("This review expired. Fetch the plugin again."),
     Code.OPTION_VALUES: _("It needs a value for “%(option)s”. Fetch the plugin again."),
-    Code.FETCH_RUNNING: _("DAIV is still fetching another plugin for you. Try again when it finishes."),
+    Code.FETCH_RUNNING: _("DAIV is still fetching another plugin or marketplace for you. Try again when it finishes."),
     Code.INTERRUPTED: _("DAIV couldn’t finish the fetch. Fetch the plugin again."),
     Code.CANCELLED: _("The fetch was cancelled."),
     Code.NO_PLUGIN: _("no plugin found in the repository"),
@@ -167,6 +186,30 @@ _TEXTS = {
     Code.WORKFLOWS: _("DAIV doesn’t support workflows"),
     Code.CHANNELS: _("DAIV doesn’t support channels"),
     Code.BIN: _("DAIV doesn’t support bin/"),
+    Code.NOT_ADMIN: _("Only admins can add marketplaces."),
+    Code.MARKETPLACE_LIMIT_REACHED: ngettext_lazy(
+        "The instance has %(max)d marketplace, the most allowed. Remove it first.",
+        "The instance has %(max)d marketplaces, the most allowed. Remove one first.",
+        "max",
+    ),
+    Code.MARKETPLACE_TOO_LARGE: _("It’s larger than %(size)s or %(files)s files, the most a marketplace may hold."),
+    Code.NO_MARKETPLACE: _(
+        "It has no .claude-plugin/marketplace.json, so it isn’t a marketplace. If it’s a single plugin, use Install "
+        "plugin."
+    ),
+    Code.INVALID_MARKETPLACE: _("Its marketplace.json isn’t valid: %(problem)s."),
+    Code.RESERVED_NAME: _("Claude Code reserves the name %(name)s, so this repository can’t use it."),
+    Code.MARKETPLACE_NAME_TAKEN: _("A marketplace named %(name)s is already added, from %(source)s."),
+    Code.MARKETPLACE_RENAMED: _("It now calls itself %(name)s."),
+    Code.MARKETPLACE_INTERRUPTED: _("DAIV couldn’t finish the fetch. Add the marketplace again."),
+    Code.DOCUMENT_SIZE: _("it’s larger than %(size)s"),
+    Code.LISTING_LENGTH: _("it lists more than %(max)s plugins"),
+    Code.ENTRY_COMMAND: _("it comes from running a command, which DAIV doesn’t do."),
+    Code.ENTRY_NPM: _("it’s an npm package, which DAIV doesn’t install."),
+    Code.ENTRY_ARCHIVE_HEADERS: _("its archive needs credentials, which DAIV doesn’t send."),
+    Code.ENTRY_ARCHIVE_DIGEST: _("its archive has no SHA-256."),
+    Code.ENTRY_INVALID: _("its entry isn’t valid: %(problem)s."),
+    Code.ENTRY_NAME_TAKEN: _("another plugin in this marketplace has the same name."),
 }
 
 _FAILURES = {
@@ -177,13 +220,17 @@ _FAILURES = {
     Code.UNSAFE_FILES: _("unsafe files"),
     Code.INVALID_MANIFEST: _("invalid manifest, %(problem)s"),
     Code.INTERRUPTED: _("DAIV couldn’t finish the check"),
+    Code.MARKETPLACE_TOO_LARGE: _("too large"),
+    Code.NO_MARKETPLACE: _("it has no marketplace.json"),
+    Code.INVALID_MARKETPLACE: _("its marketplace.json isn’t valid, %(problem)s"),
+    Code.MARKETPLACE_RENAMED: _("it now calls itself %(name)s"),
 }
 
 
 @dataclass(frozen=True)
 class Reason:
-    """Why DAIV refused a plugin or skips one of its parts: a code and its parameters, which a worker writes and a
-    page turns into text in its reader's language."""
+    """Why DAIV refused a plugin or a marketplace, or skips a part of one: a code and its parameters, which a worker
+    writes and a page turns into text in its reader's language."""
 
     code: Code
     params: Mapping[str, Any] = field(default_factory=dict)
@@ -210,20 +257,22 @@ class Reason:
     def _fill(self, text: Any) -> str:
         params = self.params
         match self.code:
-            case Code.TOO_LARGE:
+            case Code.TOO_LARGE | Code.MARKETPLACE_TOO_LARGE:
                 params = {
                     "size": filesizeformat(params["size"]),
                     "files": number_format(params["files"], force_grouping=True),
                 }
-            case Code.FRONTMATTER_SIZE:
+            case Code.FRONTMATTER_SIZE | Code.DOCUMENT_SIZE:
                 params = {"size": filesizeformat(params["size"])}
-            case Code.INVALID_MANIFEST:
+            case Code.LISTING_LENGTH:
+                params = {"max": number_format(params["max"], force_grouping=True)}
+            case Code.INVALID_MANIFEST | Code.INVALID_MARKETPLACE | Code.ENTRY_INVALID:
                 params = {"problem": str(Reason.from_dict(params["problem"]))}
         return text % params
 
 
 class PluginRefusedError(Exception):
-    """DAIV refuses to fetch or install a plugin, for a reason its installer can read."""
+    """DAIV refuses to fetch or store a plugin or a marketplace, for a reason who asked for it can read."""
 
     def __init__(self, code: Code, **params: Any) -> None:
         self.reason = Reason.of(code, **params)
@@ -236,6 +285,10 @@ class PluginRefusedError(Exception):
     @classmethod
     def invalid_manifest(cls, code: Code, **params: Any) -> PluginRefusedError:
         return cls(Code.INVALID_MANIFEST, problem=Reason.of(code, **params).as_dict())
+
+    @classmethod
+    def invalid_marketplace(cls, code: Code, **params: Any) -> PluginRefusedError:
+        return cls(Code.INVALID_MARKETPLACE, problem=Reason.of(code, **params).as_dict())
 
 
 class PartSkippedError(Exception):

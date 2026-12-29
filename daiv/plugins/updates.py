@@ -10,10 +10,12 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, replace
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
+from django.apps import apps
 from django.core.cache import cache
 from django.core.files.storage import default_storage
 from django.db import transaction
@@ -37,12 +39,30 @@ from plugins.storage import PluginArchive
 if TYPE_CHECKING:
     from datetime import datetime
 
+    from django.tasks import Task
+
     from accounts.models import User
     from plugins.manifest import Manifest
-    from plugins.models import PluginQuerySet
+    from plugins.models import FollowedSource, PluginQuerySet
     from plugins.user_config import OptionValues
 
 logger = logging.getLogger("daiv.plugins")
+
+
+class FollowedAccess(RefreshAccess):
+    """What a refresh may fetch a source with, and whether it may still follow the source."""
+
+    def stopped(self, path: str, user: User | None) -> RefreshState | None:
+        """Why the recorded repository, last known at ``path``, may not be followed for ``user``, or for DAIV itself
+        for ``None``. A person who can't view the repository the source leads to is told only that, not that it is
+        another one."""
+        found = self.found
+        is_viewable = self.is_viewable(found.slug if found else path, user)
+        if found is not None and not self.is_recorded and (is_viewable or user is None):
+            return RefreshState.REPOSITORY_CHANGED
+        if not is_viewable or (found is None and user is None):
+            return RefreshState.ACCESS_LOST
+        return None
 
 
 class PluginUpdate:
@@ -150,7 +170,7 @@ class SourceRefresh:
 
     def __init__(self, key: SourceKey) -> None:
         self.key = key
-        self._access = RefreshAccess(key.url, key.repository)
+        self._access = FollowedAccess(key.url, key.repository)
         self._waiting: dict[int, Plugin] = {}
 
     def run(self) -> None:
@@ -173,7 +193,7 @@ class SourceRefresh:
     def _refresh(self) -> None:
         if self.key.repository is not None:
             for plugin in list(self._waiting.values()):
-                if state := self._stopped(plugin):
+                if state := self._access.stopped(plugin.repository_path, plugin.user):
                     self._stop(plugin, state)
             if self._waiting and self._access.found is None:
                 raise PluginRefusedError(Code.NOT_FOUND)
@@ -192,18 +212,6 @@ class SourceRefresh:
         archive = PluginArchive.build(fetched.files)
         for plugin in list(self._waiting.values()):
             self._update(plugin, fetched.commit, archive, manifest)
-
-    def _stopped(self, plugin: Plugin) -> RefreshState | None:
-        """Why ``plugin`` may not follow its recorded repository. A person who can't view the repository the source
-        leads to is told only that, not that it is another one."""
-        found = self._access.found
-        owner = plugin.user
-        is_viewable = self._access.is_viewable(found.slug if found else plugin.repository_path, owner)
-        if found is not None and not self._access.is_recorded and (is_viewable or owner is None):
-            return RefreshState.REPOSITORY_CHANGED
-        if not is_viewable or (found is None and owner is None):
-            return RefreshState.ACCESS_LOST
-        return None
 
     def _update(self, plugin: Plugin, commit: str, archive: PluginArchive, manifest: Manifest) -> None:
         try:
@@ -288,64 +296,94 @@ class RefreshSchedule:
         return self._trigger.get_next_fire_time(None, moment)
 
 
-class RefreshRequest:
-    """An owner's **Refresh** of one plugin, as its page follows it: what the plugin was at, kept in the cache until
-    some refresh of its source has ended. It isn't deleted then, since two admins may follow one plugin.
+class SourceRefreshRequest[T: FollowedSource](ABC):
+    """A person's **Refresh** of one plugin or marketplace, as its page follows it: what it was at, kept in the cache
+    until some refresh of its source has ended. It isn't deleted then, since two admins may follow one source.
 
     Args:
-        plugin: The plugin as it is now.
+        item: The plugin or marketplace as it is now.
     """
 
     # What the task may wait in its queue and for another refresh of the source, besides its own fetch.
     MARGIN_SECONDS = 600
+    KEY: ClassVar[str]
 
-    def __init__(self, plugin: Plugin) -> None:
-        self.plugin = plugin
-        self._key = f"plugins:refresh:{plugin.pk}"
+    def __init__(self, item: T) -> None:
+        self.item = item
+        self._key = f"{self.KEY}:{item.pk}"
         self._before = cache.get(self._key)
 
+    @property
+    @abstractmethod
+    def version(self) -> int | str | None:
+        """What moves when a refresh finds something new."""
+
+    @abstractmethod
+    def _task(self) -> tuple[Task, dict[str, Any]]:
+        """The task that refreshes the source, and its arguments."""
+
     def start(self, person: User) -> None:
-        """Queue the refresh of the plugin's source for ``person``, unless one an owner asked for is still going.
+        """Queue the refresh of the source for ``person``, unless one that somebody asked for is still going.
 
         The first of a person's goes ahead of long runs. Those they add while it is going don't, since each holds a
         worker that everyone's short tasks share.
         """
-        from plugins.tasks import refresh_source_task
-
-        if self.is_running or not self.plugin.is_followed:
+        if self.is_running:
             return
         timeout = settings.FETCH_TIMEOUT_SECONDS + self.MARGIN_SECONDS
-        self._before = {"checked_at": self.plugin.checked_at, "version": self.plugin.active_version_id}
-        cache.set(self._key, self._before, timeout)
-        slot = f"plugins:refreshing:{person.pk}"
+        slot = f"plugins:refresh-slot:{person.pk}"
         queue_name = TASK_QUEUE_DEFAULT if self._is_going(cache.get(slot)) else TASK_QUEUE_INTERACTIVE
+        self._before = {"checked_at": self.item.checked_at, "version": self.version}
+        cache.set(self._key, self._before, timeout)
         if queue_name == TASK_QUEUE_INTERACTIVE:
-            cache.set(slot, self.plugin.pk, timeout)
-        # Not left to a scheduled one, which may wait behind long runs.
-        task = replace(refresh_source_task, dedup=False, queue_name=queue_name)
+            cache.set(slot, (self.item._meta.label, self.item.pk, self._key), timeout)
+        task, arguments = self._task()
         try:
-            task.enqueue(**asdict(SourceKey.of(self.plugin)))
+            # Not left to a scheduled one, which may wait behind long runs.
+            replace(task, dedup=False, queue_name=queue_name).enqueue(**arguments)
         except Exception:
             cache.delete(self._key)
             raise
 
-    @classmethod
-    def _is_going(cls, plugin_id: int | None) -> bool:
-        plugin = Plugin.objects.filter(pk=plugin_id).first() if plugin_id else None
-        return plugin is not None and cls(plugin).is_running
+    @staticmethod
+    def _is_going(asked: tuple[str, int, str] | None) -> bool:
+        """Whether the refresh a person's slot names, of a plugin or of a marketplace, hasn't ended."""
+        if asked is None or (before := cache.get(asked[2])) is None:
+            return False
+        item = apps.get_model(asked[0])._default_manager.filter(pk=asked[1])
+        return before["checked_at"] in item.values_list("checked_at", flat=True)
 
     @property
     def is_running(self) -> bool:
-        return self._before is not None and self._before["checked_at"] == self.plugin.checked_at
+        return self._before is not None and self._before["checked_at"] == self.item.checked_at
 
     @property
     def is_known(self) -> bool:
-        """Whether the cache still says what the plugin was at when its owner asked."""
+        """Whether the cache still says what the item was at when somebody asked."""
         return self._before is not None
 
     @property
     def has_updated(self) -> bool:
-        return self._before is not None and self._before["version"] != self.plugin.active_version_id
+        return self._before is not None and self._before["version"] != self.version
+
+
+class RefreshRequest(SourceRefreshRequest[Plugin]):
+    """An owner's **Refresh** of one plugin."""
+
+    KEY = "plugins:refresh"
+
+    @property
+    def version(self) -> int | None:
+        return self.item.active_version_id
+
+    def _task(self) -> tuple[Task, dict[str, Any]]:
+        from plugins.tasks import refresh_source_task
+
+        return refresh_source_task, asdict(SourceKey.of(self.item))
+
+    def start(self, person: User) -> None:
+        if self.item.is_followed:
+            super().start(person)
 
 
 class HeldUpdate:

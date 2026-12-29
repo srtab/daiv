@@ -1,5 +1,5 @@
 ---
-description: Install a Claude Code plugin from a private or public git repository or an https archive, for yourself or, as an admin, for everyone, review what it adds first, use its skills, commands, agents and MCP servers in runs, set a model for each skill, and keep it up to date.
+description: Install a Claude Code plugin from a private or public git repository or an https archive, for yourself or, as an admin, for everyone, review what it adds first, use its skills, commands, agents and MCP servers in runs, set a model for each skill, keep it up to date, and browse marketplaces as an admin.
 ---
 
 # Plugins
@@ -26,7 +26,7 @@ You need the URL of a git repository, or of [an https archive](#install-from-an-
 3. In **Repository URL**, enter the repository's https URL, such as `https://git.example.com/team/plugins`. For a repository on the GitLab or GitHub instance DAIV is connected to, its ssh URL works too, such as `git@gitlab.example.com:team/plugins.git`.
 4. If you want another version than the default branch's, enter it in **Branch, tag or commit**. A commit is its full 40-character SHA. The plugin [updates](#how-a-plugin-updates) with a branch or a tag, and stays as it is at a commit.
 5. If the plugin is not at the repository's root, enter its directory in **Subdirectory**, such as `plugins/hookify`.
-6. Select **Fetch plugin**. DAIV fetches the repository in the background and opens the review. **Cancel** stops the fetch. DAIV fetches one plugin at a time for each person.
+6. Select **Fetch plugin**. DAIV fetches the repository in the background and opens the review. **Cancel** stops the fetch. DAIV fetches one plugin or marketplace at a time for each person.
 7. Check what the plugin adds and skips. Under **When it loads**, keep **Active** or pick another [status](#choose-when-a-plugin-loads).
 8. If the plugin has [options](#enter-a-plugins-options), enter their values under **Options**. An asterisk marks a required one.
 9. Select **Install**. The plugin's page opens.
@@ -86,6 +86,68 @@ The review says so before you install either one.
 For an admin, **Settings → Plugins** lists every member's personal plugins beside the global ones, with each plugin's owner. The owner filter above the list narrows it to one person's plugins.
 
 An admin can open a member's plugin, read what it adds and where it comes from, [read the files of its skills](#read-a-plugins-skill), and [set the models of its skills and commands](#set-the-model-of-a-plugins-skill). The page shows them none of the option values the member entered. Only its owner can change the plugin's settings, refresh it, approve its updates or remove it. The list and the page show an admin the plugin's status, not that an update waits or that a refresh failed.
+
+## Browse a marketplace
+
+A marketplace is a git repository that lists Claude Code plugins in `.claude-plugin/marketplace.json`. DAIV reads the same file as Claude Code. Only admins see marketplaces: on their **Plugins** page, the **Installed** tab lists the plugins and the **Marketplaces** tab the marketplaces. Adding a marketplace installs none of its plugins, and DAIV runs no command that it names.
+
+### Add a marketplace
+
+You need to be an admin, and the marketplace's GitHub `owner/repo` or git URL.
+
+1. In **Settings → Plugins → Marketplaces**, select **Add marketplace**.
+2. In **Repository**, enter where it is. `owner/repo` means a repository on GitHub, on a GitLab instance too. For any other host, enter the https URL. The ssh URL works for a repository on the GitLab or GitHub instance DAIV is connected to.
+3. If you want another listing than the default branch's, enter it in **Branch, tag or commit**. A commit is its full 40-character SHA.
+4. Select **Add marketplace**. DAIV fetches the repository in the background and opens the marketplace's page. **Cancel** stops the fetch.
+
+If you leave the page while DAIV fetches, the marketplace shows in the **Marketplaces** tab once the fetch ends.
+
+DAIV fetches a repository it works on with a short-lived token for that repository only, so it can be private. It fetches any other without credentials, so it must be public.
+
+DAIV refuses a marketplace when:
+
+- Its URL points to a `marketplace.json` file or an archive, or it is a local path. DAIV adds marketplaces from git repositories only.
+- Its URL holds a password, or an https URL a user name.
+- The repository has no `.claude-plugin/marketplace.json`, or the file isn't valid.
+- Claude Code reserves its name for another marketplace, or a marketplace of that name is already added.
+- It lists more than 10,000 plugins.
+- It is over a limit on its size, its number of files or the number of marketplaces. An operator sets them with the [`PLUGINS_` variables](../reference/env-variables.md#plugins).
+
+### Find a plugin in a marketplace
+
+1. In **Settings → Plugins → Marketplaces**, open the marketplace. Its page lists the plugins by name, 50 to a page.
+2. Search by name, description, category or tag, or pick a **Category**. The page's address keeps both, so you can share or bookmark it.
+
+A plugin that can't be installed says why, beginning with **Can’t install**:
+
+- It comes from running a command, or it is an npm package.
+- It is an archive that needs request headers, or that has no SHA-256.
+- Its entry isn't valid.
+- An earlier plugin in the marketplace has the same name.
+
+### Refresh a marketplace
+
+DAIV checks each marketplace on the same schedule as [the installed plugins](#how-a-plugin-updates), with the same access as when you added it. When its branch or tag leads to another commit, the listing becomes that commit's.
+
+To check now, open the marketplace and select **Refresh**, which its menu in the list has too. A message says whether the listing changed, is up to date, or could not be checked.
+
+A marketplace added at a commit reads **Pinned**, and its listing doesn't change. To follow another commit, remove the marketplace and add it again.
+
+When a check fails, the marketplace keeps the last listing it had and counts under **need attention**. Its page says why:
+
+| The list reads | What happened | What to do |
+|----------------|---------------|------------|
+| **Refresh failed** | DAIV could not read the listing: nothing is at its address, the file isn't valid, the repository is too large, or the marketplace has another name. The banner has the reason and the time of the next check. | Wait for the next check, or select **Refresh**. If the marketplace has another name, remove it and add it again. |
+| **Not updating**, and the page says DAIV can no longer read the repository | DAIV lost its access to the repository, or the repository was deleted. | Give DAIV access back. DAIV updates the listing at its next check. |
+| **Not updating**, and the page says it leads to a different repository | Another repository is now at the marketplace's address. | Remove the marketplace, then add it from the right URL. If the first repository comes back, DAIV updates the listing at its next check. |
+
+### Remove a marketplace
+
+!!! warning
+    Removing a marketplace deletes it and its listing for every admin. To browse it again, you add it again.
+
+1. In **Settings → Plugins → Marketplaces**, open the marketplace's menu and select **Remove**.
+2. Select **Remove** in the dialog. Installed plugins stay.
 
 ## What the review shows
 
@@ -377,7 +439,7 @@ A refusal appears above **Fetch plugin**, with what you entered kept in the form
 | **Use a git repository URL, or an https archive with its SHA-256.** | Enter an https URL, or an ssh URL on the connected platform's host. DAIV does not fetch from other hosts over ssh, `git://` or `http://`. The same message appears for a branch, tag or commit that starts with `-`, for a subdirectory that leaves the repository, and for a download that is neither a tar nor a zip file. |
 | **Remove the user name and password.** | Take the credentials out of the URL. DAIV uses its own access to the connected platform. |
 | **DAIV couldn't fetch with its access to…** | Ask an admin. DAIV can't create a token for the repository, or the platform refuses it or does not answer. DAIV logs the reason at ERROR. |
-| **DAIV is still fetching another plugin for you.** | Wait for that fetch to end, then try again. |
+| **DAIV is still fetching another plugin or marketplace for you.** | Wait for that fetch to end, then try again. |
 | **The archive's SHA-256 doesn't match the one you gave.** | Check that the SHA-256 is of the file at that URL. If it is, the file changed since. |
 | **Not found.** | Check the URL and the branch, tag or commit. DAIV also gives this answer for a private repository that you can't read or [DAIV does not work on](#which-repositories-daiv-can-fetch), for a git server that redirects to another URL than the same one with `.git` added, and for a host on an internal network that the site does not allow, except the connected platform's. |
 | **It's larger than…** | The plugin holds more bytes or files than the site allows, or declares more parts than it allows files. Only the subdirectory you enter counts. |

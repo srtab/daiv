@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self
 from urllib.parse import urlsplit
@@ -21,10 +22,10 @@ if TYPE_CHECKING:
     from plugins.forms import OptionRow
     from plugins.holds import UpdateHolds
     from plugins.mcp_servers import PluginMcpServer
-    from plugins.models import Plugin
+    from plugins.models import Marketplace, Plugin
     from plugins.platform import RecordedRepository
     from plugins.sources import ArchiveSource, GitSource
-    from plugins.updates import RefreshRequest
+    from plugins.updates import SourceRefreshRequest
 
 
 @dataclass(frozen=True)
@@ -234,21 +235,60 @@ class HeldBanner:
         return gettext("Save and approve update") if self._missing else gettext("Approve update")
 
 
-class UpdateNews:
-    """What a toast says about a plugin's update, to its owner.
+class RefreshNews[T: (Plugin, Marketplace)](ABC):
+    """What a toast says about how a requested refresh ended.
 
     Args:
-        plugin: The plugin as it is now.
+        item: The plugin or marketplace as it is now.
     """
 
-    def __init__(self, plugin: Plugin) -> None:
-        self.plugin = plugin
+    def __init__(self, item: T) -> None:
+        self.item = item
+
+    def refreshed(self, request: SourceRefreshRequest[T]) -> tuple[int, str]:
+        """The message's level and its text."""
+        failure = self._failure(request)
+        if failure is None:
+            return self._succeeded(request)
+        text = gettext("Couldn’t refresh %(plugin)s: %(reason)s.")
+        return messages.ERROR, text % {"plugin": self.item.name, "reason": failure}
+
+    def _failure(self, request: SourceRefreshRequest[T]) -> str | None:
+        if self._is_interrupted(request):
+            return Reason.of(Code.INTERRUPTED).failure
+        match self.item.refresh_state:
+            case RefreshState.FAILED:
+                return self.item.refresh_failure
+            case RefreshState.ACCESS_LOST:
+                return self._access_lost % {"repository": self.item.repository_path}
+            case RefreshState.REPOSITORY_CHANGED:
+                return gettext("the source now leads to a different repository")
+        return None
+
+    def _is_interrupted(self, request: SourceRefreshRequest[T]) -> bool:
+        return not request.is_known
+
+    @property
+    def _access_lost(self) -> str:
+        return gettext("DAIV can no longer read %(repository)s")
+
+    @abstractmethod
+    def _succeeded(self, request: SourceRefreshRequest[T]) -> tuple[int, str]:
+        """What a refresh that didn't fail found."""
+
+    @property
+    def _up_to_date(self) -> str:
+        return gettext("%(plugin)s is up to date.") % {"plugin": self.item.name}
+
+
+class UpdateNews(RefreshNews["Plugin"]):
+    """What a toast says about a plugin's update, to its owner."""
 
     @property
     def updated(self) -> str:
         return gettext("Updated %(plugin)s to %(version)s. Runs that start from now on use it.") % {
-            "plugin": self.plugin.name,
-            "version": str(self.plugin.active_version),
+            "plugin": self.item.name,
+            "version": str(self.item.active_version),
         }
 
     @property
@@ -266,37 +306,55 @@ class UpdateNews:
 
     @cached_property
     def _holds(self) -> UpdateHolds:
-        return self.plugin.holds
+        return self.item.holds
 
     @property
     def _held_names(self) -> dict[str, str]:
         return {
-            "plugin": self.plugin.name,
-            "version": HeldBanner.version_label(self.plugin),
+            "plugin": self.item.name,
+            "version": HeldBanner.version_label(self.item),
             "option": self._holds.missing_titles,
         }
 
-    def refreshed(self, request: RefreshRequest) -> tuple[int, str]:
-        """How the refresh the owner asked for ended: the message's level and its text."""
-        if not request.is_known and self.plugin.is_followed:
-            return self._failed(Reason.of(Code.INTERRUPTED).failure)
-        match self.plugin.refresh_state:
-            case RefreshState.FAILED:
-                return self._failed(self.plugin.refresh_failure)
-            case RefreshState.ACCESS_LOST:
-                if self.plugin.user:
-                    reason = gettext("you no longer have access to %(repository)s")
-                else:
-                    reason = gettext("DAIV can no longer read %(repository)s")
-                return self._failed(reason % {"repository": self.plugin.repository_path})
-            case RefreshState.REPOSITORY_CHANGED:
-                return self._failed(gettext("the source now leads to a different repository"))
+    def _is_interrupted(self, request: SourceRefreshRequest[Plugin]) -> bool:
+        return self.item.is_followed and super()._is_interrupted(request)
+
+    @property
+    def _access_lost(self) -> str:
+        return gettext("you no longer have access to %(repository)s") if self.item.user else super()._access_lost
+
+    def _succeeded(self, request: SourceRefreshRequest[Plugin]) -> tuple[int, str]:
         if request.has_updated:
             return messages.SUCCESS, self.updated
-        if self.plugin.held_version is not None:
+        if self.item.held_version is not None:
             return messages.WARNING, self.held
-        return messages.SUCCESS, gettext("%(plugin)s is up to date.") % {"plugin": self.plugin.name}
+        return messages.SUCCESS, self._up_to_date
 
-    def _failed(self, reason: str) -> tuple[int, str]:
-        text = gettext("Couldn’t refresh %(plugin)s: %(reason)s.")
-        return messages.ERROR, text % {"plugin": self.plugin.name, "reason": reason}
+
+class MarketplaceNews(RefreshNews["Marketplace"]):
+    """What a toast says about a marketplace, to an admin."""
+
+    @property
+    def added(self) -> str:
+        count = self.item.plugin_count
+        text = ngettext(
+            "Added %(marketplace)s. It lists %(count)d plugin.",
+            "Added %(marketplace)s. It lists %(count)d plugins.",
+            count,
+        )
+        return text % {"marketplace": self.item.name, "count": count}
+
+    @property
+    def removed(self) -> str:
+        return gettext("Removed %(name)s.") % {"name": self.item.name}
+
+    def _succeeded(self, request: SourceRefreshRequest[Marketplace]) -> tuple[int, str]:
+        if not request.has_updated:
+            return messages.SUCCESS, self._up_to_date
+        count = self.item.plugin_count
+        text = ngettext(
+            "Updated %(marketplace)s’s listing: %(count)d plugin.",
+            "Updated %(marketplace)s’s listing: %(count)d plugins.",
+            count,
+        )
+        return messages.SUCCESS, text % {"marketplace": self.item.name, "count": count}

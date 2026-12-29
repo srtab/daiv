@@ -24,9 +24,10 @@ as far as the next reader is concerned.
 | Shared skill | A skill every run may load: built-in, mounted, or uploaded by an admin for everyone (`SkillScope.GLOBAL`) | — |
 | Personal skill | A skill a person uploaded for themselves (`SkillScope.USER`), which only the runs that act for them load | private skill |
 | Plugin | A package of skills, commands and other parts in Claude Code's plugin format that a person installs from a git repository or an https archive (`Plugin`); an install runs one immutable version at a time (`PluginVersion`), its active one | extension, add-on |
+| Marketplace | A git repository whose `marketplace.json` lists Claude Code plugins, added by an admin so the admins can browse them (`Marketplace`). What it lists is its listing, one entry per plugin | catalog, registry, store |
 | Personal plugin, global plugin | A plugin one person installed for themselves, which only the runs that act for them can load; and one an admin installed for everyone, owned by the admins as one group, which every run can load (`PluginScope`) | user plugin; admin plugin, shared plugin |
 | Status (of a skill, a plugin or an MCP server) | When it loads: Active, in every run; On-demand, only where a session or schedule switches it on, which a skill can't be; Disabled, never (`LoadStatus`). A session or schedule stores only the switches that deviate from it | state, enabled flag |
-| Refresh (of a plugin) | A check of a plugin's source for a commit it does not have yet, on a schedule or when its owner asks | sync, poll |
+| Refresh (of a plugin or a marketplace) | A check of its source for a commit DAIV does not have yet, on a schedule or when its owner, or for a marketplace an admin, asks | sync, poll |
 | Held update | A plugin's version that waits for its owner's approval or for an option's value, while the active one keeps running (`Plugin.held_version`) | pending update, blocked update |
 | Shadowed | Said of a personal plugin or MCP server that does not load because a global one has its name, of a personal skill that does not load because a shared one has its name, and of a built-in skill that an uploaded or mounted one of its name replaces | overridden, hidden |
 | Subagent | A specialised agent the main agent delegates to: built-in, from a plugin (`<plugin>:<name>`), or from `.agents/subagents/` | worker |

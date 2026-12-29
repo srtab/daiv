@@ -18,7 +18,7 @@ class PluginsSettings(BaseSettings):
         default=2000, gt=0, description="Maximum number of files one plugin may hold, and of parts it may declare."
     )
     FETCH_TIMEOUT_SECONDS: int = Field(
-        default=120, gt=0, description="Maximum time, in seconds, that fetching one plugin may take."
+        default=120, gt=0, description="Maximum time, in seconds, that fetching one plugin or marketplace may take."
     )
     MAX_PER_PERSON: int = Field(
         default=50,
@@ -29,8 +29,18 @@ class PluginsSettings(BaseSettings):
         default=3600, gt=0, description="Time, in seconds, that an install review stays valid after its fetch."
     )
     REFRESH_CRON: str = Field(
-        default="*/30 * * * *", description="Cron expression for the periodic refresh of installed plugins"
+        default="*/30 * * * *",
+        description="Cron expression for the periodic refresh of installed plugins and of marketplaces",
     )
+    MARKETPLACE_MAX_BYTES: int = Field(
+        default=100 * 1024 * 1024,
+        gt=0,
+        description="Maximum size, in bytes, of what fetching one marketplace receives.",
+    )
+    MARKETPLACE_MAX_FILES: int = Field(
+        default=10_000, gt=0, description="Maximum number of files one marketplace's repository may hold."
+    )
+    MAX_MARKETPLACES: int = Field(default=10, gt=0, description="Maximum number of marketplaces on the site.")
 
 
 settings = PluginsSettings()

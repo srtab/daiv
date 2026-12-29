@@ -20,6 +20,7 @@ from tests.unit_tests.plugins.helpers import (
     plugin_json,
     read,
     skill,
+    soup,
     text,
 )
 
@@ -34,11 +35,6 @@ WITH_OPTIONS = plugin_json(userConfig={"region": REGION, "token": TOKEN}) | {"co
 LIST = reverse("plugins:list")
 INSTALL = reverse("plugins:install")
 REPOSITORY = "[data-testid=plugin-repository]"
-
-
-def soup(response) -> BeautifulSoup:
-    assert response.status_code == 200
-    return BeautifulSoup(response.content, "html.parser")
 
 
 def filled_in(page) -> dict[str, str]:

@@ -25,6 +25,8 @@
     {% endif %}
 </div>
 
+{% include "plugins/_admin_tabs.html" %}
+
 {% if user.is_admin %}
 {% if rows or owner_picker.owner %}
 <div class="filter-toolbar mt-8 justify-end">{% include "accounts/_owner_picker.html" %}</div>

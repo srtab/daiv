@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from django.contrib.messages import get_messages
 from django.core.cache import cache
 from django.urls import reverse
 from django.utils import timezone
@@ -14,7 +13,7 @@ from plugins.models import Plugin, PluginVersion, RefreshState
 from plugins.reasons import Code, Reason
 
 from core.models import LoadStatus
-from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json, read, skill, text
+from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json, read, skill, text, toasts
 
 pytestmark = pytest.mark.django_db
 
@@ -51,10 +50,6 @@ def page_of(client, plugin: Plugin) -> BeautifulSoup:
 
 def url(plugin: Plugin, name: str = "detail") -> str:
     return reverse(f"plugins:{name}", args=[plugin.pk])
-
-
-def toasts(response) -> list[tuple[str, str]]:
-    return [(message.level_tag, str(message)) for message in get_messages(response.wsgi_request)]
 
 
 @pytest.fixture

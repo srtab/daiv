@@ -4,11 +4,15 @@ import json
 import uuid
 from typing import TYPE_CHECKING, Any
 
+from django.contrib.messages import get_messages
 from django.core.files.storage import default_storage
+from django.utils import timezone
 
 import pytest
+from bs4 import BeautifulSoup
 from plugins.manifest import MANIFEST_PATH, Manifest, ManifestReader
-from plugins.models import Plugin, PluginScope, PluginVersion
+from plugins.marketplace_listing import Listing
+from plugins.models import Marketplace, Plugin, PluginScope, PluginVersion
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.runs import RunPlugin
 from plugins.signals import plugin_changed
@@ -24,6 +28,15 @@ if TYPE_CHECKING:
     from plugins.user_config import OptionValues
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+
+def soup(response) -> BeautifulSoup:
+    assert response.status_code == 200
+    return BeautifulSoup(response.content, "html.parser")
+
+
+def toasts(response) -> list[tuple[str, str]]:
+    return [(message.level_tag, str(message)) for message in get_messages(response.wsgi_request)]
 
 
 def refusal(call, *args: Any, **kwargs: Any) -> Reason:
@@ -48,6 +61,33 @@ def skill(description: str = "Does it", **frontmatter: str) -> str:
 
 def plugin_json(**fields: Any) -> dict[str, str]:
     return {MANIFEST_PATH: json.dumps({"name": "hookify"} | fields)}
+
+
+def marketplace_json(*plugins: Any, **fields: Any) -> dict[str, str]:
+    """A marketplace's one file, listing ``plugins``."""
+    document = {"name": "team-marketplace", "owner": {"name": "Ana"}, "plugins": list(plugins)}
+    return {".claude-plugin/marketplace.json": json.dumps(document | fields)}
+
+
+def entry(name: str = "formatter", **fields: Any) -> dict[str, Any]:
+    return {"name": name, "source": f"./plugins/{name}"} | fields
+
+
+def store_marketplace(*plugins: Any, document: Mapping[str, Any] | None = None, **fields: Any) -> Marketplace:
+    """A marketplace that lists ``plugins``, stored without a fetch."""
+    [content] = marketplace_json(*plugins, **(document or {})).values()
+    listing = Listing.read(content.encode())
+    now = timezone.now()
+    defaults = {
+        "name": listing.name,
+        "url": "https://gitlab.example.com/team/marketplace.git",
+        "document": listing.document,
+        "commit": COMMIT,
+        "plugin_count": listing.plugin_count,
+        "checked_at": now,
+        "refreshed_at": now,
+    }
+    return Marketplace.objects.create(**defaults | fields)
 
 
 def read(files: Mapping[str, str | bytes], *, folder_name: str = "repo", **kwargs: Any) -> Manifest:

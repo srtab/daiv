@@ -1,5 +1,5 @@
 (() => {
-  const { LostConnection, follow } = window.workerJob;
+  const { followRefresh } = window.workerJob;
 
   document.addEventListener("alpine:init", () => {
     // `refreshUrl` says how the refresh the owner asked for is going, on a page opened while it is.
@@ -47,17 +47,10 @@
       },
 
       async _followRefresh() {
-        let outcome;
-        try {
-          outcome = await follow(refreshUrl, () => this._isGone);
-        } catch (err) {
-          if (!(err instanceof LostConnection)) throw err;
-          this.checking = false;
-          window.showToast(gettext("Couldn’t reach DAIV. Refresh again."), "error");
-          return;
-        }
-        if (!outcome || this._isLeaving) return;
+        const outcome = await followRefresh(refreshUrl, () => this._isGone);
+        if (outcome && this._isLeaving) return;
         this.checking = false;
+        if (!outcome) return;
         if (this.dirty || this.heldEdited) {
           window.showToast(outcome.message, outcome.level);
         } else {

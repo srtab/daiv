@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import pytest
-from plugins.forms import PluginOptionsForm, PluginSourceForm
+from plugins.forms import MarketplaceSourceForm, PluginOptionsForm, PluginSourceForm
 from plugins.models import PluginScope
-from plugins.reasons import PluginRefusedError
+from plugins.reasons import Code, PluginRefusedError
 from plugins.user_config import UserConfig
 
 pytestmark = pytest.mark.django_db
@@ -76,6 +76,73 @@ def test_a_members_is_theirs_whatever_they_ask_for():
     form = PluginSourceForm({"url": "https://example.com/p", "scope": "global"}, for_admin=False)
     assert form.is_valid()
     assert form.chosen_scope() == PluginScope.USER
+
+
+class TestMarketplaceSource:
+    @staticmethod
+    def source(repository: str, ref: str = "") -> dict:
+        form = MarketplaceSourceForm({"repository": repository, "ref": ref})
+        assert form.is_valid()
+        return form.source().as_dict()
+
+    @pytest.mark.parametrize("repository", ["", "foo", "owner/repo/more", "http://example.com/owner/repo"])
+    def test_other_text_is_not_a_source(self, repository):
+        assert MarketplaceSourceForm({"repository": repository}).errors == {
+            "repository": ["Enter a GitHub owner/repo, or an https, ssh or git@host:path URL."]
+        }
+
+    @pytest.mark.parametrize(
+        "repository",
+        [
+            "https://example.com/marketplace.json",
+            "https://example.com/marketplace.json/",
+            "https://example.com/plugins.zip",
+            "https://example.com/plugins.zip/",
+            "https://example.com/plugins.tar.gz?v=1",
+            "./marketplace",
+            "/srv/marketplace",
+            "~/marketplace",
+            "C:\\marketplace",
+            "file:///srv/marketplace",
+            "ssh://git@example.com/owner/marketplace.git",
+            "git@example.com:owner/marketplace.git",
+        ],
+    )
+    def test_what_is_not_a_repository_is_refused_by_name(self, repository):
+        assert MarketplaceSourceForm({"repository": repository}).errors == {
+            "repository": [
+                "Use a git repository. DAIV doesn’t add marketplaces from a marketplace.json URL, an archive or a "
+                "local path."
+            ]
+        }
+
+    @pytest.mark.parametrize("credentials", ["owner:password", "owner"])
+    def test_a_url_with_credentials_is_refused_and_not_an_error(self, credentials):
+        form = MarketplaceSourceForm({"repository": f"https://{credentials}@example.com/owner/repo"})
+        assert form.is_valid()
+        with pytest.raises(PluginRefusedError) as refused:
+            form.source()
+        assert "password" not in str(refused.value.reason.as_dict()["params"])
+
+    def test_owner_and_repo_mean_github(self, git_platform):
+        assert self.source("owner/repo.js", "v1")["url"] == "https://github.com/owner/repo.js.git"
+        assert self.source("owner/repo.js", "v1")["ref"] == "v1"
+
+    def test_an_owner_may_hold_an_underscore(self):
+        assert self.source("owner_company/repo")["url"] == "https://github.com/owner_company/repo.git"
+
+    def test_ssh_addresses_of_the_platform_become_https(self, git_platform):
+        url = git_platform.url("team/marketplace")
+        name = url.split("/")[2].partition(":")[0]
+        for repository in (f"ssh://git@{name}/team/marketplace.git", f"git@{name}:team/marketplace.git"):
+            assert self.source(repository)["url"] == url
+
+    def test_a_ref_git_would_not_take_is_not_found(self):
+        form = MarketplaceSourceForm({"repository": "owner/repo", "ref": "--upload-pack=x"})
+        assert form.is_valid()
+        with pytest.raises(PluginRefusedError) as refused:
+            form.source()
+        assert refused.value.reason.code == Code.NOT_FOUND
 
 
 class TestOptions:

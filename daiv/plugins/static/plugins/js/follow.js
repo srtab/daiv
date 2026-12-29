@@ -1,6 +1,6 @@
 /**
  * Follows what a worker does for a page, by asking its URL until it no longer answers `{"status": "running"}`:
- * `window.workerJob`, for the install pages and the plugin page.
+ * `window.workerJob`, for the install pages, the plugin page and the marketplace pages.
  */
 (function () {
   const POLL_MS = 1000;
@@ -39,5 +39,16 @@
     return null;
   }
 
-  window.workerJob = { LostConnection, follow, send };
+  /** The outcome of a refresh, as `follow` gives it; null too once the connection is lost, which a toast says. */
+  async function followRefresh(url, isStopped) {
+    try {
+      return await follow(url, isStopped);
+    } catch (err) {
+      if (!(err instanceof LostConnection)) throw err;
+      window.showToast(gettext("Couldn’t reach DAIV. Refresh again."), "error");
+      return null;
+    }
+  }
+
+  window.workerJob = { LostConnection, follow, followRefresh, send };
 })();

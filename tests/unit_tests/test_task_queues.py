@@ -63,6 +63,7 @@ INTERACTIVE_TASKS = {
     "notifications.tasks:classify_run_task",
     "sessions.tasks:classify_push_task",
     "notifications.tasks:deliver_notification_task",
+    "plugins.tasks:add_marketplace_task",
     "plugins.tasks:install_plugin_task",
     "plugins.tasks:review_plugin_task",
     "sessions.tasks:evaluate_pipeline_watch_task",
