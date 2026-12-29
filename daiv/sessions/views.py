@@ -840,13 +840,13 @@ class ToolResultMediaRawView(LoginRequiredMixin, SingleObjectMixin, View):
                 media.file.name,
             )
             raise Http404("Tool media file is missing.") from None
-        content_type = guess_content_type(media.file.name)  # ty: ignore[invalid-argument-type]
+        content_type = guess_content_type(media.file.name)
         # The sandbox CSP stops browsers' PDF and media viewers, so only images open inline.
         return ThreadedFileResponse(
             fh,
             content_type=content_type,
             as_attachment=not content_type.startswith("image/"),
-            filename=PurePosixPath(media.file.name).name,  # ty: ignore[invalid-argument-type]
+            filename=PurePosixPath(media.file.name).name,
             headers=TOOL_MEDIA_RAW_HEADERS,
         )
 

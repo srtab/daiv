@@ -235,7 +235,7 @@ def _replace_artifact(run: Run, artifact_id: str, safe_name: str, content: bytes
                 setattr(artifact, field, value)
             artifact.save(update_fields=list(fields))
             artifact.revised_by.add(run)
-            transaction.on_commit(partial(delete_stored_file, storage, replaced.file.name))  # ty: ignore[invalid-argument-type]
+            transaction.on_commit(partial(delete_stored_file, storage, replaced.file.name))
     except BaseException:
         delete_stored_file(storage, name)
         raise
