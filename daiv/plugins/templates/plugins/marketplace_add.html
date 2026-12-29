@@ -1,0 +1,45 @@
+{% extends "base_app.html" %}
+{% load i18n icon_tags static %}
+
+{% block title %}{% translate "Add marketplace" %} — DAIV{% endblock %}
+
+{% block container_width %}max-w-3xl{% endblock %}
+
+{% block alpine_plugins %}
+<script defer src="{% static 'plugins/js/follow.js' %}"></script>
+<script defer src="{% static 'plugins/js/plugin-install.js' %}"></script>
+{% endblock alpine_plugins %}
+
+{% block breadcrumb %}
+{% include "core/_breadcrumb.html" %}
+{% endblock breadcrumb %}
+
+{% block app_content %}
+<div class="page-header">
+    <div class="page-header__title">
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Add marketplace" %}</h1>
+        <p class="page-lede">{% translate "DAIV fetches it and lists its plugins. Adding one installs nothing." %}</p>
+    </div>
+</div>
+
+{% translate "Couldn’t reach DAIV. Check your connection and add the marketplace again." as lost_connection %}
+{% blocktranslate asvar repository_help trimmed %}<span class="font-mono">owner/repo</span> means GitHub. Repositories on <span class="font-mono">{{ platform_host }}</span> are fetched with DAIV’s access. Other hosts must be public.{% endblocktranslate %}
+{% translate "A commit keeps the listing as it is there." as ref_help %}
+<form method="post" action="{% url 'plugins:marketplace_add' %}" novalidate
+      class="mt-8"
+      x-data="pluginSource('git', '', '{{ lost_connection|escapejs }}')"
+      @submit.prevent="start()">
+    {% csrf_token %}
+    <section class="panel schedule-card" aria-labelledby="marketplace-source-title">
+        <h2 id="marketplace-source-title" class="schedule-card__title">{% translate "Source" %}</h2>
+        <fieldset class="plugin-source" :disabled="fetching">
+            <legend class="sr-only">{% translate "Git repository" %}</legend>
+            {% include "plugins/_source_field.html" with field=form.repository wide=True help=repository_help autofocus=True %}
+            {% include "plugins/_source_field.html" with field=form.ref wide=True optional=True help=ref_help %}
+        </fieldset>
+        {% translate "Add marketplace" as submit_label %}
+        {% translate "Adding…" as busy_label %}
+        {% include "plugins/_source_progress.html" %}
+    </section>
+</form>
+{% endblock app_content %}

@@ -1,0 +1,43 @@
+{% load i18n icon_tags %}
+{% with shown=page_obj.paginator.count is_filtered=current_q|default:current_category %}
+{% if shown %}
+<section class="panel-list" aria-label="{% translate 'Plugins' %}">
+    <div class="list-summary">
+        <p class="label-caps text-text-muted" data-matches>
+            {% if is_filtered %}
+            {% blocktranslate count counter=marketplace.plugin_count %}{{ shown }} of {{ counter }} plugin{% plural %}{{ shown }} of {{ counter }} plugins{% endblocktranslate %}
+            {% else %}
+            {% blocktranslate count counter=marketplace.plugin_count %}{{ counter }} plugin{% plural %}{{ counter }} plugins{% endblocktranslate %}
+            {% endif %}
+        </p>
+        {% if listing.unusable_count %}
+        <p class="list-summary__counts">
+            <span class="list-summary__count">{% blocktranslate count counter=listing.unusable_count %}{{ counter }} can’t be installed{% plural %}{{ counter }} can’t be installed{% endblocktranslate %}</span>
+        </p>
+        {% endif %}
+    </div>
+    <ul>
+        {% for entry in page_obj %}
+        <li class="marketplace-entry">
+            <p class="marketplace-entry__name">{% if entry.name %}{{ entry.name }}{% else %}{% blocktranslate with position=entry.position %}Entry {{ position }}{% endblocktranslate %}{% endif %}</p>
+            {% if entry.description %}<p class="marketplace-entry__desc">{{ entry.description|slice:":1536" }}</p>{% endif %}
+            {% if entry.category or entry.version or entry.author %}
+            <p class="marketplace-entry__meta">{% if entry.category %}<span>{{ entry.category }}</span>{% endif %}{% if entry.version %}<span>{{ entry.version }}</span>{% endif %}{% if entry.author %}<span>{{ entry.author }}</span>{% endif %}</p>
+            {% endif %}
+            {% if entry.problem %}
+            <p class="marketplace-entry__why">{% icon "exclamation-triangle" "mt-0.5 h-4 w-4 shrink-0" %}<span class="min-w-0">{% blocktranslate with reason=entry.problem %}Can’t install: {{ reason }}{% endblocktranslate %}</span></p>
+            {% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+</section>
+{% include "core/_pagination.html" with paginate_swap=True %}
+{% else %}
+<div class="empty-state empty-state--compact">
+    <div class="empty-state__icon">{% icon "magnifying-glass" "h-6 w-6 text-text-muted" %}</div>
+    <p class="empty-state__title" data-matches>{% translate "No plugins match" %}</p>
+    <a href="{% url 'plugins:marketplace' marketplace.pk %}" class="btn-secondary btn-sm mt-4"
+       @click.prevent="$dispatch('marketplace:clear')">{% translate "Clear filters" %}</a>
+</div>
+{% endif %}
+{% endwith %}

@@ -1,0 +1,9 @@
+{% load i18n %}
+{% if user.is_admin %}
+{% with current=request.resolver_match.view_name %}
+<nav aria-label="{% translate 'Plugins' %}" class="segmented-nav mt-6">
+    <a href="{% url 'plugins:list' %}" class="segmented-nav__item"{% if current == "plugins:list" %} aria-current="page"{% endif %}>{% translate "Installed" %}</a>
+    <a href="{% url 'plugins:marketplaces' %}" class="segmented-nav__item"{% if current == "plugins:marketplaces" %} aria-current="page"{% endif %}>{% translate "Marketplaces" %}</a>
+</nav>
+{% endwith %}
+{% endif %}

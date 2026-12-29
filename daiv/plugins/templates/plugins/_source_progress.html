@@ -1,0 +1,16 @@
+{% load i18n icon_tags %}
+{% comment %}How the fetch of a source form goes, and its buttons. Params: `submit_label`, and `busy_label` while it runs.{% endcomment %}
+<div class="notice notice--fail mt-5" tabindex="-1" x-ref="refusal" :hidden="!refusal" x-cloak data-testid="plugin-refusal-notice">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    <div class="min-w-0"><p class="notice__title break-words" x-text="refusal"></p></div>
+</div>
+
+<div class="mt-5 flex items-center gap-3">
+    <button type="submit" class="btn-accent" x-ref="submit" :disabled="fetching" :data-busy="fetching">
+        <span x-show="!fetching">{{ submit_label }}</span>
+        <span x-show="fetching" x-cloak>{{ busy_label }}</span>
+    </button>
+    <button type="button" class="link text-sm" x-show="fetching" x-cloak @click="cancel()">{% translate "Cancel" %}</button>
+</div>
+<p class="plugin-progress" x-show="fetching" x-text="progress" x-cloak data-testid="plugin-progress"></p>
+<p class="sr-only" aria-live="polite" x-text="announcement"></p>

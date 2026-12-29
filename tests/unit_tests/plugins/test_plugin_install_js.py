@@ -152,6 +152,10 @@ class TestSource:
         result = drive(["start", *["tick"] * 3], [STARTED, "offline", "offline", RUNNING])
         assert result["states"][-1]["fetching"]
 
+    def test_a_lost_connection_reads_as_the_page_says(self):
+        result = drive(["start"], ["offline"], args=("git", "", "Add it again."))
+        assert result["states"][-1]["refusal"] == "Add it again."
+
     def test_a_refusal_it_opens_with_takes_focus(self):
         assert drive([], [], args=("git", "This review expired."))["focused"] == ["refusal"]
 

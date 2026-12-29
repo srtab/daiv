@@ -1,6 +1,6 @@
 /**
- * The install pages of a plugin: the source form, which follows the review's fetch, and the review, which follows
- * the install's. A worker fetches; the page asks how it is going, and asking is also how DAIV knows it is still open.
+ * The source form of a plugin or a marketplace, which follows its fetch, and a plugin's review, which follows the
+ * install's. A worker fetches; the page asks how it is going, and asking is also how DAIV knows it is still open.
  */
 (function () {
   const { LostConnection, follow, send } = window.workerJob;
@@ -8,7 +8,7 @@
   const lostConnection = () => gettext("Couldn’t reach DAIV. Check your connection and fetch again.");
 
   document.addEventListener("alpine:init", () => {
-    Alpine.data("pluginSource", (kind, refusal = "") => ({
+    Alpine.data("pluginSource", (kind, refusal = "", lostText = lostConnection()) => ({
       kind,
       fetching: false,
       seconds: 0,
@@ -63,7 +63,7 @@
           }
         } catch (err) {
           if (!(err instanceof LostConnection)) throw err;
-          if (!attempt.over) this._refuse({ refusal: lostConnection() });
+          if (!attempt.over) this._refuse({ refusal: lostText });
         }
       },
 
