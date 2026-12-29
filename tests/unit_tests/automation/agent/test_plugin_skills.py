@@ -14,6 +14,7 @@ from langchain.agents.middleware.types import ModelRequest, ToolCallRequest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
+from plugins.manifest import ListedManifest
 from plugins.runs import RunPlugin
 from skills.catalog import SkillCatalog
 from skills.models import SkillInvocation
@@ -242,6 +243,15 @@ class TestInvocation:
 
         text, _ = await _invoke(_middleware(plugin, files={}), "demo:about")
 
+        assert text.endswith("About /workspace/plugins/demo")
+
+    async def test_a_command_written_in_a_marketplace_entry_is_loaded_from_it(self):
+        listed = ListedManifest({"name": "demo", "commands": {"about": {"content": "About ${CLAUDE_PLUGIN_ROOT}"}}})
+        plugin = RunPlugin("demo", "a" * 96, read(plugin_json(name="demo"), listed=listed))
+
+        text, _ = await _invoke(_middleware(plugin, files={}), "demo:about")
+
+        assert text.startswith("<skill_root>/workspace/plugins/demo</skill_root>\n")
         assert text.endswith("About /workspace/plugins/demo")
 
     async def test_expansion_marks_stay_as_written(self):

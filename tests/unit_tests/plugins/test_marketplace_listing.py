@@ -6,8 +6,9 @@ from typing import Any
 import pytest
 from plugins.marketplace_listing import Listing, ReservedNames
 from plugins.reasons import Code
-from plugins.sources import GitSource
+from plugins.sources import ArchiveSource, GitSource
 
+from codebase.clients.addresses import PlatformAddresses
 from tests.unit_tests.plugins.helpers import entry, marketplace_json, refusal
 
 OFFICIAL = GitSource(url="https://github.com/Anthropics/claude-plugins-official.git")
@@ -283,3 +284,84 @@ def test_an_entry_keeps_what_is_readable():
     [listed] = listing(entry(description="<b>x</b>", author={"name": "Ana"}, tags=["a"], version=2)).entries
     assert (listed.description, listed.author, listed.version, listed.tags) == ("<b>x</b>", "Ana", "", ("a",))
     assert json.dumps(listed.problem.as_dict())
+
+
+MARKETPLACE = GitSource("https://gitlab.example.com/team/marketplace.git", ref="a" * 40)
+SHA = "b" * 40
+
+
+def source_of(value: Any, **fields: Any) -> GitSource | ArchiveSource:
+    [listed] = listing(entry(source=value), **fields).entries
+    assert listed.problem is None
+    return listed.source(MARKETPLACE, PlatformAddresses.connected())
+
+
+@pytest.mark.django_db
+class TestSource:
+    @pytest.mark.parametrize(
+        ("path", "root", "folder"),
+        [
+            ("./plugins/x", None, "plugins/x"),
+            ("./x/", "./plugins", "x"),
+            ("x", "./plugins", "plugins/x"),
+            ("x", "plugins", "plugins/x"),
+            ("x", "a/../plugins/", "plugins/x"),
+            (".", None, ""),
+            ("./", None, ""),
+            (".", "./plugins", ""),
+        ],
+    )
+    def test_a_relative_path_is_a_folder_of_the_marketplace_at_its_commit(self, path, root, folder):
+        found = source_of(path, metadata={"pluginRoot": root})
+        assert found == GitSource(MARKETPLACE.url, MARKETPLACE.ref, folder)
+
+    @pytest.mark.parametrize(
+        ("source", "found"),
+        [
+            (
+                {"source": "github", "repo": "owner/repo", "ref": "next"},
+                GitSource("https://github.com/owner/repo.git", "next"),
+            ),
+            (
+                {"source": "url", "url": "https://git.example.com/p.git", "ref": "next", "sha": SHA},
+                GitSource("https://git.example.com/p.git", SHA),
+            ),
+            (
+                {"source": "git-subdir", "url": "owner/repo", "path": "./tools/x"},
+                GitSource("https://github.com/owner/repo.git", "", "tools/x"),
+            ),
+            (
+                {"source": "git-subdir", "url": "https://git.example.com/p", "path": "x", "ref": None},
+                GitSource("https://git.example.com/p", "", "x"),
+            ),
+            (
+                {"source": "archive", "url": "https://x.example/p.zip", "sha256": "C" * 64},
+                ArchiveSource("https://x.example/p.zip", "c" * 64),
+            ),
+        ],
+    )
+    def test_the_others_are_what_a_direct_install_of_them_is(self, source, found):
+        assert source_of(source) == found
+
+    @pytest.mark.parametrize(
+        ("path", "root"), [("../x", None), ("./../x", None), ("x", "../x"), ("x", "a/../../b"), ("x", "/srv")]
+    )
+    def test_a_path_that_leads_out_of_the_marketplace_is_unusable(self, path, root):
+        [listed] = listing(entry(source=path), metadata={"pluginRoot": root}).entries
+        assert str(listed.problem) == "its path leads outside the marketplace’s repository."
+        assert listed.problem.refusal == "Its path leads outside the marketplace’s repository."
+
+    def test_a_ref_git_would_refuse_names_the_source_it_is_of(self):
+        [listed] = listing(entry(source={"source": "github", "repo": "owner/repo", "ref": "a..b"})).entries
+        assert str(refusal(listed.source, MARKETPLACE, PlatformAddresses.connected())) == (
+            "Not found. DAIV can’t read github.com/owner/repo, where this plugin lives."
+        )
+
+    def test_a_credential_in_its_url_is_refused(self):
+        [listed] = listing(entry(source={"source": "url", "url": "https://token@git.example.com/p.git"})).entries
+        assert refusal(listed.source, MARKETPLACE, PlatformAddresses.connected()).code == Code.URL_CREDENTIALS
+
+
+def test_a_name_stands_for_the_first_entry_that_has_it():
+    found = listing(entry("a", version="1"), entry("a", version="2"), entry("A"), {"source": "./x"})
+    assert {name: listed.version for name, listed in found.by_name.items()} == {"a": "1", "A": ""}

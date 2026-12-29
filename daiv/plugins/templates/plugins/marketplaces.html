@@ -11,7 +11,7 @@
         <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Plugins" %}</h1>
         <p class="page-lede">{% translate "Marketplaces are git repositories that list Claude Code plugins. Add one, then install its plugins for everyone." %}</p>
     </div>
-    {% if marketplaces %}
+    {% if rows %}
     <div class="page-header__actions">
         <a href="{% url 'plugins:marketplace_add' %}" class="btn-accent gap-2">
             {% icon "plus" "h-4 w-4" %}
@@ -23,11 +23,11 @@
 
 {% include "plugins/_admin_tabs.html" %}
 
-{% if marketplaces %}
+{% if rows %}
 <section class="panel-list mt-6" aria-label="{% translate 'Marketplaces' %}">
     <div class="list-summary">
         <p class="label-caps text-text-muted">
-            {% blocktranslate count counter=marketplaces|length %}{{ counter }} marketplace{% plural %}{{ counter }} marketplaces{% endblocktranslate %}
+            {% blocktranslate count counter=rows|length %}{{ counter }} marketplace{% plural %}{{ counter }} marketplaces{% endblocktranslate %}
         </p>
         {% if attention %}
         <p class="list-summary__counts">
@@ -36,7 +36,7 @@
         {% endif %}
     </div>
     <div>
-        {% for marketplace in marketplaces %}
+        {% for marketplace, installed in rows %}
         {% include "plugins/_marketplace_row.html" %}
         {% endfor %}
     </div>

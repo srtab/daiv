@@ -1,5 +1,5 @@
 ---
-description: Install a Claude Code plugin from a private or public git repository or an https archive, for yourself or, as an admin, for everyone, review what it adds first, use its skills, commands, agents and MCP servers in runs, set a model for each skill, keep it up to date, and browse marketplaces as an admin.
+description: Install a Claude Code plugin from a private or public git repository or an https archive, for yourself or, as an admin, for everyone, review what it adds first, use its skills, commands, agents and MCP servers in runs, set a model for each skill, keep it up to date, and browse marketplaces and install from them as an admin.
 ---
 
 # Plugins
@@ -87,9 +87,9 @@ For an admin, **Settings → Plugins** lists every member's personal plugins bes
 
 An admin can open a member's plugin, read what it adds and where it comes from, [read the files of its skills](#read-a-plugins-skill), and [set the models of its skills and commands](#set-the-model-of-a-plugins-skill). The page shows them none of the option values the member entered. Only its owner can change the plugin's settings, refresh it, approve its updates or remove it. The list and the page show an admin the plugin's status, not that an update waits or that a refresh failed.
 
-## Browse a marketplace
+## Use a marketplace
 
-A marketplace is a git repository that lists Claude Code plugins in `.claude-plugin/marketplace.json`. DAIV reads the same file as Claude Code. Only admins see marketplaces: on their **Plugins** page, the **Installed** tab lists the plugins and the **Marketplaces** tab the marketplaces. Adding a marketplace installs none of its plugins, and DAIV runs no command that it names.
+A marketplace is a git repository that lists Claude Code plugins in `.claude-plugin/marketplace.json`. DAIV reads the same file as Claude Code. Only admins see marketplaces and install from them: on their **Plugins** page, the **Installed** tab lists the plugins and the **Marketplaces** tab the marketplaces. Adding a marketplace installs none of its plugins, and DAIV runs no command that it names.
 
 ### Add a marketplace
 
@@ -123,7 +123,54 @@ A plugin that can't be installed says why, beginning with **Can’t install**:
 - It comes from running a command, or it is an npm package.
 - It is an archive that needs request headers, or that has no SHA-256.
 - Its entry isn't valid.
+- Its path leads outside the marketplace's repository.
 - An earlier plugin in the marketplace has the same name.
+
+**Installed** marks a plugin you installed from this marketplace, and opens its page. A plugin of the same name that came from somewhere else doesn't count.
+
+### Install a plugin from a marketplace
+
+You need to be an admin. A plugin from a marketplace is always [global](#install-a-plugin-for-everyone): it installs for everyone.
+
+1. In **Settings → Plugins → Marketplaces**, open the marketplace and find the plugin.
+2. Select **Review**. DAIV fetches the plugin in the background, then opens [the review](#what-the-review-shows). **Cancel** stops the fetch.
+3. Check what the plugin adds and skips. Under **When it loads**, keep **Active** or pick another [status](#choose-when-a-plugin-loads).
+4. If the plugin has [options](#enter-a-plugins-options), enter their values under **Options**.
+5. Select **Install**. The plugin's page opens. **Cancel** takes you back to the marketplace, at the same search and page.
+
+DAIV fetches the plugin with [the same access as any other install](#which-repositories-daiv-can-fetch), from where its entry says:
+
+| The entry's source | What DAIV fetches |
+|--------------------|-------------------|
+| A path, such as `./plugins/hookify` | That folder of the marketplace's repository, at the commit the listing shows |
+| `github`, `url` or `git-subdir` | That repository, or its folder. The entry's `sha` comes before its `ref`. `owner/repo` means a repository on GitHub |
+| `archive` | That archive, [without credentials](#install-from-an-archive) and only with the entry's SHA-256 |
+
+The plugin's page and the **Plugins** list name the marketplace it came from. DAIV does not update a plugin installed from a marketplace, so it has no **Refresh**. To move it to the version the marketplace lists, remove it and install it again.
+
+### What the marketplace adds to a plugin
+
+A marketplace's entry can describe a plugin and list parts of it. DAIV combines the entry with the plugin's own `plugin.json` as Claude Code does:
+
+- The entry's description, author and homepage replace the plugin's. Its version applies only when `plugin.json` has none.
+- The `commands`, `agents` and `skills` the entry lists load besides the plugin's own. When the plugin is the whole repository of the marketplace, the entry's `skills` load instead of the others, if any of their paths exists.
+- For a plugin without a `plugin.json`, the entry stands in for it, with its MCP servers and options too. Beside a `plugin.json`, DAIV ignores those two in the entry.
+- DAIV skips the parts of an entry that it [does not load from any plugin](#parts-daiv-does-not-load), and a path of the entry that is missing or of the wrong kind. The review lists them under **Skipped**.
+
+An entry with `"strict": false` says that it lists every part itself. When the plugin's `plugin.json` exists and the entry lists parts too, DAIV refuses the plugin, as Claude Code does.
+
+### When a marketplace's plugin doesn't install
+
+The reason shows under the plugin's name in the marketplace, and nothing is installed. Most reasons are the ones of [any other install](#why-daiv-refuses-a-plugin). These come from the marketplace:
+
+| Message | What to do |
+|---------|------------|
+| **Not found. DAIV can't read…, where this plugin lives.** | Give DAIV access to the repository the message names, or tell the marketplace's author that it is gone. |
+| **Its plugin.json and its marketplace entry both list parts…** | Ask the marketplace's author to remove `"strict": false` or the parts from the entry. |
+| **This review expired. Select Review again.** | Select **Review** again. The review is too old, or what the marketplace lists for the plugin has changed since. |
+| **…no longer lists…** | The marketplace dropped the plugin since you opened the review. |
+| **The marketplace… was removed.** | An admin removed the marketplace. Add it again to install from it. |
+| **Only admins can install plugins from marketplaces.** | You are no longer an admin. Ask one to install the plugin. |
 
 ### Refresh a marketplace
 
@@ -147,13 +194,13 @@ When a check fails, the marketplace keeps the last listing it had and counts und
     Removing a marketplace deletes it and its listing for every admin. To browse it again, you add it again.
 
 1. In **Settings → Plugins → Marketplaces**, open the marketplace's menu and select **Remove**.
-2. Select **Remove** in the dialog. Installed plugins stay.
+2. In the dialog, check which installed plugins came from it, then select **Remove**. They stay installed and keep loading, and their pages say that the marketplace was removed.
 
 ## What the review shows
 
 The review reads the plugin at one commit, or one archive, and stores nothing until you select **Install**:
 
-- **Source** holds the repository URL, the branch, tag or commit you entered, the commit it named, the subdirectory, and the platform repository when DAIV used its own access. For an archive, it holds the URL without its query, and the SHA-256.
+- **Source** holds the marketplace the plugin comes from, if any, the repository URL, the branch, tag or commit you entered, the commit it named, the subdirectory, and the platform repository when DAIV used its own access. For an archive, it holds the URL without its query, and the SHA-256.
 - **What it adds** lists each skill, command and agent with its full name, such as `/hookify:list`. **Hidden from the model** marks one that sets `disable-model-invocation: true`, and **Not in the / list** marks one that sets `user-invocable: false`.
 - **MCP servers** names each server, and the host it connects to or the option that holds the host. When the option has a default, it also names the host that default leads to, which is where DAIV connects if you leave the option empty. It warns about a host that resolves to an address DAIV can't connect to now. You can install the plugin anyway, and the server loads once that changes.
 - **Options** has a field for each value the plugin asks for.
@@ -162,7 +209,7 @@ The review reads the plugin at one commit, or one archive, and stores nothing un
 
 **Install** fetches the reviewed commit or archive again and installs it only when its files are the ones the review showed, even when the branch has moved since. A review is valid for one hour by default.
 
-The plugin's page then shows its version: the `version` in its `plugin.json`, or the first 12 characters of the commit or of the archive's SHA-256 when it has none.
+The plugin's page then shows its version: the `version` in its `plugin.json`, else the one in its marketplace's entry, else the first 12 characters of the commit or of the archive's SHA-256.
 
 ## Choose when a plugin loads
 
@@ -206,13 +253,13 @@ A server that can't load has no switch, and an amber dot marks its plugin. **Fix
 
 ## How a plugin updates
 
-DAIV checks the source of every installed plugin on a schedule, every 30 minutes by default, and fetches it once however many people installed from it. When the branch or tag you installed from leads to another commit, the plugin moves to that commit's version without you doing anything, unless the update [waits for you](#approve-an-update). Each run that starts afterwards uses the new version, in a session you already have open too. A run that is already going keeps the version it started with.
+DAIV checks the source of every plugin installed from a repository's URL on a schedule, every 30 minutes by default, and fetches it once however many people installed from it. When the branch or tag you installed from leads to another commit, the plugin moves to that commit's version without you doing anything, unless the update [waits for you](#approve-an-update). Each run that starts afterwards uses the new version, in a session you already have open too. A run that is already going keeps the version it started with.
 
 Your option values, the plugin's status and your switches stay as they are, and so does the status of each MCP server the plugin keeps. The value of an option that the new version no longer declares is deleted.
 
-A plugin installed from an archive or from a 40-character commit is pinned: DAIV never checks it. To move it to another version, remove it and install it again.
+A plugin installed from an archive or from a 40-character commit is pinned: DAIV never checks it. To move it to another version, remove it and install it again. DAIV doesn't check a plugin [installed from a marketplace](#install-a-plugin-from-a-marketplace) either.
 
-On the plugin's page, **Source** says when DAIV last checked and how often it does, or **Pinned · doesn't update**. An operator sets the schedule with [`PLUGINS_REFRESH_CRON`](../reference/env-variables.md#plugins).
+On the plugin's page, **Source** says when DAIV last checked and how often it does, or **Pinned · doesn't update**. For a plugin [installed from a marketplace](#install-a-plugin-from-a-marketplace), it says **Doesn't update yet** instead. An operator sets the schedule with [`PLUGINS_REFRESH_CRON`](../reference/env-variables.md#plugins).
 
 DAIV fetches an update with the same access as the install: with a short-lived token for the repository it used one for, and without credentials for any other. A personal plugin from a private repository updates only while you can read that repository.
 
@@ -324,7 +371,7 @@ The page starts with the facts that apply to you:
 - **Model**: what it runs on, for whoever can [change it](#set-the-model-of-a-plugins-skill).
 - **Used**: how often your runs used it in the last 30 days, when the plugin is your own. Admins have [the **Usage** tab](#see-how-a-plugins-skill-is-used) instead.
 
-**What it does** follows, with **Who can start it** when the agent or the `/` list doesn't offer it. **Files** then shows the skill's folder with `SKILL.md` open, [as on the page of any other skill](agent-skills.md#read-what-a-skill-does). A command shows its one file, or its text when that is in `plugin.json`. The page shows only the size of a file over 1 MB, and it folds the folders of a skill with more than 50 files. Files elsewhere in the plugin are not shown, and nothing can be downloaded.
+**What it does** follows, with **Who can start it** when the agent or the `/` list doesn't offer it. **Files** then shows the skill's folder with `SKILL.md` open, [as on the page of any other skill](agent-skills.md#read-what-a-skill-does). A command shows its one file, or its text when that is in `plugin.json` or in its marketplace's `marketplace.json`. The page shows only the size of a file over 1 MB, and it folds the folders of a skill with more than 50 files. Files elsewhere in the plugin are not shown, and nothing can be downloaded.
 
 ### Set the model of a plugin's skill
 

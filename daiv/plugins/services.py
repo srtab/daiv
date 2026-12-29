@@ -10,7 +10,7 @@ import json
 import logging
 import secrets
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Self
 
@@ -28,6 +28,7 @@ from core.ssrf import PublicResolver
 from plugins.archives import ArchiveFetcher
 from plugins.conf import settings
 from plugins.manifest import Manifest, ManifestReader
+from plugins.marketplace_entries import EntryOrigin, ListedPlugin
 from plugins.models import Plugin, PluginScope, PluginSkillModel, PluginVersion
 from plugins.platform import InstallerAccess, RecordedRepository
 from plugins.reasons import Code, PluginRefusedError, Reason
@@ -60,6 +61,7 @@ class ReviewedVersion:
     manifest_digest: str
     repository: RecordedRepository | None = None
     scope: PluginScope = PluginScope.USER
+    origin: EntryOrigin | None = None
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Self:
@@ -69,6 +71,7 @@ class ReviewedVersion:
             "source": PluginSource.from_dict(data["source"]),
             "repository": RecordedRepository(**repository) if repository else None,
             "scope": PluginScope(data.get("scope", PluginScope.USER)),
+            "origin": EntryOrigin.of(data),
         }
         return cls(**fields)
 
@@ -88,6 +91,16 @@ class ReviewToken:
     @classmethod
     def sign(cls, user_id: int, reviewed: ReviewedVersion) -> str:
         return cls._signer().sign_object({"user": user_id, "reviewed": reviewed.as_dict()})
+
+    @classmethod
+    def origin(cls, user_id: int, token: str) -> EntryOrigin | None:
+        """The marketplace entry ``token`` is about, once expired too; ``None`` when it names none. It says where to
+        lead its person, never what they may install."""
+        try:
+            data = cls._signer().unsign_object(token)
+        except signing.BadSignature:
+            return None
+        return EntryOrigin.of(data["reviewed"]) if data["user"] == user_id else None
 
     @classmethod
     def read(cls, user_id: int, token: str) -> ReviewedVersion:
@@ -121,6 +134,7 @@ class Fetch:
         fetch_id: Its id.
         source: What it fetches; a page that only follows the fetch leaves it out.
         scope: Who the plugin is for.
+        origin: The marketplace entry it is of, for a plugin from one.
     """
 
     # How long a finished review waits for its page to ask: one that polls less often has been left.
@@ -135,23 +149,30 @@ class Fetch:
         fetch_id: str,
         source: GitSource | ArchiveSource = NO_SOURCE,
         scope: PluginScope = PluginScope.USER,
+        origin: EntryOrigin | None = None,
     ) -> None:
         self.id = fetch_id
         self.source = source
         self.scope = scope
+        self.origin = origin
         self._user_id = user_id
         self._key = f"plugins:fetch:{user_id}:{fetch_id}"
         self._slot = f"plugins:fetching:{user_id}"
 
     @classmethod
     def start(
-        cls, user_id: int, source: GitSource | ArchiveSource, scope: PluginScope = PluginScope.USER, **data: Any
+        cls,
+        user_id: int,
+        source: GitSource | ArchiveSource,
+        scope: PluginScope = PluginScope.USER,
+        origin: EntryOrigin | None = None,
+        **data: Any,
     ) -> Self:
-        """A fetch for a worker to take, with the ``data`` it needs besides the source and the scope.
+        """A fetch for a worker to take, with the ``data`` it needs besides what the page asked for.
 
         Raises :class:`PluginRefusedError` while another of the person's fetches is queued or running.
         """
-        fetch = cls(user_id, secrets.token_urlsafe(16), source, scope)
+        fetch = cls(user_id, secrets.token_urlsafe(16), source, scope, origin)
         if not cache.add(fetch._slot, fetch.id, settings.REVIEW_TTL):
             raise PluginRefusedError(Code.FETCH_RUNNING)
         fetch._write(FetchStatus.RUNNING, settings.REVIEW_TTL, **data)
@@ -165,7 +186,7 @@ class Fetch:
         if state is None:
             logger.warning("The plugin fetch %s expired before a worker took it", fetch_id)
             return None
-        return cls(user_id, fetch_id, *cls.asked(state)), state
+        return cls(user_id, fetch_id, *cls.asked(state), EntryOrigin.of(state)), state
 
     @staticmethod
     def asked(state: Mapping[str, Any]) -> tuple[GitSource | ArchiveSource, PluginScope]:
@@ -180,10 +201,15 @@ class Fetch:
 
     @classmethod
     def refuse(
-        cls, user_id: int, source: GitSource | ArchiveSource, reason: Reason, scope: PluginScope = PluginScope.USER
+        cls,
+        user_id: int,
+        source: GitSource | ArchiveSource,
+        reason: Reason,
+        scope: PluginScope = PluginScope.USER,
+        origin: EntryOrigin | None = None,
     ) -> Self:
         """A fetch refused before a worker could take it."""
-        fetch = cls(user_id, secrets.token_urlsafe(16), source, scope)
+        fetch = cls(user_id, secrets.token_urlsafe(16), source, scope, origin)
         fetch._write(FetchStatus.REFUSED, settings.REVIEW_TTL, reason=reason.as_dict())
         return fetch
 
@@ -250,7 +276,9 @@ class Fetch:
             self.finish(FetchStatus.REFUSED, reason=Reason.of(interrupted).as_dict())
 
     def _write(self, status: FetchStatus, timeout: int, **data: Any) -> None:
-        asked = {"source": self.source.as_dict(), "scope": self.scope.value}
+        asked: dict[str, Any] = {"source": self.source.as_dict(), "scope": self.scope.value}
+        if self.origin is not None:
+            asked["origin"] = asdict(self.origin)
         cache.set(self._key, {"status": status.value, **asked, **data}, timeout)
 
 
@@ -278,6 +306,21 @@ class PluginService:
         fetch.enqueue(review_plugin_task)
         return fetch
 
+    def start_listed_review(self, origin: EntryOrigin) -> Fetch:
+        """Fetch the plugin a marketplace lists under ``origin`` in a worker, for a review.
+
+        Raises :class:`PluginRefusedError` when the person isn't an admin, the marketplace doesn't list a plugin DAIV
+        can install there, the site holds as many global plugins as it may, or the person has a fetch going.
+        """
+        from plugins.tasks import review_plugin_task
+
+        self._check_admin()
+        listed = ListedPlugin.read(origin)
+        self._check_limit(PluginScope.GLOBAL)
+        fetch = Fetch.start(self.user.pk, listed.source, PluginScope.GLOBAL, listed.origin)
+        fetch.enqueue(review_plugin_task)
+        return fetch
+
     def start_install(
         self, token: str, status: LoadStatus = LoadStatus.ACTIVE, values: OptionValues | None = None
     ) -> Fetch:
@@ -289,10 +332,13 @@ class PluginService:
         from plugins.tasks import install_plugin_task
 
         reviewed = ReviewToken.read(self.user.pk, token)
+        if reviewed.origin is not None:
+            self._check_admin()
         fetch = Fetch.start(
             self.user.pk,
             reviewed.source,
             reviewed.scope,
+            reviewed.origin,
             reviewed=reviewed.as_dict(),
             load_status=status.value,
             option_values=encrypt_value(json.dumps(values or {})),
@@ -357,10 +403,24 @@ class PluginService:
         """The review's fetch: leaves its outcome in ``fetch`` and stores nothing else."""
 
         def review() -> None:
-            fetched, archive, manifest = self._read(fetch.source, cancelled=fetch.is_cancelled)
+            listed = self._listed(fetch.origin)
+            if listed is not None:
+                fetch.source = listed.source
+            try:
+                fetched, archive, manifest = self._read(fetch.source, listed, cancelled=fetch.is_cancelled)
+            except PluginRefusedError as refused:
+                if listed is None or refused.reason.code != Code.NOT_FOUND:
+                    raise
+                raise PluginRefusedError(Code.ENTRY_NOT_FOUND, source=fetch.source.label) from refused
             self._check_name(manifest.name, fetch.scope)
             reviewed = ReviewedVersion(
-                fetch.source, fetched.commit, archive.digest, manifest.digest, fetched.repository, fetch.scope
+                fetch.source,
+                fetched.commit,
+                archive.digest,
+                manifest.digest,
+                fetched.repository,
+                fetch.scope,
+                fetch.origin,
             )
             fetch.finish(
                 FetchStatus.REVIEWED,
@@ -395,17 +455,25 @@ class PluginService:
         whom the review was for.
 
         Raises :class:`PluginRefusedError` when it isn't the reviewed version, a required option has no value, or its
-        owner can't hold it anymore.
+        owner can't hold it anymore. One from a marketplace is also refused when the marketplace doesn't list it as
+        reviewed anymore, or the person isn't an admin.
         """
+        listed = self._listed(reviewed.origin)
+        if listed is not None and not listed.is_at(reviewed.source):
+            raise PluginRefusedError(Code.REVIEW_EXPIRED)
         try:
-            fetched, archive, manifest = self._read(reviewed.source.at(reviewed.commit))
+            fetched, archive, manifest = self._read(reviewed.source.at(reviewed.commit), listed)
         except PluginRefusedError as refused:
             if refused.reason.code != Code.NOT_FOUND:
                 raise
             logger.warning("Could not fetch %s again to install it: %s", reviewed.source.label, refused)
             raise PluginRefusedError(Code.REVIEW_EXPIRED) from refused
-        found = ReviewedVersion(
-            reviewed.source, fetched.commit, archive.digest, manifest.digest, fetched.repository, reviewed.scope
+        found = replace(
+            reviewed,
+            commit=fetched.commit,
+            archive_digest=archive.digest,
+            manifest_digest=manifest.digest,
+            repository=fetched.repository,
         )
         if found != reviewed:
             raise PluginRefusedError(Code.REVIEW_EXPIRED)
@@ -414,11 +482,16 @@ class PluginService:
             raise PluginRefusedError(Code.OPTION_VALUES, option=config.title(missing[0]))
         with transaction.atomic():
             scope = self.lock_owner(reviewed.scope)
+            recorded = {}
+            if listed is not None:
+                self._check_admin()
+                listed.check_unchanged()
+                recorded = listed.marketplace.recorded_for(listed.entry.name)
             self._check_name(manifest.name, scope)
             self._check_limit(scope)
             archive.store()
             plugin = Plugin.objects.install(
-                self.user, scope, manifest.name, reviewed.source, reviewed.repository, status
+                self.user, scope, manifest.name, reviewed.source, reviewed.repository, status, **recorded
             )
             plugin.active_version = PluginVersion.objects.record(plugin, fetched.commit, archive.digest, manifest)
             plugin.option_values = values or None
@@ -426,8 +499,26 @@ class PluginService:
             plugin_changed.send(sender=Plugin, plugin=plugin, new_server_status=LoadStatus.ACTIVE, server_statuses={})
         return plugin
 
+    def _check_admin(self) -> None:
+        if not self.user.is_admin:
+            raise PluginRefusedError(Code.INSTALL_NOT_ADMIN)
+
+    def _listed(self, origin: EntryOrigin | None) -> ListedPlugin | None:
+        """What the marketplace lists under ``origin`` now; ``None`` for a plugin that isn't from one.
+
+        Raises :class:`PluginRefusedError` when the person isn't an admin, or DAIV can't install it from there.
+        """
+        if origin is None:
+            return None
+        self._check_admin()
+        return ListedPlugin.read(origin)
+
     def _read(
-        self, source: GitSource | ArchiveSource, *, cancelled: Callable[[], bool] = lambda: False
+        self,
+        source: GitSource | ArchiveSource,
+        listed: ListedPlugin | None = None,
+        *,
+        cancelled: Callable[[], bool] = lambda: False,
     ) -> tuple[FetchedPlugin, PluginArchive, Manifest]:
         fetcher: SourceFetcher[Any]
         if isinstance(source, ArchiveSource):
@@ -436,7 +527,11 @@ class PluginService:
             fetcher = PluginFetcher(source, platform=InstallerAccess(self.user), cancelled=cancelled)
         fetched = fetcher.fetch()
         manifest = ManifestReader(
-            fetched.files, folder_name=fetched.folder_name, subdirectory=source.subdirectory, check=fetcher.check
+            fetched.files,
+            folder_name=fetched.folder_name,
+            subdirectory=source.subdirectory,
+            check=fetcher.check,
+            listed=listed.entry.manifest if listed else None,
         ).read()
         return fetched, PluginArchive.build(fetched.files), manifest
 

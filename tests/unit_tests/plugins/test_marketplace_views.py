@@ -13,13 +13,26 @@ from django.utils import timezone
 import pytest
 from plugins.forms import MarketplaceSourceForm
 from plugins.marketplaces import MarketplaceService
-from plugins.models import Marketplace, RefreshState
-from plugins.reasons import Code, Reason
-from plugins.services import Fetch, FetchStatus
-from plugins.sources import GitSource, MarketplaceFetcher
+from plugins.models import Marketplace, Plugin, RefreshState
+from plugins.reasons import Code, PluginRefusedError, Reason
+from plugins.services import Fetch, FetchStatus, ReviewToken
+from plugins.sources import GitSource, MarketplaceFetcher, PluginFetcher
 
 from accounts.models import Role
-from tests.unit_tests.plugins.helpers import COMMIT, entry, marketplace_json, soup, store_marketplace, text, toasts
+from core.models import LoadStatus
+from tests.unit_tests.plugins.helpers import (
+    COMMIT,
+    entry,
+    install_for_everyone,
+    install_listed,
+    marketplace_json,
+    plugin_json,
+    skill,
+    soup,
+    store_marketplace,
+    text,
+    toasts,
+)
 
 if TYPE_CHECKING:
     from bs4 import BeautifulSoup
@@ -370,3 +383,330 @@ class TestRefresh:
         }
         shown = soup(admin_client.get(url(marketplace))).select_one(button)
         assert (text(shown), shown.has_attr("disabled")) == ("Refresh", False)
+
+
+REVIEW = "[data-review]"
+INSTALLED = ".marketplace-entry__installed"
+REFUSAL = "[data-testid=marketplace-refusal-notice]"
+EXPIRED = "This review expired. Select Review again."
+
+
+@pytest.fixture
+def served(git_server):
+    """A marketplace of 60 plugins, all in ``owner/marketplace``; searched for "tidy" in "Code" it still has two
+    pages."""
+    repository = git_server.repository("owner/marketplace")
+    commit = repository.commit({"plugins/p-55/skills/a/SKILL.md": skill()})
+    entries = [entry(f"p-{number:02}", description="Tidy", category="Code") for number in range(60)]
+    return store_marketplace(*entries, url=git_server.url("owner/marketplace"), commit=commit)
+
+
+PLACE = {"q": "tidy", "category": "code", "page": "2"}
+
+
+def ask(client, marketplace: Marketplace, name: str = "p-55", **query: str):
+    data = {"entry": name, "name": marketplace.name}
+    return client.post(url(marketplace, "marketplace_review", **query), data)
+
+
+def open_review(client, marketplace: Marketplace) -> tuple[str, BeautifulSoup]:
+    """The address of the review of ``p-55``, asked for on the second page of a search, and its page."""
+    started = ask(client, marketplace, **PLACE).json()
+    done = client.get(started["status_url"]).json()
+    assert done["status"] == "done"
+    return done["url"], soup(client.get(done["url"]))
+
+
+def confirm(client, page: BeautifulSoup, **data: str):
+    form = page.select_one("#plugin-review-form")
+    posted = {field["name"]: field["value"] for field in form.select("input")} | {"status": "active"}
+    return client.post(form["action"], posted | data)
+
+
+def outcome(client, answer) -> dict:
+    return client.get(answer.json()["status_url"]).json()
+
+
+def row(page: BeautifulSoup, name: str) -> BeautifulSoup:
+    return page.select_one(f'[data-entry="{name}"]')
+
+
+class TestEntryRow:
+    def test_offers_a_review_or_the_installed_plugin_or_nothing(self, admin_client, admin_user):
+        npm = {"source": "npm", "package": "x"}
+        listed = store_marketplace(entry("a"), entry("b"), entry("c", source=npm), entry("d", source=npm), entry("e"))
+        installed = [install_listed(admin_user, listed, name) for name in ("b", "d")]
+        install_for_everyone(admin_user, plugin_json(name="e"))
+
+        page = soup(admin_client.get(url(listed)))
+
+        assert [button["aria-label"] for button in page.select(REVIEW)] == ["Review a", "Review e"]
+        assert [(link["aria-label"], link["href"]) for link in page.select(INSTALLED)] == [
+            (f"{plugin.name}, installed", reverse("plugins:detail", args=[plugin.pk])) for plugin in installed
+        ]
+        assert [bool(row(page, name).select(".marketplace-entry__why")) for name in "abcde"] == [
+            *(False, False, True, True, False)
+        ]
+        assert texts(page, SUMMARY) == ["5 plugins", "2 installed 2 can’t be installed"]
+        tab = soup(admin_client.get(reverse("plugins:marketplaces")))
+        assert texts(tab, ".marketplace-row__counts") == ["5 plugins, 2 installed"]
+
+        Plugin.objects.all().delete()
+        assert len(soup(admin_client.get(url(listed))).select(REVIEW)) == 3
+
+    def test_a_later_entry_of_a_name_is_not_the_installed_one(self, admin_client, admin_user):
+        listed = store_marketplace(entry("a"), entry("a"))
+        install_listed(admin_user, listed, "a")
+        first, second = soup(admin_client.get(url(listed))).select(".marketplace-entry")
+        assert first.select(INSTALLED)
+        assert second.select(f"{INSTALLED}, {REVIEW}") == []
+
+    def test_the_queries_do_not_grow_with_the_entries(
+        self, admin_client, admin_user, django_assert_max_num_queries, django_assert_num_queries
+    ):
+        few = store_marketplace(entry("a"), document={"name": "few"})
+        many = store_marketplace(*(entry(f"b{n}") for n in range(40)), document={"name": "many"})
+        for number in range(6):
+            install_listed(admin_user, many, f"b{number}")
+        admin_client.get(url(few))
+        with django_assert_max_num_queries(100) as asked:
+            admin_client.get(url(few))
+        with django_assert_num_queries(len(asked)):
+            admin_client.get(url(many))
+
+    def test_a_fetch_turns_the_other_controls_off(self, admin_client, served):
+        page = soup(admin_client.get(url(served, page="2")))
+        buttons = page.select(REVIEW)
+        assert len(buttons) == 10
+        assert {button[":disabled"] for button in buttons} == {"fetching"}
+        assert page.select_one(".filter-toolbar")[":inert"] == "fetching"
+        assert page.select_one('#marketplace-results a[href*="page=1"]').find_parent(attrs={":inert": "fetching"})
+        assert page.select_one("form[action*='/refresh/'] button")[":disabled"] == "checking || fetching"
+
+
+class TestReview:
+    def test_a_member_is_refused(self, member_client, member_user, served, git_server):
+        fetch = Fetch.start(member_user.pk, SOURCE)
+        address = reverse("plugins:review", args=[fetch.id], query={"marketplace": served.pk, "entry": "p-55"})
+        answers = [ask(member_client, served), member_client.get(address)]
+        answers.append(member_client.post(address, {"status": "active", "token": "x"}))
+        assert answers[0].json() == {"refusal": "Only admins can install plugins from marketplaces."}
+        assert {answer.status_code for answer in answers} == {403}
+        assert git_server.requests == []
+        assert not Plugin.objects.exists()
+
+    def test_says_which_entry_it_cannot_install(self, admin_client, git_server):
+        listed = store_marketplace(entry("p-55", source="../x"))
+        answer = ask(admin_client, listed)
+        assert (answer.status_code, answer.json()) == (
+            400,
+            {"refusal": "Its path leads outside the marketplace’s repository."},
+        )
+        assert ask(admin_client, listed, "gone").json() == {"refusal": "team-marketplace no longer lists gone."}
+        listed.delete()
+        listed.pk = 999
+        assert ask(admin_client, listed).json() == {"refusal": "The marketplace team-marketplace was removed."}
+        assert git_server.requests == []
+
+    def test_names_the_marketplace_and_whom_it_installs_for(self, admin_client, served):
+        _address, page = open_review(admin_client, served)
+        back = url(served, **PLACE)
+        source = [text(line) for line in page.select("[aria-labelledby=plugin-source-title] li")]
+        assert source[:2] == ["From the marketplace team-marketplace", "Installs for everyone."]
+        assert page.select_one("[data-testid=plugin-origin] a")["href"] == url(served)
+        crumbs = [text(crumb) for crumb in page.select("nav[aria-label=Breadcrumb] a")]
+        assert crumbs == ["Plugins", "Marketplaces", "team-marketplace"]
+        assert [link["href"] for link in page.select(".save-bar a")] == [back]
+        assert not Plugin.objects.exists()
+
+    def test_the_place_survives_without_its_address(self, admin_client, served):
+        started = ask(admin_client, served).json()
+        address = admin_client.get(started["status_url"]).json()["url"].partition("?")[0]
+        page = soup(admin_client.get(address))
+        assert [link["href"] for link in page.select(".save-bar a")] == [url(served)]
+
+    def test_installs_and_opens_the_plugin(self, admin_client, served):
+        _address, page = open_review(admin_client, served)
+        done = outcome(admin_client, confirm(admin_client, page, status=LoadStatus.ON_DEMAND.value))
+        landed = admin_client.get(done["url"])
+        plugin = Plugin.objects.get()
+        assert (plugin.marketplace, plugin.status) == (served, LoadStatus.ON_DEMAND)
+        assert landed.url == reverse("plugins:detail", args=[plugin.pk])
+        assert toasts(landed) == [("success", "Installed p-55. Runs that start from now on can use it.")]
+
+    def test_a_refused_fetch_says_why_and_where_that_shows(self, admin_client, served):
+        started = ask(admin_client, served, "p-01", page="1").json()
+        state = admin_client.get(started["status_url"]).json()
+        assert (state["status"], state["refusal"]) == (
+            "refused",
+            "Its plugin.json isn’t valid: no plugin found at plugins/p-01.",
+        )
+        landed = admin_client.get(state["url"])
+        assert landed.url == url(served, page="1")
+        assert text(row(soup(admin_client.get(landed.url)), "p-01").select_one("[data-refusal]")) == state["refusal"]
+
+
+class TestRefusedInstall:
+    @pytest.fixture
+    def reviewed(self, admin_client, served) -> tuple[str, BeautifulSoup]:
+        return open_review(admin_client, served)
+
+    @staticmethod
+    def land(client, answer):
+        return client.get(outcome(client, answer)["url"])
+
+    @pytest.mark.parametrize("lost", ["token", "cache", "changed"])
+    def test_an_expired_one_opens_its_row_at_the_same_place_once(
+        self, admin_client, admin_user, served, reviewed, lost
+    ):
+        address, page = reviewed
+        if lost == "cache":
+            Fetch(admin_user.pk, address.partition("?")[0].rstrip("/").rpartition("/")[2]).forget()
+            landed = admin_client.get(admin_client.get(address).url)
+        else:
+            if lost == "changed":
+                served.document["plugins"][55]["description"] = "Tidy again"
+                served.save()
+            landed = self.land(admin_client, confirm(admin_client, page, **({"token": "x"} if lost == "token" else {})))
+
+        assert landed.url == url(served, **PLACE)
+        page = soup(admin_client.get(landed.url))
+        refusal = row(page, "p-55").select_one("[data-refusal]")
+        assert (text(refusal), "x-cloak" in refusal.attrs) == (EXPIRED, False)
+        assert page.select(REFUSAL) == []
+        assert not Plugin.objects.exists()
+
+        again = soup(admin_client.get(landed.url))
+        assert EXPIRED not in text(again)
+
+    def test_a_search_does_not_show_it(self, admin_client, served, reviewed):
+        landed = self.land(admin_client, confirm(admin_client, reviewed[1], token="x"))  # noqa: S106
+        results = admin_client.get(landed.url, headers={"HX-Request": "true"})
+        assert EXPIRED not in results.content.decode()
+
+    def test_one_whose_row_is_on_another_page_shows_above(self, admin_client, served, reviewed):
+        landed = self.land(admin_client, confirm(admin_client, reviewed[1], token="x"))  # noqa: S106
+        later = [entry(f"z-{number}", description="Tidy", category="Code") for number in range(10)]
+        served.document["plugins"] = served.document["plugins"][10:] + later
+        served.save()
+        page = soup(admin_client.get(landed.url))
+        assert row(page, "p-55") is None
+        assert text(page.select_one(REFUSAL)) == f"p-55 {EXPIRED}"
+
+    def test_an_entry_that_is_gone_shows_above(self, admin_client, served, reviewed):
+        served.document["plugins"] = served.document["plugins"][:55]
+        served.save()
+        landed = self.land(admin_client, confirm(admin_client, reviewed[1]))
+        assert landed.url == url(served, **PLACE)
+        page = soup(admin_client.get(landed.url))
+        assert text(page.select_one(REFUSAL)) == "team-marketplace no longer lists p-55."
+
+    def test_an_entry_that_became_unusable_says_why_once(self, admin_client, served, reviewed):
+        served.document["plugins"][55]["source"] = {"source": "npm", "package": "x"}
+        served.save()
+        landed = self.land(admin_client, confirm(admin_client, reviewed[1]))
+        page = soup(admin_client.get(landed.url))
+        reason = "It’s an npm package, which DAIV doesn’t install."
+        assert text(row(page, "p-55").select_one("[data-refusal]")) == reason
+        assert row(page, "p-55").select(f".marketplace-entry__why, {REVIEW}") == []
+        assert page.select(REFUSAL) == []
+
+    @pytest.mark.parametrize("is_expired", [False, True])
+    def test_a_marketplace_that_is_gone_says_so_on_its_tab(
+        self, admin_client, served, reviewed, monkeypatch, is_expired
+    ):
+        served.delete()
+        if is_expired:
+            monkeypatch.setattr(ReviewToken, "read", Mock(side_effect=PluginRefusedError(Code.REVIEW_EXPIRED)))
+        landed = self.land(admin_client, confirm(admin_client, reviewed[1]))
+        assert landed.url == reverse("plugins:marketplaces")
+        assert toasts(landed) == [("error", "The marketplace team-marketplace was removed.")]
+
+    def test_someone_no_longer_an_admin_is_told_on_the_plugins_page(self, admin_client, admin_user, served, reviewed):
+        type(admin_user).objects.filter(pk=admin_user.pk).update(role=Role.MEMBER)
+        answer = confirm(admin_client, reviewed[1])
+        assert answer.status_code == 403
+        landed = admin_client.get(answer.json()["url"])
+        assert landed.url == reverse("plugins:list")
+        assert toasts(landed) == [("error", "Only admins can install plugins from marketplaces.")]
+        assert not Plugin.objects.exists()
+
+    def test_someone_demoted_after_the_install_was_accepted_is_told_there_too(
+        self, admin_client, admin_user, served, reviewed, monkeypatch
+    ):
+        fetch = PluginFetcher.fetch
+
+        def demote(self):
+            type(admin_user).objects.filter(pk=admin_user.pk).update(role=Role.MEMBER)
+            return fetch(self)
+
+        monkeypatch.setattr(PluginFetcher, "fetch", demote)
+        accepted = confirm(admin_client, reviewed[1])
+        assert accepted.status_code == 200
+        landed = self.land(admin_client, accepted)
+        assert landed.url == reverse("plugins:list")
+        assert toasts(landed) == [("error", "Only admins can install plugins from marketplaces.")]
+        assert not Plugin.objects.exists()
+
+    def test_the_place_only_chooses_where_to_go(self, admin_client, served):
+        for marketplace in ("x", "٣", "9" * 30):
+            query = {"marketplace": marketplace, "entry": "p-55"}
+            address = reverse("plugins:marketplace_refused", args=["gone"], query=query)
+            assert admin_client.get(address).url == reverse("plugins:marketplaces")
+
+
+class TestRemoval:
+    @pytest.mark.parametrize(
+        ("count", "text_after"),
+        [
+            (0, "No installed plugin comes from it."),
+            (1, "The plugin installed from it stays installed: p0."),
+            (5, "The 5 plugins installed from it stay installed: p0, p1, p2, p3, p4."),
+            (7, "The 7 plugins installed from it stay installed: p0, p1, p2, p3, p4 and 2 more."),
+        ],
+    )
+    def test_the_question_names_the_plugins_that_stay(self, admin_client, admin_user, count, text_after):
+        listed = store_marketplace(*(entry(f"p{number}") for number in range(7)))
+        for number in range(count):
+            install_listed(admin_user, listed, f"p{number}")
+        for page in (url(listed), reverse("plugins:marketplaces")):
+            body = text(soup(admin_client.get(page)).select_one("[id^=remove-marketplace-] .confirm-dialog__body"))
+            assert body == f"You can’t browse it until you add it again. {text_after}"
+
+        admin_client.post(url(listed, "marketplace_remove"))
+        assert Plugin.objects.filter(marketplace=None, marketplace_name=listed.name).count() == count
+
+
+class TestOrigin:
+    @pytest.fixture
+    def plugin(self, admin_user, marketplace):
+        return install_listed(admin_user, marketplace, "formatter", ref=COMMIT)
+
+    def test_the_plugins_page_names_the_marketplace(self, admin_client, member_client, marketplace, plugin):
+        address = reverse("plugins:detail", args=[plugin.pk])
+        for client, links in ((admin_client, [url(marketplace)]), (member_client, [])):
+            page = soup(client.get(address))
+            origin = page.select_one("[data-testid=plugin-origin]")
+            assert text(origin) == "From the marketplace team-marketplace"
+            assert [link["href"] for link in origin.select("a")] == links
+            assert text(page.select_one("[data-testid=plugin-checks]")) == "Doesn’t update yet"
+            assert "Installs for everyone." not in text(page)
+
+        marketplace.delete()
+        origin = soup(admin_client.get(address)).select_one("[data-testid=plugin-origin]")
+        assert text(origin) == "From the marketplace team-marketplace, since removed"
+        assert origin.select("a") == []
+
+    def test_the_list_names_it_in_place_of_the_source(self, admin_client, member_client, plugin):
+        for client in (admin_client, member_client):
+            page = soup(client.get(reverse("plugins:list")))
+            assert texts(page, ".schedule-row__meta") == [f"{COMMIT[:12]} · from team-marketplace"]
+
+    @pytest.mark.parametrize("ref", ["", COMMIT])
+    def test_offers_and_takes_no_refresh(self, admin_client, marketplace, plugin, git_server, ref):
+        Plugin.objects.update(ref=ref)
+        refresh = reverse("plugins:refresh", args=[plugin.pk])
+        for address in (reverse("plugins:detail", args=[plugin.pk]), reverse("plugins:list")):
+            assert soup(admin_client.get(address)).select(f'form[action="{refresh}"]') == []
+        assert admin_client.post(refresh).status_code == 400
+        assert git_server.requests == []

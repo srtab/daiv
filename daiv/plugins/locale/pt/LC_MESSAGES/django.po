@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 03:31+0000\n"
+"POT-Creation-Date: 2026-12-29 04:51+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -246,6 +246,21 @@ msgstr "estado"
 msgid "held update approved"
 msgstr "atualização retida aprovada"
 
+msgid "marketplace name"
+msgstr "nome do marketplace"
+
+msgid "marketplace repository URL"
+msgstr "URL do repositório do marketplace"
+
+msgid "marketplace platform"
+msgstr "plataforma do marketplace"
+
+msgid "marketplace platform repository id"
+msgstr "id do repositório do marketplace na plataforma"
+
+msgid "name in the marketplace"
+msgstr "nome no marketplace"
+
 msgid "commit of the last check"
 msgstr "commit da última verificação"
 
@@ -356,6 +371,19 @@ msgid "%(count)d MCP server"
 msgid_plural "%(count)d MCP servers"
 msgstr[0] "%(count)d servidor MCP"
 msgstr[1] "%(count)d servidores MCP"
+
+msgid "You can’t browse it until you add it again. No installed plugin comes from it."
+msgstr "Não o pode consultar até o adicionar novamente. Nenhum plugin instalado vem dele."
+
+#, python-format
+msgid "You can’t browse it until you add it again. The plugin installed from it stays installed: %(names)s."
+msgid_plural "You can’t browse it until you add it again. The %(count)d plugins installed from it stay installed: %(names)s."
+msgstr[0] "Não o pode consultar até o adicionar novamente. O plugin instalado a partir dele continua instalado: %(names)s."
+msgstr[1] "Não o pode consultar até o adicionar novamente. Os %(count)d plugins instalados a partir dele continuam instalados: %(names)s."
+
+#, python-format
+msgid "%(names)s and %(count)d more"
+msgstr "%(names)s e mais %(count)d"
 
 #, python-format
 msgid "%(count)d part"
@@ -755,6 +783,30 @@ msgstr "a sua entrada não é válida: %(problem)s."
 msgid "another plugin in this marketplace has the same name."
 msgstr "outro plugin deste marketplace tem o mesmo nome."
 
+msgid "its path leads outside the marketplace’s repository."
+msgstr "o seu caminho leva para fora do repositório do marketplace."
+
+msgid "Only admins can install plugins from marketplaces."
+msgstr "Só os administradores podem instalar plugins a partir de marketplaces."
+
+#, python-format
+msgid "Not found. DAIV can’t read %(source)s, where this plugin lives."
+msgstr "Não encontrado. O DAIV não consegue ler %(source)s, onde está este plugin."
+
+msgid "Its plugin.json and its marketplace entry both list parts, and the entry doesn’t allow that."
+msgstr "O seu plugin.json e a sua entrada no marketplace indicam ambos partes, e a entrada não o permite."
+
+#, python-format
+msgid "%(marketplace)s no longer lists %(plugin)s."
+msgstr "%(marketplace)s já não lista %(plugin)s."
+
+#, python-format
+msgid "The marketplace %(name)s was removed."
+msgstr "O marketplace %(name)s foi removido."
+
+msgid "Its marketplace entry names this path, which is missing or of the wrong kind"
+msgstr "A sua entrada no marketplace indica este caminho, que não existe ou é do tipo errado"
+
 msgid "not found"
 msgstr "não encontrado"
 
@@ -788,6 +840,9 @@ msgstr "o seu marketplace.json não é válido, %(problem)s"
 #, python-format
 msgid "it now calls itself %(name)s"
 msgstr "agora chama-se %(name)s"
+
+msgid "This review expired. Select Review again."
+msgstr "Esta revisão expirou. Selecione Rever novamente."
 
 msgid "This command has no description."
 msgstr "Este comando não tem descrição."
@@ -952,11 +1007,35 @@ msgid "This is the last listing."
 msgstr "Esta é a última lista."
 
 #, python-format
+msgid "Entry %(position)s"
+msgstr "Entrada %(position)s"
+
+#, python-format
+msgid "Can’t install: %(reason)s"
+msgstr "Não é possível instalar: %(reason)s"
+
+#, python-format
+msgid "%(name)s, installed"
+msgstr "%(name)s, instalado"
+
+msgctxt "plugin"
+msgid "Installed"
+msgstr "Instalado"
+
+#, python-format
+msgid "Review %(name)s"
+msgstr "Rever %(name)s"
+
+msgctxt "verb"
+msgid "Review"
+msgstr "Rever"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+#, python-format
 msgid "Remove %(name)s?"
 msgstr "Remover %(name)s?"
-
-msgid "You can’t browse it until you add it again. No installed plugin comes from it."
-msgstr "Não o pode consultar até o adicionar novamente. Nenhum plugin instalado vem dele."
 
 msgid "Remove"
 msgstr "Remover"
@@ -974,18 +1053,16 @@ msgstr[0] "%(counter)s plugin"
 msgstr[1] "%(counter)s plugins"
 
 #, python-format
+msgid "%(counter)s installed"
+msgid_plural "%(counter)s installed"
+msgstr[0] "%(counter)s instalado"
+msgstr[1] "%(counter)s instalados"
+
+#, python-format
 msgid "%(counter)s can’t be installed"
 msgid_plural "%(counter)s can’t be installed"
 msgstr[0] "%(counter)s não pode ser instalado"
 msgstr[1] "%(counter)s não podem ser instalados"
-
-#, python-format
-msgid "Entry %(position)s"
-msgstr "Entrada %(position)s"
-
-#, python-format
-msgid "Can’t install: %(reason)s"
-msgstr "Não é possível instalar: %(reason)s"
 
 msgid "No plugins match"
 msgstr "Nenhum plugin corresponde"
@@ -996,6 +1073,12 @@ msgstr "Limpar filtros"
 #, python-format
 msgid "Open %(name)s"
 msgstr "Abrir %(name)s"
+
+#, python-format
+msgid ", %(counter)s installed"
+msgid_plural ", %(counter)s installed"
+msgstr[0] ", %(counter)s instalado"
+msgstr[1] ", %(counter)s instalados"
 
 #, python-format
 msgid "More actions for %(name)s"
@@ -1024,6 +1107,10 @@ msgid "Show all %(count)s"
 msgstr "Mostrar todos (%(count)s)"
 
 #, python-format
+msgid "from %(marketplace)s"
+msgstr "de %(marketplace)s"
+
+#, python-format
 msgctxt "plugin"
 msgid "Shadowed by global %(name)s"
 msgstr "Sobreposto pelo plugin global %(name)s"
@@ -1039,11 +1126,29 @@ msgid "DAIV installs the rest. These parts don’t load."
 msgstr "O DAIV instala o resto. Estas partes não são carregadas."
 
 #, python-format
+msgid "From the marketplace %(marketplace)s, since removed"
+msgstr "Do marketplace %(marketplace)s, entretanto removido"
+
+#, python-format
+msgid "From the marketplace <a href=\"%(marketplace_url)s\" class=\"link\">%(marketplace)s</a>"
+msgstr "Do marketplace <a href=\"%(marketplace_url)s\" class=\"link\">%(marketplace)s</a>"
+
+#, python-format
+msgid "From the marketplace %(marketplace)s"
+msgstr "Do marketplace %(marketplace)s"
+
+msgid "Installs for everyone."
+msgstr "É instalado para todos."
+
+#, python-format
 msgid "Repository: <span class=\"font-mono break-all\">%(path)s</span> on %(platform)s"
 msgstr "Repositório: <span class=\"font-mono break-all\">%(path)s</span> no %(platform)s"
 
 msgid "Commit"
 msgstr "Commit"
+
+msgid "Doesn’t update yet"
+msgstr "Ainda não é atualizado"
 
 msgid "Pinned · doesn’t update"
 msgstr "Versão fixa · não é atualizado"
@@ -1090,9 +1195,6 @@ msgstr "As execuções que começarem a partir de agora não o carregam, nem aos
 #, python-format
 msgid "Members’ own plugins named %(name)s load again."
 msgstr "Os plugins pessoais dos membros chamados %(name)s voltam a ser carregados."
-
-msgid "Cancel"
-msgstr "Cancelar"
 
 msgid "Once installed, these connect from DAIV’s servers while the plugin is on."
 msgstr "Depois da instalação, estes ligam-se a partir dos servidores do DAIV enquanto o plugin estiver ligado."
@@ -1287,10 +1389,6 @@ msgstr "Ainda não há marketplaces"
 
 msgid "Add one from a git repository to browse its plugins."
 msgstr "Adicione um a partir de um repositório git para consultar os seus plugins."
-
-#, python-format
-msgid "Review %(name)s"
-msgstr "Rever %(name)s"
 
 #, python-format
 msgid "Members’ own plugins named %(name)s stop loading while this one is installed."

@@ -39,7 +39,7 @@
     </div>
     {% if owned %}
     <div class="page-header__actions">
-        {% if not plugin.source.is_pinned %}
+        {% if plugin.has_refresh %}
         {% translate "Checking…" as checking_label %}
         {% translate "Refresh" as refresh_label %}
         <form method="post" action="{% url 'plugins:refresh' plugin.pk %}">

@@ -145,6 +145,11 @@ class GitSource(PluginSource):
     def is_url(text: str) -> bool:
         return bool(_URL_SCHEME.fullmatch(text) or _SCP_URL.fullmatch(text))
 
+    @staticmethod
+    def github_url(slug: str) -> str:
+        """The clone URL that ``owner/repo`` is short for."""
+        return f"https://github.com/{slug.removesuffix('.git')}.git"
+
     @classmethod
     def parse(
         cls, url: str, ref: str = "", subdirectory: str = "", *, platform: PlatformAddresses | None = None

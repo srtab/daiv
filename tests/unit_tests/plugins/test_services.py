@@ -8,7 +8,6 @@ from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
-from django.db import connection
 from django.utils import timezone
 
 import pytest
@@ -23,7 +22,16 @@ from plugins.tasks import install_plugin_task, review_plugin_task
 from accounts.models import Role
 from core.model_choice import ModelChoice
 from core.ssrf import BlockedAddressError, PublicResolver
-from tests.unit_tests.plugins.helpers import install, install_for_everyone, plugin_json, refusal, skill
+from tests.unit_tests.plugins.helpers import (
+    assert_nothing_stored,
+    before_the_lock,
+    install,
+    install_for_everyone,
+    plugin_json,
+    refusal,
+    skill,
+    stored_archives,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -54,16 +62,6 @@ def install_review(user, reviewed: dict) -> dict:
 def refused_code(state: dict) -> str:
     assert state["status"] == FetchStatus.REFUSED
     return state["reason"]["code"]
-
-
-def stored_archives() -> list[str]:
-    return default_storage.listdir("plugins")[1] if default_storage.exists("plugins") else []
-
-
-def assert_nothing_stored() -> None:
-    assert not Plugin.objects.exists()
-    assert not PluginVersion.objects.exists()
-    assert stored_archives() == []
 
 
 class TestReview:
@@ -288,17 +286,9 @@ class TestForEveryone:
 
     def test_an_admin_demoted_while_the_install_waits_for_its_lock_installs_for_themselves(self, admin_user, source):
         reviewed = review(admin_user, source, PluginScope.GLOBAL)
-        demoted = []
-
-        def demote_before_the_lock(execute, sql, params, many, context):
-            if not demoted and 'FROM "accounts_user"' in sql and "ORDER BY" in sql:
-                demoted.append(sql)
-                type(admin_user).objects.filter(pk=admin_user.pk).update(role=Role.MEMBER)
-            return execute(sql, params, many, context)
-
-        with connection.execute_wrapper(demote_before_the_lock):
+        admin = type(admin_user).objects.filter(pk=admin_user.pk)
+        with before_the_lock(lambda: admin.update(role=Role.MEMBER)):
             state = install_review(admin_user, reviewed)
-        assert demoted
         assert state["status"] == FetchStatus.INSTALLED
         assert Plugin.objects.get().user == admin_user
 

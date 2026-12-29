@@ -5,10 +5,10 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
-from django.template.defaultfilters import filesizeformat
+from django.template.defaultfilters import capfirst, filesizeformat
 from django.utils.formats import number_format
+from django.utils.translation import gettext, ngettext_lazy
 from django.utils.translation import gettext_lazy as _
-from django.utils.translation import ngettext_lazy
 
 from plugins.conf import settings
 
@@ -101,6 +101,14 @@ class Code(StrEnum):
     ENTRY_ARCHIVE_DIGEST = "entry_archive_digest"
     ENTRY_INVALID = "entry_invalid"
     ENTRY_NAME_TAKEN = "entry_name_taken"
+    ENTRY_ESCAPES = "entry_escapes"
+
+    INSTALL_NOT_ADMIN = "install_not_admin"
+    ENTRY_NOT_FOUND = "entry_not_found"
+    CONFLICTING_MANIFESTS = "conflicting_manifests"
+    ENTRY_GONE = "entry_gone"
+    MARKETPLACE_GONE = "marketplace_gone"
+    ENTRY_PATH = "entry_path"
 
 
 _TEXTS = {
@@ -210,7 +218,27 @@ _TEXTS = {
     Code.ENTRY_ARCHIVE_DIGEST: _("its archive has no SHA-256."),
     Code.ENTRY_INVALID: _("its entry isn’t valid: %(problem)s."),
     Code.ENTRY_NAME_TAKEN: _("another plugin in this marketplace has the same name."),
+    Code.ENTRY_ESCAPES: _("its path leads outside the marketplace’s repository."),
+    Code.INSTALL_NOT_ADMIN: _("Only admins can install plugins from marketplaces."),
+    Code.ENTRY_NOT_FOUND: _("Not found. DAIV can’t read %(source)s, where this plugin lives."),
+    Code.CONFLICTING_MANIFESTS: _(
+        "Its plugin.json and its marketplace entry both list parts, and the entry doesn’t allow that."
+    ),
+    Code.ENTRY_GONE: _("%(marketplace)s no longer lists %(plugin)s."),
+    Code.MARKETPLACE_GONE: _("The marketplace %(name)s was removed."),
+    Code.ENTRY_PATH: _("Its marketplace entry names this path, which is missing or of the wrong kind"),
 }
+
+# These end the sentence that an entry's row starts.
+_ENTRY_REASONS = frozenset({
+    Code.ENTRY_COMMAND,
+    Code.ENTRY_NPM,
+    Code.ENTRY_ARCHIVE_HEADERS,
+    Code.ENTRY_ARCHIVE_DIGEST,
+    Code.ENTRY_INVALID,
+    Code.ENTRY_NAME_TAKEN,
+    Code.ENTRY_ESCAPES,
+})
 
 _FAILURES = {
     Code.NOT_FOUND: _("not found"),
@@ -253,6 +281,13 @@ class Reason:
 
     def __str__(self) -> str:
         return self._fill(_TEXTS[self.code])
+
+    @property
+    def refusal(self) -> str:
+        """The reason as a marketplace's page gives it for an install that it started."""
+        if self.code == Code.REVIEW_EXPIRED:
+            return gettext("This review expired. Select Review again.")
+        return capfirst(str(self)) if self.code in _ENTRY_REASONS else str(self)
 
     def _fill(self, text: Any) -> str:
         params = self.params

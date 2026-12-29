@@ -72,7 +72,11 @@ class MarketplaceService:
 
     @staticmethod
     def remove(marketplace: Marketplace) -> None:
-        marketplace.delete()
+        with transaction.atomic():
+            # An install holds this lock until its plugin is stored, so the delete detaches that plugin too.
+            locked = Marketplace.objects.without_documents().select_for_update().filter(pk=marketplace.pk).first()
+            if locked is not None:
+                locked.delete()
 
     def _store(self, fetch: Fetch, source: GitSource, fetched: FetchedMarketplace, listing: Listing) -> Marketplace:
         with transaction.atomic():

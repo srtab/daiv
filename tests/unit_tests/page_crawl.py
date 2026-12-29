@@ -132,8 +132,9 @@ class PageObjects:
             "dashboard/plugins/<int:pk>/skills/<str:name>/raw/<path:path>": plugin_skill | {"path": "logo.png"},
             **{
                 f"dashboard/plugins/marketplaces/<int:pk>/{action}": {"pk": self.marketplace.pk}
-                for action in ("", "refresh/", "refreshed/", "remove/")
+                for action in ("", "review/", "refresh/", "refreshed/", "remove/")
             },
+            "dashboard/plugins/marketplaces/refused/<str:fetch_id>/": {"fetch_id": "gone"},
             "dashboard/mcp-servers/<int:pk>/": server,
             "dashboard/mcp-servers/<int:pk>/edit/": server,
             "dashboard/mcp-servers/<int:pk>/delete/": server,

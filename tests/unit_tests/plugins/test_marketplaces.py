@@ -2,12 +2,11 @@ from __future__ import annotations
 
 import logging
 import os
-import subprocess  # noqa: S404
 from datetime import timedelta
 from unittest.mock import Mock
 
 from django.core.cache import cache
-from django.db import connection
+from django.db.models.sql.compiler import SQLCompiler, SQLUpdateCompiler
 from django.urls import reverse
 from django.utils import timezone
 
@@ -16,7 +15,7 @@ from django_tasks_db.models import DBTaskResult
 from notifications.models import Notification
 from notifications.needs_you import NeedsYou
 from plugins.marketplaces import MarketplaceRefreshRequest, MarketplaceService
-from plugins.models import Marketplace, RefreshState
+from plugins.models import Marketplace, Plugin, RefreshState
 from plugins.platform import InstallerAccess
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.services import Fetch, FetchStatus, PluginService
@@ -27,7 +26,16 @@ from plugins.updates import RefreshRequest
 from accounts.models import Role
 from codebase.models import RepositoryCatalog
 from tests.unit_tests.plugins.fake_platform import TOKEN
-from tests.unit_tests.plugins.helpers import entry, install, marketplace_json, refusal, store_marketplace
+from tests.unit_tests.plugins.helpers import (
+    before_the_lock,
+    entry,
+    install,
+    install_listed,
+    marketplace_json,
+    recorded_popen,
+    refusal,
+    store_marketplace,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -75,16 +83,6 @@ def refused(state: dict) -> str:
 
 def refresh() -> None:
     refresh_plugins_cron_task.enqueue()
-
-
-def recorded_popen(commands: list):
-    popen = subprocess.Popen
-
-    def record(command, **kwargs):
-        commands.append(command)
-        return popen(command, **kwargs)
-
-    return record
 
 
 def names(marketplace: Marketplace) -> list[str]:
@@ -154,12 +152,7 @@ class TestAdd:
         assert Marketplace.objects.count() == 1
 
     def test_the_name_is_checked_after_a_concurrent_add_ended(self, admin_user, source):
-        def add_another_before_the_lock(execute, sql, params, many, context):
-            if 'FROM "accounts_user"' in sql and "ORDER BY" in sql and not Marketplace.objects.exists():
-                store_marketplace()
-            return execute(sql, params, many, context)
-
-        with connection.execute_wrapper(add_another_before_the_lock):
+        with before_the_lock(store_marketplace):
             assert "already added" in refused(add(admin_user, source))
 
     def test_at_the_limit_nothing_is_fetched(self, admin_user, source, git_server, limits):
@@ -357,6 +350,37 @@ class TestPlatform:
         refresh()
 
         assert (names(added), added.refresh_state) == (["new"], "")
+
+
+class TestRemove:
+    def test_the_marketplace_is_locked_before_its_plugins_are_detached(self, admin_user, monkeypatch):
+        marketplace = store_marketplace(entry())
+        plugin = install_listed(admin_user, marketplace, "formatter")
+        steps = []
+        compile_select, compile_update = SQLCompiler.as_sql, SQLUpdateCompiler.as_sql
+
+        def note_lock(compiler, *args, **kwargs):
+            if compiler.query.select_for_update:
+                steps.append(("lock", compiler.query.model))
+            return compile_select(compiler, *args, **kwargs)
+
+        def note_update(compiler, *args, **kwargs):
+            steps.append(("update", compiler.query.model))
+            return compile_update(compiler, *args, **kwargs)
+
+        monkeypatch.setattr(SQLCompiler, "as_sql", note_lock)
+        monkeypatch.setattr(SQLUpdateCompiler, "as_sql", note_update)
+        MarketplaceService.remove(marketplace)
+
+        assert steps == [("lock", Marketplace), ("update", Plugin)]
+        plugin.refresh_from_db()
+        assert plugin.marketplace is None
+
+    def test_one_already_gone_stays_gone(self):
+        marketplace = store_marketplace(entry())
+        Marketplace.objects.all().delete()
+        MarketplaceService.remove(marketplace)
+        assert not Marketplace.objects.exists()
 
 
 class TestRefresh:

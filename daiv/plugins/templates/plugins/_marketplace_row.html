@@ -18,7 +18,7 @@
     </div>
 
     <div class="schedule-row__status">
-        <div class="marketplace-row__counts">{% blocktranslate count counter=marketplace.plugin_count %}{{ counter }} plugin{% plural %}{{ counter }} plugins{% endblocktranslate %}</div>
+        <div class="marketplace-row__counts">{% blocktranslate count counter=marketplace.plugin_count %}{{ counter }} plugin{% plural %}{{ counter }} plugins{% endblocktranslate %}{% if installed.count %}{% blocktranslate count counter=installed.count %}, {{ counter }} installed{% plural %}, {{ counter }} installed{% endblocktranslate %}{% endif %}</div>
         {% include "core/_row_state.html" with tone=marketplace.tone label=marketplace.label %}
     </div>
 

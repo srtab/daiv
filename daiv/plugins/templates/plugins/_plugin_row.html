@@ -11,7 +11,7 @@
         <span class="schedule-row__tile">{% icon "cube" "h-4 w-4" %}</span>
         <div class="min-w-0">
             <p class="mcp-row__title"><span class="schedule-row__name">{{ plugin.name }}</span></p>
-            <p class="schedule-row__meta">{{ page.label }} · {{ page.source.label }}</p>
+            <p class="schedule-row__meta">{{ page.label }} · {% if plugin.is_from_marketplace %}{% blocktranslate with marketplace=plugin.marketplace_name %}from {{ marketplace }}{% endblocktranslate %}{% else %}{{ page.source.label }}{% endif %}</p>
         </div>
     </div>
 
@@ -54,7 +54,7 @@
                     {% endfor %}
                 </form>
                 <div class="mcp-row__menu-section">
-                    {% if not plugin.source.is_pinned %}
+                    {% if plugin.has_refresh %}
                     <form method="post" action="{% url 'plugins:refresh' plugin.pk %}">
                         {% csrf_token %}
                         <button type="submit" class="card__menu-item">

@@ -44,7 +44,7 @@
 <div class="mt-8 space-y-6">
     <section class="panel schedule-card" aria-labelledby="plugin-source-title">
         <h2 id="plugin-source-title" class="schedule-card__title">{% translate "Source" %}</h2>
-        {% include "plugins/_plugin_source.html" %}
+        {% include "plugins/_plugin_source.html" with is_review=True %}
     </section>
 
     {% if page.prompt_groups %}
@@ -87,12 +87,14 @@
     {% include "plugins/_card_loads.html" %}
 </div>
 
-<form id="{{ form_id }}" method="post" action="{% url 'plugins:review' fetch_id %}" x-ref="form" @submit.prevent="install()">
+<form id="{{ form_id }}" method="post" action="{{ action }}" x-ref="form" @submit.prevent="install()">
     {% csrf_token %}
     <input type="hidden" name="token" value="{{ token }}">
+    {% if not origin %}
     {% for field in form %}
     <input type="hidden" name="{{ field.html_name }}" value="{{ field.value|default:'' }}">
     {% endfor %}
+    {% endif %}
     <div class="notice notice--fail mt-6" tabindex="-1" x-ref="refusal" :hidden="!refusal" x-cloak>
         {% icon "exclamation-triangle" "notice__icon" %}
         <div class="min-w-0"><p class="notice__title" x-text="refusal"></p></div>
@@ -103,7 +105,7 @@
             <span x-show="installing" x-cloak>{% translate "Installing…" %}</span>
         </span>
         <div class="save-bar__actions">
-            <a href="{% url 'plugins:list' %}" class="btn-secondary btn-sm" x-show="!installing">{% translate "Cancel" %}</a>
+            <a href="{{ cancel_url }}" class="btn-secondary btn-sm" x-show="!installing">{% translate "Cancel" %}</a>
             <button type="submit" class="btn-accent btn-sm" :disabled="installing" :data-busy="installing">
                 <span x-show="!installing">{% translate "Install" %}</span>
                 <span x-show="installing" x-cloak>{% translate "Installing…" %}</span>

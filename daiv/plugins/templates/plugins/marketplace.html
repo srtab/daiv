@@ -18,7 +18,10 @@
 
 {% block app_content %}
 {% if is_checking %}{% url "plugins:marketplace_refresh" marketplace.pk as refresh_url %}{% endif %}
-<div x-data="marketplacePage('{{ refresh_url }}')">
+{{ refusal_data|json_script:"marketplace-refusal" }}
+<div data-name="{{ marketplace.name }}" data-review-url="{% url 'plugins:marketplace_review' marketplace.pk %}"
+     x-data="marketplacePage('{{ refresh_url }}', JSON.parse(document.getElementById('marketplace-refusal').textContent))">
+<p class="sr-only" role="status" x-text="announcement"></p>
 <div class="page-header" x-data="{ open: false }">
     <div class="page-header__title">
         <h1 class="break-words text-2xl font-bold tracking-tight text-text-strong">{{ marketplace.name }}</h1>
@@ -44,7 +47,7 @@
         {% translate "Refresh" as refresh_label %}
         <form method="post" action="{% url 'plugins:marketplace_refresh' marketplace.pk %}{% querystring %}" @submit="keepSearch($el)">
             {% csrf_token %}
-            <button type="submit" class="btn-secondary schedule-head__run" :disabled="checking"{% if is_checking %} disabled{% endif %}>
+            <button type="submit" class="btn-secondary schedule-head__run" :disabled="checking || fetching"{% if is_checking %} disabled{% endif %}>
                 {% icon "arrow-path" "h-4 w-4" %}
                 <span aria-live="polite" x-text="checking ? '{{ checking_label|escapejs }}' : '{{ refresh_label|escapejs }}'">{% if is_checking %}{{ checking_label }}{% else %}{{ refresh_label }}{% endif %}</span>
             </button>
@@ -71,8 +74,22 @@
 
 {% include "plugins/_marketplace_banner.html" %}
 
+{% if refusal and not refusal_data.entry %}
+<div class="notice notice--fail notice--banner mt-6" tabindex="-1" x-ref="notice" :hidden="!hasNotice" data-testid="marketplace-refusal-notice">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    <div class="min-w-0">
+        {% if refusal.names_plugin %}
+        <p class="notice__title break-words">{{ refusal.text }}</p>
+        {% else %}
+        <p class="notice__title break-words">{{ refusal.entry }}</p>
+        <p class="notice__body mt-1 break-words">{{ refusal.text }}</p>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+
 {% if listing.entries %}
-<div class="filter-toolbar relative z-1 mt-6" x-data="marketplaceFilters()" @marketplace:clear.window="clearAll()">
+<div class="filter-toolbar relative z-1 mt-6" x-data="marketplaceFilters()" :inert="fetching" :class="{ 'results--loading': fetching }" @marketplace:clear.window="clearAll()">
     <div class="marketplace-search">
         <span class="filter-search__icon">{% icon "magnifying-glass" "h-4 w-4" %}</span>
         <input type="text" class="filter-search" x-ref="search" x-model="q" value="{{ current_q }}"
