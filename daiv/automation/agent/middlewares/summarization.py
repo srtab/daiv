@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from deepagents.backends.utils import sanitize_tool_call_id
 from deepagents.middleware import SummarizationMiddleware, _overflow_clip
-from deepagents.middleware._message_eviction import _build_evicted_content
+from deepagents.middleware._message_eviction import _TOO_LARGE_TOOL_MSG, _build_evicted_content, _visible_tool_call_id
 from deepagents.middleware.summarization import _resolve_cutoff_index, compute_summarization_defaults
 from langchain_core.messages.utils import count_tokens_approximately
 
@@ -27,7 +27,6 @@ COMPACTION_WINDOW_FRACTION = 0.85
 MAX_IMAGES_BEFORE_COMPACTION = 90
 SCREENSHOT_TOKENS = 1600
 SKILL_TEXT_LEFT_OUT = "[Not saved here: it may hold a skill's text.]"
-SKILL_MEDIA_LEFT_OUT = "[Not saved here: it may be a skill's file.]"
 
 
 _save_result = _overflow_clip._aoffload_tool_message_content
@@ -37,23 +36,22 @@ async def _save_result_by_mark(
     message: ToolMessage, content: str, backend: BackendProtocol, prefix: str
 ) -> ToolMessage | None:
     """Save a result of a call the model rejected as too long, one marked as holding a skill in the folder that
-    ``DAIVFilesystemMiddleware`` saves those in. One saved there before keeps only the line that names its file.
-    ``None`` keeps the message as it is."""
-    if not is_left_out_of_memory(message):
-        return await _save_result(message, content, backend, prefix)
-    if (note := _saved_note(message, content)) is None:
-        return await _save_result(message, content, backend, SKILL_RESULTS_PATH)
-    # Never written again: on a disk run, the note would replace the full result.
-    if len(note) >= len(content):
-        return None
-    return message.model_copy(update={"content": _build_evicted_content(message, note)})
+    ``DAIVFilesystemMiddleware`` saves those in. One saved there before keeps only the line that names its file."""
+    if is_left_out_of_memory(message):
+        note = _saved_note(message)
+        if content.partition("\n")[0] == note:
+            # Never written again: on a disk run, the note would replace the full result.
+            return message.model_copy(update={"content": _build_evicted_content(message, note)})
+        prefix = SKILL_RESULTS_PATH
+    return await _save_result(message, content, backend, prefix)
 
 
-def _saved_note(message: ToolMessage, content: str) -> str | None:
-    """The line of ``content`` that says the result is saved in the skills' folder, or ``None`` when it is not."""
-    path = f"{SKILL_RESULTS_PATH}/{sanitize_tool_call_id(message.tool_call_id)}"
-    first = content.partition("\n")[0]
-    return first if first.startswith("Tool result too large") and first.endswith(f" {path}") else None
+def _saved_note(message: ToolMessage) -> str:
+    """The first line upstream leaves in place of ``message`` once it is saved in the skills' folder."""
+    return _TOO_LARGE_TOOL_MSG.partition("\n")[0].format(
+        tool_call_id=_visible_tool_call_id(message.tool_call_id),
+        file_path=f"{SKILL_RESULTS_PATH}/{sanitize_tool_call_id(message.tool_call_id)}",
+    )
 
 
 # Upstream takes one folder for all the results of a call, and its middleware has no hook for a single one.
@@ -91,7 +89,7 @@ class SharedHistoryMiddleware(SummarizationMiddleware):
     def _without_skill_media(message: AnyMessage) -> AnyMessage:
         if not is_left_out_of_memory(message) or not ToolContent(message).media_blocks:
             return message
-        left_out = {"type": "text", "text": SKILL_MEDIA_LEFT_OUT}
+        left_out = {"type": "text", "text": SKILL_TEXT_LEFT_OUT}
         blocks = [left_out if block["type"] in MEDIA_BLOCK_TYPES else block for block in message.content_blocks]
         return message.model_copy(update={"content": blocks})
 

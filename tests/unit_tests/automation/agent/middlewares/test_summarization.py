@@ -1,4 +1,3 @@
-import base64
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -222,98 +221,66 @@ def test_an_event_keeps_the_reasoning_after_the_summary_once_older_messages_expi
     assert left[moved["created_at_index"]].id == "new"
 
 
-async def test_a_rejected_calls_results_are_each_saved_by_their_own_mark(tmp_path):
-    root = tmp_path / "large_tool_results"
-    (root / "skills").mkdir(parents=True)
-    (root / "skills/saved").write_text("The whole of a long skill")
-    results = {
-        "saved": "Tool result too large, saved at /workspace/large_tool_results/skills/saved",
-        "skill": f"A skill. {LARGE_CONTENT}",
-        "log": f"A build log. {LARGE_CONTENT}",
-    }
-    messages = [
-        HumanMessage("Go", id="h0"),
-        AIMessage("", id="a0", tool_calls=[{"id": name, "name": "bash", "args": {}} for name in results]),
-        *(ToolMessage(text, tool_call_id=name, id=f"tm-{name}") for name, text in results.items()),
-    ]
-    for message in messages:
-        if isinstance(message, ToolMessage) and message.tool_call_id != "log":
-            leave_out_of_memory(message)
-    model = FakeListChatModel(responses=["ok"], profile={"max_input_tokens": 200_000})
-    files = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
+def _result(call_id: str, content: str | list, *, skill: bool) -> ToolMessage:
+    message = ToolMessage(content, tool_call_id=call_id, id=f"tm-{call_id}")
+    if skill:
+        leave_out_of_memory(message)
+    return message
+
+
+async def _sent_on_disk(root, results: list, *later, window: int = 200_000, rejected: bool = False) -> list:
+    """The messages of the call the model answers, for a turn of ``results`` and ``later``, with ``/workspace`` at
+    ``root``. When ``rejected``, the model first rejects a call as too long."""
+    calls = [{"id": result.tool_call_id, "name": "bash", "args": {}} for result in results]
+    messages = [HumanMessage("Go", id="h0"), AIMessage("", id="a0", tool_calls=calls), *results, *later]
+    model = FakeListChatModel(responses=["A summary"], profile={"max_input_tokens": window})
+    files = FilesystemBackend(root_dir=root, virtual_mode=True)
     backend = CompositeBackend(default=StateBackend(), routes={"/workspace/": files}, artifacts_root="/workspace")
     request = ModelRequest(
         model=model, messages=messages, state={"messages": messages}, runtime=SimpleNamespace(context=None)
     )
-    handler = AsyncMock(
-        side_effect=[ContextOverflowError("prompt is too long"), ModelResponse(result=[AIMessage("done")])]
-    )
+    rejections = [ContextOverflowError("prompt is too long")] if rejected else []
+    handler = AsyncMock(side_effect=[*rejections, ModelResponse(result=[AIMessage("done")])])
 
     await build_summarization_middleware(model, backend).awrap_model_call(request, handler)
 
+    return handler.await_args.args[0].messages
+
+
+async def test_a_rejected_calls_results_are_each_saved_by_their_own_mark(tmp_path):
+    skill, log = f"A skill. {LARGE_CONTENT}", f"A build log. {LARGE_CONTENT}"
+
+    await _sent_on_disk(
+        tmp_path, [_result("skill", skill, skill=True), _result("log", log, skill=False)], rejected=True
+    )
+
+    root = tmp_path / "large_tool_results"
     saved = {str(path.relative_to(root)): path.read_text() for path in root.rglob("*") if path.is_file()}
-    assert saved == {
-        "skills/saved": "The whole of a long skill",
-        "skills/skill": results["skill"],
-        "log": results["log"],
-    }
+    assert saved == {"skills/skill": skill, "log": log}
 
 
 async def test_a_rejected_call_recovers_when_its_result_is_a_saved_skills_note(tmp_path):
-    (tmp_path / "large_tool_results/skills").mkdir(parents=True)
     saved = tmp_path / "large_tool_results/skills/c1"
+    saved.parent.mkdir(parents=True)
     saved.write_text("The whole of a long skill")
     note = (
         "Tool result too large, the result of this tool call c1 was saved in the filesystem at this path: "
         "/workspace/large_tool_results/skills/c1"
     )
-    result = ToolMessage(f"{note}\n\nHere is a preview:\n{LARGE_CONTENT}", tool_call_id="c1", id="tm1")
-    leave_out_of_memory(result)
-    messages = [
-        HumanMessage("Go", id="h0"),
-        AIMessage("", id="a0", tool_calls=[{"id": "c1", "name": "bash", "args": {}}]),
-        result,
-    ]
-    model = FakeListChatModel(responses=["ok"], profile={"max_input_tokens": 200_000})
-    files = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
-    backend = CompositeBackend(default=StateBackend(), routes={"/workspace/": files}, artifacts_root="/workspace")
-    request = ModelRequest(
-        model=model, messages=messages, state={"messages": messages}, runtime=SimpleNamespace(context=None)
-    )
-    handler = AsyncMock(
-        side_effect=[ContextOverflowError("prompt is too long"), ModelResponse(result=[AIMessage("done")])]
-    )
+    result = _result("c1", f"{note}\n\nHere is a preview:\n{LARGE_CONTENT}", skill=True)
 
-    await build_summarization_middleware(model, backend).awrap_model_call(request, handler)
+    sent = await _sent_on_disk(tmp_path, [result], rejected=True)
 
-    assert handler.await_args.args[0].messages[-1].text == note
+    assert sent[-1].text == note
     assert saved.read_text() == "The whole of a long skill"
 
 
-@pytest.mark.parametrize("marked", [True, False], ids=["skill", "other"])
-async def test_compaction_saves_no_image_of_a_skill(tmp_path, marked):
-    picture = base64.b64encode(b"\x89PNG\r\n\x1a\n a picture").decode()
-    image = ToolMessage(
-        [{"type": "image", "base64": picture, "mime_type": "image/png"}], tool_call_id="c1", id="tm1", name="read_file"
-    )
-    if marked:
-        leave_out_of_memory(image)
-    messages = [
-        HumanMessage("Go", id="h0"),
-        AIMessage("", id="a0", tool_calls=[{"id": "c1", "name": "read_file", "args": {}}]),
-        image,
-        *(HumanMessage(LARGE_CONTENT, id=f"h{i}") for i in range(1, 150)),
-    ]
-    model = FakeListChatModel(responses=["A summary"], profile={"max_input_tokens": 100_000})
-    files = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
-    backend = CompositeBackend(default=StateBackend(), routes={"/workspace/": files}, artifacts_root="/workspace")
-    request = ModelRequest(
-        model=model, messages=messages, state={"messages": messages}, runtime=SimpleNamespace(context=None)
-    )
+@pytest.mark.parametrize("skill", [True, False], ids=["skill", "other"])
+async def test_compaction_saves_no_image_of_a_skill(tmp_path, skill):
+    image = _result("c1", [{"type": "image", "base64": "iVBORw0KGgo=", "mime_type": "image/png"}], skill=skill)
+    later = [HumanMessage(LARGE_CONTENT, id=f"h{i}") for i in range(1, 150)]
 
-    await build_summarization_middleware(model, backend).awrap_model_call(
-        request, AsyncMock(return_value=ModelResponse(result=[AIMessage("done")]))
-    )
+    await _sent_on_disk(tmp_path, [image], *later, window=100_000)
 
     assert list(tmp_path.glob("conversation_history/*.md"))
-    assert bool(list(tmp_path.glob("conversation_history/media/*"))) is not marked
+    assert any(tmp_path.glob("conversation_history/media/*")) is not skill

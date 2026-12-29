@@ -1,8 +1,7 @@
 """The mark on messages repository memory must not read: those that hold a skill's text, and command replies.
 
 Unlike the synthetic mark, it hides nothing from people. ``memory`` reads it once the run is over, when the skills the
-run had may be gone. The mark also decides where a long result is saved (``DAIVFilesystemMiddleware``), or one of a call
-that the model rejected as too long (``middlewares/summarization.py``), and what the history that compaction saves
+run had may be gone. The mark also decides where a long result is saved, and what the history that compaction saves
 leaves out.
 """
 
