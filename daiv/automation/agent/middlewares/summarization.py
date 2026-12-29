@@ -3,10 +3,12 @@ from __future__ import annotations
 from functools import partial
 from typing import TYPE_CHECKING
 
-from deepagents.middleware import SummarizationMiddleware
+from deepagents.backends.utils import sanitize_tool_call_id
+from deepagents.middleware import SummarizationMiddleware, _overflow_clip
 from deepagents.middleware.summarization import _resolve_cutoff_index, compute_summarization_defaults
 from langchain_core.messages.utils import count_tokens_approximately
 
+from automation.agent.constants import SKILL_RESULTS_PATH
 from automation.agent.memory_marks import is_left_out_of_memory
 from automation.agent.synthetic import CHANGED_FACTS_KIND, synthetic_kind
 from automation.agent.usage_tracking import chat_model_name, resolve_window_by_name
@@ -17,12 +19,32 @@ if TYPE_CHECKING:
     from deepagents.backends import BackendProtocol
     from deepagents.middleware.summarization import SummarizationEvent
     from langchain.chat_models import BaseChatModel
-    from langchain_core.messages import AnyMessage
+    from langchain_core.messages import AnyMessage, ToolMessage
 
 COMPACTION_WINDOW_FRACTION = 0.85
 MAX_IMAGES_BEFORE_COMPACTION = 90
 SCREENSHOT_TOKENS = 1600
 SKILL_TEXT_LEFT_OUT = "[Not saved here: it may hold a skill's text.]"
+
+
+_save_result = _overflow_clip._aoffload_tool_message_content
+
+
+async def _save_result_by_mark(
+    message: ToolMessage, content: str, backend: BackendProtocol, prefix: str
+) -> ToolMessage | None:
+    """Save a result of a call the model rejected as too long, one marked as holding a skill in the folder that
+    ``DAIVFilesystemMiddleware`` saves those in. ``None`` keeps the message as it is."""
+    if is_left_out_of_memory(message):
+        prefix = SKILL_RESULTS_PATH
+        # Saved before: ``content`` is the note left in its place, which a disk run would write over the full result.
+        if f"{prefix}/{sanitize_tool_call_id(message.tool_call_id)}" in content:
+            return None
+    return await _save_result(message, content, backend, prefix)
+
+
+# Upstream takes one folder for all the results of a call, and its middleware has no hook for a single one.
+_overflow_clip._aoffload_tool_message_content = _save_result_by_mark  # ty: ignore[invalid-assignment]
 
 
 class SharedHistoryMiddleware(SummarizationMiddleware):

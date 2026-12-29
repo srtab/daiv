@@ -1,14 +1,16 @@
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
-from deepagents.backends import StateBackend
+from deepagents.backends import CompositeBackend, FilesystemBackend, StateBackend
 from deepagents.middleware import SummarizationMiddleware
 from deepagents.middleware.summarization import compute_summarization_defaults
 from langchain.agents.middleware import ModelRequest, ModelResponse
+from langchain_core.exceptions import ContextOverflowError
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from automation.agent.memory_marks import leave_out_of_memory
 from automation.agent.middlewares.summarization import (
     COMPACTION_WINDOW_FRACTION,
     MAX_IMAGES_BEFORE_COMPACTION,
@@ -217,3 +219,40 @@ def test_an_event_keeps_the_reasoning_after_the_summary_once_older_messages_expi
 
     assert left[moved["cutoff_index"]].id == "kept"
     assert left[moved["created_at_index"]].id == "new"
+
+
+async def test_a_rejected_calls_results_are_each_saved_by_their_own_mark(tmp_path):
+    root = tmp_path / "large_tool_results"
+    (root / "skills").mkdir(parents=True)
+    (root / "skills/saved").write_text("The whole of a long skill")
+    results = {
+        "saved": "Tool result too large, saved at /workspace/large_tool_results/skills/saved",
+        "skill": f"A skill. {LARGE_CONTENT}",
+        "log": f"A build log. {LARGE_CONTENT}",
+    }
+    messages = [
+        HumanMessage("Go", id="h0"),
+        AIMessage("", id="a0", tool_calls=[{"id": name, "name": "bash", "args": {}} for name in results]),
+        *(ToolMessage(text, tool_call_id=name, id=f"tm-{name}") for name, text in results.items()),
+    ]
+    for message in messages:
+        if isinstance(message, ToolMessage) and message.tool_call_id != "log":
+            leave_out_of_memory(message)
+    model = FakeListChatModel(responses=["ok"], profile={"max_input_tokens": 200_000})
+    files = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
+    backend = CompositeBackend(default=StateBackend(), routes={"/workspace/": files}, artifacts_root="/workspace")
+    request = ModelRequest(
+        model=model, messages=messages, state={"messages": messages}, runtime=SimpleNamespace(context=None)
+    )
+    handler = AsyncMock(
+        side_effect=[ContextOverflowError("prompt is too long"), ModelResponse(result=[AIMessage("done")])]
+    )
+
+    await build_summarization_middleware(model, backend).awrap_model_call(request, handler)
+
+    saved = {str(path.relative_to(root)): path.read_text() for path in root.rglob("*") if path.is_file()}
+    assert saved == {
+        "skills/saved": "The whole of a long skill",
+        "skills/skill": results["skill"],
+        "log": results["log"],
+    }
