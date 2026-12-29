@@ -58,13 +58,13 @@
         <div class="mt-2 flex flex-wrap items-center gap-2">
             <span class="text-xs text-text-faint">{% translate "Try:" %}</span>
             <button type="button"
-                    @click="document.getElementById('{{ form.base_image.id_for_label }}').value = 'python:3.14'"
+                    @click="document.getElementById('{{ form.base_image.id_for_label|escapejs }}').value = 'python:3.14'"
                     class="suggestion-chip">python:3.14</button>
             <button type="button"
-                    @click="document.getElementById('{{ form.base_image.id_for_label }}').value = 'node:22'"
+                    @click="document.getElementById('{{ form.base_image.id_for_label|escapejs }}').value = 'node:22'"
                     class="suggestion-chip">node:22</button>
             <button type="button"
-                    @click="document.getElementById('{{ form.base_image.id_for_label }}').value = 'ubuntu:24.04'"
+                    @click="document.getElementById('{{ form.base_image.id_for_label|escapejs }}').value = 'ubuntu:24.04'"
                     class="suggestion-chip">ubuntu:24.04</button>
         </div>
         {% if form.base_image.help_text %}

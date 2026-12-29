@@ -24,7 +24,7 @@ Parameters:
             {
                 "id": "{{ env.id|unlocalize }}",
                 "name": "{{ env.name|escapejs }}",
-                "scope": "{{ env.scope }}",
+                "scope": "{{ env.scope|escapejs }}",
                 "is_default": {% if env.is_default %}true{% else %}false{% endif %},
                 "summary": "{{ env.summary|escapejs }}"
             }{% if not forloop.last %},{% endif %}
