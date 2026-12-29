@@ -1,8 +1,9 @@
 """Keeps a plugin installed from a marketplace on what the marketplace lists: its entry, and the source that names.
 
 It reads the listing its marketplace's last refresh stored, and moves the plugin with the steps and the holds of a
-direct install's update (:class:`~plugins.updates.PluginUpdate`). A plugin whose entry leads elsewhere, is gone or can't
-be used keeps its version, and updates again once the marketplace puts that right.
+direct install's update (:class:`~plugins.updates.PluginUpdate`). It follows the marketplace's ``renames``, and an
+update may then rename the plugin. A plugin whose entry leads elsewhere, is gone or can't be used keeps its version, and
+updates again once the marketplace puts that right. One it dropped is removed when the marketplace asks for that.
 """
 
 from __future__ import annotations
@@ -14,9 +15,11 @@ from django.db import transaction
 from django.utils import timezone
 
 from plugins.archives import ArchiveFetcher
+from plugins.locks import OwnerLock
 from plugins.manifest import ManifestReader
 from plugins.marketplace_entries import ListedPlugin
-from plugins.models import Plugin, PluginVersion, RefreshState
+from plugins.marketplace_listing import Listing, NoEntry
+from plugins.models import ChangeReason, MarketplaceChange, Plugin, PluginVersion, RefreshState
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.sources import ArchiveSource, PluginFetcher, SourceUnchangedError
 from plugins.storage import PluginArchive
@@ -52,6 +55,10 @@ class ListedUpdate:
     def _is_in_marketplace(self) -> bool:
         """Whether the plugin is a folder of the marketplace's own repository."""
         return self._listed.entry.folder is not None
+
+    @property
+    def entry_name(self) -> str:
+        return self._listed.entry.name
 
     @property
     def is_known(self) -> bool:
@@ -104,9 +111,14 @@ class ListedUpdate:
             check=fetcher.check,
             listed=self._listed.entry.manifest,
         ).read()
-        if manifest.name != self._plugin.name:
+        if not self._may_name(manifest.name):
             raise PluginRefusedError.invalid_manifest(Code.NAME_CHANGED, old=self._plugin.name, new=manifest.name)
         return fetched, manifest
+
+    def _may_name(self, name: str) -> bool:
+        """Whether the update may name the plugin ``name``: as it likes once the marketplace renamed the entry, else
+        only as it is or as its entry."""
+        return name in (self._plugin.name, self.entry_name) or self.entry_name != self._plugin.marketplace_entry
 
     @property
     def followed(self) -> dict[str, Any]:
@@ -158,46 +170,99 @@ class MarketplacePluginRefresh:
             self._fail(plugin, Reason.of(Code.INTERRUPTED))
 
     def _listed(self, plugin: Plugin, marketplace: Marketplace) -> ListedPlugin | None:
-        """The plugin's entry; ``None`` once the plugin stopped because it has none that DAIV can use.
+        """The plugin's entry, whatever its name now; ``None`` once the plugin stopped, or was removed, because it has
+        none that DAIV can use.
 
         Raises :class:`PluginRefusedError` for an entry that leads out of the marketplace's repository.
         """
+        listing = Listing(marketplace.document)
+        entry = listing.entry_of(plugin.marketplace_entry)
+        if entry is NoEntry.UNLISTED and plugin.found_entry:
+            entry = listing.entry_of(plugin.found_entry)
+        if isinstance(entry, NoEntry):
+            if listing.removes(entry):
+                self._remove(plugin, marketplace, ChangeReason(entry.value))
+            else:
+                is_nowhere = entry is NoEntry.NOWHERE
+                self._stop(plugin, RefreshState.RENAMED_NOWHERE if is_nowhere else RefreshState.DELISTED)
+            return None
+        if entry.name != plugin.found_entry:
+            self._linked(plugin).update(found_entry=entry.name)
         try:
-            return ListedPlugin.of(marketplace, plugin.marketplace_entry)
+            return ListedPlugin.usable(marketplace, entry)
         except PluginRefusedError as refused:
-            match refused.reason.code:
-                case Code.ENTRY_ESCAPES:
-                    raise
-                case Code.ENTRY_GONE:
-                    self._stop(plugin, RefreshState.DELISTED)
-                case _:
-                    self._stop(plugin, RefreshState.ENTRY_UNUSABLE, refused.reason)
-        return None
+            if refused.reason.code == Code.ENTRY_ESCAPES:
+                raise
+            self._stop(plugin, RefreshState.ENTRY_UNUSABLE, refused.reason)
+            return None
 
     def _refresh(self, plugin: Plugin, update: ListedUpdate) -> None:
         if state := update.stopped():
             self._stop(plugin, state)
             return
         if update.is_known:
-            self._settle(plugin, update)
+            self._keep(plugin, update)
             return
         try:
             fetched, manifest = update.fetch()
         except SourceUnchangedError:
-            self._settle(plugin, update)
+            self._keep(plugin, update)
             return
         archive = PluginArchive.build(fetched.files)
         with transaction.atomic():
-            locked = self._linked(plugin).select_for_update().first()
-            if locked is not None:
-                archive.store()
-                version = PluginVersion.objects.record(locked, fetched.commit, archive.digest, manifest)
-                PluginUpdate(locked).offer(version)
-                self._settle(plugin, update, checked_commit=fetched.commit)
+            if (locked := self._locked(plugin)) is None:
+                return
+            if manifest.name != locked.name and locked.namesake(manifest.name) is not None:
+                self._stop_at_name(plugin, manifest.name)
+                return
+            archive.store()
+            version = PluginVersion.objects.record(locked, fetched.commit, archive.digest, manifest)
+            PluginUpdate(locked).offer(version, update.entry_name)
+            self._settle(plugin, update, checked_commit=fetched.commit)
+
+    def _keep(self, plugin: Plugin, update: ListedUpdate) -> None:
+        """Record that nothing is new, and activate a held update that only waited for its new name to be free."""
+        if plugin.held_version_id is None:
+            self._settle(plugin, update)
+            return
+        with transaction.atomic():
+            if (locked := self._locked(plugin)) is None:
+                return
+            if locked.is_held_name_taken:
+                self._stop_at_name(plugin, locked.held_name)
+                return
+            PluginUpdate(locked).settle()
+            self._settle(plugin, update)
+
+    def _locked(self, plugin: Plugin) -> Plugin | None:
+        """``plugin``'s row, locked for an update; ``None`` once it lost its marketplace."""
+        OwnerLock.for_update_of(plugin)
+        return self._linked(plugin).select_for_update().first()
+
+    def _remove(self, plugin: Plugin, marketplace: Marketplace, reason: ChangeReason) -> None:
+        """Remove ``plugin``, which ``marketplace`` dropped, unless its listing isn't the last one anymore."""
+        read = {"marketplace__commit": marketplace.commit, "marketplace__refresh_state": ""}
+        with transaction.atomic():
+            locked = self._linked(plugin).filter(**read).select_for_update(of=("self",)).first()
+            if locked is None:
+                return
+            MarketplaceChange.objects.create(
+                old_name=locked.name, marketplace_name=locked.marketplace_name, reason=reason
+            )
+            locked.delete()
+        logger.warning(
+            "Removed the plugin %s, which its marketplace source %s dropped: %s",
+            plugin.pk,
+            self._source_id(plugin),
+            reason.value,
+        )
 
     def _settle(self, plugin: Plugin, update: ListedUpdate, **fields: Any) -> None:
         """Record that ``plugin`` is up to date with its entry."""
         self._record(plugin, refresh_state="", refresh_reason=None, **update.followed, **fields)
+
+    def _stop_at_name(self, plugin: Plugin, name: str) -> None:
+        self._stop(plugin, RefreshState.NAME_TAKEN, Reason.of(Code.GLOBAL_NAME_TAKEN, name=name))
 
     def _stop(self, plugin: Plugin, state: RefreshState, reason: Reason | None = None) -> None:
         """Record that ``plugin`` may not follow its entry, for ``state``."""

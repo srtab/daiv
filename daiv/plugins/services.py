@@ -14,19 +14,17 @@ from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Self
 
-from django.contrib.auth import get_user_model
 from django.core import signing
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Q
 
-from accounts.models import Role
 from core.encryption import decrypt_value, encrypt_value
 from core.models import LoadStatus
 from core.ssrf import PublicResolver
 from plugins.archives import ArchiveFetcher
 from plugins.conf import settings
+from plugins.locks import OwnerLock
 from plugins.manifest import Manifest, ManifestReader
 from plugins.marketplace_entries import EntryOrigin, ListedPlugin
 from plugins.models import Plugin, PluginScope, PluginSkillModel, PluginVersion
@@ -388,6 +386,7 @@ class PluginService:
         """Keep what ``plugin``'s owner set on its page, for the runs that start from now on. Returns whether that
         activated its held update, which may have waited for one of the values."""
         with transaction.atomic():
+            OwnerLock.for_update_of(plugin)
             # A refresh may have moved it to another version since the page read it.
             plugin.refresh_from_db(from_queryset=Plugin.objects.select_for_update())
             values = {key: value for key, value in values.items() if key in plugin.active_version.manifest.options}
@@ -397,7 +396,7 @@ class PluginService:
             plugin_changed.send(
                 sender=Plugin, plugin=plugin, new_server_status=LoadStatus.DISABLED, server_statuses=server_statuses
             )
-            return plugin.held_version is not None and PluginUpdate(plugin).settle()
+            return plugin.held_version is not None and PluginUpdate(plugin).settle(by_admin=True)
 
     def run_review(self, fetch: Fetch) -> None:
         """The review's fetch: leaves its outcome in ``fetch`` and stores nothing else."""
@@ -545,11 +544,10 @@ class PluginService:
 
         Raises :class:`PluginRefusedError` when the person's account is no longer active.
         """
-        owners = Q(pk=self.user.pk)
         if scope == PluginScope.GLOBAL:
-            owners |= Q(role=Role.ADMIN)
-        people = get_user_model().objects.select_for_update(no_key=True).order_by("pk")
-        list(people.filter(owners).values_list("pk", flat=True))
+            OwnerLock.of_admins(self.user)
+        else:
+            OwnerLock.of_person(self.user)
         # Read under the lock: a demotion or deactivation committed before it must count.
         self.user.refresh_from_db(fields=["role", "is_active"])
         if not self.user.is_active:

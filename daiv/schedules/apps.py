@@ -23,4 +23,6 @@ class SchedulesConfig(AppConfig):
     def ready(self) -> None:
         from django.db.models.signals import post_migrate
 
+        import schedules.receivers  # noqa: F401
+
         post_migrate.connect(_on_post_migrate, sender=self)

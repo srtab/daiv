@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 import pytest
-from plugins.marketplace_listing import Listing, ReservedNames
+from plugins.marketplace_listing import Listing, NoEntry, ReservedNames
 from plugins.reasons import Code
 from plugins.sources import ArchiveSource, GitSource
 
@@ -365,3 +365,44 @@ class TestSource:
 def test_a_name_stands_for_the_first_entry_that_has_it():
     found = listing(entry("a", version="1"), entry("a", version="2"), entry("A"), {"source": "./x"})
     assert {name: listed.version for name, listed in found.by_name.items()} == {"a": "1", "A": ""}
+
+
+class TestFormerNames:
+    @pytest.mark.parametrize(
+        ("renames", "led_to"),
+        [
+            ({"a": "b"}, "b"),
+            ({"a": "x", "x": "b"}, "b"),
+            ({"b": "x"}, NoEntry.UNLISTED),
+            ({"a": None}, NoEntry.ENDED),
+            ({"a": "x", "x": None}, NoEntry.ENDED),
+            ({"a": "x"}, NoEntry.NOWHERE),
+            ({"a": "a"}, NoEntry.NOWHERE),
+            ({"a": "x", "x": "a"}, NoEntry.NOWHERE),
+            ({"a": 1}, NoEntry.NOWHERE),
+            ({"a": []}, NoEntry.NOWHERE),
+            ([["a", "b"]], NoEntry.UNLISTED),
+            (None, NoEntry.UNLISTED),
+        ],
+    )
+    def test_lead_to_an_entry_an_end_or_nowhere(self, renames, led_to):
+        found = listing(entry("b"), renames=renames).entry_of("a")
+        assert (found if isinstance(found, NoEntry) else found.name) == led_to
+
+    def test_a_listed_name_is_its_entry_whatever_the_renames_say(self):
+        listed = listing(entry("a", source=None), entry("b"), renames={"a": "b"})
+        assert listed.entry_of("a") == listed.by_name["a"]
+
+    @pytest.mark.parametrize(
+        ("fields", "removes"),
+        [
+            ({}, False),
+            ({"forceRemoveDeletedPlugins": False}, False),
+            ({"forceRemoveDeletedPlugins": True}, True),
+            ({"forceRemoveDeletedPlugins": True, "renames": {}}, True),
+            ({"forceRemoveDeletedPlugins": True, "renames": []}, False),
+            ({"forceRemoveDeletedPlugins": True, "renames": None}, False),
+        ],
+    )
+    def test_a_dropped_plugin_goes_only_when_asked_and_the_renames_are_readable(self, fields, removes):
+        assert listing(**fields).removes(NoEntry.UNLISTED) is removes

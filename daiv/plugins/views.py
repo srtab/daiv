@@ -25,8 +25,8 @@ from plugins.filters import PluginFilter
 from plugins.forms import HeldOptionsForm, PluginOptionsForm, PluginSourceForm
 from plugins.manifest import Manifest
 from plugins.marketplace_entries import EntryOrigin
-from plugins.models import Plugin
-from plugins.pages import HeldBanner, SourceOrigin, UpdateNews, VersionPage
+from plugins.models import Marketplace, MarketplaceChange, Plugin
+from plugins.pages import HeldBanner, MarketplaceChanges, SourceOrigin, UpdateNews, VersionPage
 from plugins.platform import RecordedRepository
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.services import Fetch, FetchStatus, PluginService, ReviewToken
@@ -162,7 +162,14 @@ class PluginListView(PersonMixin, FilterView):
         owner = self.filterset.owner_user
         picker = OwnerPicker(self.person, owner, items="plugins", count_label=self.PERSONAL_LABEL)
         summary = self.object_list.summary_for(self.person)
-        return context | {"rows": rows, "owner_picker": picker, "summary": summary, "statuses": LoadStatus}
+        changes = MarketplaceChanges(MarketplaceChange.objects.shown() if self.person.is_admin else ())
+        return context | {
+            "rows": rows,
+            "owner_picker": picker,
+            "summary": summary,
+            "statuses": LoadStatus,
+            "changes": changes,
+        }
 
     def _row(self, plugin: Plugin) -> tuple[Plugin, VersionPage, bool, Attention | None]:
         owned = plugin.is_owned_by(self.person)
@@ -261,9 +268,14 @@ class PluginReviewView(BreadcrumbMixin, PersonMixin, TemplateView):
                 token=state["token"],
                 action=reverse("plugins:review", args=[fetch_id], query=self.place.query if self.place else None),
                 cancel_url=self.place.page_url if self.place else reverse("plugins:list"),
-                origin=SourceOrigin(self.origin.marketplace, self.origin.marketplace_id) if self.origin else None,
+                origin=self._source_origin(self.origin) if self.origin else None,
             )
         )
+
+    @staticmethod
+    def _source_origin(origin: EntryOrigin) -> SourceOrigin:
+        asks = Marketplace.objects.asking_for_removals().filter(pk=origin.marketplace_id).exists()
+        return SourceOrigin(origin.marketplace, origin.marketplace_id, asks_for_removals=asks)
 
     def post(self, request: HttpRequest, fetch_id: str) -> HttpResponse:
         status = request.POST.get("status")
@@ -385,10 +397,14 @@ class PluginDetailView(BreadcrumbMixin, PersonMixin, TemplateView):
         rows = None
         if group is not None and group.kind.is_prompt:
             rows = PluginSkillRows(self.plugin, group.parts, self.person, self.request.GET.get("at", ""))
+        taken_name = self.plugin.taken_name if owned else ""
         return super().get_context_data(
             plugin=self.plugin,
             page=page,
             origin=SourceOrigin.of(self.plugin, self.person),
+            rename=MarketplaceChange.objects.latest_rename(self.plugin),
+            taken_name=taken_name,
+            taken_by=self.plugin.namesake(taken_name) if taken_name else None,
             owned=owned,
             form_id=self.FORM_ID,
             held_form_id=self.HELD_FORM_ID,
@@ -420,12 +436,13 @@ class PluginDetailView(BreadcrumbMixin, PersonMixin, TemplateView):
             )
             return self.render_to_response(context, status=400)
         chosen = {name: LoadStatus(value) for name, value in server_statuses.items()}
+        old_name = plugin.name
         has_updated = PluginService.save_settings(plugin, LoadStatus(status), options.values(), chosen)
         messages.success(
             request, gettext("Saved %(name)s. Runs that start from now on use your changes.") % {"name": plugin.name}
         )
         if has_updated:
-            messages.success(request, UpdateNews(plugin).updated)
+            messages.success(request, UpdateNews(plugin).updated(old_name))
         return self._reloaded()
 
     def _reloaded(self) -> HttpResponse:
@@ -458,20 +475,32 @@ class PluginDetailView(BreadcrumbMixin, PersonMixin, TemplateView):
         if released is None:
             messages.warning(self.request, gettext("The update you were shown is no longer the one that waits."))
         elif released.held_version is None:
-            messages.success(self.request, UpdateNews(released).updated)
-        elif released.holds.needs_approval:
+            messages.success(self.request, UpdateNews(released).updated(plugin.name))
+        elif released.holds.awaits_approval:
             messages.warning(self.request, UpdateNews(released).held)
         else:
             messages.warning(self.request, UpdateNews(released).approved)
         return self._reloaded()
 
 
-class PluginRefreshView(PersonMixin, View):
+class RefreshOutcomeMixin(PersonMixin):
+    def removed_by_refresh(self, pk: int) -> str:
+        """What a toast says to an admin when plugin ``pk``, whose refresh somebody asked for, is gone since; empty
+        while it is there, and for anyone else, to whom it answers as not found."""
+        if not self.person.is_admin or Plugin.objects.filter(pk=pk).exists():
+            return ""
+        name = RefreshRequest.name_of_removed(pk)
+        return gettext("Removed %(name)s.") % {"name": name} if name else ""
+
+
+class PluginRefreshView(RefreshOutcomeMixin, View):
     """Checks a plugin's source for an update, for its owner. A GET says how that is going."""
 
     http_method_names = ["get", "post"]
 
     def get(self, request: HttpRequest, pk: int) -> JsonResponse:
+        if removed := self.removed_by_refresh(pk):
+            return FetchResponses.refreshed(reverse("plugins:refreshed", args=[pk]), messages.SUCCESS, removed)
         # The page asks every second, and only the last answer may need a manifest.
         plugins = Plugin.objects.defer("active_version__manifest_data", "held_version__manifest_data")
         plugin = plugins.owned_get(self.person, pk)
@@ -488,12 +517,16 @@ class PluginRefreshView(PersonMixin, View):
         return redirect("plugins:refreshed", pk=pk)
 
 
-class PluginRefreshedView(PersonMixin, View):
-    """Where **Refresh** lands: says once how it ended, and opens the plugin's page, which follows one still going."""
+class PluginRefreshedView(RefreshOutcomeMixin, View):
+    """Where **Refresh** lands: says once how it ended, and opens the plugin's page, which follows one still going, or
+    the list once the refresh removed the plugin."""
 
     http_method_names = ["get"]
 
     def get(self, request: HttpRequest, pk: int) -> HttpResponse:
+        if removed := self.removed_by_refresh(pk):
+            messages.success(request, removed)
+            return redirect("plugins:list")
         plugin = Plugin.objects.owned_get(self.person, pk)
         refresh = RefreshRequest(plugin)
         if not refresh.is_running:
@@ -509,11 +542,14 @@ class PluginStatusView(PersonMixin, View):
         status = request.POST.get("status")
         if status not in LoadStatus.values:
             return HttpResponseBadRequest("invalid status")
-        PluginService.save_settings(plugin, LoadStatus(status), plugin.user_config.values, {})
+        old_name = plugin.name
+        has_updated = PluginService.save_settings(plugin, LoadStatus(status), plugin.user_config.values, {})
         messages.success(
             request,
             gettext("Set %(name)s to %(status)s.") % {"name": plugin.name, "status": plugin.get_status_display()},
         )
+        if has_updated:
+            messages.success(request, UpdateNews(plugin).updated(old_name))
         return redirect(safe_next(request, reverse("plugins:list")))
 
 

@@ -151,6 +151,12 @@
                         {% endwith %}
                     </span>
                 </li>
+                {% if rename %}
+                <li class="schedule-about__item">
+                    <span class="schedule-about__icon" aria-hidden="true">{% icon "arrow-path" "h-4 w-4" %}</span>
+                    <span class="schedule-about__text break-words" data-testid="plugin-renamed">{% blocktranslate with old=rename.old_name marketplace=rename.marketplace_name date=rename.created|date:"DATE_FORMAT" %}Renamed from {{ old }} by {{ marketplace }} on {{ date }}{% endblocktranslate %}</span>
+                </li>
+                {% endif %}
                 <li class="schedule-about__item">
                     {% if not plugin.user %}
                     <span class="schedule-about__icon" aria-hidden="true">{% icon "users" "h-4 w-4" %}</span>

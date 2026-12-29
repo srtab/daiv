@@ -50,6 +50,8 @@ class RefreshState(models.TextChoices):
     HOST_CHANGED = "host_changed", _("Host changed")
     DELISTED = "delisted", _("No longer listed")
     ENTRY_UNUSABLE = "entry_unusable", _("Entry unusable")
+    NAME_TAKEN = "name_taken", _("New name taken")
+    RENAMED_NOWHERE = "renamed_nowhere", _("Renamed to no listed plugin")
 
 
 class MarketplaceProblem(StrEnum):
@@ -125,7 +127,7 @@ class FollowedSource(TimeStampedModel):
 
 
 class PluginQuerySet(models.QuerySet["Plugin"]):
-    def of_owner(self, user: User, scope: PluginScope) -> Self:
+    def of_owner(self, user: User | None, scope: PluginScope) -> Self:
         """The plugins of one owner: of the admins as one group for ``GLOBAL``, else ``user``'s own."""
         if scope == PluginScope.GLOBAL:
             return self.filter(scope=scope)
@@ -271,6 +273,13 @@ class Plugin(FollowedSource):
     held_is_approved = models.BooleanField(_("held update approved"), default=False)
     _held_option_values_encrypted = models.TextField(blank=True, null=True, editable=False)  # noqa: DJ001
     held_option_values = EncryptedJSONFieldDescriptor("held_option_values")
+    held_entry = models.CharField(
+        _("held update's name in the marketplace"),
+        max_length=PLUGIN_NAME_MAX_LENGTH,
+        blank=True,
+        default="",
+        db_default="",
+    )
 
     marketplace = models.ForeignKey(
         "plugins.Marketplace", on_delete=models.SET_NULL, null=True, blank=True, related_name="plugins"
@@ -287,6 +296,14 @@ class Plugin(FollowedSource):
     )
     marketplace_entry = models.CharField(
         _("name in the marketplace"), max_length=PLUGIN_NAME_MAX_LENGTH, blank=True, default="", db_default=""
+    )
+    # Differs from marketplace_entry while a rename waits or is refused. It outlives the listing's `renames`.
+    found_entry = models.CharField(
+        _("name in the marketplace at the last check"),
+        max_length=PLUGIN_NAME_MAX_LENGTH,
+        blank=True,
+        default="",
+        db_default="",
     )
 
     checked_commit = models.CharField(_("commit of the last check"), max_length=64, blank=True, default="")
@@ -428,6 +445,8 @@ class Plugin(FollowedSource):
 
     @property
     def refresh_problem(self) -> str:
+        if self.is_held_name_taken:
+            return RefreshState.NAME_TAKEN
         if self.is_from_marketplace:
             if self.marketplace is None:
                 return MarketplaceProblem.REMOVED
@@ -435,7 +454,41 @@ class Plugin(FollowedSource):
                 return MarketplaceProblem.FAILED
             if self.marketplace.refresh_state:
                 return MarketplaceProblem.STOPPED
+        if self.refresh_state == RefreshState.NAME_TAKEN and self._refused_name == self.held_name:
+            # The held update's name is free again, whatever the last refresh found.
+            return ""
         return self.refresh_state
+
+    @property
+    def held_name(self) -> str:
+        """The new name its held update gives it; empty when it holds none that renames it."""
+        if self.held_version is None or (name := self.held_version.manifest.name) == self.name:
+            return ""
+        return name
+
+    @property
+    def _refused_name(self) -> str:
+        """The new name the last refresh couldn't give it."""
+        if self.refresh_state != RefreshState.NAME_TAKEN or self.refresh_reason is None:
+            return ""
+        return self.refresh_reason["params"]["name"]
+
+    @property
+    def taken_name(self) -> str:
+        """The new name that another global plugin keeps it from taking, while that stops its updates."""
+        if self.refresh_problem != RefreshState.NAME_TAKEN:
+            return ""
+        return self.held_name if self.is_held_name_taken else self._refused_name
+
+    @property
+    def is_held_name_taken(self) -> bool:
+        """Whether another global plugin has the new name of its held update now."""
+        return bool(self.held_name) and self.namesake(self.held_name) is not None
+
+    def namesake(self, name: str) -> Plugin | None:
+        """The other plugin of its owner that is named ``name``."""
+        owned = Plugin.objects.of_owner(self.user, PluginScope(self.scope))
+        return owned.filter(name=name).exclude(pk=self.pk).only("pk", "name").first()
 
     @property
     def refresh_failure(self) -> str:
@@ -591,6 +644,10 @@ class MarketplaceQuerySet(models.QuerySet["Marketplace"]):
         """Leaves out each ``marketplace.json``, which can be megabytes long."""
         return self.defer("document")
 
+    def asking_for_removals(self) -> Self:
+        """Those that ask to remove an installed plugin they stop listing."""
+        return self.filter(document__forceRemoveDeletedPlugins=True)
+
     def with_plugins(self) -> Self:
         """Loads the plugins installed from each, as far as :class:`plugins.pages.InstalledPlugins` reads them."""
         plugins = Plugin.objects.only("name", "marketplace_id", "marketplace_entry").order_by("name")
@@ -681,3 +738,58 @@ class Marketplace(FollowedSource):
         if self.refresh_attention:
             return self.refresh_attention.tone
         return "pending" if self.source.is_pinned else "success"
+
+
+class ChangeReason(models.TextChoices):
+    """What a marketplace did to a plugin installed from it."""
+
+    UNLISTED = "unlisted", _("No longer listed")
+    ENDED = "ended", _("Renamed to nothing")
+    ENTRY_RENAMED = "entry_renamed", _("Renamed by the marketplace")
+    PLUGIN_RENAMED = "plugin_renamed", _("Took its name in the marketplace")
+
+
+class MarketplaceChangeQuerySet(models.QuerySet["MarketplaceChange"]):
+    def shown(self) -> Self:
+        """What the admins haven't dismissed, the newest first."""
+        return self.filter(is_dismissed=False)
+
+    def latest_rename(self, plugin: Plugin) -> MarketplaceChange | None:
+        return self.filter(plugin=plugin).exclude(new_name="").first()
+
+
+class MarketplaceChangeManager(models.Manager.from_queryset(MarketplaceChangeQuerySet)):  # ty: ignore[unsupported-base]
+    pass
+
+
+class MarketplaceChange(models.Model):
+    """A plugin that a marketplace renamed or removed. It holds copies, so it outlives both."""
+
+    plugin = models.ForeignKey(
+        Plugin, on_delete=models.SET_NULL, null=True, blank=True, related_name="marketplace_changes"
+    )
+    old_name = models.CharField(_("name before"), max_length=PLUGIN_NAME_MAX_LENGTH)
+    new_name = models.CharField(
+        _("new name"), max_length=PLUGIN_NAME_MAX_LENGTH, blank=True, default="", help_text=_("Empty for a removal.")
+    )
+    marketplace_name = models.CharField(_("marketplace name"), max_length=PLUGIN_NAME_MAX_LENGTH)
+    reason = models.CharField(_("reason"), max_length=20, choices=ChangeReason.choices)
+    created = CreationDateTimeField(_("date"))
+    is_dismissed = models.BooleanField(_("dismissed"), default=False)
+
+    objects: ClassVar[MarketplaceChangeManager] = MarketplaceChangeManager()
+
+    class Meta:
+        ordering = ["-created", "-pk"]
+        verbose_name = _("marketplace change")
+        verbose_name_plural = _("marketplace changes")
+        constraints = [
+            models.CheckConstraint(condition=Q(reason__in=ChangeReason.values), name="marketplace_change_reason_valid")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.old_name} → {self.new_name}" if self.new_name else self.old_name
+
+    @property
+    def is_removal(self) -> bool:
+        return not self.new_name

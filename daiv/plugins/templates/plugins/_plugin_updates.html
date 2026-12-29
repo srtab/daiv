@@ -51,6 +51,21 @@
         {% elif problem == "delisted" %}
         <p class="notice__title break-words">{% blocktranslate %}{{ marketplace }} no longer lists {{ name }}, so it stopped updating.{% endblocktranslate %}</p>
         <p class="notice__body mt-1 break-words">{% blocktranslate %}It keeps running {{ current }}. Updates resume if the marketplace lists it again.{% endblocktranslate %}</p>
+        {% elif problem == "name_taken" %}
+        {% with new_name=taken_name %}
+        <p class="notice__title break-words">{% blocktranslate %}{{ marketplace }} renamed {{ name }} to {{ new_name }}, but another global plugin has that name.{% endblocktranslate %}</p>
+        <p class="notice__body mt-1 break-words">
+            {% if taken_by %}
+            {% url "plugins:detail" taken_by.pk as other_url %}
+            {% blocktranslate trimmed %}It keeps running {{ current }}. It keeps its old name and gets no updates. Remove the other <a href="{{ other_url }}" class="link">{{ new_name }}</a> to let the rename through.{% endblocktranslate %}
+            {% else %}
+            {% blocktranslate trimmed %}It keeps running {{ current }}. It keeps its old name and gets no updates. Remove the other {{ new_name }} to let the rename through.{% endblocktranslate %}
+            {% endif %}
+        </p>
+        {% endwith %}
+        {% elif problem == "renamed_nowhere" %}
+        <p class="notice__title break-words">{% blocktranslate %}{{ marketplace }} renamed {{ name }} to a plugin it doesn’t list, so it stopped updating.{% endblocktranslate %}</p>
+        <p class="notice__body mt-1 break-words">{% blocktranslate %}It keeps running {{ current }}. Updates resume once the marketplace fixes the rename.{% endblocktranslate %}</p>
         {% elif problem == "entry_unusable" %}
         {% with reason=plugin.entry_problem %}
         <p class="notice__title break-words">{% blocktranslate %}DAIV can’t use {{ marketplace }}’s entry for {{ name }}, so it stopped updating: {{ reason }}{% endblocktranslate %}</p>

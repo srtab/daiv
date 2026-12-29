@@ -41,6 +41,12 @@
             {% endif %}
         </p>
         {% endwith %}
+        {% if listing.asks_for_removals %}
+        <p class="marketplace-head__removals" data-testid="marketplace-removals">
+            {% icon "exclamation-triangle" "h-4 w-4 shrink-0 text-status-found" %}
+            <span>{% translate "The marketplace asks DAIV to remove a plugin that it stops listing." %}</span>
+        </p>
+        {% endif %}
     </div>
     <div class="page-header__actions">
         {% translate "Checking…" as checking_label %}

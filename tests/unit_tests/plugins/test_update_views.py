@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from django.core.cache import cache
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
@@ -11,11 +13,12 @@ from django.utils import timezone
 import pytest
 from bs4 import BeautifulSoup
 from django_tasks_db.models import DBTaskResult
-from plugins.models import Marketplace, Plugin, PluginVersion, RefreshState
+from plugins.models import ChangeReason, Marketplace, MarketplaceChange, Plugin, PluginVersion, RefreshState
 from plugins.reasons import Code, Reason
 
 from core.models import LoadStatus
 from tests.unit_tests.plugins.helpers import (
+    SERVERS,
     entry,
     install,
     install_for_everyone,
@@ -37,7 +40,6 @@ FAILURE = "[data-testid=plugin-refresh-banner]"
 CHECKS = "[data-testid=plugin-checks]"
 REGION = {"type": "string", "title": "Region", "description": "d", "required": True}
 COUNT = {"type": "number", "title": "Count", "description": "d", "required": True}
-SERVERS = {"docs": {"type": "http", "url": "https://docs.test/mcp"}}
 NOT_FOUND = Reason.of(Code.NOT_FOUND).as_dict()
 
 
@@ -47,7 +49,7 @@ def files(**manifest) -> dict[str, str]:
 
 def hold(plugin: Plugin, **manifest) -> Plugin:
     """``plugin`` with an update held that declares ``manifest``."""
-    held = read(files(name=plugin.name, **manifest))
+    held = read(files(**{"name": plugin.name} | manifest))
     plugin.held_version = PluginVersion.objects.create(
         plugin=plugin,
         commit="b" * 40,
@@ -57,6 +59,16 @@ def hold(plugin: Plugin, **manifest) -> Plugin:
     )
     plugin.save()
     return plugin
+
+
+def store_rename(plugin: Plugin, old_name: str, marketplace: str = "team-marketplace") -> MarketplaceChange:
+    return MarketplaceChange.objects.create(
+        plugin=plugin,
+        old_name=old_name,
+        new_name=plugin.name,
+        marketplace_name=marketplace,
+        reason=ChangeReason.ENTRY_RENAMED,
+    )
 
 
 def page_of(client, plugin: Plugin) -> BeautifulSoup:
@@ -487,6 +499,25 @@ class TestMarketplacePlugin:
             "Updates resume once the marketplace fixes the entry.",
             "it’s an npm package, which DAIV doesn’t install",
         ),
+        "new name taken": (
+            {},
+            {
+                "refresh_state": "name_taken",
+                "refresh_reason": {"code": "global_name_taken", "params": {"name": "tidier"}},
+            },
+            "Not updating",
+            "team-marketplace renamed formatter to tidier, but another global plugin has that name.",
+            "It keeps its old name and gets no updates. Remove the other tidier to let the rename through.",
+            "team-marketplace renamed formatter to tidier, but another global plugin has that name",
+        ),
+        "renamed nowhere": (
+            {},
+            {"refresh_state": "renamed_nowhere"},
+            "Not updating",
+            "team-marketplace renamed formatter to a plugin it doesn’t list, so it stopped updating.",
+            "Updates resume once the marketplace fixes the rename.",
+            "team-marketplace renamed formatter to a plugin it doesn’t list",
+        ),
     }
 
     def stopped(self, admin, marketplace_fields, plugin_fields) -> Plugin:
@@ -538,6 +569,12 @@ class TestMarketplacePlugin:
         rows = soup(admin_client.get(reverse("plugins:list")))
         assert text(rows.select_one(".mcp-row__state")) == "Update waiting"
 
+    def test_the_taken_names_link_opens_the_plugin_that_has_it(self, admin_client, admin_user):
+        plugin = self.stopped(admin_user, *self.PROBLEMS["new name taken"][:2])
+        other = install_for_everyone(admin_user, files(name="tidier"))
+        [link] = page_of(admin_client, plugin).select(f"{FAILURE} a")
+        assert (link["href"], text(link)) == (url(other), "tidier")
+
     def test_a_member_changes_nothing(self, member_client, admin_user, git_server):
         plugin = hold(self.stopped(admin_user, {}, {}), mcpServers=SERVERS)
         assert member_client.post(url(plugin, "refresh")).status_code == 403
@@ -563,7 +600,8 @@ class TestMarketplacePlugin:
         def queries(count: int) -> list[str]:
             for number in range(count):
                 marketplace = store_marketplace(document={"name": f"m{Marketplace.objects.count()}"})
-                install_listed(admin_user, marketplace, f"p{number}-{marketplace.name}")
+                plugin = install_listed(admin_user, marketplace, f"p{number}-{marketplace.name}")
+                store_rename(plugin, "before")
             with CaptureQueriesContext(connection) as asked:
                 admin_client.get(reverse("plugins:list"))
             return [query["sql"] for query in asked]
@@ -572,3 +610,103 @@ class TestMarketplacePlugin:
         few, many = queries(1), queries(5)
         assert len(few) == len(many)
         assert not any('"document"' in sql for sql in many)
+
+
+class TestRename:
+    """What an admin reads of an update that renames a plugin, and everyone afterwards."""
+
+    @pytest.fixture
+    def held(self, admin_user):
+        plugin = install_listed(admin_user, store_marketplace(entry()), "formatter", held_entry="tidier")
+        return hold(plugin, name="tidier", version="1.1.0", mcpServers=SERVERS)
+
+    def test_a_held_one_opens_the_changes_and_its_approval_says_so(self, admin_client, held):
+        banner = page_of(admin_client, held).select_one(UPDATE)
+        assert [text(line) for line in banner.select("li")] == [
+            "Renames formatter to tidier",
+            "Adds the MCP server docs, which connects to docs.test",
+        ]
+        response = admin_client.post(url(held), {"held": held.held_version_id, "approve": "1"})
+        assert toasts(response) == [
+            ("success", "formatter is now tidier, on 1.1.0. Runs that start from now on use it.")
+        ]
+
+    def test_a_refused_approval_keeps_the_banner_that_offers_it(self, admin_client, admin_user, held):
+        install_for_everyone(admin_user, files(name="tidier"))
+        response = admin_client.post(url(held), {"held": held.held_version_id, "approve": "1"})
+        assert toasts(response) == [("warning", "formatter 1.1.0 is waiting for your approval.")]
+        page = page_of(admin_client, held)
+        update, failure = page.select(f"{UPDATE}, {FAILURE}")
+        assert len(update.select("li")) == 2
+        assert text(update.select_one("button")) == "Approve update"
+        assert text(failure.select_one(".notice__title")) == (
+            "team-marketplace renamed formatter to tidier, but another global plugin has that name."
+        )
+
+    def test_a_value_saved_with_the_settings_says_so(self, admin_client, admin_user):
+        current = files(name="formatter", userConfig={"r": REGION | {"required": False}})
+        plugin = install_for_everyone(admin_user, current, **store_marketplace(entry()).recorded_for("formatter"))
+        hold(plugin, name="tidier", version="1.1.0", userConfig={"r": REGION})
+        response = admin_client.post(url(plugin), {"status": LoadStatus.ACTIVE, "option-r": "eu"})
+        assert ("success", "formatter is now tidier, on 1.1.0. Runs that start from now on use it.") in toasts(response)
+        assert MarketplaceChange.objects.count() == 1
+        assert not MarketplaceChange.objects.shown().exists()
+
+    def test_setting_the_status_can_release_an_approved_one(self, admin_client, held):
+        Plugin.objects.update(held_is_approved=True)
+        response = admin_client.post(url(held, "set_status"), {"status": LoadStatus.ON_DEMAND})
+        assert toasts(response) == [
+            ("success", "Set tidier to On-demand."),
+            ("success", "formatter is now tidier, on 1.1.0. Runs that start from now on use it."),
+        ]
+
+    def test_a_refresh_says_the_new_name(self, admin_client, team, formatter):
+        team.publish(entry("tidier", source="./plugins/formatter"), text="New", renames={"formatter": "tidier"})
+        landed = admin_client.get(admin_client.post(url(formatter, "refresh")).url)
+        [(level, message)] = toasts(landed)
+        assert level == "success"
+        assert message.startswith("formatter is now tidier, on ")
+
+    def test_everyone_reads_the_name_it_had_last(self, admin_client, member_client, admin_user):
+        plugin = install_listed(admin_user, store_marketplace(entry()), "formatter")
+        assert page_of(member_client, plugin).select("[data-testid=plugin-renamed]") == []
+        store_rename(plugin, "first", "old-marketplace")
+        change = store_rename(plugin, "second")
+        MarketplaceChange.objects.filter(pk=change.pk).update(created=datetime(2026, 12, 3, 12, tzinfo=UTC))
+        MarketplaceChange.objects.exclude(pk=change.pk).update(
+            created=datetime(2026, 12, 1, 12, tzinfo=UTC), is_dismissed=True
+        )
+        for client in (admin_client, member_client):
+            [line] = page_of(client, plugin).select("[data-testid=plugin-renamed]")
+            assert text(line).startswith("Renamed from second by team-marketplace on ")
+            assert "3" in text(line)
+
+
+class TestRefreshThatRemoves:
+    @pytest.fixture
+    def dropped(self, team, formatter):
+        team.publish(entry("other"), forceRemoveDeletedPlugins=True)
+        return formatter
+
+    def test_ends_on_the_list(self, admin_client, dropped):
+        response = admin_client.post(url(dropped, "refresh"))
+        assert not Plugin.objects.exists()
+        landed = admin_client.get(response.url)
+        assert landed.url == reverse("plugins:list")
+        assert toasts(landed) == [("success", "Removed formatter.")]
+        assert "formatter was removed on" in text(soup(admin_client.get(landed.url)))
+
+    def test_the_page_that_follows_it_goes_there_too(self, admin_client, member_client, dropped):
+        admin_client.post(url(dropped, "refresh"))
+        assert admin_client.get(url(dropped, "refresh")).json() == {
+            "status": "done",
+            "url": url(dropped, "refreshed"),
+            "level": "success",
+            "message": "Removed formatter.",
+        }
+        for name in ("refresh", "refreshed"):
+            assert member_client.get(url(dropped, name)).status_code == 404
+
+    def test_one_nobody_asked_about_is_not_found(self, admin_client):
+        for name in ("refresh", "refreshed"):
+            assert admin_client.get(reverse(f"plugins:{name}", args=[999])).status_code == 404

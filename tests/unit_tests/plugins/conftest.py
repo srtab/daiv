@@ -15,6 +15,7 @@ from codebase.conf import settings as codebase_settings
 from core.ssrf import PublicResolver
 from tests.unit_tests.plugins.fake_platform import FakePlatform
 from tests.unit_tests.plugins.git_server import PLATFORM_HOST, GitServer
+from tests.unit_tests.plugins.helpers import SKILL, Team, entry, skill
 from tests.unit_tests.skills.conftest import other_user
 
 __all__ = ["other_user"]
@@ -88,6 +89,33 @@ def during_fetch(monkeypatch):
         monkeypatch.setattr(fetcher, "fetch", fetched)
 
     return on_fetch
+
+
+@pytest.fixture
+def team(admin_user, git_server):
+    team = Team(admin_user, git_server.repository("team/marketplace"), git_server.url("team/marketplace"))
+    team.publish(entry(), text="Old")
+    return team
+
+
+@pytest.fixture
+def formatter(team):
+    """The plugin ``formatter``, a folder of the marketplace's repository."""
+    team.add()
+    return team.install()
+
+
+@pytest.fixture
+def tool(git_server):
+    """The repository ``owner/tool``, with an entry's source for it."""
+    repository = git_server.repository("owner/tool")
+    repository.commit({SKILL: skill("Old")})
+    return repository
+
+
+@pytest.fixture
+def tool_url(git_server):
+    return {"source": "url", "url": git_server.url("owner/tool")}
 
 
 @pytest.fixture

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 07:49+0000\n"
+"POT-Creation-Date: 2026-12-29 10:10+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -201,6 +201,12 @@ msgstr "Já não listado"
 msgid "Entry unusable"
 msgstr "Entrada inutilizável"
 
+msgid "New name taken"
+msgstr "Novo nome ocupado"
+
+msgid "Renamed to no listed plugin"
+msgstr "Mudou de nome para um plugin não listado"
+
 msgid "Needs a value"
 msgstr "Precisa de um valor"
 
@@ -254,6 +260,12 @@ msgstr "estado"
 
 msgid "held update approved"
 msgstr "atualização retida aprovada"
+
+msgid "held update's name in the marketplace"
+msgstr "nome da atualização retida no marketplace"
+
+msgid "name in the marketplace at the last check"
+msgstr "nome no marketplace na última verificação"
 
 msgid "marketplace name"
 msgstr "nome do marketplace"
@@ -348,6 +360,39 @@ msgstr "Fixo"
 msgid "Up to date"
 msgstr "Atualizado"
 
+msgid "Renamed to nothing"
+msgstr "Mudou de nome para nenhum"
+
+msgid "Renamed by the marketplace"
+msgstr "Nome mudado pelo marketplace"
+
+msgid "Took its name in the marketplace"
+msgstr "Adotou o seu nome no marketplace"
+
+msgid "name before"
+msgstr "nome anterior"
+
+msgid "new name"
+msgstr "novo nome"
+
+msgid "Empty for a removal."
+msgstr "Vazio para uma remoção."
+
+msgid "reason"
+msgstr "motivo"
+
+msgid "date"
+msgstr "data"
+
+msgid "dismissed"
+msgstr "dispensada"
+
+msgid "marketplace change"
+msgstr "alteração de marketplace"
+
+msgid "marketplace changes"
+msgstr "alterações de marketplaces"
+
 msgid "Skills"
 msgstr "Competências"
 
@@ -384,6 +429,12 @@ msgid_plural "%(count)d MCP servers"
 msgstr[0] "%(count)d servidor MCP"
 msgstr[1] "%(count)d servidores MCP"
 
+#, python-format
+msgid "A marketplace changed a plugin"
+msgid_plural "Marketplaces changed %(count)d plugins"
+msgstr[0] "Um marketplace alterou um plugin"
+msgstr[1] "Os marketplaces alteraram %(count)d plugins"
+
 msgid "You can’t browse it until you add it again. No installed plugin comes from it."
 msgstr "Não o pode consultar até o adicionar novamente. Nenhum plugin instalado vem dele."
 
@@ -416,6 +467,10 @@ msgstr "As suas competências acrescentam menos de 100 tokens a cada pedido enqu
 
 msgid "Its skills add under 100 tokens to every request while on"
 msgstr "As suas competências acrescentam menos de 100 tokens a cada pedido enquanto estiver ativo"
+
+#, python-format
+msgid "Renames %(plugin)s to %(name)s"
+msgstr "Muda o nome de %(plugin)s para %(name)s"
 
 #, python-format
 msgid "%(version)s needs a value for %(option)s before it runs. %(plugin)s keeps running %(current)s."
@@ -452,6 +507,10 @@ msgstr "o DAIV já não consegue ler %(repository)s"
 #, python-format
 msgid "%(plugin)s is up to date."
 msgstr "%(plugin)s está atualizado."
+
+#, python-format
+msgid "%(old)s is now %(name)s, on %(version)s. Runs that start from now on use it."
+msgstr "%(old)s chama-se agora %(name)s, na versão %(version)s. As execuções que começarem a partir de agora usam essa versão."
 
 #, python-format
 msgid "Updated %(plugin)s to %(version)s. Runs that start from now on use it."
@@ -492,6 +551,14 @@ msgstr "%(marketplace)s obtém agora %(plugin)s de outro anfitrião"
 #, python-format
 msgid "%(marketplace)s no longer lists %(plugin)s"
 msgstr "%(marketplace)s já não lista %(plugin)s"
+
+#, python-format
+msgid "%(marketplace)s renamed %(plugin)s to %(name)s, but another global plugin has that name"
+msgstr "%(marketplace)s mudou o nome de %(plugin)s para %(name)s, mas outro plugin global já tem esse nome"
+
+#, python-format
+msgid "%(marketplace)s renamed %(plugin)s to a plugin it doesn’t list"
+msgstr "%(marketplace)s mudou o nome de %(plugin)s para um plugin que não lista"
 
 #, python-format
 msgid "you no longer have access to %(repository)s"
@@ -1070,6 +1137,37 @@ msgid "This is the last listing."
 msgstr "Esta é a última lista."
 
 #, python-format
+msgid "<strong class=\"text-text\">%(old)s</strong> was removed on %(date)s. %(marketplace)s stopped listing it and asks DAIV to remove such plugins."
+msgstr "<strong class=\"text-text\">%(old)s</strong> foi removido em %(date)s. %(marketplace)s deixou de o listar e pede ao DAIV que remova esses plugins."
+
+#, python-format
+msgid "<strong class=\"text-text\">%(old)s</strong> is now <a href=\"%(plugin_url)s\" class=\"link\"><strong>%(new)s</strong></a>, since %(date)s."
+msgstr "<strong class=\"text-text\">%(old)s</strong> chama-se <a href=\"%(plugin_url)s\" class=\"link\"><strong>%(new)s</strong></a> desde %(date)s."
+
+#, python-format
+msgid "<strong class=\"text-text\">%(old)s</strong> is now <strong class=\"text-text\">%(new)s</strong>, since %(date)s."
+msgstr "<strong class=\"text-text\">%(old)s</strong> chama-se <strong class=\"text-text\">%(new)s</strong> desde %(date)s."
+
+#, python-format
+msgid "%(marketplace)s renamed it."
+msgstr "%(marketplace)s mudou-lhe o nome."
+
+#, python-format
+msgid "It took the name that %(marketplace)s lists it under."
+msgstr "Adotou o nome com que %(marketplace)s o lista."
+
+#, python-format
+msgid "Schedules and <span class=\"font-mono\">.daiv.yml</span> files that use <span class=\"font-mono\">%(old)s:</span> need the new name."
+msgstr "Os agendamentos e os ficheiros <span class=\"font-mono\">.daiv.yml</span> que usam <span class=\"font-mono\">%(old)s:</span> precisam do novo nome."
+
+#, python-format
+msgid "Show all %(count)s"
+msgstr "Mostrar todos (%(count)s)"
+
+msgid "Dismiss"
+msgstr "Dispensar"
+
+#, python-format
 msgid "Entry %(position)s"
 msgstr "Entrada %(position)s"
 
@@ -1166,10 +1264,6 @@ msgid "Model"
 msgstr "Modelo"
 
 #, python-format
-msgid "Show all %(count)s"
-msgstr "Mostrar todos (%(count)s)"
-
-#, python-format
 msgid "from %(marketplace)s"
 msgstr "de %(marketplace)s"
 
@@ -1202,6 +1296,9 @@ msgstr "Do marketplace %(marketplace)s"
 
 msgid "Installs for everyone."
 msgstr "É instalado para todos."
+
+msgid "The marketplace asks DAIV to remove a plugin that it stops listing."
+msgstr "O marketplace pede ao DAIV que remova um plugin que ele deixe de listar."
 
 #, python-format
 msgid "Repository: <span class=\"font-mono break-all\">%(path)s</span> on %(platform)s"
@@ -1264,6 +1361,26 @@ msgstr "%(marketplace)s já não lista %(name)s, por isso deixou de ser atualiza
 #, python-format
 msgid "It keeps running %(current)s. Updates resume if the marketplace lists it again."
 msgstr "Continua a usar %(current)s. As atualizações são retomadas se o marketplace o voltar a listar."
+
+#, python-format
+msgid "%(marketplace)s renamed %(name)s to %(new_name)s, but another global plugin has that name."
+msgstr "%(marketplace)s mudou o nome de %(name)s para %(new_name)s, mas outro plugin global já tem esse nome."
+
+#, python-format
+msgid "It keeps running %(current)s. It keeps its old name and gets no updates. Remove the other <a href=\"%(other_url)s\" class=\"link\">%(new_name)s</a> to let the rename through."
+msgstr "Continua a usar %(current)s. Mantém o nome antigo e não recebe atualizações. Remova o outro <a href=\"%(other_url)s\" class=\"link\">%(new_name)s</a> para permitir a mudança de nome."
+
+#, python-format
+msgid "It keeps running %(current)s. It keeps its old name and gets no updates. Remove the other %(new_name)s to let the rename through."
+msgstr "Continua a usar %(current)s. Mantém o nome antigo e não recebe atualizações. Remova o outro %(new_name)s para permitir a mudança de nome."
+
+#, python-format
+msgid "%(marketplace)s renamed %(name)s to a plugin it doesn’t list, so it stopped updating."
+msgstr "%(marketplace)s mudou o nome de %(name)s para um plugin que não lista, por isso deixou de ser atualizado."
+
+#, python-format
+msgid "It keeps running %(current)s. Updates resume once the marketplace fixes the rename."
+msgstr "Continua a usar %(current)s. As atualizações são retomadas quando o marketplace corrigir a mudança de nome."
 
 #, python-format
 msgid "DAIV can’t use %(marketplace)s’s entry for %(name)s, so it stopped updating: %(reason)s"
@@ -1395,6 +1512,10 @@ msgstr "Instalado por si em %(installed)s"
 #, python-format
 msgid "Installed by %(name)s on %(installed)s"
 msgstr "Instalado por %(name)s em %(installed)s"
+
+#, python-format
+msgid "Renamed from %(old)s by %(marketplace)s on %(date)s"
+msgstr "Chamava-se %(old)s até %(marketplace)s lhe mudar o nome em %(date)s"
 
 msgid "Loads in everyone’s runs."
 msgstr "É carregado nas execuções de todos."

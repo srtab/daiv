@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from plugins.holds import UpdateHolds
     from plugins.marketplace_listing import Entry
     from plugins.mcp_servers import PluginMcpServer
-    from plugins.models import Marketplace, Plugin
+    from plugins.models import Marketplace, MarketplaceChange, Plugin
     from plugins.platform import RecordedRepository
     from plugins.sources import ArchiveSource, GitSource
     from plugins.updates import SourceRefreshRequest
@@ -101,11 +101,13 @@ class SourceOrigin:
         name: Its name.
         marketplace_id: Its id, to link to; ``None`` once it was removed.
         is_linked: Whether who reads it may open the marketplace.
+        asks_for_removals: Whether a review says that the marketplace asks to remove a plugin it stops listing.
     """
 
     name: str
     marketplace_id: int | None
     is_linked: bool = True
+    asks_for_removals: bool = False
 
     @classmethod
     def of(cls, plugin: Plugin, reader: User) -> Self | None:
@@ -113,6 +115,31 @@ class SourceOrigin:
         if not plugin.is_from_marketplace:
             return None
         return cls(plugin.marketplace_name, plugin.marketplace_id, reader.is_admin)
+
+
+class MarketplaceChanges:
+    """What marketplaces changed without an admin, as the notice on the plugins' list tells it.
+
+    Args:
+        changes: The changes no admin has dismissed, the newest first.
+    """
+
+    MAX_SHOWN = 5
+
+    def __init__(self, changes: Iterable[MarketplaceChange]) -> None:
+        self.rows = list(changes)
+        self.count = len(self.rows)
+        self.is_folded = self.count > self.MAX_SHOWN
+
+    @property
+    def title(self) -> str:
+        text = ngettext("A marketplace changed a plugin", "Marketplaces changed %(count)d plugins", self.count)
+        return text % {"count": self.count}
+
+    @property
+    def ids(self) -> str:
+        """What **Dismiss** sends back: a change that comes later isn't in it."""
+        return ",".join(str(change.pk) for change in self.rows)
 
 
 class InstalledPlugins:
@@ -281,8 +308,8 @@ class HeldBanner:
 
     def __init__(self, plugin: Plugin, holds: UpdateHolds, rows: list[OptionRow]) -> None:
         self.id = plugin.held_version_id
-        self.changes = holds.changes
-        self.needs_approval = holds.needs_approval
+        self.changes = [*self._rename(plugin), *holds.changes]
+        self.needs_approval = holds.awaits_approval
         self.rows = rows
         self._missing = holds.missing_titles
         self._names = {
@@ -291,6 +318,12 @@ class HeldBanner:
             "current": str(plugin.active_version),
             "option": self._missing,
         }
+
+    @staticmethod
+    def _rename(plugin: Plugin) -> list[str]:
+        if not plugin.held_name:
+            return []
+        return [gettext("Renames %(plugin)s to %(name)s") % {"plugin": plugin.name, "name": plugin.held_name}]
 
     @staticmethod
     def version_label(plugin: Plugin) -> str:
@@ -371,8 +404,14 @@ class RefreshNews[T: (Plugin, Marketplace)](ABC):
 class UpdateNews(RefreshNews["Plugin"]):
     """What a toast says about a plugin's update, to its owner."""
 
-    @property
-    def updated(self) -> str:
+    def updated(self, old_name: str) -> str:
+        """It runs another version. ``old_name`` is what it was named before the update, which may have renamed it."""
+        if old_name != self.item.name:
+            return gettext("%(old)s is now %(name)s, on %(version)s. Runs that start from now on use it.") % {
+                "old": old_name,
+                "name": self.item.name,
+                "version": str(self.item.active_version),
+            }
         return gettext("Updated %(plugin)s to %(version)s. Runs that start from now on use it.") % {
             "plugin": self.item.name,
             "version": str(self.item.active_version),
@@ -380,7 +419,7 @@ class UpdateNews(RefreshNews["Plugin"]):
 
     @property
     def held(self) -> str:
-        if self._holds.needs_approval:
+        if self._holds.awaits_approval:
             text = gettext("%(plugin)s %(version)s is waiting for your approval.")
         else:
             text = gettext("%(plugin)s %(version)s needs a value for %(option)s.")
@@ -422,9 +461,20 @@ class UpdateNews(RefreshNews["Plugin"]):
                 text = gettext("%(marketplace)s no longer lists %(plugin)s")
             case RefreshState.ENTRY_UNUSABLE:
                 return plugin.entry_problem.removesuffix(".")
+            case RefreshState.NAME_TAKEN:
+                text = gettext(
+                    "%(marketplace)s renamed %(plugin)s to %(name)s, but another global plugin has that name"
+                )
+            case RefreshState.RENAMED_NOWHERE:
+                text = gettext("%(marketplace)s renamed %(plugin)s to a plugin it doesn’t list")
             case _:
                 return super()._failure(request)
-        return text % {"marketplace": plugin.marketplace_name, "plugin": plugin.name, "reason": plugin.refresh_failure}
+        return text % {
+            "marketplace": plugin.marketplace_name,
+            "plugin": plugin.name,
+            "name": plugin.taken_name,
+            "reason": plugin.refresh_failure,
+        }
 
     def _is_interrupted(self, request: SourceRefreshRequest[Plugin]) -> bool:
         return self.item.is_followed and super()._is_interrupted(request)
@@ -435,7 +485,7 @@ class UpdateNews(RefreshNews["Plugin"]):
 
     def _succeeded(self, request: SourceRefreshRequest[Plugin]) -> tuple[int, str]:
         if request.has_updated:
-            return messages.SUCCESS, self.updated
+            return messages.SUCCESS, self.updated(request.name_before)
         if self.item.held_version is not None:
             return messages.WARNING, self.held
         return messages.SUCCESS, self._up_to_date

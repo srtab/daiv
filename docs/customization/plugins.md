@@ -276,6 +276,40 @@ DAIV checks a plugin installed from a marketplace right after its marketplace, o
 
 The update [waits for an admin](#approve-an-update) in the same cases as any other, whether the change comes from the plugin's files or from the entry. An admin can approve an update that waits after the plugin's updates stopped too.
 
+### When a marketplace renames a plugin
+
+A marketplace can rename a plugin it lists, with `renames` in its `marketplace.json`. At its next check, DAIV follows the rename, through several steps if there are any, and the plugin moves to the new entry's version. When that version's `plugin.json` has another name too, or there is no `plugin.json`, the plugin takes the new name. DAIV also renames a plugin whose later version takes the name its marketplace lists it under.
+
+From the next run on, the plugin's skills, commands and agents load under the new name, such as `/<new-name>:<skill>`. What you set for the plugin follows it:
+
+- Its status, its option values and the status of each of its MCP servers.
+- The switches for it and its servers in sessions, in schedules and in messages that wait for a run. They replace any switch for a member's personal plugin of the new name, which the renamed one [now shadows](#when-a-global-and-a-personal-plugin-share-a-name).
+- The models set for its skills on their pages, and the site's own models for its skills and subagents.
+
+What you wrote yourself keeps the old name, so change it where you use it:
+
+- The prompt of a schedule that calls `/<old-name>:<skill>`.
+- The models in a repository's `.daiv.yml`, and the ones an environment variable sets.
+
+The usage counts of its skills start again under the new name.
+
+When the update that renames a plugin [waits for approval](#approve-an-update), the banner lists the rename first, and the plugin keeps its old name until an admin approves it. Afterwards, the plugin's page says under **About** which name it had, which marketplace renamed it, and when.
+
+### When a marketplace drops a plugin
+
+A plugin that its marketplace no longer lists stays installed, and stops updating. A marketplace can instead ask to have such plugins removed, with `"forceRemoveDeletedPlugins": true` in its `marketplace.json`. Its page, and the review of each of its plugins, then say **The marketplace asks DAIV to remove a plugin that it stops listing.**
+
+!!! warning
+    When such a marketplace drops a plugin, DAIV removes it at its next check without asking, with its option values and its MCP servers. Runs already going keep it until they finish.
+
+DAIV removes a plugin only after it has read the marketplace's current listing. It keeps the plugin when the marketplace's check fails, when the plugin's entry isn't valid, when a rename leads to a plugin the marketplace doesn't list, and when the marketplace itself was removed. While any entry of the listing has no valid name, DAIV also keeps the plugins that are missing from it. A plugin whose rename waits for approval, or couldn't go through, stays too as long as the marketplace lists its new entry.
+
+A marketplace that starts asking for removals later, or that you add again, also has the plugins it dropped before removed.
+
+### See what marketplaces changed
+
+For admins, a notice at the top of **Settings → Plugins** lists each plugin that a marketplace renamed or removed, with the date and the reason. **Show all** opens the ones after the first five. **Dismiss** clears the changes you see for every admin. What an admin did, such as removing a plugin or approving a rename, is not in the notice.
+
 ### Refresh a plugin now
 
 1. In **Settings → Plugins**, open the plugin.
@@ -310,7 +344,7 @@ The plugin keeps the version it has, and its page tells its owner why:
 
 | The list reads | What happened | What to do |
 |----------------|---------------|------------|
-| **Refresh failed** | DAIV could not check the source: nothing is at its address, the plugin is too large or not valid, or the update gives the plugin another name. The banner has the reason and the time of the next check. | Wait for the next check, or select **Refresh**. If the plugin has another name, remove it and install it again. |
+| **Refresh failed** | DAIV could not check the source: nothing is at its address, the plugin is too large or not valid, or the update gives the plugin a name that isn't [its marketplace's new one](#when-a-marketplace-renames-a-plugin). The banner has the reason and the time of the next check. | Wait for the next check, or select **Refresh**. If the plugin has another name, remove it and install it again. |
 | **Not updating**, and the page says you no longer have access | You can no longer read the private repository the plugin comes from. For a global plugin, DAIV can no longer read it. It also reads so when the repository was deleted. | Get access back, and DAIV updates the plugin at its next check. If the repository is gone, remove the plugin. |
 | **Not updating**, and the page says the source leads to a different repository | Another repository is now at the address the plugin comes from. DAIV does not check the plugin again. | Remove the plugin, then install it from the right URL. |
 
@@ -322,7 +356,9 @@ A plugin installed from a marketplace can also stop for these reasons. It update
 | **Refresh failed** | The plugin's `plugin.json` and its marketplace entry both list parts, its path leads outside the marketplace's repository, or its archive doesn't match the entry's SHA-256. | Ask the marketplace's author to correct the entry. |
 | **Not updating** | The marketplace stopped updating. | Open the marketplace, which says why. |
 | **Not updating** | The marketplace gets the plugin from a different repository, or from an archive on a different host. | Updates resume if the entry goes back. To follow it to its new place, remove the plugin and install it from the marketplace again. |
-| **Not updating** | The marketplace no longer lists the plugin. It also reads so when the marketplace gave it another name. | Keep the plugin as it is, or remove it. Updates resume if the marketplace lists it again. |
+| **Not updating** | The marketplace no longer lists the plugin. | Keep the plugin as it is, or remove it. Updates resume if the marketplace lists it again. |
+| **Not updating** | The marketplace renamed the plugin, but another global plugin has the new name. | Remove the other plugin. The rename goes through at the next check, or when an admin approves the update that waits. |
+| **Not updating** | The marketplace renamed the plugin to one it doesn't list. | Ask the marketplace's author to correct `renames`. |
 | **Not updating** | DAIV can't use the marketplace's entry, for one of the reasons a plugin [can't be installed](#find-a-plugin-in-a-marketplace). | Ask the marketplace's author to correct the entry. |
 | **Not updating** | The marketplace was removed. | Select **Add the marketplace again**. |
 

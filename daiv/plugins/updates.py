@@ -26,13 +26,15 @@ from apscheduler.triggers.cron import CronTrigger
 
 from core.constants import TASK_QUEUE_DEFAULT, TASK_QUEUE_INTERACTIVE
 from core.encryption import DecryptionError
-from core.models import LoadStatus
+from core.models import LoadStatus, SiteConfiguration
+from core.site_settings import MODEL_MAP_FIELDS
 from plugins.conf import settings
+from plugins.locks import OwnerLock
 from plugins.manifest import ManifestReader
-from plugins.models import Plugin, PluginScope, PluginVersion, RefreshState
+from plugins.models import ChangeReason, MarketplaceChange, Plugin, PluginScope, PluginVersion, RefreshState
 from plugins.platform import RecordedRepository, RefreshAccess
 from plugins.reasons import Code, PluginRefusedError, Reason
-from plugins.signals import plugin_changed
+from plugins.signals import plugin_changed, plugin_renamed
 from plugins.sources import GitSource, PluginFetcher, SourceUnchangedError
 from plugins.storage import PluginArchive
 
@@ -65,8 +67,53 @@ class FollowedAccess(RefreshAccess):
         return None
 
 
+class PluginRename:
+    """The keys and the record that follow a plugin to its new name, in the transaction that gives it.
+
+    Args:
+        plugin: The plugin, stored under its new name.
+        old_name: Its name before.
+    """
+
+    def __init__(self, plugin: Plugin, old_name: str) -> None:
+        self._plugin = plugin
+        self._old_name = old_name
+
+    def apply(self, reason: ChangeReason, *, by_admin: bool) -> None:
+        """Move what is kept under the old name. A rename that an admin released is no news to the admins."""
+        self._move_models()
+        MarketplaceChange.objects.create(
+            plugin=self._plugin,
+            old_name=self._old_name,
+            new_name=self._plugin.name,
+            marketplace_name=self._plugin.marketplace_name,
+            reason=reason,
+            is_dismissed=by_admin,
+        )
+        plugin_renamed.send(sender=Plugin, plugin=self._plugin, old_name=self._old_name)
+
+    def _move_models(self) -> None:
+        """Move the models the site sets for the plugin's skills and subagents. One an admin already set under the new
+        name stays, unless a moved one replaces it."""
+        config = SiteConfiguration.objects.select_for_update().first()
+        if config is None:
+            return
+        old, new = f"{self._old_name}:", f"{self._plugin.name}:"
+        changed = []
+        for field in sorted(MODEL_MAP_FIELDS):
+            models = getattr(config, field)
+            moved = {new + key.removeprefix(old): choice for key, choice in models.items() if key.startswith(old)}
+            if moved:
+                kept = {key: choice for key, choice in models.items() if not key.startswith(old)}
+                setattr(config, field, kept | moved)
+                changed.append(field)
+        if changed:
+            config.save(update_fields=changed)
+
+
 class PluginUpdate:
-    """Moves one plugin to another version. Every method runs in a transaction that holds the plugin's row.
+    """Moves one plugin to another version. Every method runs in a transaction that holds the plugin's row, and before
+    it :meth:`OwnerLock.for_update_of <plugins.locks.OwnerLock.for_update_of>`.
 
     Args:
         plugin: The plugin, read under its lock.
@@ -75,27 +122,42 @@ class PluginUpdate:
     def __init__(self, plugin: Plugin) -> None:
         self.plugin = plugin
 
-    def offer(self, version: PluginVersion) -> None:
+    def offer(self, version: PluginVersion, entry: str = "") -> None:
         """Make ``version`` the update: activate it, or hold it until its owner releases it. It replaces the update
-        held before, with the approval and the values that one got."""
+        held before, with the approval and the values that one got. ``entry`` names the marketplace entry it is from,
+        which the plugin follows once it runs the version."""
         plugin = self.plugin
         if version.pk == plugin.active_version_id:
             self._drop_held()
-        elif version.pk != plugin.held_version_id:
-            self._drop_held()
-            plugin.held_version = version
+            plugin.marketplace_entry = entry
+        else:
+            if version.pk != plugin.held_version_id:
+                self._drop_held()
+                plugin.held_version = version
+            plugin.held_entry = entry
         self.settle()
 
-    def settle(self) -> bool:
-        """Store the plugin, with its held update activated if nothing holds that anymore; return whether it was."""
+    def settle(self, *, by_admin: bool = False) -> bool:
+        """Store the plugin, with its held update activated if nothing holds that anymore; return whether it was. The
+        update may rename the plugin, unless another one of its owner has the name."""
         plugin = self.plugin
-        is_released = plugin.held_version is not None and plugin.holds.is_clear
+        old_name, old_entry = plugin.name, plugin.marketplace_entry
+        is_released = plugin.held_version is not None and plugin.holds.is_clear and not plugin.is_held_name_taken
         if is_released:
             self._keep_values()
+            plugin.name = plugin.held_version.manifest.name
+            plugin.marketplace_entry = plugin.held_entry or old_entry
             plugin.active_version = plugin.held_version
             self._drop_held()
+            if plugin.refresh_state == RefreshState.NAME_TAKEN:
+                plugin.refresh_state, plugin.refresh_reason = "", None
         plugin.save(
             update_fields=[
+                "name",
+                "marketplace_entry",
+                "held_entry",
+                "refresh_state",
+                "refresh_reason",
                 "active_version",
                 "held_version",
                 "held_is_approved",
@@ -105,12 +167,17 @@ class PluginUpdate:
             ]
         )
         PluginVersion.objects.filter(plugin=plugin).mark_retired()
+        if plugin.name != old_name:
+            is_followed = plugin.marketplace_entry != old_entry
+            reason = ChangeReason.ENTRY_RENAMED if is_followed else ChangeReason.PLUGIN_RENAMED
+            PluginRename(plugin, old_name).apply(reason, by_admin=by_admin)
         if is_released:
             plugin_changed.send(sender=Plugin, plugin=plugin, new_server_status=LoadStatus.ACTIVE, server_statuses={})
         return is_released
 
     def _drop_held(self) -> None:
         self.plugin.held_version = None
+        self.plugin.held_entry = ""
         self.plugin.held_is_approved = False
         self.plugin.held_option_values = None
 
@@ -342,7 +409,7 @@ class SourceRefreshRequest[T: FollowedSource](ABC):
         timeout = self._fetch_count * settings.FETCH_TIMEOUT_SECONDS + self.MARGIN_SECONDS
         slot = f"plugins:refresh-slot:{person.pk}"
         queue_name = TASK_QUEUE_DEFAULT if self._is_going(cache.get(slot)) else TASK_QUEUE_INTERACTIVE
-        self._before = {"checked_at": self.item.checked_at, "version": self.version}
+        self._before = {"checked_at": self.item.checked_at, "version": self.version, "name": str(self.item)}
         cache.set(self._key, self._before, timeout)
         if queue_name == TASK_QUEUE_INTERACTIVE:
             cache.set(slot, (self.item._meta.label, self.item.pk, self._key), timeout)
@@ -374,6 +441,16 @@ class SourceRefreshRequest[T: FollowedSource](ABC):
     @property
     def has_updated(self) -> bool:
         return self._before is not None and self._before["version"] != self.version
+
+    @property
+    def name_before(self) -> str:
+        """What the item was named when somebody asked."""
+        return str(self._before.get("name", self.item)) if self._before else str(self.item)
+
+    @classmethod
+    def name_of_removed(cls, item_id: int) -> str:
+        """The name an item that is gone had when somebody asked for its refresh; empty when nobody did lately."""
+        return (cache.get(f"{cls.KEY}:{item_id}") or {}).get("name", "")
 
 
 class RefreshRequest(SourceRefreshRequest[Plugin]):
@@ -420,13 +497,14 @@ class HeldUpdate:
         one changes.
         """
         with transaction.atomic():
+            OwnerLock.for_update_of(Plugin.objects.only("marketplace_name").get(pk=self._plugin_id))
             plugin = Plugin.objects.select_for_update().get(pk=self._plugin_id)
             if plugin.held_version_id != self._version_id:
                 return None
             plugin.held_is_approved = plugin.held_is_approved or approve
             if values:
                 plugin.held_option_values = {**self._entered(plugin), **values}
-            PluginUpdate(plugin).settle()
+            PluginUpdate(plugin).settle(by_admin=True)
         return plugin
 
     @staticmethod

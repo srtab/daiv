@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from django.dispatch import receiver
 
-from plugins.signals import plugin_changed
+from plugins.signals import plugin_changed, plugin_renamed
 
 from mcp_connectors.plugin_servers import PluginServerRows
 
@@ -25,3 +25,8 @@ def sync_plugin_servers(
     **kwargs: Any,
 ) -> None:
     PluginServerRows(plugin).sync(new_server_status, server_statuses)
+
+
+@receiver(plugin_renamed, dispatch_uid="mcp_connectors.rename_plugin_servers")
+def rename_plugin_servers(sender: type, plugin: Plugin, **kwargs: Any) -> None:
+    PluginServerRows(plugin).rename()

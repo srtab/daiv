@@ -11,32 +11,35 @@ from django_tasks_db.models import DBTaskResult
 from notifications.models import Notification
 from notifications.needs_you import NeedsYou
 from plugins.archives import ArchiveFetcher
-from plugins.marketplace_entries import EntryOrigin
 from plugins.marketplaces import MarketplaceRefresh, MarketplaceService
 from plugins.models import Attention, Marketplace, MarketplaceProblem, Plugin, PluginVersion, RefreshState
-from plugins.platform import InstallerAccess
 from plugins.reasons import Code, PluginRefusedError
 from plugins.runs import RunPlugin
-from plugins.services import FetchStatus, PluginService
 from plugins.sources import FetchedPlugin, GitSource, PluginFetcher, PluginFile
 from plugins.storage import PluginArchive
 from plugins.tasks import refresh_marketplace_plugin_task
-from plugins.updates import HeldUpdate, RefreshRequest, SourceKey
+from plugins.updates import HeldUpdate, RefreshRequest
 
 from codebase.models import RepositoryCatalog
 from tests.unit_tests.plugins.fake_platform import TOKEN
 from tests.unit_tests.plugins.git_server import git
 from tests.unit_tests.plugins.helpers import (
+    NPM,
     SECRET,
+    SERVERS,
     SKILL,
+    Team,
     entry,
     install,
     install_listed,
     marketplace_json,
+    messages_of,
     plugin_json,
+    problem_of,
     recorded_popen,
     refresh,
     skill,
+    source_id,
     store_marketplace,
     stored_archives,
     text_of,
@@ -45,80 +48,7 @@ from tests.unit_tests.plugins.helpers import (
 pytestmark = pytest.mark.django_db
 
 BROKEN = {".claude-plugin/marketplace.json": "{"}
-NPM = {"source": "npm", "package": "x"}
-SERVERS = {"docs": {"type": "http", "url": "https://docs.test/mcp"}}
 SHA, OTHER_SHA = "ab" * 32, "cd" * 32
-
-
-def problem_of(plugin: Plugin) -> str:
-    return Plugin.objects.get(pk=plugin.pk).refresh_problem
-
-
-def messages_of(caplog) -> list[str]:
-    """What the plugins logged at ERROR."""
-    records = (record for record in caplog.records if record.name == "daiv.plugins")
-    return [record.message for record in records if record.levelno == logging.ERROR]
-
-
-def source_id() -> str:
-    """The marketplace's source, as the logs name it."""
-    return SourceKey.of_marketplace(Marketplace.objects.get()).id
-
-
-class Team:
-    """The marketplace ``team-marketplace``, as its authors change it and an admin uses it."""
-
-    def __init__(self, admin, repository, url: str) -> None:
-        self.admin = admin
-        self.repository = repository
-        self.url = url
-
-    def publish(self, *entries: Any, text: str = "", **document: Any) -> str:
-        """List ``entries``, and give the plugin ``formatter`` in the repository a skill described by ``text``."""
-        files = {f"plugins/formatter/{SKILL}": skill(text)} if text else {}
-        return self.repository.commit(marketplace_json(*entries, **document) | files)
-
-    def add(self, ref: str = "") -> dict[str, Any]:
-        source = GitSource.parse(self.url, ref, platform=InstallerAccess(self.admin).addresses)
-        state = MarketplaceService(self.admin).start_add(source).read()
-        assert state["status"] == FetchStatus.ADDED
-        return state
-
-    def install(self, name: str = "formatter") -> Plugin:
-        service = PluginService(self.admin)
-        marketplace = Marketplace.objects.get()
-        reviewed = service.start_listed_review(EntryOrigin(marketplace.pk, marketplace.name, name)).read()
-        assert reviewed["status"] == FetchStatus.REVIEWED, reviewed
-        state = service.start_install(reviewed["token"]).read()
-        assert state["status"] == FetchStatus.INSTALLED, state
-        return Plugin.objects.get(pk=state["plugin_id"])
-
-
-@pytest.fixture
-def team(admin_user, git_server):
-    team = Team(admin_user, git_server.repository("team/marketplace"), git_server.url("team/marketplace"))
-    team.publish(entry(), text="Old")
-    return team
-
-
-@pytest.fixture
-def formatter(team):
-    """The plugin ``formatter``, a folder of the marketplace's repository."""
-    team.add()
-    return team.install()
-
-
-@pytest.fixture
-def tool(git_server):
-    """The repository ``owner/tool``, with an entry's source for it."""
-    repository = git_server.repository("owner/tool")
-    repository.commit({SKILL: skill("Old")})
-    return repository
-
-
-@pytest.fixture
-def tool_url(git_server):
-    return {"source": "url", "url": git_server.url("owner/tool")}
 
 
 @pytest.fixture
@@ -332,8 +262,9 @@ class TestEntryProblems:
         ("changed", "document"),
         [
             ([entry("other")], {}),
-            ([entry("renamed", source="./plugins/formatter")], {"renames": {"formatter": "renamed"}}),
-            ([entry("other")], {"forceRemoveDeletedPlugins": True}),
+            ([entry("other")], {"renames": {"other": "formatter"}}),
+            ([entry("other")], {"renames": {"formatter": None}}),
+            ([entry("other")], {"renames": ["formatter"], "forceRemoveDeletedPlugins": True}),
         ],
     )
     def test_one_no_longer_listed_stays_until_it_is_again(self, team, formatter, caplog, changed, document):

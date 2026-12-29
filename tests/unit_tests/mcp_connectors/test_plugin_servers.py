@@ -12,6 +12,7 @@ from mcp_connectors.services import build_runtime_servers, server_health
 from plugins.models import Plugin
 from plugins.runs import RunPlugin
 from plugins.services import PluginService
+from plugins.signals import plugin_renamed
 
 from automation.agent.mcp.toolkits import list_mcp_tools
 from core.models import LoadStatus
@@ -63,6 +64,18 @@ class TestRows:
         assert (row.name, row.source, row.status) == (NAME, "plugin", "active")
         assert (row.scope, row.user, row.url) == ("user", member_user, URL)
         assert row.headers == [{"name": "Authorization", "mode": "literal", "value": "Bearer ${user_config.token}"}]
+
+    def test_a_renamed_plugins_rows_take_its_name_and_keep_their_status(self, admin_user):
+        plugin = install_for_everyone(admin_user, devkit())
+        row_id = row_of(plugin).pk
+        MCPServer.objects.filter(pk=row_id).update(status=LoadStatus.DISABLED)
+        plugin.name = "toolkit"
+        plugin.save()
+
+        plugin_renamed.send(sender=Plugin, plugin=plugin, old_name="devkit")
+
+        row = row_of(plugin)
+        assert (row.pk, row.name, row.status) == (row_id, "plugin:toolkit:docs", LoadStatus.DISABLED)
 
     def test_a_global_plugins_row_is_global(self, admin_user):
         row = row_of(install_for_everyone(admin_user, devkit()))
