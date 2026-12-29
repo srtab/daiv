@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Any
 from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
-from skills.constants import FRONTMATTER_RE
+
+from core.constants import FRONTMATTER_RE
 
 from .constants import REPO_PATH
 from .events import ASSISTANT_MESSAGE_EVENT, assistant_message_payload

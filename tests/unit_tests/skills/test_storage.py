@@ -24,6 +24,16 @@ def test_its_files_are_relative_to_the_skills_folder_without_noise(build_skill_z
     assert set(SkillArchive(content).files()) == {"SKILL.md", "scripts/run.py"}
 
 
+def test_its_sizes_and_one_file_are_those_of_its_files(build_skill_zip):
+    archive = SkillArchive(build_skill_zip(extra_files={"scripts/run.py": b"print()", ".gitignore": b"x"}))
+
+    assert archive.sizes() == {path: len(content) for path, content in archive.files().items()}
+    assert archive.file("scripts/run.py") == b"print()"
+    for path in (".gitignore", "demo/scripts/run.py", "../demo/SKILL.md"):
+        with pytest.raises(KeyError):
+            archive.file(path)
+
+
 def test_a_file_larger_than_it_declares_is_not_unpacked_whole(build_skill_zip):
     size = 50 * 1024 * 1024
     content = build_skill_zip(extra_files={"big.md": bytes(size)}).replace(
@@ -65,7 +75,8 @@ def test_an_upload_whose_zip_cannot_be_read_says_so_without_a_path(media, build_
     if content is not None:
         media.save(SkillArchive.key(digest), ContentFile(content))
 
-    for read in (StoredSkill(digest).read, StoredSkill(digest).read_skill_md):
+    skill = StoredSkill(digest)
+    for read in (skill.read, skill.read_skill_md, skill.sizes, lambda: skill.read_file("SKILL.md")):
         with pytest.raises(SkillFilesError, match=r"^its files could not be read$"):
             read()
 

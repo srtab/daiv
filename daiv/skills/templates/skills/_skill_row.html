@@ -53,39 +53,9 @@
     <div class="schedule-row__actions{% if not row.is_editable %} skill-row__no-actions{% endif %}">
         {% if row.is_editable %}
         <div class="relative" @click.outside="close()">
-            <button type="button"
-                    id="skill-menu-{{ skill.skill_id|unlocalize }}"
-                    x-ref="trigger"
-                    @click="toggle()"
-                    @keydown.arrow-down.prevent="show(0)"
-                    @keydown.arrow-up.prevent="show(-1)"
-                    aria-haspopup="menu"
-                    :aria-expanded="open"
-                    aria-label="{% blocktranslate with name=skill.name %}More actions for {{ name }}{% endblocktranslate %}"
-                    class="card__menu-btn">
-                {% icon "ellipsis-horizontal" "h-4 w-4" %}
-            </button>
-            <div x-ref="menu" role="menu" aria-labelledby="skill-menu-{{ skill.skill_id|unlocalize }}"
-                 x-show="open" x-cloak data-surface
-                 @keydown="onMenuKey($event)"
-                 class="card__menu-panel top-full">
-                {% if skill.has_files %}
-                <a href="{% url 'skills:download' pk=skill.skill_id %}" role="menuitem" tabindex="-1" @click="close(true)" class="card__menu-item">
-                    {% icon "arrow-down-tray" "h-4 w-4 shrink-0" %}
-                    {% translate "Download zip" %}
-                </a>
-                {% endif %}
-                <a href="{% url 'skills:upload' %}{% if not row.is_own %}?scope=global{% endif %}" role="menuitem" tabindex="-1" class="card__menu-item">
-                    {% icon "arrow-path" "h-4 w-4 shrink-0" %}
-                    {% translate "Replace…" %}
-                </a>
-                <a href="{% url 'skills:delete' pk=skill.skill_id %}" role="menuitem" tabindex="-1"
-                   @click.prevent="close(true); $refs.confirmDialog.showModal()"
-                   class="card__menu-item card__menu-item--danger">
-                    {% icon "trash" "h-4 w-4 shrink-0" %}
-                    {% translate "Delete" %}
-                </a>
-            </div>
+            {% with menu_id=skill.skill_id|unlocalize %}
+            {% include "skills/_menu.html" with menu_id="skill-menu-"|add:menu_id name=skill.name skill_id=skill.skill_id has_files=skill.has_files is_personal=row.is_own %}
+            {% endwith %}
         </div>
         {% else %}
         <span class="card__menu-btn" aria-hidden="true">{% icon "ellipsis-horizontal" "h-4 w-4" %}</span>

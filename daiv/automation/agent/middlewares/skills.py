@@ -226,9 +226,9 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
     the text of the files placed there, so that repository memory leaves them out.
 
     An invoked skill sets ``active_skill_model``, the model spec (``slug:model``), and ``active_skill_thinking_level``
-    its calls run at until the user's next follow-up: each its ``configured_models`` entry's, else the
-    ``metadata.model`` / ``metadata.thinking_level`` of a skill DAIV placed (see ``ConfiguredModels.skill_choice``);
-    ``None`` when unset or, for the model, when it cannot be built. A personal skill takes no entry. A repository's
+    its calls run at until the user's next follow-up: each its ``configured_models`` entry's, or, for a personal skill,
+    the one set on its page; else the ``metadata.model`` / ``metadata.thinking_level`` of a skill DAIV placed (see
+    ``ConfiguredModels.skill_choice``); ``None`` when unset or, for the model, when it cannot be built. A repository's
     skill files come from the branch the run works on, which anyone who opens a merge request controls, so their
     ``metadata.model`` and ``metadata.thinking_level`` are ignored. ``SkillModelMiddleware`` serves the calls on them.
 
@@ -539,8 +539,8 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
 
             skill_mode = loaded_skill.get("metadata", {}).get("mode")
             placed = runtime.context.skills.placed(skill, loaded_skill["path"])  # ty: ignore[missing-attribute]
-            is_personal = placed is not None and placed.is_personal
-            choice = self._models.skill_choice(skill, self._file_choice(loaded_skill), is_personal=is_personal)
+            own = self._models.entry(skill) if placed is None else placed.chosen(self._models.entries)
+            choice = self._models.skill_choice(skill, own, self._file_choice(loaded_skill))
             update: dict = {
                 "messages": [ToolMessage(content=body, tool_call_id=runtime.tool_call_id)],
                 "active_skill_model": choice.model or None,

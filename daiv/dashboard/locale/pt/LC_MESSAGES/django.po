@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 09:18+0000\n"
+"POT-Creation-Date: 2026-12-28 09:48+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -197,6 +197,13 @@ msgstr[0] "%(count)d em fila"
 msgstr[1] "%(count)d em fila"
 
 #, python-format
+msgid "This skill, in %(owner)s’s runs"
+msgstr "Esta competência, nas execuções de %(owner)s"
+
+msgid "This skill, in your runs"
+msgstr "Esta competência, nas suas execuções"
+
+#, python-format
 msgid "Rest (%(count)s person)"
 msgid_plural "Rest (%(count)s people)"
 msgstr[0] "Restante (%(count)s pessoa)"
@@ -362,23 +369,11 @@ msgstr "Não pode abrir esta página"
 msgid "Your account doesn't have access to it. If you need it, ask an admin of this DAIV instance."
 msgstr "A sua conta não tem acesso a ela. Se precisar, peça a um administrador desta instância do DAIV."
 
-msgid "Back to the dashboard"
-msgstr "Voltar ao painel"
-
-msgid "Back to the homepage"
-msgstr "Voltar à página inicial"
-
-msgid "Read the documentation"
-msgstr "Ler a documentação"
-
 msgid "Page not found"
 msgstr "Página não encontrada"
 
 msgid "Nothing lives at this address. The link that brought you here may be out of date, or the page may have moved."
 msgstr "Não existe nada neste endereço. A ligação que o trouxe aqui pode estar desatualizada, ou a página pode ter mudado de sítio."
-
-msgid "Read the blog"
-msgstr "Ler o blogue"
 
 msgid "Server error"
 msgstr "Erro do servidor"
@@ -388,6 +383,9 @@ msgstr "Algo correu mal"
 
 msgid "DAIV hit an error it could not recover from. Try again in a moment."
 msgstr "O DAIV encontrou um erro do qual não conseguiu recuperar. Tente novamente dentro de momentos."
+
+msgid "Back to the homepage"
+msgstr "Voltar à página inicial"
 
 msgid "Skip to content"
 msgstr "Saltar para o conteúdo"
@@ -433,6 +431,15 @@ msgstr "Clique para abrir estas sessões"
 #, python-format
 msgid "Changes compare %(current)s with the period before, %(previous)s, up to the same time of day."
 msgstr "As variações comparam %(current)s com o período anterior, %(previous)s, até à mesma hora do dia."
+
+msgid "Back to the dashboard"
+msgstr "Voltar ao painel"
+
+msgid "Read the documentation"
+msgstr "Ler a documentação"
+
+msgid "Read the blog"
+msgstr "Ler o blogue"
 
 msgid "Insights"
 msgstr "Estatísticas"
@@ -685,6 +692,12 @@ msgstr "Servidores MCP"
 msgid "Extra tools the agent can call"
 msgstr "Ferramentas adicionais que o agente pode chamar"
 
+msgid "Skills"
+msgstr "Competências"
+
+msgid "Tasks the agent knows how to do"
+msgstr "Tarefas que o agente sabe fazer"
+
 msgid "Plugins"
 msgstr "Plugins"
 
@@ -709,11 +722,15 @@ msgstr "Configuração"
 msgid "Schedule templates"
 msgstr "Modelos de agendamento"
 
-msgid "Skills"
-msgstr "Competências"
+msgid "Model"
+msgstr "Modelo"
 
-msgid "Tasks the agent knows how to do"
-msgstr "Tarefas que o agente sabe fazer"
+msgid "Change the models"
+msgstr "Alterar os modelos"
+
+msgctxt "verb"
+msgid "Change"
+msgstr "Alterar"
 
 msgid "Open run"
 msgstr "Abrir execução"
@@ -1288,10 +1305,6 @@ msgid_plural "Expires in %(counter)s days"
 msgstr[0] "Expira daqui a %(counter)s dia"
 msgstr[1] "Expira daqui a %(counter)s dias"
 
-#, python-format
-msgid "Revoke key '%(name)s'? This cannot be undone."
-msgstr "Revogar a chave '%(name)s'? Esta ação não pode ser anulada."
-
 msgid "Revoke"
 msgstr "Revogar"
 
@@ -1301,9 +1314,6 @@ msgstr "Sem chaves API."
 #, python-format
 msgid "%(name)s can't call DAIV until it has one."
 msgstr "%(name)s não pode chamar o DAIV até ter uma."
-
-msgid "Model"
-msgstr "Modelo"
 
 #, python-format
 msgid "New sessions %(name)s starts run on this model and thinking level, ahead of each repository's .daiv.yml, unless the job names its own. Follow-up jobs keep their session's model. With nothing set here, .daiv.yml decides, then the site default."
@@ -1335,6 +1345,41 @@ msgstr "Sem servidores MCP pessoais."
 #, python-format
 msgid "Optional. %(name)s's runs get the global servers."
 msgstr "Opcional. As execuções de %(name)s recebem os servidores globais."
+
+msgid "Run it"
+msgstr "Executar"
+
+#, python-format
+msgid "Copy /%(name)s"
+msgstr "Copiar /%(name)s"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Copied"
+msgstr "Copiado"
+
+msgid "Added by"
+msgstr "Adicionada por"
+
+msgid "Used"
+msgstr "Utilização"
+
+msgid "What it does"
+msgstr "O que faz"
+
+msgid "Show what the agent reads"
+msgstr "Mostrar o que o agente lê"
+
+msgid "Ask for it with"
+msgstr "Peça-a com"
+
+#, python-format
+msgid "+%(n)s more"
+msgstr "mais %(n)s"
+
+msgid "Show less"
+msgstr "Mostrar menos"
 
 msgid "Usage"
 msgstr "Utilização"
@@ -1375,6 +1420,10 @@ msgstr "agora"
 #, python-format
 msgid "in %(time)s"
 msgstr "dentro de %(time)s"
+
+#, python-format
+#~ msgid "Revoke key '%(name)s'? This cannot be undone."
+#~ msgstr "Revogar a chave '%(name)s'? Esta ação não pode ser anulada."
 
 #~ msgid "no price"
 #~ msgstr "sem preço"

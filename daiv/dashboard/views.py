@@ -6,28 +6,34 @@ from urllib.parse import urljoin
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import AnonymousUser
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import Error as DatabaseError
-from django.http import Http404, HttpResponse, HttpResponseRedirect, StreamingHttpResponse
+from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseRedirect, StreamingHttpResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import redirect, render
 from django.templatetags.static import static
 from django.urls import reverse
+from django.utils.decorators import method_decorator
 from django.utils.html import format_html
 from django.utils.http import urlencode
 from django.utils.translation import gettext
+from django.views.decorators.vary import vary_on_headers
 from django.views.generic import DetailView, ListView, TemplateView, View
 
 from notifications.needs_you import NeedsYou
 from sessions.filters import SCOPE_ALL, SCOPE_CHOICES, SCOPE_MINE
 from sessions.spend_ledger import COLUMNS, SpendLedger
-from skills.models import SkillInvocation
-from skills.pages import SkillPageMixin
+from skills.models import Skill, SkillInvocation
+from skills.pages import SkillPage, SkillPageMixin
 
 from accounts.forms import ServiceAccountAPIKeyCreateForm
 from accounts.models import User
 from accounts.views import ServiceAccountCreateView
+from codebase.base import Scope
 from core.api.throttling import SpendExportThrottle
+from core.file_viewer import FileViewer
 from core.mixins import AdminRequiredMixin, BreadcrumbMixin
+from core.utils import is_htmx
 from daiv import CANONICAL_ORIGIN, __version__
 from dashboard import home, insights, landing, spend
 from dashboard.comparisons import CHECKED, COMPARISONS, COMPARISONS_BY_SLUG
@@ -35,10 +41,12 @@ from dashboard.conf import settings as dashboard_settings
 from dashboard.schedule_list import DONE, STOPPED, ScheduleBoard
 from dashboard.service_accounts import ServiceAccountPage
 from dashboard.sidebar import SESSIONS_PAGE, Sidebar
+from dashboard.skill_model import SkillModelFact
 from dashboard.skill_usage import RECENT_RUNS, match_runs, skill_usage
 from schedules.cadence import countdown_formats
 from schedules.models import ScheduleTemplate
 from schedules.views import ScheduleUpdateView
+from slash_commands.registry import slash_command_registry
 
 logger = logging.getLogger("daiv.dashboard")
 
@@ -292,6 +300,53 @@ class SpendExportView(LoginRequiredMixin, SpendScopeMixin, View):
             # A leading quote keeps a spreadsheet from running a person's or repository's name as a formula.
             return f"'{value}"
         return str(value)
+
+
+@method_decorator(vary_on_headers("HX-Request"), name="dispatch")
+class SkillOverviewView(SkillPageMixin, TemplateView):
+    """The skill page's Overview: its facts, what it does and its files, with ``?file=`` open; a script gets that file
+    alone."""
+
+    skill_tab = "overview"
+
+    def get_template_names(self) -> list[str]:
+        return ["core/_open_file.html" if is_htmx(self.request) else "dashboard/skill_overview.html"]
+
+    def get_context_data(self, **kwargs):
+        page = self.skill_page
+        viewer = FileViewer(page.files, self.request.GET.get("file", ""))
+        if is_htmx(self.request):
+            if not page.has_files:
+                raise Http404("the skill's files are missing")
+            return {"file": viewer.open}
+        return super().get_context_data(
+            viewer=viewer if page.has_files else None,
+            model_fact=SkillModelFact(page),
+            is_run_by_name=page.facts.is_run_by_viewer
+            and not slash_command_registry.get_commands(scope=Scope.GLOBAL, command=page.name),
+            **kwargs,
+        )
+
+
+class SkillModelView(LoginRequiredMixin, View):
+    """Sets the one model of a skill, and answers with the rendered fact."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, **kwargs):
+        fact = SkillModelFact(SkillPage.of(request.user, **kwargs))
+        if not fact.is_shown or fact.is_locked:
+            raise PermissionDenied("this model can't be set here")
+        if fact.is_on_tab:
+            raise Http404("the Models tab sets this skill's model")
+        try:
+            fact.save(request.POST.get("model", ""), request.POST.get("thinking_level", ""))
+        except ValidationError as err:
+            return HttpResponseBadRequest(" ".join(err.messages), content_type="text/plain; charset=utf-8")
+        except Skill.DoesNotExist as err:
+            raise Http404("skill not found") from err
+        saved = SkillModelFact(SkillPage.of(request.user, **kwargs))
+        return render(request, "dashboard/_skill_model_fact.html", {"model_fact": saved})
 
 
 class SkillUsageView(SkillPageMixin, TemplateView):

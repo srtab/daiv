@@ -1,50 +1,24 @@
 {% load i18n icon_tags %}
 {% comment %}
-The skill page's header and its notices, which a switch renders again. Context: `skill`, a `skills.pages.SkillPage`, and `has_save_bar`, where the switch would lose what the tab hasn't saved.
+The skill page's header, which a switch renders again. Context: `skill`, a `skills.pages.SkillPage`, and `has_save_bar`, where the switch would lose what the tab hasn't saved.
 {% endcomment %}
-<div id="skill-head" data-part>
-<div class="page-header">
+<div id="skill-head" data-part class="page-header">
     <div class="page-header__title">
-        <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-            <h1 class="text-2xl font-bold tracking-tight text-text-strong">{{ skill.name }}</h1>
-            {% if not skill.upload %}<span class="meta-pill">{% translate "Built-in" context "skill" %}</span>{% endif %}
-            {% if not skill.switch %}
-            {% with status=skill.skill.status %}<span class="status-badge status-badge-{{ status.tone }} schedule-head__badge"><span class="status-dot status-dot-{{ status.tone }}"></span>{{ status.label }}</span>{% endwith %}
-            {% endif %}
-            {% if skill.skill.is_shadowed %}
-            <span class="status-badge status-badge-waiting schedule-head__badge"><span class="status-dot status-dot-waiting"></span>{{ skill.state.label }}</span>
-            {% endif %}
-            {% if user.is_admin %}
-            <span class="inline-flex items-center gap-1 font-mono text-[12px] tabular-nums text-text-faint" title="{% translate 'Lifetime invocations' %}">
-                {% icon "bolt" "h-3 w-3" %}
-                {% blocktranslate count counter=skill.invocations_total %}{{ counter }} invocation{% plural %}{{ counter }} invocations{% endblocktranslate %}
-            </span>
-            {% endif %}
+        <div class="flex items-center gap-3.5">
+            <span class="schedule-head__tile skill-head__tile">{% icon "puzzle-piece" "h-5 w-5" %}</span>
+            <div class="schedule-head__line min-w-0">
+                <h1 class="min-w-0 break-words text-2xl font-bold tracking-tight text-text-strong">{{ skill.name }}</h1>
+                {% if not skill.switch and not skill.is_always_on %}
+                {% with status=skill.skill.status %}<span class="status-badge status-badge-{{ status.tone }} schedule-head__badge"><span class="status-dot status-dot-{{ status.tone }}"></span>{{ status.label }}</span>{% endwith %}
+                {% endif %}
+                {% if skill.skill.is_shadowed %}
+                <span class="status-badge status-badge-waiting schedule-head__badge"><span class="status-dot status-dot-waiting"></span>{{ skill.state.label }}</span>
+                {% endif %}
+            </div>
         </div>
-        <div x-data="{ expanded: false, cut: false, measure() { if (!this.expanded) this.cut = this.$refs.text.scrollHeight > this.$refs.text.clientHeight } }"
-             x-init="measure(); document.fonts.ready.then(() => measure())" @resize.window.debounce="measure()">
-            <p id="skill-description" x-ref="text" class="page-lede max-sm:line-clamp-3"
-               :class="{ 'max-sm:line-clamp-3': !expanded }">{{ skill.text }}</p>
-            <button type="button" class="link mt-1 text-[13px] sm:hidden" x-show="cut" x-cloak
-                    @click="expanded = !expanded" :aria-expanded="expanded" aria-controls="skill-description">
-                <span x-show="!expanded">{% translate "Show more" %}</span>
-                <span x-show="expanded" x-cloak>{% translate "Show less" %}</span>
-            </button>
-        </div>
-        {% if skill.upload %}
-        <div class="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-text-faint">
-            <span>{% translate "Uploaded by" %}</span>
-            {% if skill.uploader %}
-            {% include "accounts/_avatar.html" with user=skill.uploader label=_("Uploaded by") %}
-            {% else %}
-            <span>{% translate "(unknown)" %}</span>
-            {% endif %}
-            <span class="font-mono tabular-nums">&middot; {{ skill.upload.uploaded_at|date:"DATETIME_FORMAT" }} &middot; {{ skill.upload.size_bytes|filesizeformat }}</span>
-        </div>
-        {% endif %}
     </div>
     {% if skill.switch or skill.is_editable or skill.is_always_on %}
-    <div class="page-header__actions" x-data>
+    <div class="page-header__actions">
         {% if skill.is_always_on %}
         {% include "skills/_always_on.html" %}
         {% elif skill.switch and has_save_bar %}
@@ -53,49 +27,11 @@ The skill page's header and its notices, which a switch renders again. Context: 
         {% include "skills/_switch.html" with switch=skill.switch shown_in="page" %}
         {% endif %}
         {% if skill.is_editable %}
-        {% if skill.has_files %}
-        <a href="{% url 'skills:download' pk=skill.upload.pk %}" class="btn-secondary btn-sm">
-            {% icon "arrow-down-tray" "h-4 w-4 shrink-0" %}
-            {% translate "Download zip" %}
-        </a>
-        {% endif %}
-        <a href="{% url 'skills:delete' pk=skill.upload.pk %}" class="btn-danger-outline btn-sm"
-           @click.prevent="$refs.confirmDialog.showModal()">
-            {% icon "trash" "h-4 w-4 shrink-0" %}
-            {% translate "Delete skill" %}
-        </a>
-        {% include "skills/_delete_dialog.html" with dialogs=skill.dialogs %}
+        <div class="relative" x-data="menuButton" @keydown.escape="onEscape($event)" @click.outside="close()">
+            {% include "skills/_menu.html" with menu_id="skill-menu" name=skill.name skill_id=skill.upload.pk has_files=skill.has_files is_personal=skill.is_personal menu_class="skill-head__menu" %}
+            {% include "skills/_delete_dialog.html" with dialogs=skill.dialogs %}
+        </div>
         {% endif %}
     </div>
     {% endif %}
-</div>
-
-{% if skill.other_owner %}
-<div class="notice mt-6">
-    {% icon "users" "notice__icon" %}
-    <p>{% blocktranslate with owner=skill.other_owner %}{{ owner }}’s own skill. Only {{ owner }} can change it.{% endblocktranslate %}</p>
-</div>
-{% endif %}
-
-{% if skill.disabled_by_admin and not skill.skill.is_shadowed %}
-<div class="notice mt-6">
-    {% icon "lock-closed" "notice__icon" %}
-    <p>{{ skill.disabled_by_admin.notice }}</p>
-</div>
-{% elif skill.problem %}
-<div class="notice notice--found mt-6">
-    {% icon "exclamation-triangle" "notice__icon" %}
-    <p>
-        {{ skill.problem.notice }}
-        {% if not skill.problem.is_shadowed %}
-        {% if skill.is_editable %}<a href="{% url 'skills:upload' %}{% if not skill.is_personal %}?scope=global{% endif %}" class="link">{% translate "Upload its ZIP again" %}</a>{% elif skill.is_personal %}{% blocktranslate with owner=skill.other_owner %}{{ owner }} can upload it again.{% endblocktranslate %}{% else %}{% translate "An admin can upload it again." %}{% endif %}
-        {% endif %}
-    </p>
-</div>
-{% elif skill.is_always_on %}
-<div class="notice mt-6">
-    {% icon "lock-closed" "notice__icon" %}
-    <p>{% blocktranslate trimmed %}This skill can’t be disabled. DAIV starts every issue labelled <code>daiv</code> with it, so nothing changes before someone approves the plan.{% endblocktranslate %}</p>
-</div>
-{% endif %}
 </div>

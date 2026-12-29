@@ -1,6 +1,6 @@
 """Run artifacts: files the agent publishes out of its workspace so a person can open them.
 
-Rendering is keyed on ``content_type``, derived from the file extension by ``guess_content_type``
+Rendering is keyed on ``content_type``, derived from the file extension by ``core.untrusted_files``
 rather than sniffed from the bytes: the browser is told what to expect, ``nosniff`` holds it to
 that, and the raw endpoint serves every artifact under a ``sandbox`` CSP so agent-authored HTML
 never runs in DAIV's origin.
@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import logging
-import mimetypes
 import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -34,6 +33,7 @@ from asgiref.sync import sync_to_async
 from pydantic import BaseModel
 
 from automation.agent.artifacts import ArtifactError, ArtifactFile
+from core.untrusted_files import IMAGE_CONTENT_TYPES, guess_content_type
 from sessions.conf import settings
 
 if TYPE_CHECKING:
@@ -70,32 +70,10 @@ class ArtifactPayload(BaseModel):
     download_url: str
 
 
-_CONTENT_TYPES = {
-    ".html": "text/html",
-    ".htm": "text/html",
-    ".md": "text/markdown",
-    ".markdown": "text/markdown",
-    ".txt": "text/plain",
-    ".log": "text/plain",
-    ".csv": "text/csv",
-    ".tsv": "text/tab-separated-values",
-    ".json": "application/json",
-    ".xml": "application/xml",
-    ".yaml": "application/yaml",
-    ".yml": "application/yaml",
-    ".svg": "image/svg+xml",
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-    ".pdf": "application/pdf",
-}
-
 _KIND_CONTENT_TYPES: dict[ArtifactKind, frozenset[str]] = {
     ArtifactKind.MARKDOWN: frozenset({"text/markdown"}),
     ArtifactKind.HTML: frozenset({"text/html"}),
-    ArtifactKind.IMAGE: frozenset({"image/svg+xml", "image/png", "image/jpeg", "image/gif", "image/webp"}),
+    ArtifactKind.IMAGE: IMAGE_CONTENT_TYPES,
     ArtifactKind.TEXT: frozenset({
         "text/plain",
         "text/csv",
@@ -110,18 +88,7 @@ _KIND_CONTENT_TYPES: dict[ArtifactKind, frozenset[str]] = {
 
 KNOWN_KIND_CONTENT_TYPES: frozenset[str] = frozenset().union(*_KIND_CONTENT_TYPES.values())
 
-DEFAULT_CONTENT_TYPE = "application/octet-stream"
-
 _active_run_id: ContextVar[str | None] = ContextVar("sessions_active_run_id", default=None)
-
-
-def guess_content_type(filename: str) -> str:
-    ext = PurePosixPath(filename).suffix.lower()
-    if ext in _CONTENT_TYPES:
-        return _CONTENT_TYPES[ext]
-    guessed, encoding = mimetypes.guess_type(filename)
-    # ``report.html.gz`` guesses ``text/html`` with a gzip encoding; its bytes are gzip, not HTML.
-    return DEFAULT_CONTENT_TYPE if encoding or not guessed else guessed
 
 
 def content_types_for_kind(kind: ArtifactKind) -> frozenset[str]:

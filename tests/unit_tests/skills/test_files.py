@@ -48,6 +48,46 @@ def test_an_unreadable_asset_is_named_and_the_host_path_only_logged(tmp_path, ch
     assert str(tmp_path / "plan" / unreadable) in caplog.text
 
 
+def test_a_folder_lists_its_files_and_reads_only_those(tmp_path):
+    write_skill(tmp_path, "plan", "x", {"scripts/run.py": "print()", "scripts/run.pyc": "x", ".git/config": "x"})
+    (tmp_path / "secret").write_text("secret")
+    folder = SkillFolder(tmp_path / "plan")
+
+    assert set(folder.sizes()) == {"SKILL.md", "scripts/run.py"}
+    assert folder.sizes()["scripts/run.py"] == len(folder.read_file("scripts/run.py")) == 7
+    for path in ("../secret", "scripts/run.pyc", str(tmp_path / "secret"), "scripts"):
+        with pytest.raises(SkillFilesError, match="no such file"):
+            folder.read_file(path)
+
+
+def test_a_file_that_can_t_be_read_is_listed_and_logged_beside_the_others(tmp_path, caplog):
+    write_skill(tmp_path, "plan", "x")
+    (tmp_path / "plan" / "gone.md").symlink_to(tmp_path / "nowhere.md")
+    folder = SkillFolder(tmp_path / "plan")
+
+    with caplog.at_level(logging.WARNING, logger="daiv.skills"):
+        sizes = folder.sizes()
+
+    assert sizes == {"SKILL.md": len(folder.read_file("SKILL.md")), "gone.md": 0}
+    assert "gone.md" in caplog.text
+    with pytest.raises(SkillFilesError, match="No such file"):
+        folder.read_file("gone.md")
+
+
+def test_an_unreadable_subfolder_is_logged_and_an_unreadable_folder_can_t_be_listed(tmp_path, chmod, caplog):
+    write_skill(tmp_path, "plan", "x", {"scripts/run.py": "print()"})
+    folder = SkillFolder(tmp_path / "plan")
+
+    chmod(tmp_path / "plan" / "scripts", 0)
+    with caplog.at_level(logging.WARNING, logger="daiv.skills"):
+        assert set(folder.sizes()) == {"SKILL.md"}
+    assert str(tmp_path / "plan" / "scripts") in caplog.text
+
+    chmod(tmp_path / "plan", 0)
+    with pytest.raises(SkillFilesError, match="Permission denied"):
+        folder.sizes()
+
+
 @pytest.mark.parametrize("unreadable", [".", "SKILL.md"])
 def test_a_folder_whose_skill_md_cannot_be_read_is_no_skill(tmp_path, chmod, unreadable):
     write_skill(tmp_path, "plan", "x")
@@ -78,10 +118,10 @@ def test_the_declared_model_and_level_are_read_from_the_metadata(metadata, expec
     assert SkillDocument(text, name="demo").declared_choice == expected
 
 
-def test_the_summary_is_the_metadatas_and_the_body_follows_the_frontmatter():
+def test_the_summary_is_the_metadatas():
     document = SkillDocument("---\nname: demo\ndescription: d\nmetadata:\n  summary: Plans\n---\n\nBody\n", name="demo")
 
-    assert (document.summary, document.body) == ("Plans", "Body\n")
+    assert document.summary == "Plans"
     assert SkillDocument("---\nname: demo\ndescription: d\n---\n\nBody\n", name="demo").summary == ""
 
 

@@ -26,6 +26,7 @@ DAIV has two roles. New users are members.
 | **Schedule templates**: create, edit and delete them | No | Yes |
 | **Skills**: open the list, a skill's instructions and its files | Their own, the built-in ones and those for everyone | All, including every member's own |
 | [Upload, replace, download and delete skills for their own runs](../customization/agent-skills.md#skills-for-your-own-runs) | Their own | Their own |
+| [Set the model of a skill someone uploaded for their own runs](../customization/agent-skills.md#set-the-model-of-your-skill) | Their own | Every member's |
 | [Upload, replace, download and delete skills for everyone](../customization/agent-skills.md#upload-a-global-skill), and set the models of those and of the built-in ones | No | Yes |
 | See how often each skill is used | No | Yes |
 | Add and change the global MCP servers every user gets | No | Yes |

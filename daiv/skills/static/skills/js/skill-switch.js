@@ -3,25 +3,14 @@
  * answers with the HTML of everything that changes, each part with the id of the one it replaces.
  */
 document.addEventListener("alpine:init", () => {
-  /** Puts each part of `html` in place of the one on screen. A part that isn't there is on another page of the list. */
-  function show(html) {
-    const parts = new DOMParser().parseFromString(html, "text/html").querySelectorAll("[data-part]");
-    for (const part of parts) {
+  /** Puts each part of `answer` in place of the one on screen. A part that isn't there is on another page of the list. */
+  function show(answer) {
+    for (const part of answer.querySelectorAll("[data-part]")) {
       const shown = document.getElementById(part.id);
       if (!shown) continue;
       const hadFocus = shown.contains(document.activeElement);
       shown.replaceWith(part);
       if (hadFocus) (part.querySelector('[role="switch"]') ?? part.querySelector("a, button"))?.focus();
-    }
-  }
-
-  async function post(form) {
-    try {
-      const response = await fetch(form.action + window.location.search, { method: "POST", body: new FormData(form) });
-      // Whoever is signed out is sent to the sign-in page, which is no answer.
-      return response.ok && !response.redirected ? await response.text() : null;
-    } catch {
-      return null;
     }
   }
 
@@ -45,13 +34,14 @@ document.addEventListener("alpine:init", () => {
       const form = this.$refs.form;
       const isActive = new FormData(form).get("status") === "active";
       this.saving = true;
-      const html = await post(form);
+      const address = form.action + window.location.search;
+      const answer = await window.fetchHtml(address, { method: "POST", body: new FormData(form) });
       this.saving = false;
-      if (html === null) {
+      if (!answer) {
         window.showToast(gettext("Couldn’t save. Check your connection and try again."), "error");
         return;
       }
-      show(html);
+      show(answer);
       const text = isActive ? gettext("%(name)s is active.") : gettext("%(name)s is disabled.");
       window.showToast(interpolate(text, { name }, true), "success");
     },

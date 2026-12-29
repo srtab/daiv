@@ -181,15 +181,15 @@
       },
 
       get defaultRow() {
-        const { source, model, name } = this.default;
+        const { source, model, name, option } = this.default;
         if (!source) return null;
         const titles = { repository: model && fill(this.labels.setInRepository, { repo: this.repo }), site: this.labels.setByAdmin };
         return {
           key: "default",
           spec: "",
-          name: this.labels.sources[source],
+          name: option || this.labels.sources[source],
           title: titles[source] || "",
-          aside: name || (model ? shortName(model) : ""),
+          aside: option ? "" : name || (model ? shortName(model) : ""),
           picked: !this.spec,
         };
       },

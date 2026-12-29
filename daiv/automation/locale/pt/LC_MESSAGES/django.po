@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 05:27+0000\n"
+"POT-Creation-Date: 2026-12-28 09:48+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -191,6 +191,25 @@ msgstr "Por repositório"
 
 msgid "Pick a model"
 msgstr "Selecionar um modelo"
+
+msgid "Saved with the rest of this page"
+msgstr "Guardado com o resto desta página"
+
+#, python-format
+msgid "Unsupported model: %(m)s."
+msgstr "Modelo não suportado: %(m)s."
+
+#, python-format
+msgid "Provider '%(s)s' is disabled. Enable it in the Providers section."
+msgstr "O fornecedor '%(s)s' está desativado. Ative-o na secção Fornecedores."
+
+#, python-format
+msgid "Provider '%(s)s' has no API key. Set it in the Providers section."
+msgstr "O fornecedor '%(s)s' não tem chave API. Defina-a na secção Fornecedores."
+
+#, python-format
+msgid "Unknown thinking level: %(l)s."
+msgstr "Nível de raciocínio desconhecido: %(l)s."
 
 msgid "This model is no longer available. Start a new session to pick another."
 msgstr "Este modelo já não está disponível. Inicie uma nova sessão para escolher outro."

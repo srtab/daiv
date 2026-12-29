@@ -19,14 +19,13 @@ import yaml
 from yaml.reader import ReaderError
 
 from accounts.models import User
-from core.model_choice import EMPTY_CHOICE, parse_model_choice
+from core.constants import FRONTMATTER_RE
+from core.model_choice import parse_model_choice
 from core.models import LoadStatus
-from core.site_settings import site_settings
 from skills.constants import (
     ALLOWED_SUFFIXES,
     CODE_REVIEW_AGENTS_PATH,
     CODE_REVIEW_SKILL,
-    FRONTMATTER_RE,
     MAX_FILES,
     MAX_PATH_DEPTH,
     MAX_PATH_SEGMENT_BYTES,
@@ -47,7 +46,6 @@ if TYPE_CHECKING:
     from langchain.tools import ToolRuntime
 
     from core.model_choice import ModelChoice
-    from core.site_settings import SiteSettings, SiteSnapshot
     from skills.catalog import CatalogSkill
     from skills.models import SkillVersion
 
@@ -128,17 +126,6 @@ def _code_review_detectors() -> tuple[BundledSubagent, ...]:
 def skill_subagents(name: str) -> tuple[BundledSubagent, ...]:
     """The subagents skill ``name`` ships, each run on its own model; only the code-review skill ships any."""
     return _code_review_detectors() if name == CODE_REVIEW_SKILL else ()
-
-
-def site_model_entries(name: str, site: SiteSettings | SiteSnapshot = site_settings) -> tuple[ModelChoice, int]:
-    """Skill ``name``'s site model entry (empty when unset), and how many of the subagents it ships have one; a caller
-    that asks for several skills passes one ``site_settings.snapshot()``."""
-    subagents = skill_subagents(name)
-    subagent_models = site.agent_subagent_models if subagents else {}
-    return (
-        site.agent_skill_models.get(name, EMPTY_CHOICE),
-        sum(1 for subagent in subagents if subagent_models.get(subagent.name)),
-    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -514,6 +501,17 @@ class SkillService:
             raise PermissionDenied("Only the skill's owner can change its status")
         # Only the status: a replacement made meanwhile keeps its files.
         if not Skill.objects.filter(pk=skill.pk).update(status=status, modified=timezone.now()):
+            raise Skill.DoesNotExist
+
+    def set_model(self, skill: Skill, choice: ModelChoice) -> None:
+        """Make ``choice`` the model and thinking level of the personal ``skill`` from the next run on; an admin may, on
+        any member's."""
+        if skill.scope != SkillScope.USER or not (self.user.is_admin or skill.is_owned_by(self.user)):
+            raise PermissionDenied("Only its owner or an admin can set a personal skill's model")
+        updated = Skill.objects.filter(pk=skill.pk).update(
+            model=choice.model, thinking_level=choice.thinking_level, modified=timezone.now()
+        )
+        if not updated:
             raise Skill.DoesNotExist
 
     def set_builtin_status(self, name: str, status: LoadStatus) -> None:

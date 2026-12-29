@@ -1446,6 +1446,125 @@ html {
   .zip-needs code {
     @apply font-mono text-[12px] text-text;
   }
+
+  /* The page tile, centred on a one-line head. */
+  .skill-head__tile { @apply mt-0; }
+  .skill-head__menu { @apply w-44; }
+
+  .skill-overview__title { @apply text-[15px] font-semibold tracking-tight text-text-strong; }
+  .skill-overview__text { @apply mt-2 max-w-[72ch] text-[16px] leading-relaxed wrap-anywhere text-text; }
+  .skill-overview__full { @apply mt-2 text-[13px]; }
+  .skill-overview__full > summary { @apply inline-block cursor-pointer list-none; }
+  .skill-overview__full > summary::-webkit-details-marker { display: none; }
+  .skill-overview__full > p { @apply mt-2 max-w-[88ch] leading-relaxed wrap-anywhere text-text-muted; }
+
+  .skill-ask { @apply mt-4 border-t border-border pt-4; }
+  .skill-ask__label { @apply label-caps text-text-faint; }
+  .skill-ask__phrases { @apply mt-2.5 flex flex-wrap gap-2; }
+  .skill-ask__phrase { @apply rounded-full border border-border px-3 py-1 text-[13px] wrap-anywhere text-text; }
+
+  .skill-fact__note { @apply mt-1.5 max-w-xs text-[12px] font-normal wrap-anywhere text-text-muted; }
+  .skill-fact__note--warn { @apply text-status-found; }
+
+  /* The Models tab: the skill's row, then its detectors behind a rail. */
+  .skill-models { @apply rounded-2xl border border-border bg-surface-2; }
+  .skill-models__head { @apply px-6 py-4 max-md:px-4; }
+  .skill-models__skill { @apply border-y border-border bg-surface-1 px-6 py-3.5 max-md:px-4; }
+  .skill-models__label { @apply px-6 pt-4 pb-1 text-[12px] font-medium text-text-faint max-md:px-4; }
+  .skill-models__detectors { @apply mb-2 ml-8 border-l-2 border-border max-md:ml-4; }
+  .skill-models__detectors .model-entry { @apply py-2.5 pr-6 pl-5 max-md:pr-4 max-md:pl-3.5; }
+}
+
+/* -- Key facts and file viewer ------------------------------------------- */
+
+@layer components {
+  /* One bordered row of short facts, as wide as each needs. Below `md` they sit two by two, and an odd count gives the
+     first the whole row. */
+  .key-facts {
+    @apply grid grid-flow-col auto-cols-auto rounded-2xl border border-border bg-surface-2;
+  }
+  .key-facts > div { @apply min-w-0 border-l border-border px-4.5 py-3 first:border-l-0; }
+  .key-facts dt { @apply text-[12px] text-text-faint; }
+  .key-facts dd { @apply mt-0.5 text-[14px] font-medium wrap-anywhere text-text-strong; }
+  .key-facts :is(.composer-sheet-anchor, .agent-pill) { @apply max-w-full; }
+  .key-facts .agent-pill { @apply shrink; }
+  .key-facts .agent-pill__name { @apply min-w-0; }
+  .key-facts .agent-pill > :not(.agent-pill__name) { @apply shrink-0; }
+  .key-facts__command { @apply flex flex-wrap items-baseline gap-x-2.5; }
+  .key-facts__command code { @apply font-mono text-[13px]; }
+  @media (width < theme(--breakpoint-md)) {
+    .key-facts { @apply grid-flow-row grid-cols-2; }
+    .key-facts > div { @apply px-4; }
+    .key-facts > div:not(:first-child) { @apply border-t; }
+    .key-facts > div:nth-last-child(even):first-child ~ div:nth-child(2) { @apply border-t-0; }
+    .key-facts > div:nth-last-child(even):first-child ~ div:nth-child(odd) { @apply border-l-0; }
+    .key-facts > div:nth-last-child(odd):first-child { @apply col-span-2; }
+    .key-facts > div:nth-last-child(odd):first-child ~ div:nth-child(even) { @apply border-l-0; }
+  }
+
+  /* A file tree beside the open file. Below 900px the tree folds into a picker above it. */
+  .file-viewer {
+    @apply grid overflow-clip rounded-2xl border border-border bg-surface-2;
+    grid-template-columns: 292px minmax(0, 1fr);
+  }
+  .file-viewer--no-tree { grid-template-columns: minmax(0, 1fr); }
+  .file-viewer__tree { @apply border-r border-border bg-surface-1 px-2 py-3.5; }
+  .file-viewer__title { @apply label-caps text-text-faint; }
+  h2.file-viewer__title { @apply px-2.5 pb-2; }
+  .file-viewer__picker { @apply hidden; }
+  .file-viewer__folder { @apply flex items-center gap-2 px-2.5 pt-2.5 pb-1.5 font-mono text-[12px] text-text-faint; }
+  .file-viewer__file {
+    @apply flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-mono text-[13px] text-text-muted
+      transition-colors hover:text-text;
+  }
+  .file-viewer__file--nested { @apply pl-6; }
+  .file-viewer__file[aria-current] { @apply bg-surface-3 text-text-strong; }
+  .file-viewer__size { @apply shrink-0 text-[11px] tabular-nums text-text-faint; }
+  .file-viewer__file[aria-current] .file-viewer__size { @apply text-text-muted; }
+  @media (width < 900px) {
+    .file-viewer { grid-template-columns: minmax(0, 1fr); }
+    .file-viewer__tree { @apply border-r-0 border-b py-0; }
+    h2.file-viewer__title { @apply sr-only; }
+    .file-viewer__picker { @apply flex w-full items-center gap-2.5 px-2.5 py-3.5 text-left; }
+    .file-viewer__current { @apply min-w-0 truncate font-mono text-[12px] text-text; }
+    .file-viewer__caret { @apply ml-auto h-3.5 w-3.5 shrink-0 text-text-faint transition-transform; }
+    .file-viewer__picker[aria-expanded="true"] .file-viewer__caret { @apply rotate-180; }
+    .file-viewer__list { @apply hidden pb-2.5; }
+    .file-viewer__list--open { @apply block; }
+    .file-viewer__file { @apply py-2.5; }
+    .file-viewer__tree ~ .file-pane .file-pane__path { @apply sr-only; }
+  }
+
+  .file-pane { @apply min-w-0 outline-none; }
+  .file-pane[aria-busy="true"] { @apply opacity-60; }
+  .file-pane__head {
+    @apply flex flex-wrap items-center gap-x-3.5 gap-y-1.5 border-b border-border px-5.5 py-3 font-mono text-[12px]
+      tabular-nums text-text-faint max-md:px-4;
+  }
+  .file-pane__path { @apply min-w-0 text-[13px] break-all text-text-strong; }
+  .file-pane__open-all { @apply ml-auto font-sans text-[13px] font-medium; }
+  .file-pane__note { @apply px-5.5 py-4 text-sm text-text-muted max-md:px-4; }
+  .file-pane__prose { @apply px-5.5 py-4 max-md:px-4; }
+  .file-pane__prose img,
+  .file-part__body img { @apply max-w-full; }
+  .file-pane__code {
+    @apply overflow-x-auto px-5.5 py-4 font-mono text-[12.5px] leading-relaxed text-text max-md:px-4;
+    font-variant-ligatures: none;
+  }
+  .file-pane__image { @apply flex justify-center px-5.5 py-6 max-md:px-4; }
+  .file-pane__image img { @apply max-h-[70vh] max-w-full; }
+
+  .file-part { @apply scroll-mt-4 border-t border-border; }
+  .file-pane__head + .file-part { @apply border-t-0; }
+  .file-part__head {
+    @apply flex cursor-pointer list-none items-center gap-3 px-5.5 py-3 text-[14px] font-medium wrap-anywhere text-text
+      hover:bg-surface-3 max-md:px-4;
+  }
+  .file-part__head::-webkit-details-marker { display: none; }
+  .file-part__chevron { @apply h-3.5 w-3.5 shrink-0 text-text-faint transition-transform; }
+  .file-part[open] .file-part__chevron { @apply rotate-90; }
+  .file-part__lines { @apply shrink-0 font-mono text-[12px] tabular-nums text-text-faint; }
+  .file-part__body { @apply pr-5.5 pb-4 pl-12 max-md:px-4; }
 }
 
 /* -- Form element base styles ------------------------------------------- */
@@ -6264,6 +6383,20 @@ html {
     }
 
     .model-entry .model-menu {
+      left: auto;
+      right: 0;
+    }
+
+    /* The fact may be the row's last, so the menu ends where the fact does and stays on the page. */
+    .key-facts > div:has(.model-menu) {
+      position: relative;
+    }
+
+    .key-facts .composer-sheet-anchor {
+      position: static;
+    }
+
+    .key-facts .model-menu {
       left: auto;
       right: 0;
     }

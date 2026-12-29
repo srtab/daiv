@@ -11,7 +11,10 @@ from tests.unit_tests.test_template_comments import DAIV_DIR
 
 pytestmark = requires_node
 
-SOURCE = str(DAIV_DIR / "skills/static/skills/js/skill-switch.js")
+SOURCES = [
+    str(DAIV_DIR / "core/static/core/js/fetch-html.js"),
+    str(DAIV_DIR / "skills/static/skills/js/skill-switch.js"),
+]
 FAILED = ["Couldn’t save. Check your connection and try again.", "error"]
 
 # An answer is the ids of the parts its HTML holds, "offline", "error" or "signed-out". It arrives at the "answer" step.
@@ -19,7 +22,7 @@ HARNESS = """
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const { source, asks, wanted, answer, onScreen, steps } = JSON.parse(readFileSync(0, "utf8"));
+const { sources, asks, wanted, answer, onScreen, steps } = JSON.parse(readFileSync(0, "utf8"));
 const requests = [], toasts = [], replaced = [], components = {};
 let dialog = "closed", focused = null, arrive;
 const document = {
@@ -42,7 +45,8 @@ const sandbox = {
     return { ok: answer !== "error", redirected: answer === "signed-out", text: async () => answer };
   },
 };
-vm.runInNewContext(readFileSync(source, "utf8"), sandbox);
+vm.createContext(sandbox);
+for (const source of sources) vm.runInContext(readFileSync(source, "utf8"), sandbox);
 
 const item = components.skillSwitch("demo", asks);
 item.$refs = {
@@ -69,7 +73,7 @@ def drive(
     asks: bool = False,
     wanted: str = "disabled",
 ) -> dict[str, Any]:
-    payload = {"source": SOURCE, "asks": asks, "wanted": wanted, "answer": answer, "steps": steps}
+    payload = {"sources": SOURCES, "asks": asks, "wanted": wanted, "answer": answer, "steps": steps}
     return run_node(HARNESS, payload | {"onScreen": ["skill-summary", "row"]})
 
 

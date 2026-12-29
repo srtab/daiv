@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import io
-import logging
 import zipfile
 from unittest.mock import patch
 
@@ -19,6 +18,7 @@ from skills.storage import SkillArchive
 
 from accounts.models import User
 from core.models import LoadStatus, SiteConfiguration
+from core.untrusted_files import INERT_FILE_HEADERS
 from tests.unit_tests.conftest import write_skill
 
 pytestmark = pytest.mark.django_db
@@ -26,7 +26,7 @@ pytestmark = pytest.mark.django_db
 LIST_URL = reverse("skills:list")
 UPLOAD_URL = reverse("skills:upload")
 CHECK_URL = reverse("skills:upload_check")
-UPLOADED_PAGES = ("detail", "files", "models", "usage", "download", "delete")
+UPLOADED_PAGES = ("detail", "models", "usage", "download", "delete")
 
 
 def _post_zip(client, url: str, content: bytes, version=None, *, scope: str = "global"):
@@ -50,15 +50,12 @@ def _text(html: str | bytes) -> str:
     return " ".join(_soup(html).get_text().split())
 
 
+def _scripts(page: BeautifulSoup) -> set[str]:
+    return {script["src"].rpartition("/")[2] for script in page.select("script[src]")}
+
+
 def _rows(client) -> list[str]:
     return [_text(str(row)) for row in _soup(client.get(LIST_URL).content).select(".skill-row")]
-
-
-@pytest.fixture
-def personal(upload, member_user) -> Skill:
-    member_user.name = "Marta Silva"
-    member_user.save()
-    return upload("private", owner=member_user)
 
 
 @pytest.fixture
@@ -224,8 +221,23 @@ class TestStatus:
         on = _soup(admin_client.post(_status_url(name="init"), {"status": "active", "shown_in": "page"}).content)
 
         assert not DisabledBuiltinSkill.objects.exists()
-        for soup, checked in ((off, "false"), (on, "true")):
-            assert soup.select_one("#skill-head [role=switch]")["aria-checked"] == checked
+        for soup, checked, loads_in in ((off, "false", "No runs"), (on, "true", "Everyone’s runs")):
+            assert soup.select_one("#skill-head[data-part] [role=switch]")["aria-checked"] == checked
+            assert loads_in in soup.select_one("#skill-loads-in[data-part]").get_text()
+
+    def test_the_page_s_warning_follows_the_switch(self, member_client, personal):
+        url = _status_url(pk=personal.pk)
+
+        page = _soup(member_client.get(reverse("skills:detail", kwargs={"pk": personal.pk})).content)
+        answers = [
+            _soup(member_client.post(url, {"status": status, "shown_in": "page"}).content)
+            for status in ("disabled", "active")
+        ]
+
+        for soup in answers:
+            assert {part["id"] for part in soup.select("[data-part]")} == {
+                part["id"] for part in page.select("[data-part]")
+            }
 
     def test_twice_the_same_changes_nothing_more(self, admin_client, skill_roots):
         write_skill(skill_roots[0], "init", "x")
@@ -314,7 +326,7 @@ class TestStatus:
         assert not page.select("main [role=switch]")
 
     def test_the_models_tab_shows_the_status_without_a_switch(self, admin_client, upload):
-        skill = upload("demo")
+        skill = upload("code-review")
 
         page = _soup(admin_client.get(reverse("skills:models", kwargs={"pk": skill.pk})).content)
 
@@ -324,10 +336,13 @@ class TestStatus:
     def test_the_other_tabs_have_the_switch_and_its_script(self, admin_client, upload):
         skill = upload("demo")
 
-        for tab in ("detail", "files", "usage"):
-            html = admin_client.get(reverse(f"skills:{tab}", kwargs={"pk": skill.pk})).content.decode()
-            assert _soup(html).select("#skill-head [role=switch]")
-            assert "skill-switch.js" in html
+        for tab in ("detail", "usage"):
+            page = _soup(admin_client.get(reverse(f"skills:{tab}", kwargs={"pk": skill.pk})).content)
+            assert page.select("#skill-head [role=switch]")
+            assert _scripts(page) >= {"fetch-html.js", "skill-switch.js"}
+
+    def test_the_list_loads_the_switch_s_scripts(self, admin_client):
+        assert _scripts(_soup(admin_client.get(LIST_URL).content)) >= {"fetch-html.js", "skill-switch.js"}
 
 
 class TestMember:
@@ -336,13 +351,9 @@ class TestMember:
 
         response = member_client.get(reverse("skills:detail", kwargs={"pk": skill.pk}))
 
-        assert "invocation" not in _text(response.content)
-        assert [tab["url"] for tab in response.context["skill_tabs"]] == [
-            reverse(f"skills:{page}", kwargs={"pk": skill.pk}) for page in ("detail", "files")
-        ]
-        for page in ("download", "delete"):
+        assert response.context["skill_tabs"] == []
+        for page in ("download", "delete", "model"):
             assert reverse(f"skills:{page}", kwargs={"pk": skill.pk}) not in response.content.decode()
-        assert member_client.get(reverse("skills:files", kwargs={"pk": skill.pk})).status_code == 200
 
     def test_may_change_no_shared_skill(self, member_client, upload, build_skill_zip):
         skill = upload(description="v1")
@@ -355,9 +366,10 @@ class TestMember:
             _post_zip(member_client, CHECK_URL, content),
             *(
                 member_client.get(reverse(f"skills:{page}", kwargs={"pk": skill.pk}))
-                for page in ("models", "usage", "download", "delete")
+                for page in ("usage", "download", "delete")
             ),
             member_client.post(reverse("skills:delete", kwargs={"pk": skill.pk})),
+            member_client.post(reverse("skills:model", kwargs={"pk": skill.pk}), {"thinking_level": "low"}),
         ]
 
         assert [response.status_code for response in refused] == [403] * len(refused)
@@ -366,32 +378,40 @@ class TestMember:
 
     @pytest.mark.parametrize("page", ["models", "usage"])
     def test_is_refused_the_admin_tabs_of_a_built_in_skill(self, member_client, page):
-        assert member_client.get(reverse(f"skills:{page}", kwargs={"name": "plan"})).status_code == 403
+        assert member_client.get(reverse(f"skills:{page}", kwargs={"name": "code-review"})).status_code == 403
 
     def test_a_skill_page_needs_a_session(self, client):
         for url in (
             LIST_URL,
             UPLOAD_URL,
             "/dashboard/skills/plan/",
-            *(reverse(f"skills:{page}", kwargs={"name": "plan"}) for page in ("detail", "files", "models", "usage")),
+            *(reverse(f"skills:{page}", kwargs={"name": "plan"}) for page in ("detail", "models", "usage")),
+            reverse("skills:raw", kwargs={"name": "plan", "path": "SKILL.md"}),
             *(reverse(f"skills:{page}", kwargs={"pk": 1}) for page in UPLOADED_PAGES),
         ):
             assert client.get(url).status_code == 302
 
 
 class TestOldAddress:
-    @pytest.mark.parametrize("page", ["detail", "files", "models", "usage"])
+    @pytest.mark.parametrize(
+        ("tab", "page"), [("", "detail"), ("files/", "detail"), ("models/", "models"), ("usage/", "usage")]
+    )
     @pytest.mark.parametrize("is_uploaded", [True, False])
     def test_leads_to_the_same_tab_of_the_uploaded_skill_else_the_built_in_one(
-        self, admin_client, skill_roots, upload, page, is_uploaded
+        self, admin_client, skill_roots, upload, tab, page, is_uploaded
     ):
         write_skill(skill_roots[0], "code-review", "built-in")
         address = {"pk": upload("code-review").pk} if is_uploaded else {"name": "code-review"}
-        tab = "" if page == "detail" else f"{page}/"
 
         response = admin_client.get(f"/dashboard/skills/code-review/{tab}")
 
         assert (response.status_code, response.url) == (302, reverse(f"skills:{page}", kwargs=address))
+
+    def test_of_tabs_a_skill_no_longer_has_leads_to_its_page(self, admin_client, skill_roots, upload):
+        page = reverse("skills:detail", kwargs={"pk": upload("demo").pk})
+
+        assert admin_client.get("/dashboard/skills/demo/models/").url == page
+        assert admin_client.get(f"{page}files/").url == page
 
     @pytest.mark.parametrize("name", ["nope", "house-style", "private"])
     def test_leads_nowhere_for_a_skill_without_a_page(self, admin_client, member_client, skill_roots, personal, name):
@@ -409,16 +429,6 @@ class TestOldAddress:
 
 
 class TestPage:
-    def test_shows_the_skill_body_and_its_files(self, admin_client, upload):
-        skill = upload(skill_md_extra_body="Hello body.", extra_files={"scripts/foo.py": b"print('hi')\n"})
-
-        body = _text(admin_client.get(reverse("skills:detail", kwargs={"pk": skill.pk})).content)
-        files = _text(admin_client.get(reverse("skills:files", kwargs={"pk": skill.pk})).content)
-
-        assert "Hello body" in body
-        assert "scripts/foo.py" in files
-        assert "Hello body" not in files
-
     def test_of_a_shadowed_built_in_skill_and_of_the_upload_are_two(self, member_client, skill_roots, upload):
         write_skill(skill_roots[0], "plan", "built-in text")
         skill = upload("plan", description="our text")
@@ -442,43 +452,100 @@ class TestPage:
 
         for response in (admin, member):
             assert "This skill’s files are missing, so no run loads it." in _text(response.content)
-            assert reverse("skills:files", kwargs={"pk": skill.pk}) not in response.content.decode()
         assert _soup(admin.content).select_one(".notice a")["href"] == f"{UPLOAD_URL}?scope=global"
         assert _soup(member.content).select_one(".notice a") is None
         assert "An admin can upload it again." in _text(member.content)
         assert reverse("skills:download", kwargs={"pk": skill.pk}) not in admin.content.decode()
 
-    @pytest.mark.parametrize("page", ["detail", "files", "models"])
-    def test_of_a_damaged_zip_is_missing_and_logged(self, admin_client, upload, media, caplog, page):
-        skill = upload()
-        key = SkillArchive.key(skill.archive_digest)
-        media.delete(key)
-        media.save(key, ContentFile(b"damaged"))
+    def test_replace_keeps_whom_the_skill_is_for(self, admin_client, member_client, upload, personal):
+        for client, skill, address in (
+            (admin_client, upload("demo"), f"{UPLOAD_URL}?scope=global"),
+            (member_client, personal, UPLOAD_URL),
+        ):
+            soup = _soup(client.get(reverse("skills:detail", kwargs={"pk": skill.pk})).content)
+            [replace] = [link for link in soup.select(".card__menu-item") if "Replace…" in link.get_text()]
+            assert replace["href"] == address
 
-        with caplog.at_level(logging.ERROR, logger="daiv.skills"):
-            assert admin_client.get(reverse(f"skills:{page}", kwargs={"pk": skill.pk})).status_code == 404
+    def test_an_admin_s_tabs_link_each_other_and_mark_the_current_one(self, admin_client, upload):
+        address = {"pk": upload("code-review").pk}
 
-        assert "The files of skill 'demo' can't be read for its page" in caplog.text
-
-    def test_every_tab_links_the_others_and_marks_the_current_one(self, admin_client, upload):
-        address = {"pk": upload().pk}
-
-        response = admin_client.get(reverse("skills:files", kwargs=address))
+        response = admin_client.get(reverse("skills:models", kwargs=address))
 
         tabs = response.context["skill_tabs"]
         assert [tab["url"] for tab in tabs] == [
-            reverse(f"skills:{page}", kwargs=address) for page in ("detail", "files", "models", "usage")
+            reverse(f"skills:{page}", kwargs=address) for page in ("detail", "models", "usage")
         ]
-        assert [tab["current"] for tab in tabs] == [False, True, False, False]
+        assert [tab["current"] for tab in tabs] == [False, True, False]
+
+    def test_only_a_skill_that_ships_subagents_has_a_models_tab(self, admin_client, upload):
+        address = {"pk": upload("demo").pk}
+
+        response = admin_client.get(reverse("skills:detail", kwargs=address))
+
+        assert [tab["url"] for tab in response.context["skill_tabs"]] == [
+            reverse(f"skills:{page}", kwargs=address) for page in ("detail", "usage")
+        ]
+        assert admin_client.get(reverse("skills:models", kwargs=address)).status_code == 404
+
+
+class TestRawFile:
+    SVG = b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"
+
+    @pytest.fixture
+    def skill(self, upload) -> Skill:
+        files = {"logo.svg": self.SVG, "scripts/run.py": b"print()", "notes.md": b"<script>x</script>"}
+        return upload("demo", extra_files=files)
+
+    @staticmethod
+    def _get(client, path: str, **address):
+        return client.get(reverse("skills:raw", kwargs={**address, "path": path}))
+
+    @pytest.mark.parametrize(
+        ("path", "content_type", "disposition"),
+        [
+            ("logo.svg", "image/svg+xml", 'inline; filename="logo.svg"'),
+            ("scripts/run.py", "text/x-python; charset=utf-8", 'attachment; filename="run.py"'),
+            ("notes.md", "text/markdown; charset=utf-8", 'attachment; filename="notes.md"'),
+        ],
+    )
+    def test_comes_as_it_is_with_headers_that_let_it_run_and_load_nothing(
+        self, member_client, skill, path, content_type, disposition
+    ):
+        response = self._get(member_client, path, pk=skill.pk)
+
+        assert response.status_code == 200
+        assert (response["Content-Type"], response["Content-Disposition"]) == (content_type, disposition)
+        assert INERT_FILE_HEADERS.items() <= dict(response.items()).items()
+
+    @pytest.mark.parametrize("path", ["nope.md", "../demo/SKILL.md", "demo/SKILL.md", "/etc/passwd", "scripts"])
+    def test_of_a_path_the_skill_does_not_list_is_missing(self, admin_client, skill_roots, skill, path):
+        write_skill(skill_roots[0], "init", "x", {"a.md": "x"})
+
+        assert self._get(admin_client, path, pk=skill.pk).status_code == 404
+        assert self._get(admin_client, path, name="init").status_code == 404
+
+    def test_of_a_built_in_skill_is_read_from_its_folder(self, member_client, skill_roots):
+        write_skill(skill_roots[0], "init", "x", {"references/a.md": "Text"})
+
+        assert self._get(member_client, "references/a.md", name="init").content == b"Text"
+
+    def test_of_another_s_skill_is_missing(self, other_client, personal):
+        assert self._get(other_client, "SKILL.md", pk=personal.pk).status_code == 404
+
+    def test_of_a_lost_or_damaged_zip_is_missing(self, admin_client, media, skill):
+        key = SkillArchive.key(skill.archive_digest)
+        media.delete(key)
+        assert self._get(admin_client, "logo.svg", pk=skill.pk).status_code == 404
+
+        media.save(key, ContentFile(b"damaged"))
+        assert self._get(admin_client, "logo.svg", pk=skill.pk).status_code == 404
 
 
 class TestPersonal:
     def test_its_owner_reads_and_changes_it(self, member_client, personal):
         response = member_client.get(reverse("skills:detail", kwargs={"pk": personal.pk}))
 
-        assert [tab["url"] for tab in response.context["skill_tabs"]] == [
-            reverse(f"skills:{page}", kwargs={"pk": personal.pk}) for page in ("detail", "files")
-        ]
+        assert response.context["skill_tabs"] == []
         links = {link["href"] for link in _soup(response.content).select("main a")}
         assert {reverse(f"skills:{page}", kwargs={"pk": personal.pk}) for page in ("download", "delete")} <= links
         assert "own skill" not in _text(response.content)
@@ -489,9 +556,9 @@ class TestPersonal:
     def test_an_admin_reads_whose_it_is_and_gets_no_control_and_no_models_tab(self, admin_client, personal):
         response = admin_client.get(reverse("skills:detail", kwargs={"pk": personal.pk}))
 
-        assert "Marta Silva’s own skill. Only Marta Silva can change it." in _text(response.content)
+        assert "Marta Silva’s own skill. You can change its model, and nothing else." in _text(response.content)
         assert [tab["url"] for tab in response.context["skill_tabs"]] == [
-            reverse(f"skills:{page}", kwargs={"pk": personal.pk}) for page in ("detail", "files", "usage")
+            reverse(f"skills:{page}", kwargs={"pk": personal.pk}) for page in ("detail", "usage")
         ]
         for page in ("download", "delete", "models"):
             assert reverse(f"skills:{page}", kwargs={"pk": personal.pk}) not in response.content.decode()
@@ -506,6 +573,7 @@ class TestPersonal:
             admin_client.post(delete),
             _post_zip(admin_client, UPLOAD_URL, content, personal.version, scope="user"),
             _post_zip(admin_client, UPLOAD_URL, content, personal.version),
+            admin_client.post(_status_url(pk=personal.pk), {"status": "disabled"}),
         ]
 
         assert [response.status_code for response in refused] == [403] * len(refused)

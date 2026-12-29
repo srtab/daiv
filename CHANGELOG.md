@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Say in one sentence what DAIV is about to do, then report findings, changes of approach and blockers while it works, in runs where it can ask you a question ([#2048](https://github.com/srtab/daiv/pull/2048))
 - Keep a session's system prompt and tool descriptions as its first run sent them, and tell the agent in a message what changed since, such as the date, the branch, the memory or an MCP tool it loaded, so a later run can reuse the provider's prompt cache and Claude keeps its earlier reasoning ([#2027](https://github.com/srtab/daiv/pull/2027), [#2028](https://github.com/srtab/daiv/pull/2028))
-- Let members open the **Skills** pages, under **Agent setup** in **Settings**, to read what each skill does and why one doesn't load
+- Let members open the **Skills** pages, under **Agent setup** in **Settings**, to read what each skill does, whose runs load it, how to run it and why one doesn't load, and to open each of its files in place
 - Check a skill's ZIP when you choose it, and say what it would replace or what to fix before anything is stored
 - Bump direct, dev and transitive dependencies to their latest versions, including `croniter` 8, `langchain` 1.7, `langsmith` 0.18, `mcp` 2.4, `uvicorn` 0.58 and `ag-ui-langgraph` 0.2; `httpx` stays on 0.28 until `pytest-httpx` supports 0.29 ([#1997](https://github.com/srtab/daiv/pull/1997))
 - **Breaking:** Load uploaded skills in every run without a mounted folder, and take a replaced or deleted skill out of open sessions from their next run; replacing or deleting a skill no longer keeps the old one in a 24-hour recycle bin ([upgrade steps](UPGRADING.md#move-the-uploaded-skills))
@@ -58,7 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Let members upload skills of their own on **Settings → Skills**, which load only in the runs that act for them
+- Let members upload skills of their own on **Settings → Skills**, which load only in the runs that act for them, on a model of their own when the owner or an admin picks one on the skill's page
 - Disable a skill so that no run loads it: admins any skill for everyone but the built-in `/plan`, members their own; the **Skills** page also gets a search and filters by status and owner
 - Show the steps that prepare a run while they happen, such as cloning the repository and starting the sandbox, and name an MCP server that didn't connect or a branch that couldn't be updated ([#2037](https://github.com/srtab/daiv/pull/2037))
 - Install a Claude Code plugin for yourself or, as an admin, for everyone, from a git repository you can read on the connected platform, a public one on any host, or an https archive, on **Settings → Plugins**, after a review of what it adds and skips, use its skills and commands in runs and in the `/` list, and its agents and its HTTP and SSE MCP servers in runs, with the option values you enter for it, set it **Active**, **On-demand** or **Disabled**, and get its updates automatically, or after your approval when one sends data to a new place ([#2001](https://github.com/srtab/daiv/pull/2001), [#2024](https://github.com/srtab/daiv/pull/2024), [#2031](https://github.com/srtab/daiv/pull/2031), [#2040](https://github.com/srtab/daiv/pull/2040), [#2041](https://github.com/srtab/daiv/pull/2041), [#2046](https://github.com/srtab/daiv/pull/2046))

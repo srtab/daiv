@@ -235,7 +235,7 @@ The diff to metadata agent generates pull request titles, descriptions and commi
 
 ### Skill and subagent models
 
-Run a skill or a subagent on a chosen model, at a chosen thinking level, in this repository, by name. An entry overrides the site's entry for the same name field by field: an entry that sets only a model keeps the site entry's level, and the other way round. Every other site entry still applies. Site entries are set in the dashboard: a skill's on the **Models** tab of its page, which also holds the code-review detectors', and the general-purpose and explore subagents' under **Configuration** → **Agent** → **Subagent models**. Each of those rows has a model picker with an **Effort**, including **Off**, and a row left on its default shows what it inherits.
+Run a skill or a subagent on a chosen model, at a chosen thinking level, in this repository, by name. An entry overrides the site's entry for the same name field by field: an entry that sets only a model keeps the site entry's level, and the other way round. Every other site entry still applies. Site entries are set in the dashboard: a skill's on its page, the code-review skill's and its detectors' on the **Models** tab there, and the general-purpose and explore subagents' under **Configuration** → **Agent** → **Subagent models**. Each of those rows has a model picker with an **Effort**, including **Off**, and a row left on its default shows what it inherits.
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
@@ -256,11 +256,11 @@ models:
     my-repo-subagent: "openrouter:z-ai/glm-5.2"   # a string sets the model only
 ```
 
-Replace `<name>` with the name of a skill or subagent. For a given name, the model and the thinking level each resolve in this order, first step that sets the field wins, and a model from one step combines with a level from another:
+Replace `<name>` with the name of a skill or subagent. An entry doesn't apply to a skill of that name that someone [uploaded for their own runs](agent-skills.md#set-the-model-of-your-skill): `.daiv.yml` sets no model for it. For a given name, the model and the thinking level each resolve in this order, first step that sets the field wins, and a model from one step combines with a level from another:
 
 - **A skill:**
     1. this repository's entry;
-    2. the site's entry (the skill page's **Models** tab);
+    2. the site's entry (on the skill's page);
     3. `metadata.model` and `metadata.thinking_level` in a built-in or global skill file (a repository skill's metadata is ignored);
     4. the run's model and thinking level.
 - **A code-review detector** (`cr-*`):

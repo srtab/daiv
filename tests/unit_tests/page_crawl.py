@@ -77,7 +77,8 @@ class PageObjects:
         schedule, template, env = ({"pk": row.pk} for row in (self.schedule, self.template, self.env))
         repo, server = {"repo_id": self.run.repo_id}, {"pk": self.server.pk}
         old_tabs = ("", "files/", "models/", "usage/")
-        skill_paths = (*old_tabs, "status/")
+        skill_paths = (*old_tabs, "status/", "model/")
+        skill_md = {"path": "SKILL.md"}
         uploaded, builtin, old_address = {"pk": self.skill.pk}, {"name": "code-review"}, {"name": self.skill.name}
         return {
             "compare/<slug:slug>/": {"slug": "claude-code"},
@@ -116,6 +117,8 @@ class PageObjects:
             "dashboard/memory/<path:repo_id>/": repo,
             **{f"dashboard/skills/uploaded/<int:pk>/{tab}": uploaded for tab in (*skill_paths, "delete/", "download/")},
             **{f"dashboard/skills/built-in/<slug:name>/{tab}": builtin for tab in skill_paths},
+            "dashboard/skills/uploaded/<int:pk>/raw/<path:path>": uploaded | skill_md,
+            "dashboard/skills/built-in/<slug:name>/raw/<path:path>": builtin | skill_md,
             **{f"dashboard/skills/<slug:name>/{tab}": old_address for tab in old_tabs},
             "dashboard/plugins/<int:pk>/": {"pk": self.plugin.pk},
             "dashboard/plugins/<int:pk>/status/": {"pk": self.plugin.pk},

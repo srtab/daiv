@@ -46,6 +46,14 @@ def upload(admin_user, skill_roots, build_skill_zip) -> Callable[..., Skill]:
 
 
 @pytest.fixture
+def personal(upload, member_user) -> Skill:
+    """The skill "private" of a member with a name."""
+    member_user.name = "Marta Silva"
+    member_user.save()
+    return upload("private", owner=member_user)
+
+
+@pytest.fixture
 def fill_skills(db) -> Callable[..., None]:
     """Return a helper that gives a person as many skills of their own as one can have: ``own-0`` and on."""
 

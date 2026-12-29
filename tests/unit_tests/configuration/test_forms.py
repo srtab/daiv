@@ -635,7 +635,6 @@ class TestModelEntriesForm:
 
         assert form.is_valid(), form.errors
         assert form.apply_to(config) == []
-        assert "disabled" in form.stale_reasons[SKILL_FIELD]
         assert form.fields[SKILL_FIELD].widget.stale is True
 
     def test_a_map_its_environment_variable_sets_is_locked(self, usable_openai, monkeypatch):

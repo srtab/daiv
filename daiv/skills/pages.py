@@ -1,13 +1,13 @@
-"""The skill page: a skill's header and its row of tabs.
+"""The skill page: a skill's header, its facts and files, and the admins' row of tabs.
 
-The SKILL.md and Files tabs are this app's views. The Models tab belongs to ``configuration`` and the Usage tab to
-``dashboard``, because they read what this app may not import; all four build on ``SkillPageMixin`` and render a
-template that extends ``skills/skill_page.html``.
+No tab's view is here, because each reads what this app may not import: the Overview and Usage tabs belong to
+``dashboard`` and the Models tab to ``configuration``. All three build on ``SkillPageMixin`` and render a template that
+extends ``skills/skill_page.html``.
 """
 
 from __future__ import annotations
 
-import logging
+import re
 from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, ClassVar, cast
@@ -15,20 +15,27 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.http import Http404
-from django.urls import reverse
+from django.urls import NoReverseMatch, reverse
+from django.utils.formats import date_format, number_format
+from django.utils.http import urlencode
+from django.utils.timezone import localtime
+from django.utils.translation import gettext, ngettext, pgettext
 from django.utils.translation import gettext_lazy as _
 
+from core.file_viewer import FileSet, UnreadableFilesError
 from core.mixins import BreadcrumbMixin
 from core.model_choice import EMPTY_CHOICE
 from skills.catalog import SkillCatalog
 from skills.controls import SkillDialogs, SkillSwitch
-from skills.files import SKILL_MD, SkillContent, SkillDocument, SkillFilesError
+from skills.files import SKILL_MD, SkillFilesError
 from skills.filters import SkillState
 from skills.load_problems import DisabledByAdmin, LoadProblem
 from skills.models import Skill, SkillInvocation
-from skills.services import site_model_entries
+from skills.services import skill_subagents
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from django.http import HttpRequest
     from django.http.response import HttpResponseBase
 
@@ -36,15 +43,102 @@ if TYPE_CHECKING:
     from core.model_choice import ModelChoice
     from skills.catalog import CatalogSkill
 
-logger = logging.getLogger("daiv.skills")
-
 SKILL_TABS = (
-    ("instructions", _("SKILL.md"), "skills:detail"),
-    ("files", _("Files"), "skills:files"),
-    ("models", _("Models"), "skills:models"),
-    ("usage", _("Usage"), "skills:usage"),
+    ("overview", _("Overview"), "skills:detail", "document-text"),
+    ("models", _("Models"), "skills:models", "cpu-chip"),
+    ("usage", _("Usage"), "skills:usage", "chart-bar"),
 )
 ADMIN_TABS = frozenset({"models", "usage"})
+
+PHRASE_LENGTHS = range(2, 121)
+# Of any length: a quote the pattern passed over would pair its closing mark with the next one's opening mark.
+DOUBLE_QUOTED = re.compile(r"[\"“]([^\"“”]*)[\"”]")
+# A quote with a letter on its outer side is an apostrophe.
+SINGLE_QUOTED = re.compile(r"(?<!\w)['‘](?=\S)(.+?)['’](?!\w)")
+
+
+class SkillFiles(FileSet):
+    """The files of ``skill``, for its page."""
+
+    MAIN_FILE = SKILL_MD
+
+    def __init__(self, skill: CatalogSkill) -> None:
+        self._skill = skill
+
+    @cached_property
+    def sizes(self) -> Mapping[str, int]:
+        try:
+            return self._skill.source.sizes()
+        except SkillFilesError as err:
+            raise UnreadableFilesError(f"skill {self._skill.name!r}") from err
+
+    def read(self, path: str) -> bytes:
+        try:
+            return self._skill.source.read_file(path)
+        except SkillFilesError as err:
+            raise UnreadableFilesError(f"skill {self._skill.name!r}, {path!r}") from err
+
+    def page_url(self, path: str) -> str:
+        page = reverse("skills:detail", kwargs=self._skill.address)
+        return page if path == self.MAIN_FILE else f"{page}?{urlencode({'file': path})}"
+
+    def raw_url(self, path: str) -> str | None:
+        try:
+            return reverse("skills:raw", kwargs={**self._skill.address, "path": path})
+        except NoReverseMatch:
+            # A file's name can hold a line break, which the URL's ``path`` doesn't match.
+            return None
+
+
+class SkillFacts:
+    """The key facts of ``page``'s skill that this app can tell."""
+
+    def __init__(self, page: SkillPage) -> None:
+        self._page = page
+        self._skill = page.skill
+
+    @property
+    def is_run_by_viewer(self) -> bool:
+        """Whether typing its name runs this skill for the viewer, or would once they turn it on."""
+        is_theirs = not self._skill.is_personal or self._skill.owner_id == self._page.viewer.pk
+        is_ready = self._skill.has_files and not self._skill.is_shadowed
+        return is_theirs and is_ready and (self._skill.loads or self._skill.is_owned_by(self._page.viewer))
+
+    @property
+    def loads_in(self) -> str:
+        if not self._skill.loads:
+            return pgettext("whose runs load it", "No runs")
+        if not self._skill.is_personal:
+            return gettext("Everyone’s runs")
+        owner = self._page.other_owner
+        return gettext("%(owner)s’s runs") % {"owner": owner} if owner else gettext("Your runs")
+
+    @property
+    def added_by(self) -> str:
+        upload = self._page.upload
+        if upload is None:
+            return gettext("DAIV, built in")
+        person = self._page.uploader
+        if person is None:
+            name = gettext("An admin")
+        else:
+            name = gettext("You") if person == self._page.viewer else person.name or person.email
+        return gettext("%(person)s, %(date)s") % {
+            "person": name,
+            "date": date_format(localtime(upload.uploaded_at), "DATE_FORMAT"),
+        }
+
+    @cached_property
+    def used(self) -> str:
+        """How often the owner of a personal skill used it; empty for anyone else, and for an admin, who has the Usage
+        tab."""
+        if not self._skill.is_personal or self._page.other_owner or self._page.viewer.is_admin:
+            return ""
+        if count := SkillInvocation.recent().of(self._skill).count():
+            text = ngettext("%(count)s time in 30 days", "%(count)s times in 30 days", count)
+            return text % {"count": number_format(count)}
+        has_uses = SkillInvocation.objects.of(self._skill).exists()
+        return gettext("Not in 30 days") if has_uses else gettext("Never")
 
 
 @dataclass(frozen=True)
@@ -68,15 +162,6 @@ class SkillPage:
         if skill is None:
             raise Http404("skill not found")
         return cls(skill, viewer, catalog, upload)
-
-    @cached_property
-    def content(self) -> SkillContent:
-        """Its files, read when a tab needs them; ``Http404`` when they can't be."""
-        try:
-            return self.skill.source.read() if self.has_files else SkillContent({})
-        except SkillFilesError as err:
-            logger.exception("The files of skill %r can't be read for its page", self.name)
-            raise Http404("skill files unreadable") from err
 
     @property
     def name(self) -> str:
@@ -127,46 +212,42 @@ class SkillPage:
         return None if self.upload is None else self.upload.user or self.upload.uploaded_by
 
     @property
-    def text(self) -> str:
-        """What the skill does: its summary, else its description."""
-        return self.skill.summary or self.skill.description
-
-    @property
     def has_files(self) -> bool:
         return self.skill.has_files
 
     @cached_property
-    def document(self) -> SkillDocument:
-        skill_md = self.content.files.get(SKILL_MD)
-        return SkillDocument(skill_md.content.decode("utf-8", errors="replace") if skill_md else "", name=self.name)
+    def files(self) -> SkillFiles:
+        return SkillFiles(self.skill)
+
+    @cached_property
+    def facts(self) -> SkillFacts:
+        return SkillFacts(self)
 
     @property
-    def body(self) -> str:
-        return self.document.body
+    def phrases(self) -> list[str]:
+        """What a person can ask for it with: the phrases its description puts in quotes."""
+        found = DOUBLE_QUOTED.findall(self.skill.description) or SINGLE_QUOTED.findall(self.skill.description)
+        cleaned = (phrase.strip().rstrip(",. ") for phrase in found if len(phrase) in PHRASE_LENGTHS)
+        return list(dict.fromkeys(phrase for phrase in cleaned if phrase))
+
+    @property
+    def has_models_tab(self) -> bool:
+        """Whether it ships subagents, which go by name: a personal skill never does."""
+        return not self.is_personal and bool(skill_subagents(self.name))
 
     @cached_property
     def declared_choice(self) -> ModelChoice:
         """The model and thinking level SKILL.md declares under ``metadata``, as the agent reads them."""
-        return self.document.declared_choice if self.has_files else EMPTY_CHOICE
-
-    @cached_property
-    def files(self) -> list[dict[str, object]]:
-        """The skill's files, relative to its folder."""
-        return [{"path": path, "size": len(file.content)} for path, file in sorted(self.content.files.items())]
+        return self.skill.declared_choice if self.has_files else EMPTY_CHOICE
 
     @cached_property
     def invocations_total(self) -> int:
         return SkillInvocation.objects.of(self.skill).count()
 
-    def model_entry_count(self) -> int:
-        """How many of the skill's model entries are set: its own, and those of the subagents it ships."""
-        choice, subagents = site_model_entries(self.name)
-        return bool(choice) + subagents
-
 
 class SkillPageMixin(LoginRequiredMixin, BreadcrumbMixin):
     """A skill page's tab view: ``skill_page`` from the URL's ``pk`` or ``name``, and the header and tabs in its
-    context. A member gets neither the admins' tabs nor the use count.
+    context. A member gets no tabs.
 
     Someone else's skill answers as not found at an admins' tab too, so a refusal never tells that it exists.
     """
@@ -188,8 +269,7 @@ class SkillPageMixin(LoginRequiredMixin, BreadcrumbMixin):
 
     @staticmethod
     def _missing_tabs(page: SkillPage) -> frozenset[str]:
-        """The Models tab saves by name, so a personal skill has none."""
-        return frozenset({"models"}) if page.is_personal else frozenset()
+        return frozenset() if page.has_models_tab else frozenset({"models"})
 
     @property
     def viewer(self) -> User:
@@ -208,22 +288,18 @@ class SkillPageMixin(LoginRequiredMixin, BreadcrumbMixin):
         }
 
     def _tabs(self) -> list[dict[str, Any]]:
-        page = self.skill_page
-        counts = {"files": len(page.files)}
-        hidden = self._missing_tabs(page) | (set() if page.has_files else {"files"})
-        if self.viewer.is_admin:
-            counts["models"] = page.model_entry_count()
-        else:
-            hidden |= ADMIN_TABS
+        if not self.viewer.is_admin:
+            return []
+        missing = self._missing_tabs(self.skill_page)
         return [
             {
                 "label": label,
-                "url": reverse(url_name, kwargs=page.skill.address),
-                "count": counts.get(key),
+                "icon": icon,
+                "url": reverse(url_name, kwargs=self.skill_page.skill.address),
                 "current": key == self.skill_tab,
             }
-            for key, label, url_name in SKILL_TABS
-            if key not in hidden
+            for key, label, url_name, icon in SKILL_TABS
+            if key not in missing
         ]
 
     def get_breadcrumbs(self):

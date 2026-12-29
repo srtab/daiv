@@ -1,0 +1,42 @@
+{% load i18n icon_tags %}
+{% comment %}
+A set of files DAIV didn't write: its tree, and the open file beside it, or under it below 900px, where the tree folds into a picker.
+Context: `viewer`, a `core.file_viewer.FileViewer`. The page loads `core/js/fetch-html.js` and `core/js/file-viewer.js`, and answers a script's request with `core/_open_file.html` alone.
+{% endcomment %}
+{% with open=viewer.open %}
+<section class="file-viewer{% if not viewer.groups %} file-viewer--no-tree{% endif %}" aria-labelledby="file-viewer-title"
+         x-data="fileViewer" data-main="{{ viewer.main_file }}" @click="onClick($event)" @toggle.capture="syncOpenAll()" @popstate.window="onPopState()">
+    {% if viewer.groups %}
+    <div class="file-viewer__tree">
+        <h2 id="file-viewer-title" class="file-viewer__title">{% translate "Files" %}</h2>
+        <button type="button" class="file-viewer__picker" x-ref="picker" aria-controls="file-viewer-list" aria-expanded="false" :aria-expanded="listed" @click="listed = !listed">
+            <span class="file-viewer__title">{% translate "Files" %}</span>
+            <span class="file-viewer__current"><span x-ref="current">{{ open.path }}</span> · {% blocktranslate count counter=viewer.count %}{{ counter }} file{% plural %}{{ counter }} files{% endblocktranslate %}</span>
+            {% icon "chevron-down" "file-viewer__caret" %}
+        </button>
+        <form method="get" id="file-viewer-list" class="file-viewer__list" :class="{ 'file-viewer__list--open': listed }">
+            {% for group in viewer.groups %}
+            {% if group.folder %}<p class="file-viewer__folder">{% icon "folder" "h-3.5 w-3.5 shrink-0" %}<span class="min-w-0 truncate" title="{{ group.folder }}/">{{ group.folder }}/</span></p>{% endif %}
+            {% for entry in group.entries %}
+            <button name="file" value="{{ entry.path }}" data-file="{{ entry.path }}" data-url="{{ entry.url }}" title="{{ entry.path }}"
+                    class="file-viewer__file{% if group.folder %} file-viewer__file--nested{% endif %}"{% if entry.path == open.path %} aria-current="true"{% endif %}>
+                {% if entry.is_markdown %}{% icon "document-text" "h-3.5 w-3.5 shrink-0" %}{% else %}{% icon "code-bracket" "h-3.5 w-3.5 shrink-0" %}{% endif %}
+                <span class="min-w-0 flex-1 truncate">{{ entry.name }}</span>
+                <span class="file-viewer__size">{{ entry.size|filesizeformat }}</span>
+            </button>
+            {% endfor %}
+            {% endfor %}
+        </form>
+    </div>
+    {% else %}
+    <h2 id="file-viewer-title" class="sr-only">{% translate "Files" %}</h2>
+    {% endif %}
+    {% include "core/_open_file.html" with file=open %}
+    <template x-ref="failed">
+        <article class="file-pane" id="open-file" tabindex="-1">
+            <header class="file-pane__head"><h3 class="file-pane__path"></h3></header>
+            {% include "core/_unopened_file.html" %}
+        </article>
+    </template>
+</section>
+{% endwith %}

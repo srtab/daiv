@@ -4,7 +4,15 @@ from django.urls import include, path
 from blog.sitemaps import BlogIndexSitemap, BlogPostSitemap
 from configuration.views import MemorySettingsView, SandboxSettingsView, SignInSettingsView, SkillModelsView
 from dashboard.sitemaps import ComparisonSitemap, StaticSitemap
-from dashboard.views import ComparisonView, HomepageView, PrivacyContactView, PrivacyView, SkillUsageView
+from dashboard.views import (
+    ComparisonView,
+    HomepageView,
+    PrivacyContactView,
+    PrivacyView,
+    SkillModelView,
+    SkillOverviewView,
+    SkillUsageView,
+)
 from mcp_api.oauth import AuthorizationView, oauth_metadata
 from mcp_connectors.views import PluginPageView
 from memory import urls as memory_urls
@@ -25,9 +33,11 @@ oauth2_patterns = [
     path("revoke_token/", oauth2_views.RevokeTokenView.as_view(), name="revoke-token"),
 ]
 
-# The skill page's Models and Usage tabs join the skills namespace here: their views live in apps above skills.
+# The skill page and its tabs join the skills namespace here: their views live in apps above skills.
 skills_patterns = [
     *skills_urls.urlpatterns,
+    *(path(skill, SkillOverviewView.as_view(), name="detail") for skill in skills_urls.SKILL_PATHS),
+    *(path(f"{skill}model/", SkillModelView.as_view(), name="model") for skill in skills_urls.SKILL_PATHS),
     *(path(f"{skill}models/", SkillModelsView.as_view(), name="models") for skill in skills_urls.SKILL_PATHS),
     *(path(f"{skill}usage/", SkillUsageView.as_view(), name="usage") for skill in skills_urls.SKILL_PATHS),
     *skills_urls.old_address_patterns,
