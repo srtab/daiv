@@ -1,0 +1,100 @@
+{% extends "base_app.html" %}
+{% load i18n icon_tags static %}
+
+{% block title %}{{ marketplace.name }} — DAIV{% endblock %}
+
+{% block container_width %}max-w-6xl{% endblock %}
+
+{% block alpine_plugins %}
+<script defer src="{% static 'core/js/results-swap.js' %}"></script>
+<script defer src="{% static 'core/js/filter-dropdown.js' %}"></script>
+<script defer src="{% static 'plugins/js/follow.js' %}"></script>
+<script defer src="{% static 'plugins/js/marketplace-page.js' %}"></script>
+{% endblock alpine_plugins %}
+
+{% block breadcrumb %}
+{% include "core/_breadcrumb.html" %}
+{% endblock breadcrumb %}
+
+{% block app_content %}
+{% if is_checking %}{% url "plugins:marketplace_refresh" marketplace.pk as refresh_url %}{% endif %}
+<div x-data="marketplacePage('{{ refresh_url }}')">
+<div class="page-header" x-data="{ open: false }">
+    <div class="page-header__title">
+        <h1 class="break-words text-2xl font-bold tracking-tight text-text-strong">{{ marketplace.name }}</h1>
+        {% if listing.description %}<p class="page-lede break-words">{{ listing.description }}</p>{% endif %}
+        {% with source=marketplace.source %}
+        <p class="marketplace-head__meta" data-testid="marketplace-meta">
+            <span>{{ source.label }}</span>
+            {% if not source.is_pinned %}
+            <span>· {% if source.ref %}{{ source.ref }}{% else %}{% translate "Default branch" %}{% endif %}</span>
+            {% endif %}
+            <span>· {{ marketplace.commit|slice:":12" }}</span>
+            {% if source.is_pinned %}
+            <span>· {% translate "Added at a commit · its listing doesn’t change" %}</span>
+            {% else %}
+            <span>· {% blocktranslate with ago=marketplace.checked_at|timesince %}Checked {{ ago }} ago{% endblocktranslate %}</span>
+            <span>· {% blocktranslate with interval=schedule.interval %}Checks every {{ interval }}{% endblocktranslate %}</span>
+            {% endif %}
+        </p>
+        {% endwith %}
+    </div>
+    <div class="page-header__actions">
+        {% translate "Checking…" as checking_label %}
+        {% translate "Refresh" as refresh_label %}
+        <form method="post" action="{% url 'plugins:marketplace_refresh' marketplace.pk %}{% querystring %}" @submit="keepSearch($el)">
+            {% csrf_token %}
+            <button type="submit" class="btn-secondary schedule-head__run" :disabled="checking"{% if is_checking %} disabled{% endif %}>
+                {% icon "arrow-path" "h-4 w-4" %}
+                <span aria-live="polite" x-text="checking ? '{{ checking_label|escapejs }}' : '{{ refresh_label|escapejs }}'">{% if is_checking %}{{ checking_label }}{% else %}{{ refresh_label }}{% endif %}</span>
+            </button>
+        </form>
+        <div class="relative">
+            <button type="button"
+                    @click="open = !open"
+                    :aria-expanded="open"
+                    aria-label="{% translate 'More actions' %}"
+                    class="card__menu-btn">
+                {% icon "ellipsis-horizontal" "h-4 w-4" %}
+            </button>
+            <div x-show="open" @click.outside="open = false" x-cloak data-surface class="card__menu-panel top-full">
+                <button type="button" class="card__menu-item card__menu-item--danger"
+                        @click="open = false; $refs.confirmDialog.showModal()">
+                    {% icon "trash" "h-4 w-4 shrink-0" %}
+                    {% translate "Remove" %}
+                </button>
+            </div>
+        </div>
+    </div>
+    {% include "plugins/_marketplace_remove_dialog.html" %}
+</div>
+
+{% include "plugins/_marketplace_banner.html" %}
+
+{% if listing.entries %}
+<div class="filter-toolbar relative z-1 mt-6" x-data="marketplaceFilters()" @marketplace:clear.window="clearAll()">
+    <div class="marketplace-search">
+        <span class="filter-search__icon">{% icon "magnifying-glass" "h-4 w-4" %}</span>
+        <input type="text" class="filter-search" x-ref="search" x-model="q" value="{{ current_q }}"
+               placeholder="{% translate 'Search by name, description, category or tag' %}" aria-label="{% translate 'Search by name, description, category or tag' %}"
+               @input.debounce.350ms="_apply()" @keydown.enter.prevent="_apply()">
+    </div>
+    {% translate "Category" as category_label %}{% translate "Any category" as any_category %}
+    {% include "core/_filter_dropdown.html" with key="category" label=category_label icon="funnel" all_label=any_category options=categories current=current_category align="end" %}
+    <a href="{% url 'plugins:marketplace' marketplace.pk %}" class="filter-clear" @click.prevent="clearAll()" x-show="q || category"
+       {% if not current_q and not current_category %}style="display:none"{% endif %}>{% translate "Clear all" %}</a>
+</div>
+<p id="marketplace-matches" class="sr-only" role="status" aria-live="polite"></p>
+
+<div id="marketplace-results" class="isolate mt-3">
+    {% include "plugins/_marketplace_results.html" %}
+</div>
+{% else %}
+<div class="empty-state mt-6">
+    <div class="empty-state__icon">{% icon "cube" "h-6 w-6 text-text-muted" %}</div>
+    <p class="empty-state__title">{% translate "No plugins listed" %}</p>
+    <p class="empty-state__body">{% blocktranslate with name=marketplace.name %}{{ name }} doesn’t list any plugin yet.{% endblocktranslate %}</p>
+</div>
+{% endif %}
+</div>
+{% endblock app_content %}

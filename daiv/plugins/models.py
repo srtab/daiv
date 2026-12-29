@@ -9,6 +9,7 @@ from django.db.models import Count, Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.functional import cached_property
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from django_extensions.db.models import CreationDateTimeField, TimeStampedModel
@@ -39,7 +40,7 @@ class PluginScope(models.TextChoices):
 
 
 class RefreshState(models.TextChoices):
-    """How a plugin's last refresh ended, when its source gave nothing to follow."""
+    """How the last refresh of a plugin or a marketplace ended, when its source gave nothing to follow."""
 
     FAILED = "failed", _("Failed")
     ACCESS_LOST = "access_lost", _("Access lost")
@@ -58,6 +59,49 @@ class Attention(models.TextChoices):
     def tone(self) -> str:
         """The ``_row_state.html`` tone it shows in."""
         return "waiting" if self in (self.NEEDS_VALUE, self.UPDATE_WAITING) else "failed"
+
+
+class FollowedSource(TimeStampedModel):
+    """A git source that refreshes follow: the platform repository it was fetched from, and how the last refresh
+    ended."""
+
+    repository_platform = models.CharField(
+        _("platform"), max_length=10, choices=PlatformType.choices, blank=True, default=""
+    )
+    repository_id = models.CharField(_("platform repository id"), max_length=64, blank=True, default="")
+    repository_path = models.TextField(_("platform repository"), blank=True, default="")
+    checked_at = models.DateTimeField(_("last check"), null=True, blank=True)
+    refresh_state = models.CharField(
+        _("refresh state"), max_length=20, choices=RefreshState.choices, blank=True, default=""
+    )
+    refresh_reason = models.JSONField(_("refresh failure"), null=True, blank=True)
+
+    class Meta:
+        abstract = True
+
+    @staticmethod
+    def recorded(repository: RecordedRepository | None) -> dict[str, str]:
+        """The fields that keep ``repository``."""
+        return {f"repository_{key}": value for key, value in repository.as_dict().items()} if repository else {}
+
+    @property
+    def repository(self) -> RecordedRepository | None:
+        """The platform repository DAIV used its own access for, if it did."""
+        if not self.repository_id:
+            return None
+        return RecordedRepository(self.repository_platform, self.repository_id, self.repository_path)
+
+    @property
+    def refresh_attention(self) -> Attention | None:
+        """What a list flags its last refresh with; ``None`` when that went well."""
+        if self.refresh_state == RefreshState.FAILED:
+            return Attention.REFRESH_FAILED
+        return Attention.NOT_UPDATING if self.refresh_state else None
+
+    @property
+    def refresh_failure(self) -> str:
+        """Why its last refresh failed, as the end of a sentence."""
+        return Reason.from_dict(self.refresh_reason).failure if self.refresh_reason else ""
 
 
 class PluginQuerySet(models.QuerySet["Plugin"]):
@@ -142,7 +186,7 @@ class PluginQuerySet(models.QuerySet["Plugin"]):
         status: LoadStatus = LoadStatus.ACTIVE,
     ) -> Plugin:
         """The new plugin ``user`` installs, still without a version. It keeps no query of an archive's URL."""
-        recorded = {f"repository_{key}": value for key, value in repository.as_dict().items()} if repository else {}
+        recorded = Plugin.recorded(repository)
         who = {"installed_by": user} if scope == PluginScope.GLOBAL else {"user": user}
         return self.create(scope=scope, name=name, status=status, **who, **source.as_record(), **recorded)
 
@@ -151,7 +195,7 @@ class PluginManager(models.Manager.from_queryset(PluginQuerySet)):  # ty: ignore
     pass
 
 
-class Plugin(TimeStampedModel):
+class Plugin(FollowedSource):
     """An installed plugin. Its source is what its installer typed; its content is ``active_version``'s.
 
     A global plugin belongs to the admins as one group: it has no ``user``, and outlives the admin who installed it.
@@ -169,11 +213,6 @@ class Plugin(TimeStampedModel):
     ref = models.TextField(_("branch, tag or commit"), blank=True, default="")
     subdirectory = models.TextField(_("subdirectory"), blank=True, default="")
     sha256 = models.CharField(_("archive SHA-256"), max_length=64, blank=True, default="")
-    repository_platform = models.CharField(
-        _("platform"), max_length=10, choices=PlatformType.choices, blank=True, default=""
-    )
-    repository_id = models.CharField(_("platform repository id"), max_length=64, blank=True, default="")
-    repository_path = models.TextField(_("platform repository"), blank=True, default="")
     active_version = models.ForeignKey(
         "plugins.PluginVersion", on_delete=models.RESTRICT, null=True, blank=True, related_name="+"
     )
@@ -189,12 +228,7 @@ class Plugin(TimeStampedModel):
     _held_option_values_encrypted = models.TextField(blank=True, null=True, editable=False)  # noqa: DJ001
     held_option_values = EncryptedJSONFieldDescriptor("held_option_values")
 
-    checked_at = models.DateTimeField(_("last check"), null=True, blank=True)
     checked_commit = models.CharField(_("commit of the last check"), max_length=64, blank=True, default="")
-    refresh_state = models.CharField(
-        _("refresh state"), max_length=20, choices=RefreshState.choices, blank=True, default=""
-    )
-    refresh_reason = models.JSONField(_("refresh failure"), null=True, blank=True)
 
     objects: ClassVar[PluginManager] = PluginManager()
 
@@ -321,9 +355,7 @@ class Plugin(TimeStampedModel):
             return Attention.NEEDS_VALUE
         if holds:
             return Attention.UPDATE_WAITING
-        if self.refresh_state == RefreshState.FAILED:
-            return Attention.REFRESH_FAILED
-        return Attention.NOT_UPDATING if self.refresh_state else None
+        return self.refresh_attention
 
     @property
     def needs_attention(self) -> bool:
@@ -346,22 +378,10 @@ class Plugin(TimeStampedModel):
         return self.checked_commit or self.active_version.commit
 
     @property
-    def refresh_failure(self) -> str:
-        """Why its last refresh failed, as the end of a sentence."""
-        return Reason.from_dict(self.refresh_reason).failure if self.refresh_reason else ""
-
-    @property
     def source(self) -> GitSource | ArchiveSource:
         if self.sha256:
             return ArchiveSource(url=self.url, sha256=self.sha256)
         return GitSource(url=self.url, ref=self.ref, subdirectory=self.subdirectory)
-
-    @property
-    def repository(self) -> RecordedRepository | None:
-        """The platform repository DAIV used its own access for, if it did."""
-        if not self.repository_id:
-            return None
-        return RecordedRepository(self.repository_platform, self.repository_id, self.repository_path)
 
 
 class PluginSkillModel(TimeStampedModel):
@@ -461,3 +481,69 @@ class PluginVersion(models.Model):
     @cached_property
     def manifest(self) -> Manifest:
         return Manifest.from_dict(self.manifest_data)
+
+
+class MarketplaceQuerySet(models.QuerySet["Marketplace"]):
+    def refreshable(self) -> Self:
+        """The marketplaces a scheduled refresh checks: not one added at a commit, unless its last refresh went wrong
+        and its page still says so."""
+        return self.exclude(ref__regex=f"^{GitSource.COMMIT.pattern}$", refresh_state="")
+
+    def without_documents(self) -> Self:
+        """Leaves out each ``marketplace.json``, which can be megabytes long."""
+        return self.defer("document")
+
+
+class MarketplaceManager(models.Manager.from_queryset(MarketplaceQuerySet)):  # ty: ignore[unsupported-base]
+    pass
+
+
+class Marketplace(FollowedSource):
+    """A git repository that lists plugins, for the admins to install from. Its listing is ``document``, read by
+    :class:`~plugins.marketplace_listing.Listing` as of ``commit``."""
+
+    name = models.CharField(_("name"), max_length=PLUGIN_NAME_MAX_LENGTH, unique=True)
+    url = models.TextField(_("repository URL"))
+    ref = models.TextField(_("branch, tag or commit"), blank=True, default="")
+    document = models.JSONField(_("marketplace.json"))
+    commit = models.CharField(_("commit"), max_length=64)
+    plugin_count = models.PositiveIntegerField(_("number of plugins"))
+    refreshed_at = models.DateTimeField(_("last successful check"))
+
+    objects: ClassVar[MarketplaceManager] = MarketplaceManager()
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = _("marketplace")
+        verbose_name_plural = _("marketplaces")
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(refresh_state__in=["", *RefreshState.values]), name="marketplace_refresh_state_valid"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+    @property
+    def source(self) -> GitSource:
+        return GitSource(url=self.url, ref=self.ref)
+
+    @property
+    def needs_attention(self) -> bool:
+        """Whether its last refresh failed or stopped."""
+        return bool(self.refresh_state)
+
+    @property
+    def label(self) -> str:
+        """The state a list shows it in."""
+        if self.refresh_attention:
+            return str(self.refresh_attention.label)
+        return gettext("Pinned") if self.source.is_pinned else gettext("Up to date")
+
+    @property
+    def tone(self) -> str:
+        """The ``_row_state.html`` tone of :attr:`label`."""
+        if self.refresh_attention:
+            return self.refresh_attention.tone
+        return "pending" if self.source.is_pinned else "success"

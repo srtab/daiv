@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 19:51+0000\n"
+"POT-Creation-Date: 2026-12-29 03:31+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -66,6 +66,18 @@ msgstr "URL do arquivo"
 
 msgid "SHA-256"
 msgstr "SHA-256"
+
+msgid "Enter a GitHub owner/repo, or an https, ssh or git@host:path URL."
+msgstr "Introduza um owner/repo do GitHub, ou um URL https, ssh ou git@host:path."
+
+msgid "Use a git repository. DAIV doesn’t add marketplaces from a marketplace.json URL, an archive or a local path."
+msgstr "Use um repositório git. O DAIV não adiciona marketplaces a partir do URL de um marketplace.json, de um arquivo ou de um caminho local."
+
+msgid "Repository"
+msgstr "Repositório"
+
+msgid "owner/repo or https://…"
+msgstr "owner/repo ou https://…"
 
 msgid "Enter a value."
 msgstr "Introduza um valor."
@@ -159,6 +171,12 @@ msgstr "Canal"
 msgid "Executables"
 msgstr "Executáveis"
 
+msgid "Marketplaces"
+msgstr "Marketplaces"
+
+msgid "Add marketplace"
+msgstr "Adicionar marketplace"
+
 msgid "Global"
 msgstr "Global"
 
@@ -186,6 +204,24 @@ msgstr "Verificação falhou"
 msgid "Not updating"
 msgstr "Sem atualizações"
 
+msgid "platform"
+msgstr "plataforma"
+
+msgid "platform repository id"
+msgstr "id do repositório na plataforma"
+
+msgid "platform repository"
+msgstr "repositório na plataforma"
+
+msgid "last check"
+msgstr "última verificação"
+
+msgid "refresh state"
+msgstr "estado da verificação"
+
+msgid "refresh failure"
+msgstr "falha da verificação"
+
 msgid "scope"
 msgstr "âmbito"
 
@@ -204,32 +240,14 @@ msgstr "subdiretório"
 msgid "archive SHA-256"
 msgstr "SHA-256 do arquivo"
 
-msgid "platform"
-msgstr "plataforma"
-
-msgid "platform repository id"
-msgstr "id do repositório na plataforma"
-
-msgid "platform repository"
-msgstr "repositório na plataforma"
-
 msgid "status"
 msgstr "estado"
 
 msgid "held update approved"
 msgstr "atualização retida aprovada"
 
-msgid "last check"
-msgstr "última verificação"
-
 msgid "commit of the last check"
 msgstr "commit da última verificação"
-
-msgid "refresh state"
-msgstr "estado da verificação"
-
-msgid "refresh failure"
-msgstr "falha da verificação"
 
 msgid "plugin"
 msgstr "plugin"
@@ -275,6 +293,33 @@ msgstr "versão do plugin"
 
 msgid "plugin versions"
 msgstr "versões do plugin"
+
+msgid "repository URL"
+msgstr "URL do repositório"
+
+msgid "marketplace.json"
+msgstr "marketplace.json"
+
+msgid "commit"
+msgstr "commit"
+
+msgid "number of plugins"
+msgstr "número de plugins"
+
+msgid "last successful check"
+msgstr "última verificação bem-sucedida"
+
+msgid "marketplace"
+msgstr "marketplace"
+
+msgid "marketplaces"
+msgstr "marketplaces"
+
+msgid "Pinned"
+msgstr "Fixo"
+
+msgid "Up to date"
+msgstr "Atualizado"
 
 msgid "Skills"
 msgstr "Competências"
@@ -354,6 +399,21 @@ msgid "Approve update"
 msgstr "Aprovar atualização"
 
 #, python-format
+msgid "Couldn’t refresh %(plugin)s: %(reason)s."
+msgstr "Não foi possível verificar %(plugin)s: %(reason)s."
+
+msgid "the source now leads to a different repository"
+msgstr "a origem leva agora a outro repositório"
+
+#, python-format
+msgid "DAIV can no longer read %(repository)s"
+msgstr "o DAIV já não consegue ler %(repository)s"
+
+#, python-format
+msgid "%(plugin)s is up to date."
+msgstr "%(plugin)s está atualizado."
+
+#, python-format
 msgid "Updated %(plugin)s to %(version)s. Runs that start from now on use it."
 msgstr "%(plugin)s atualizado para %(version)s. As execuções que começarem a partir de agora usam essa versão."
 
@@ -374,19 +434,20 @@ msgid "you no longer have access to %(repository)s"
 msgstr "já não tem acesso a %(repository)s"
 
 #, python-format
-msgid "DAIV can no longer read %(repository)s"
-msgstr "o DAIV já não consegue ler %(repository)s"
-
-msgid "the source now leads to a different repository"
-msgstr "a origem leva agora a outro repositório"
-
-#, python-format
-msgid "%(plugin)s is up to date."
-msgstr "%(plugin)s está atualizado."
+msgid "Added %(marketplace)s. It lists %(count)d plugin."
+msgid_plural "Added %(marketplace)s. It lists %(count)d plugins."
+msgstr[0] "%(marketplace)s adicionado. Lista %(count)d plugin."
+msgstr[1] "%(marketplace)s adicionado. Lista %(count)d plugins."
 
 #, python-format
-msgid "Couldn’t refresh %(plugin)s: %(reason)s."
-msgstr "Não foi possível verificar %(plugin)s: %(reason)s."
+msgid "Removed %(name)s."
+msgstr "%(name)s removido."
+
+#, python-format
+msgid "Updated %(marketplace)s’s listing: %(count)d plugin."
+msgid_plural "Updated %(marketplace)s’s listing: %(count)d plugins."
+msgstr[0] "Lista de %(marketplace)s atualizada: %(count)d plugin."
+msgstr[1] "Lista de %(marketplace)s atualizada: %(count)d plugins."
 
 msgid "Remove the user name and password."
 msgstr "Remova o nome de utilizador e a palavra-passe."
@@ -455,8 +516,8 @@ msgstr "Esta revisão expirou. Obtenha o plugin novamente."
 msgid "It needs a value for “%(option)s”. Fetch the plugin again."
 msgstr "Precisa de um valor para “%(option)s”. Obtenha o plugin novamente."
 
-msgid "DAIV is still fetching another plugin for you. Try again when it finishes."
-msgstr "O DAIV ainda está a obter outro plugin para si. Tente novamente quando acabar."
+msgid "DAIV is still fetching another plugin or marketplace for you. Try again when it finishes."
+msgstr "O DAIV ainda está a obter outro plugin ou marketplace para si. Tente novamente quando acabar."
 
 msgid "DAIV couldn’t finish the fetch. Fetch the plugin again."
 msgstr "O DAIV não conseguiu acabar de obter o plugin. Obtenha-o novamente."
@@ -632,6 +693,68 @@ msgstr "O DAIV não suporta canais"
 msgid "DAIV doesn’t support bin/"
 msgstr "O DAIV não suporta bin/"
 
+msgid "Only admins can add marketplaces."
+msgstr "Só os administradores podem adicionar marketplaces."
+
+#, python-format
+msgid "The instance has %(max)d marketplace, the most allowed. Remove it first."
+msgid_plural "The instance has %(max)d marketplaces, the most allowed. Remove one first."
+msgstr[0] "A instância tem %(max)d marketplace, o máximo permitido. Remova-o primeiro."
+msgstr[1] "A instância tem %(max)d marketplaces, o máximo permitido. Remova um primeiro."
+
+#, python-format
+msgid "It’s larger than %(size)s or %(files)s files, the most a marketplace may hold."
+msgstr "Tem mais de %(size)s ou de %(files)s ficheiros, o máximo que um marketplace pode ter."
+
+msgid "It has no .claude-plugin/marketplace.json, so it isn’t a marketplace. If it’s a single plugin, use Install plugin."
+msgstr "Não tem .claude-plugin/marketplace.json, por isso não é um marketplace. Se for um único plugin, use Instalar plugin."
+
+#, python-format
+msgid "Its marketplace.json isn’t valid: %(problem)s."
+msgstr "O seu marketplace.json não é válido: %(problem)s."
+
+#, python-format
+msgid "Claude Code reserves the name %(name)s, so this repository can’t use it."
+msgstr "O Claude Code reserva o nome %(name)s, por isso este repositório não o pode usar."
+
+#, python-format
+msgid "A marketplace named %(name)s is already added, from %(source)s."
+msgstr "Já foi adicionado um marketplace chamado %(name)s, de %(source)s."
+
+#, python-format
+msgid "It now calls itself %(name)s."
+msgstr "Agora chama-se %(name)s."
+
+msgid "DAIV couldn’t finish the fetch. Add the marketplace again."
+msgstr "O DAIV não conseguiu acabar de obter o marketplace. Adicione-o novamente."
+
+#, python-format
+msgid "it’s larger than %(size)s"
+msgstr "tem mais de %(size)s"
+
+#, python-format
+msgid "it lists more than %(max)s plugins"
+msgstr "lista mais de %(max)s plugins"
+
+msgid "it comes from running a command, which DAIV doesn’t do."
+msgstr "obtém-se executando um comando, o que o DAIV não faz."
+
+msgid "it’s an npm package, which DAIV doesn’t install."
+msgstr "é um pacote npm, que o DAIV não instala."
+
+msgid "its archive needs credentials, which DAIV doesn’t send."
+msgstr "o seu arquivo precisa de credenciais, que o DAIV não envia."
+
+msgid "its archive has no SHA-256."
+msgstr "o seu arquivo não tem SHA-256."
+
+#, python-format
+msgid "its entry isn’t valid: %(problem)s."
+msgstr "a sua entrada não é válida: %(problem)s."
+
+msgid "another plugin in this marketplace has the same name."
+msgstr "outro plugin deste marketplace tem o mesmo nome."
+
 msgid "not found"
 msgstr "não encontrado"
 
@@ -654,6 +777,17 @@ msgstr "manifesto inválido, %(problem)s"
 
 msgid "DAIV couldn’t finish the check"
 msgstr "o DAIV não conseguiu concluir a verificação"
+
+msgid "it has no marketplace.json"
+msgstr "não tem marketplace.json"
+
+#, python-format
+msgid "its marketplace.json isn’t valid, %(problem)s"
+msgstr "o seu marketplace.json não é válido, %(problem)s"
+
+#, python-format
+msgid "it now calls itself %(name)s"
+msgstr "agora chama-se %(name)s"
 
 msgid "This command has no description."
 msgstr "Este comando não tem descrição."
@@ -776,6 +910,9 @@ msgstr "Resumo"
 msgid "Usage"
 msgstr "Utilização"
 
+msgid "Installed"
+msgstr "Instalados"
+
 msgid "When it loads"
 msgstr "Quando é carregado"
 
@@ -790,6 +927,82 @@ msgstr "Todos"
 
 msgid "A global plugin, loaded in every member’s runs."
 msgstr "Um plugin global, carregado nas execuções de todos os membros."
+
+#, python-format
+msgid "Couldn’t refresh %(name)s: %(reason)s."
+msgstr "Não foi possível verificar %(name)s: %(reason)s."
+
+#, python-format
+msgid "This is the listing from %(last)s. DAIV tries again at %(next)s. Select Refresh to try now."
+msgstr "Esta é a lista de %(last)s. O DAIV tenta novamente em %(next)s. Selecione Verificar para tentar agora."
+
+#, python-format
+msgid "%(name)s now leads to a different repository, so DAIV stopped following it."
+msgstr "%(name)s leva agora a outro repositório, por isso o DAIV deixou de o seguir."
+
+#, python-format
+msgid "This is the last listing from %(repository)s."
+msgstr "Esta é a última lista de %(repository)s."
+
+#, python-format
+msgid "DAIV can no longer read %(repository)s, so %(name)s stopped updating."
+msgstr "O DAIV já não consegue ler %(repository)s, por isso %(name)s deixou de ser atualizado."
+
+msgid "This is the last listing."
+msgstr "Esta é a última lista."
+
+#, python-format
+msgid "Remove %(name)s?"
+msgstr "Remover %(name)s?"
+
+msgid "You can’t browse it until you add it again. No installed plugin comes from it."
+msgstr "Não o pode consultar até o adicionar novamente. Nenhum plugin instalado vem dele."
+
+msgid "Remove"
+msgstr "Remover"
+
+#, python-format
+msgid "%(shown)s of %(counter)s plugin"
+msgid_plural "%(shown)s of %(counter)s plugins"
+msgstr[0] "%(shown)s de %(counter)s plugin"
+msgstr[1] "%(shown)s de %(counter)s plugins"
+
+#, python-format
+msgid "%(counter)s plugin"
+msgid_plural "%(counter)s plugins"
+msgstr[0] "%(counter)s plugin"
+msgstr[1] "%(counter)s plugins"
+
+#, python-format
+msgid "%(counter)s can’t be installed"
+msgid_plural "%(counter)s can’t be installed"
+msgstr[0] "%(counter)s não pode ser instalado"
+msgstr[1] "%(counter)s não podem ser instalados"
+
+#, python-format
+msgid "Entry %(position)s"
+msgstr "Entrada %(position)s"
+
+#, python-format
+msgid "Can’t install: %(reason)s"
+msgstr "Não é possível instalar: %(reason)s"
+
+msgid "No plugins match"
+msgstr "Nenhum plugin corresponde"
+
+msgid "Clear filters"
+msgstr "Limpar filtros"
+
+#, python-format
+msgid "Open %(name)s"
+msgstr "Abrir %(name)s"
+
+#, python-format
+msgid "More actions for %(name)s"
+msgstr "Mais ações para %(name)s"
+
+msgid "Refresh"
+msgstr "Verificar"
 
 msgid "required"
 msgstr "obrigatório"
@@ -811,26 +1024,12 @@ msgid "Show all %(count)s"
 msgstr "Mostrar todos (%(count)s)"
 
 #, python-format
-msgid "Open %(name)s"
-msgstr "Abrir %(name)s"
-
-#, python-format
 msgctxt "plugin"
 msgid "Shadowed by global %(name)s"
 msgstr "Sobreposto pelo plugin global %(name)s"
 
-#, python-format
-msgid "More actions for %(name)s"
-msgstr "Mais ações para %(name)s"
-
 msgid "Set status"
 msgstr "Definir estado"
-
-msgid "Refresh"
-msgstr "Verificar"
-
-msgid "Remove"
-msgstr "Remover"
 
 msgctxt "plugin parts"
 msgid "Skipped"
@@ -882,16 +1081,8 @@ msgid "It keeps running %(current)s. Updates resume once you can read the reposi
 msgstr "Continua a usar %(current)s. As atualizações são retomadas quando voltar a conseguir ler o repositório."
 
 #, python-format
-msgid "DAIV can no longer read %(repository)s, so %(name)s stopped updating."
-msgstr "O DAIV já não consegue ler %(repository)s, por isso %(name)s deixou de ser atualizado."
-
-#, python-format
 msgid "It keeps running %(current)s."
 msgstr "Continua a usar %(current)s."
-
-#, python-format
-msgid "Remove %(name)s?"
-msgstr "Remover %(name)s?"
 
 msgid "Runs that start from now on won’t load it or its MCP servers. Runs already going keep it until they finish. Its options are deleted."
 msgstr "As execuções que começarem a partir de agora não o carregam, nem aos seus servidores MCP. As que já estão em curso mantêm-no até terminarem. As suas opções são eliminadas."
@@ -928,14 +1119,6 @@ msgstr "<span class=\"font-mono\">%(host)s</span> corresponde a um endereço a q
 
 msgid "optional"
 msgstr "opcional"
-
-#, python-format
-msgid "Repositories on <span class=\"font-mono\">%(platform_host)s</span> are fetched with DAIV’s access. Other hosts must be public."
-msgstr "Os repositórios em <span class=\"font-mono\">%(platform_host)s</span> são obtidos com o acesso do DAIV. Os de outros servidores têm de ser públicos."
-
-#, python-format
-msgid "Repositories on <span class=\"font-mono\">%(platform_host)s</span> are fetched with your access. Other hosts must be public."
-msgstr "Os repositórios em <span class=\"font-mono\">%(platform_host)s</span> são obtidos com o seu acesso. Os de outros servidores têm de ser públicos."
 
 msgid "In every run, unless a chat switches it off"
 msgstr "Em todas as execuções, a menos que uma conversa o desative"
@@ -1011,6 +1194,14 @@ msgstr "Cole o endereço onde está. O DAIV obtém o plugin e mostra-lhe o que a
 msgid "Paste where it lives. DAIV fetches it and shows you what it adds before anything installs. It installs for you only."
 msgstr "Cole o endereço onde está. O DAIV obtém o plugin e mostra-lhe o que acrescenta antes de instalar seja o que for. É instalado apenas para si."
 
+#, python-format
+msgid "Repositories on <span class=\"font-mono\">%(platform_host)s</span> are fetched with DAIV’s access. Other hosts must be public."
+msgstr "Os repositórios em <span class=\"font-mono\">%(platform_host)s</span> são obtidos com o acesso do DAIV. Os de outros servidores têm de ser públicos."
+
+#, python-format
+msgid "Repositories on <span class=\"font-mono\">%(platform_host)s</span> are fetched with your access. Other hosts must be public."
+msgstr "Os repositórios em <span class=\"font-mono\">%(platform_host)s</span> são obtidos com o seu acesso. Os de outros servidores têm de ser públicos."
+
 msgid "Fetch plugin"
 msgstr "Obter plugin"
 
@@ -1019,12 +1210,6 @@ msgstr "A obter…"
 
 msgid "Claude Code plugins add skills, commands, agents and MCP servers to runs. Global ones load in everyone’s runs; personal ones only in their owner’s."
 msgstr "Os plugins do Claude Code acrescentam competências, comandos, agentes e servidores MCP às execuções. Os globais são carregados nas execuções de todos; os pessoais apenas nas do seu proprietário."
-
-#, python-format
-msgid "%(counter)s plugin"
-msgid_plural "%(counter)s plugins"
-msgstr[0] "%(counter)s plugin"
-msgstr[1] "%(counter)s plugins"
 
 #, python-format
 msgid "%(count)s active"
@@ -1044,17 +1229,64 @@ msgstr[1] "%(counter)s requerem atenção"
 msgid "%(count)s disabled"
 msgstr "%(count)s desativados"
 
-msgid "No plugins match"
-msgstr "Nenhum plugin corresponde"
-
-msgid "Clear filters"
-msgstr "Limpar filtros"
-
 msgid "No plugins yet"
 msgstr "Ainda não há plugins"
 
 msgid "Install one from a git repository or an archive."
 msgstr "Instale um a partir de um repositório git ou de um arquivo."
+
+msgid "Added at a commit · its listing doesn’t change"
+msgstr "Adicionado num commit · a sua lista não muda"
+
+msgid "Search by name, description, category or tag"
+msgstr "Pesquisar por nome, descrição, categoria ou etiqueta"
+
+msgid "Category"
+msgstr "Categoria"
+
+msgid "Any category"
+msgstr "Qualquer categoria"
+
+msgid "Clear all"
+msgstr "Limpar tudo"
+
+msgid "No plugins listed"
+msgstr "Nenhum plugin listado"
+
+#, python-format
+msgid "%(name)s doesn’t list any plugin yet."
+msgstr "%(name)s ainda não lista nenhum plugin."
+
+msgid "DAIV fetches it and lists its plugins. Adding one installs nothing."
+msgstr "O DAIV obtém-no e lista os seus plugins. Adicionar um não instala nada."
+
+msgid "Couldn’t reach DAIV. Check your connection and add the marketplace again."
+msgstr "Não foi possível contactar o DAIV. Verifique a sua ligação e adicione o marketplace novamente."
+
+#, python-format
+msgid "<span class=\"font-mono\">owner/repo</span> means GitHub. Repositories on <span class=\"font-mono\">%(platform_host)s</span> are fetched with DAIV’s access. Other hosts must be public."
+msgstr "<span class=\"font-mono\">owner/repo</span> refere-se ao GitHub. Os repositórios em <span class=\"font-mono\">%(platform_host)s</span> são obtidos com o acesso do DAIV. Os de outros servidores têm de ser públicos."
+
+msgid "A commit keeps the listing as it is there."
+msgstr "Um commit mantém a lista como está nele."
+
+msgid "Adding…"
+msgstr "A adicionar…"
+
+msgid "Marketplaces are git repositories that list Claude Code plugins. Add one, then install its plugins for everyone."
+msgstr "Os marketplaces são repositórios git que listam plugins do Claude Code. Adicione um e instale depois os seus plugins para todos."
+
+#, python-format
+msgid "%(counter)s marketplace"
+msgid_plural "%(counter)s marketplaces"
+msgstr[0] "%(counter)s marketplace"
+msgstr[1] "%(counter)s marketplaces"
+
+msgid "No marketplaces yet"
+msgstr "Ainda não há marketplaces"
+
+msgid "Add one from a git repository to browse its plugins."
+msgstr "Adicione um a partir de um repositório git para consultar os seus plugins."
 
 #, python-format
 msgid "Review %(name)s"
@@ -1104,7 +1336,3 @@ msgstr "A atualização que lhe foi mostrada já não é a que está em espera."
 #, python-format
 msgid "Set %(name)s to %(status)s."
 msgstr "%(name)s definido como %(status)s."
-
-#, python-format
-msgid "Removed %(name)s."
-msgstr "%(name)s removido."

@@ -34,6 +34,8 @@ from plugins.user_config import UserConfig
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from django.forms import Form
+
     from accounts.models import User
     from core.file_viewer import FileSet
     from plugins.holds import UpdateHolds
@@ -54,24 +56,39 @@ class FetchResponses:
     """What the views answer about a fetch."""
 
     @staticmethod
-    def started(fetch: Fetch) -> JsonResponse:
+    def started(fetch: Fetch, status_view: str = "plugins:fetch") -> JsonResponse:
         return JsonResponse({
             "source": fetch.source.label,
-            "status_url": reverse("plugins:fetch", args=[fetch.id]),
+            "status_url": reverse(status_view, args=[fetch.id]),
             "cancel_url": reverse("plugins:fetch_cancel", args=[fetch.id]),
         })
 
     @staticmethod
-    def refusal(state: Mapping[str, Any] | None) -> str:
+    def invalid(form: Form) -> JsonResponse:
+        """The first problem of each field of a source form."""
+        return JsonResponse({"errors": {name: errors[0] for name, errors in form.errors.items()}}, status=400)
+
+    @staticmethod
+    def refused(reason: Reason) -> JsonResponse:
+        """Why no fetch started."""
+        return JsonResponse({"refusal": str(reason)}, status=400)
+
+    @staticmethod
+    def refusal(state: Mapping[str, Any] | None, expired: Code = Code.REVIEW_EXPIRED) -> str:
         """Why the fetch leads back to the source form, in the reader's language: one without a refusal expired."""
         if state is None or "reason" not in state:
-            return str(Reason.of(Code.REVIEW_EXPIRED))
+            return str(Reason.of(expired))
         return str(Reason.from_dict(state["reason"]))
 
     @staticmethod
     def refused_url(fetch: Fetch) -> str:
         """The source form, filled in with the fetch's source and refusal."""
         return reverse("plugins:install", query={"fetch": fetch.id})
+
+    @staticmethod
+    def refreshed(url: str, level: int, message: str) -> JsonResponse:
+        """How a refresh ended: ``url`` says it once more, for a page that can leave to it."""
+        return JsonResponse({"status": "done", "url": url, "level": messages.DEFAULT_TAGS[level], "message": message})
 
 
 class PluginListView(PersonMixin, FilterView):
@@ -131,11 +148,11 @@ class PluginInstallView(BreadcrumbMixin, PersonMixin, TemplateView):
     def post(self, request: HttpRequest) -> JsonResponse:
         form = PluginSourceForm(request.POST, for_admin=self.person.is_admin)
         if not form.is_valid():
-            return JsonResponse({"errors": {name: errors[0] for name, errors in form.errors.items()}}, status=400)
+            return FetchResponses.invalid(form)
         try:
             fetch = PluginService(self.person).start_review(form.source(), form.chosen_scope())
         except PluginRefusedError as refused:
-            return JsonResponse({"refusal": str(refused.reason)}, status=400)
+            return FetchResponses.refused(refused.reason)
         return FetchResponses.started(fetch)
 
 
@@ -384,13 +401,7 @@ class PluginRefreshView(PersonMixin, View):
         refresh = RefreshRequest(plugin)
         if refresh.is_running:
             return JsonResponse({"status": "running"})
-        level, message = UpdateNews(plugin).refreshed(refresh)
-        return JsonResponse({
-            "status": "done",
-            "url": reverse("plugins:refreshed", args=[pk]),
-            "level": messages.DEFAULT_TAGS[level],
-            "message": message,
-        })
+        return FetchResponses.refreshed(reverse("plugins:refreshed", args=[pk]), *UpdateNews(plugin).refreshed(refresh))
 
     def post(self, request: HttpRequest, pk: int) -> HttpResponse:
         plugin = Plugin.objects.owned_get(self.person, pk)

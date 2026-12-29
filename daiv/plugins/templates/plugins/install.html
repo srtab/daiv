@@ -28,6 +28,11 @@
     </div>
 </div>
 
+{% if user.is_admin %}
+{% blocktranslate asvar repository_help trimmed %}Repositories on <span class="font-mono">{{ platform_host }}</span> are fetched with DAIV’s access. Other hosts must be public.{% endblocktranslate %}
+{% else %}
+{% blocktranslate asvar repository_help trimmed %}Repositories on <span class="font-mono">{{ platform_host }}</span> are fetched with your access. Other hosts must be public.{% endblocktranslate %}
+{% endif %}
 {{ refusal|json_script:"plugin-refusal" }}
 <form method="post" action="{% url 'plugins:install' %}" novalidate
       class="mt-8 space-y-6"
@@ -50,7 +55,7 @@
         </div>
         <fieldset class="plugin-source" :disabled="fetching" x-show="kind === 'git'"{% if form.kind.value != "git" %} x-cloak{% endif %}>
             <legend class="sr-only">{% translate "Git repository" %}</legend>
-            {% include "plugins/_source_field.html" with field=form.url wide=True help_host=platform_host %}
+            {% include "plugins/_source_field.html" with field=form.url wide=True help=repository_help %}
             {% include "plugins/_source_field.html" with field=form.ref optional=True %}
             {% include "plugins/_source_field.html" with field=form.subdirectory optional=True %}
         </fieldset>
@@ -60,20 +65,9 @@
             {% include "plugins/_source_field.html" with field=form.sha256 wide=True %}
         </fieldset>
 
-        <div class="notice notice--fail mt-5" tabindex="-1" x-ref="refusal" :hidden="!refusal" x-cloak data-testid="plugin-refusal-notice">
-            {% icon "exclamation-triangle" "notice__icon" %}
-            <div class="min-w-0"><p class="notice__title break-words" x-text="refusal"></p></div>
-        </div>
-
-        <div class="mt-5 flex items-center gap-3">
-            <button type="submit" class="btn-accent" x-ref="submit" :disabled="fetching" :data-busy="fetching">
-                <span x-show="!fetching">{% translate "Fetch plugin" %}</span>
-                <span x-show="fetching" x-cloak>{% translate "Fetching…" %}</span>
-            </button>
-            <button type="button" class="link text-sm" x-show="fetching" x-cloak @click="cancel()">{% translate "Cancel" %}</button>
-        </div>
-        <p class="plugin-progress" x-show="fetching" x-text="progress" x-cloak data-testid="plugin-progress"></p>
-        <p class="sr-only" aria-live="polite" x-text="announcement"></p>
+        {% translate "Fetch plugin" as submit_label %}
+        {% translate "Fetching…" as busy_label %}
+        {% include "plugins/_source_progress.html" %}
     </section>
 </form>
 {% endblock app_content %}

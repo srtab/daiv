@@ -89,6 +89,9 @@ _SETTINGS_SECTION_URL_NAMES: dict[str, set[str]] = {
         "plugins:detail",
         "plugins:skill",
         "plugins:skill_usage",
+        "plugins:marketplaces",
+        "plugins:marketplace_add",
+        "plugins:marketplace",
     },
     "memory": {"memory:list", "memory:settings", "memory:detail", "memory:consolidate"},
     # Only page-rendering routes need a section for sidebar highlighting. The endpoints that only

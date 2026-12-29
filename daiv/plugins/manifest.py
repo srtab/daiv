@@ -222,14 +222,14 @@ class Manifest:
         return 0 if tokens < 100 else int((tokens + 50) // 100) * 100
 
 
-class _Text:
+class SafeText:
     """Makes a plugin's own strings safe to store and show: a stored manifest can hold no NUL or lone surrogate."""
 
     _UNSAFE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]")
     _BIDI = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 
     @classmethod
-    def clean(cls, value: str, limit: int = DESCRIPTION_MAX_LENGTH) -> str:
+    def clean(cls, value: str, limit: int | None = DESCRIPTION_MAX_LENGTH) -> str:
         return cls.safe(value).strip()[:limit]
 
     @classmethod
@@ -245,6 +245,32 @@ class _Text:
             char in "@:/\\" or char.isspace() or char in cls._BIDI or unicodedata.category(char) in ("Cc", "Cs")
             for char in name
         )
+
+
+class JsonObject:
+    """The JSON object a file holds, as Claude Code parses it."""
+
+    @classmethod
+    def parse(cls, content: bytes) -> dict[str, Any]:
+        """Raises :class:`PartSkippedError` when ``content`` holds anything else."""
+        try:
+            data = json.loads(cls.decode(content), parse_constant=cls._refuse_constant)
+        except ValueError, RecursionError:
+            raise PartSkippedError(Code.NOT_JSON) from None
+        if not isinstance(data, dict):
+            raise PartSkippedError(Code.NOT_OBJECT)
+        return data
+
+    @staticmethod
+    def decode(content: bytes) -> str:
+        try:
+            return content.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise PartSkippedError(Code.NOT_UTF8) from None
+
+    @staticmethod
+    def _refuse_constant(name: str) -> None:
+        raise ValueError(f"{name} is not JSON")
 
 
 class _Files:
@@ -270,27 +296,15 @@ class _Files:
         return sorted(path for path in self._files if path.startswith(prefix) and path.endswith(suffix))
 
     def text(self, path: str) -> str:
-        try:
-            return self._files[path].content.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            raise PartSkippedError(Code.NOT_UTF8) from None
+        return JsonObject.decode(self._files[path].content)
 
     def json_object(self, path: str) -> dict[str, Any]:
-        try:
-            data = json.loads(self.text(path), parse_constant=self._refuse_constant)
-        except ValueError, RecursionError:
-            raise PartSkippedError(Code.NOT_JSON) from None
-        if not isinstance(data, dict):
-            raise PartSkippedError(Code.NOT_OBJECT)
-        return data
-
-    @staticmethod
-    def _refuse_constant(name: str) -> None:
-        raise ValueError(f"{name} is not JSON")
+        return JsonObject.parse(self._files[path].content)
 
 
-class _Fields:
-    """Checks the values of ``plugin.json``; the first that breaks Claude Code's format refuses the plugin."""
+class ManifestFields:
+    """Checks the values of ``plugin.json``, or of a marketplace entry, which shares its fields; the first that breaks
+    Claude Code's format refuses it."""
 
     STRINGS = ("version", "description", "displayName", "homepage", "license")
     LSP_FIELDS = frozenset({
@@ -352,10 +366,81 @@ class _Fields:
         cls.options(data.get("userConfig"), "userConfig")
 
     @classmethod
+    def check_parts(cls, data: Mapping[str, Any]) -> None:
+        """Checks how the fields that name parts are written, without the files they name."""
+        commands = data.get("commands")
+        if isinstance(commands, dict):
+            for key, command in commands.items():
+                cls.command(command, SafeText.clean(f"commands.{key}", 200))
+        else:
+            cls._check_paths(commands, "commands")
+        for name in ("skills", "agents", "outputStyles", "workflows"):
+            cls._check_paths(data.get(name), name)
+        for name in ("hooks", "mcpServers", "lspServers"):
+            cls._check_mixed(data.get(name), name)
+        for group in (data, data.get("experimental") or {}):
+            cls._check_paths(group.get("themes"), "experimental.themes")
+            monitors = group.get("monitors")
+            if isinstance(monitors, list):
+                cls.monitors(monitors, "experimental.monitors")
+            else:
+                cls._check_paths(monitors, "experimental.monitors")
+
+    @classmethod
+    def _check_mixed(cls, value: Any, name: str) -> None:
+        """Checks a field that holds paths, objects, or a list of both."""
+        items = value if isinstance(value, list) else [] if value is None else [value]
+        for item in items:
+            if not isinstance(item, dict):
+                cls._check_paths([item], name)
+            elif name == "lspServers":
+                cls.lsp_servers(item)
+
+    @classmethod
+    def _check_paths(cls, value: Any, name: str) -> None:
+        for path in cls.paths(value, name) or []:
+            if name == "mcpServers" and path.startswith("https://"):
+                continue
+            if f"{posixpath.normpath(path)}/".startswith("../"):
+                raise PluginRefusedError.invalid_manifest(Code.FIELD_VALUE, field=name)
+            if not cls.is_relative(path, name):
+                raise PluginRefusedError.invalid_manifest(Code.PATH_PREFIX, field=name, path=SafeText.clean(path, 200))
+
+    @staticmethod
+    def is_relative(path: str, name: str) -> bool:
+        return path.startswith("./") or (name == "skills" and path == ".")
+
+    @classmethod
+    def monitors(cls, monitors: Iterable[Any], label: str) -> None:
+        for monitor in monitors:
+            cls.strict(monitor, label, cls.MONITOR_FIELDS, required=("name", "command", "description"))
+
+    @staticmethod
+    def paths(value: Any, label: str) -> list[str] | None:
+        """The paths of a field that holds one or a list of them; ``None`` when it holds none."""
+        if value is None:
+            return None
+        paths = [value] if isinstance(value, str) else value
+        if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
+            raise PluginRefusedError.invalid_manifest(Code.FIELD_PATH, field=label)
+        return paths
+
+    @classmethod
+    def command(cls, command: Any, label: str) -> tuple[str, str, str]:
+        """The source, the content and the description of a command ``plugin.json`` maps to its name."""
+        cls.is_object(command, label)
+        source, content, description = (
+            cls.string(command, name, label=f"{label}.{name}") for name in ("source", "content", "description")
+        )
+        if bool(source) == bool(content):
+            raise PluginRefusedError.invalid_manifest(Code.COMMAND_SOURCE, field=label)
+        return source, content, description
+
+    @classmethod
     def homepage(cls, data: Mapping[str, Any]) -> str:
         """The homepage as it is stored: a URL, or empty for one that is too long, since a cut one leads elsewhere."""
         homepage = cls.string(data, "homepage")
-        homepage = _Text.safe(homepage).strip()
+        homepage = SafeText.safe(homepage).strip()
         if not homepage:
             return ""
         try:
@@ -413,14 +498,16 @@ class _Fields:
         cls.is_object(value, label)
         for name in value:
             if name not in known:
-                raise PluginRefusedError.invalid_manifest(Code.FIELD_UNKNOWN, field=_Text.clean(f"{label}.{name}", 200))
+                raise PluginRefusedError.invalid_manifest(
+                    Code.FIELD_UNKNOWN, field=SafeText.clean(f"{label}.{name}", 200)
+                )
         for name in required:
             cls.string(value, name, label=f"{label}.{name}", required=True)
 
     @classmethod
     def lsp_servers(cls, servers: Mapping[str, Any]) -> None:
         for name, server in servers.items():
-            label = _Text.clean(f"lspServers.{name}", 200)
+            label = SafeText.clean(f"lspServers.{name}", 200)
             cls.strict(server, label, cls.LSP_FIELDS, required=("command",))
             if not server.get("extensionToLanguage"):
                 raise PluginRefusedError.invalid_manifest(Code.FIELD_MISSING, field=f"{label}.extensionToLanguage")
@@ -433,8 +520,8 @@ class _Fields:
         cls.is_object(value, label)
         for key, option in value.items():
             if not cls.OPTION_KEY.fullmatch(key):
-                raise PluginRefusedError.invalid_manifest(Code.OPTION_KEY, key=_Text.clean(key, 200))
-            cls._option(option, _Text.clean(f"{label}.{key}", 200))
+                raise PluginRefusedError.invalid_manifest(Code.OPTION_KEY, key=SafeText.clean(key, 200))
+            cls._option(option, SafeText.clean(f"{label}.{key}", 200))
 
     @classmethod
     def _option(cls, option: Any, label: str) -> None:
@@ -538,8 +625,8 @@ class ManifestReader:
         """
         self._data = self._plugin_json()
         name = self._plugin_name()
-        _Fields.check(self._data)
-        homepage = _Fields.homepage(self._data)
+        ManifestFields.check(self._data)
+        homepage = ManifestFields.homepage(self._data)
         parts = [*self._named_parts(name), *self._mcp_servers()]
         self._skip_hooks()
         self._skip_lsp_servers()
@@ -549,9 +636,9 @@ class ManifestReader:
         author = self._data.get("author") or {}
         return Manifest(
             name=name,
-            version=_Text.clean(self._data.get("version") or "", 100),
-            description=_Text.clean(self._data.get("description") or ""),
-            author=_Text.clean(author.get("name") or "", 200),
+            version=SafeText.clean(self._data.get("version") or "", 100),
+            description=SafeText.clean(self._data.get("description") or ""),
+            author=SafeText.clean(author.get("name") or "", 200),
             homepage=homepage,
             parts=tuple(sorted(parts, key=lambda part: (self.KIND_ORDER.index(part.kind), part.name))),
             skipped=tuple(
@@ -576,9 +663,9 @@ class ManifestReader:
     def _plugin_name(self) -> str:
         name = self._folder_name
         if MANIFEST_PATH in self._files:
-            name = _Fields.string(self._data, "name", required=True)
-        if not _Text.is_name(name):
-            raise PluginRefusedError.invalid_manifest(Code.BAD_NAME, name=_Text.clean(name, 200))
+            name = ManifestFields.string(self._data, "name", required=True)
+        if not SafeText.is_name(name):
+            raise PluginRefusedError.invalid_manifest(Code.BAD_NAME, name=SafeText.clean(name, 200))
         if len(name) > PLUGIN_NAME_MAX_LENGTH:
             raise PluginRefusedError.invalid_manifest(Code.NAME_LENGTH, max=PLUGIN_NAME_MAX_LENGTH)
         return name
@@ -586,12 +673,12 @@ class ManifestReader:
     def _clean_options(self) -> dict[str, dict[str, Any]]:
         def safe(value: Any) -> Any:
             if isinstance(value, str):
-                return _Text.safe(value)
+                return SafeText.safe(value)
             return [safe(item) for item in value] if isinstance(value, list) else value
 
         return {
             key: {name: safe(value) for name, value in option.items()}
-            | {name: _Text.clean(option[name]) for name in ("title", "description")}
+            | {name: SafeText.clean(option[name]) for name in ("title", "description")}
             for key, option in (self._data.get("userConfig") or {}).items()
         }
 
@@ -605,13 +692,8 @@ class ManifestReader:
 
     def _paths(self, name: str) -> list[str] | None:
         """The paths a field declares, checked, each once; ``None`` when it declares none."""
-        value = self._value(name)
-        if value is None:
-            return None
-        paths = [value] if isinstance(value, str) else value
-        if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
-            raise PluginRefusedError.invalid_manifest(Code.FIELD_PATH, field=name)
-        return list(dict.fromkeys(self._path(path, name) for path in paths))
+        paths = ManifestFields.paths(self._value(name), name)
+        return None if paths is None else list(dict.fromkeys(self._path(path, name) for path in paths))
 
     def _path(self, declared: str, name: str) -> str:
         """``declared`` as a path under the plugin root; empty for the root itself."""
@@ -619,8 +701,8 @@ class ManifestReader:
         normal = posixpath.normpath(declared)
         if declared.startswith("/") or normal == ".." or normal.startswith("../"):
             raise PluginRefusedError(Code.UNSAFE_FILES)
-        shown = {"field": name, "path": _Text.clean(declared, 200)}
-        if not (declared.startswith("./") or (name == "skills" and declared == ".")):
+        shown = {"field": name, "path": SafeText.clean(declared, 200)}
+        if not ManifestFields.is_relative(declared, name):
             raise PluginRefusedError.invalid_manifest(Code.PATH_PREFIX, **shown)
         path = "" if normal == "." else normal
         if path not in self._files and not self._files.is_directory(path):
@@ -659,7 +741,7 @@ class ManifestReader:
             self._check()
             if directory in self._files:
                 raise PluginRefusedError.invalid_manifest(
-                    Code.PATH_NOT_DIRECTORY, field="skills", path=_Text.clean(directory, 200)
+                    Code.PATH_NOT_DIRECTORY, field="skills", path=SafeText.clean(directory, 200)
                 )
             own = posixpath.join(directory, "SKILL.md")
             if own in self._files:
@@ -685,13 +767,8 @@ class ManifestReader:
 
     def _mapped_commands(self, commands: Mapping[str, Any]) -> Iterator[_Found]:
         for key, command in commands.items():
-            label = _Text.clean(f"commands.{key}", 200)
-            _Fields.is_object(command, label)
-            source = _Fields.string(command, "source", label=f"{label}.source")
-            content = _Fields.string(command, "content", label=f"{label}.content")
-            description = _Fields.string(command, "description", label=f"{label}.description")
-            if bool(source) == bool(content):
-                raise PluginRefusedError.invalid_manifest(Code.COMMAND_SOURCE, field=label)
+            label = SafeText.clean(f"commands.{key}", 200)
+            source, content, description = ManifestFields.command(command, label)
             path = self._single_file(PartKind.COMMAND, self._path(source, label), label).path if source else ""
             *namespace, name = key.split(":")
             yield _Found(PartKind.COMMAND, path, tuple(namespace), name, content or None, description)
@@ -706,7 +783,9 @@ class ManifestReader:
 
     def _single_file(self, kind: PartKind, path: str, label: str) -> _Found:
         if path not in self._files or not path.endswith(".md"):
-            raise PluginRefusedError.invalid_manifest(Code.PATH_NOT_MARKDOWN, field=label, path=_Text.clean(path, 200))
+            raise PluginRefusedError.invalid_manifest(
+                Code.PATH_NOT_MARKDOWN, field=label, path=SafeText.clean(path, 200)
+            )
         return _Found(kind, path, (), posixpath.basename(path).removesuffix(".md"))
 
     def _directory_files(self, kind: PartKind, directory: str) -> Iterator[_Found]:
@@ -723,8 +802,8 @@ class ManifestReader:
         # A command never takes its frontmatter name, but one Claude Code refuses still skips it.
         segments = [*item.namespace, item.default_name if item.kind == PartKind.COMMAND else name]
         for segment in [*segments, name]:
-            if not _Text.is_name(segment):
-                raise PartSkippedError(Code.BAD_NAME, name=_Text.clean(segment, 200))
+            if not SafeText.is_name(segment):
+                raise PartSkippedError(Code.BAD_NAME, name=SafeText.clean(segment, 200))
         full_name = ":".join([plugin, *segments])
         if item.kind == PartKind.AGENT:
             return self._agent(full_name, item.path, frontmatter)
@@ -733,14 +812,14 @@ class ManifestReader:
             name=full_name,
             path=item.path,
             description=self._description(item.description, frontmatter, self.body(text)),
-            content=_Text.safe(item.text).strip() if item.text is not None else "",
+            content=SafeText.safe(item.text).strip() if item.text is not None else "",
             hidden_from_model=self._flag(frontmatter.get("disable-model-invocation"), default=False),
             hidden_from_people=not self._flag(frontmatter.get("user-invocable"), default=True),
         )
 
     @classmethod
     def _agent(cls, name: str, path: str, frontmatter: Mapping[str, Any]) -> Part:
-        description = _Text.clean(cls._scalar(frontmatter.get("description")))
+        description = SafeText.clean(cls._scalar(frontmatter.get("description")))
         if not description:
             raise PartSkippedError(Code.FIELD_MISSING, field="description")
         return Part(PartKind.AGENT, name, path, description, agent=PluginAgent.read(frontmatter))
@@ -788,7 +867,7 @@ class ManifestReader:
             description = next((line for line in lines if line.strip("-")), "")
         if when := cls._scalar(frontmatter.get("when_to_use")):
             description = f"{description} - {when}" if description else when
-        return _Text.clean(description)
+        return SafeText.clean(description)
 
     @classmethod
     def _flag(cls, value: Any, *, default: bool) -> bool:
@@ -802,7 +881,7 @@ class ManifestReader:
     def _skip(self, kind: PartKind, path: str, reason: Reason, name: str = "") -> None:
         if len(self._skipped) >= settings.MAX_FILES:
             raise PluginRefusedError.too_large()
-        self._skipped.append(SkippedPart(kind, _Text.clean(path), reason, _Text.clean(name, 200)))
+        self._skipped.append(SkippedPart(kind, SafeText.clean(path), reason, SafeText.clean(name, 200)))
 
     def _merged(self, name: str, default: str) -> Iterator[tuple[str, dict[str, Any] | None]]:
         """What a field that merges with a default file holds: each file's path with ``None``, and each inline object
@@ -824,7 +903,7 @@ class ManifestReader:
                 path = item if bundle and item.startswith("https://") else self._path(item, name)
                 if not bundle and (path not in self._files or not path.endswith(".json")):
                     raise PluginRefusedError.invalid_manifest(
-                        Code.PATH_NOT_JSON, field=name, path=_Text.clean(item, 200)
+                        Code.PATH_NOT_JSON, field=name, path=SafeText.clean(item, 200)
                     )
                 if path not in seen:
                     seen.add(path)
@@ -869,8 +948,8 @@ class ManifestReader:
 
     @classmethod
     def _check_server_name(cls, name: str) -> None:
-        if not name.strip() or name != _Text.clean(name, len(name)) or not name.isprintable():
-            raise PartSkippedError(Code.BAD_NAME, name=_Text.clean(name, 200))
+        if not name.strip() or name != SafeText.clean(name, len(name)) or not name.isprintable():
+            raise PartSkippedError(Code.BAD_NAME, name=SafeText.clean(name, 200))
         if len(name) > PluginMcpServer.MAX_NAME_LENGTH:
             raise PartSkippedError(Code.NAME_LENGTH, max=PluginMcpServer.MAX_NAME_LENGTH)
 
@@ -885,7 +964,7 @@ class ManifestReader:
         servers: dict[str, str] = {}
         for path, inline in self._merged("lspServers", ".lsp.json"):
             if inline is not None:
-                _Fields.lsp_servers(inline)
+                ManifestFields.lsp_servers(inline)
                 servers |= dict.fromkeys(inline, path)
                 continue
             try:
@@ -915,8 +994,7 @@ class ManifestReader:
         if value is None:
             paths = ["monitors/"] if self._files.is_directory("monitors") else []
         elif isinstance(value, list):
-            for monitor in value:
-                _Fields.strict(monitor, name, _Fields.MONITOR_FIELDS, required=("name", "command", "description"))
+            ManifestFields.monitors(value, name)
             paths = [MANIFEST_PATH] if value else []
         else:
             paths = self._paths(name) or []
