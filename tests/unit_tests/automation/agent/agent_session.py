@@ -189,10 +189,13 @@ class AgentSession:
         calls: list[ModelCall] = []
         script = iter(replies)
 
-        def model(**kwargs: Any) -> _RecordingModel:
+        def said(reply: AIMessage | Callable[[], AIMessage]) -> AIMessage:
             # A copy, because the model gives its reply an id, and one used twice would replace the first in the thread.
-            messages = (reply() if callable(reply) else reply.model_copy() for reply in script)
-            return _RecordingModel(messages=messages, record=calls.append, model_name=claude)
+            return reply() if callable(reply) else reply.model_copy()
+
+        def model(**kwargs: Any) -> _RecordingModel:
+            # Not a generator: a reply that raises would end it, and the calls after that would get none.
+            return _RecordingModel(messages=map(said, script), record=calls.append, model_name=claude)
 
         with (
             patch("automation.agent.graph.get_model", side_effect=model),

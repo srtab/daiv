@@ -197,7 +197,7 @@ class DAIVFilesystemMiddleware(FilesystemMiddleware):
     separately from the grep tool it describes: a new call site gets both or neither.
 
     It also marks every result that holds a skill (``SkillMarks``), given ``skill_text``, and saves a long one in a
-    folder of its own, which the sandbox session clears before another person's run.
+    folder of its own, by which repository memory knows it when it is read back once the skill is gone.
     """
 
     def __init__(self, *, skill_text: SkillText, **kwargs: Any) -> None:
