@@ -22,7 +22,7 @@ You need the URL of a git repository, or of [an https archive](#install-from-an-
 1. In **Repository URL**, enter the repository's https URL, such as `https://git.example.com/team/plugins`. For a repository on the GitLab or GitHub instance DAIV is connected to, its ssh URL works too, such as `git@gitlab.example.com:team/plugins.git`.
 1. If you want another version than the default branch's, enter it in **Branch, tag or commit**. A commit is its full 40-character SHA. The plugin [updates](#how-a-plugin-updates) with a branch or a tag, and stays as it is at a commit.
 1. If the plugin is not at the repository's root, enter its directory in **Subdirectory**, such as `plugins/hookify`.
-1. Select **Fetch plugin**. DAIV fetches the repository in the background and opens the review. **Cancel** stops the fetch. DAIV fetches one plugin at a time for each person.
+1. Select **Fetch plugin**. DAIV fetches the repository in the background and opens the review. **Cancel** stops the fetch. DAIV fetches one plugin or marketplace at a time for each person.
 1. Check what the plugin adds and skips. Under **When it loads**, keep **Active** or pick another [status](#choose-when-a-plugin-loads).
 1. If the plugin has [options](#enter-a-plugins-options), enter their values under **Options**. An asterisk marks a required one.
 1. Select **Install**. The plugin's page opens.
@@ -83,11 +83,123 @@ For an admin, **Settings → Plugins** lists every member's personal plugins bes
 
 An admin can open a member's plugin, read what it adds and where it comes from, [read the files of its skills](#read-a-plugins-skill), and [set the models of its skills and commands](#set-the-model-of-a-plugins-skill). The page shows them none of the option values the member entered. Only its owner can change the plugin's settings, refresh it, approve its updates or remove it. The list and the page show an admin the plugin's status, not that an update waits or that a refresh failed.
 
+## Use a marketplace
+
+A marketplace is a git repository that lists Claude Code plugins in `.claude-plugin/marketplace.json`. DAIV reads the same file as Claude Code. Only admins see marketplaces and install from them: on their **Plugins** page, the **Installed** tab lists the plugins and the **Marketplaces** tab the marketplaces. Adding a marketplace installs none of its plugins, and DAIV runs no command that it names.
+
+### Add a marketplace
+
+You need to be an admin, and the marketplace's GitHub `owner/repo` or git URL.
+
+1. In **Settings → Plugins → Marketplaces**, select **Add marketplace**.
+1. In **Repository**, enter where it is. `owner/repo` means a repository on GitHub, on a GitLab instance too. For any other host, enter the https URL. The ssh URL works for a repository on the GitLab or GitHub instance DAIV is connected to.
+1. If you want another listing than the default branch's, enter it in **Branch, tag or commit**. A commit is its full 40-character SHA.
+1. Select **Add marketplace**. DAIV fetches the repository in the background and opens the marketplace's page. **Cancel** stops the fetch.
+
+If you leave the page while DAIV fetches, the marketplace shows in the **Marketplaces** tab once the fetch ends.
+
+DAIV fetches a repository it works on with a short-lived token for that repository only, so it can be private. It fetches any other without credentials, so it must be public.
+
+DAIV refuses a marketplace when:
+
+- Its URL points to a `marketplace.json` file or an archive, or it is a local path. DAIV adds marketplaces from git repositories only.
+- Its URL holds a password, or an https URL a user name.
+- The repository has no `.claude-plugin/marketplace.json`, or the file isn't valid.
+- Claude Code reserves its name for another marketplace, or a marketplace of that name is already added.
+- It lists more than 10,000 plugins.
+- It is over a limit on its size, its number of files or the number of marketplaces. An operator sets them with the [`PLUGINS_` variables](https://docs.daivagent.com/dev/reference/env-variables/#plugins).
+
+### Find a plugin in a marketplace
+
+1. In **Settings → Plugins → Marketplaces**, open the marketplace. Its page lists the plugins by name, 50 to a page.
+1. Search by name, description, category or tag, or pick a **Category**. The page's address keeps both, so you can share or bookmark it.
+
+A plugin that can't be installed says why, beginning with **Can’t install**:
+
+- It comes from running a command, or it is an npm package.
+- It is an archive that needs request headers, or that has no SHA-256.
+- Its entry isn't valid.
+- Its path leads outside the marketplace's repository.
+- An earlier plugin in the marketplace has the same name.
+
+**Installed** marks a plugin you installed from this marketplace, and opens its page. A plugin of the same name that came from somewhere else doesn't count.
+
+### Install a plugin from a marketplace
+
+You need to be an admin. A plugin from a marketplace is always [global](#install-a-plugin-for-everyone): it installs for everyone.
+
+1. In **Settings → Plugins → Marketplaces**, open the marketplace and find the plugin.
+1. Select **Review**. DAIV fetches the plugin in the background, then opens [the review](#what-the-review-shows). **Cancel** stops the fetch.
+1. Check what the plugin adds and skips. Under **When it loads**, keep **Active** or pick another [status](#choose-when-a-plugin-loads).
+1. If the plugin has [options](#enter-a-plugins-options), enter their values under **Options**.
+1. Select **Install**. The plugin's page opens. **Cancel** takes you back to the marketplace, at the same search and page.
+
+DAIV fetches the plugin with [the same access as any other install](#which-repositories-daiv-can-fetch), from where its entry says:
+
+| The entry's source                  | What DAIV fetches                                                                                                   |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| A path, such as `./plugins/hookify` | That folder of the marketplace's repository, at the commit the listing shows                                        |
+| `github`, `url` or `git-subdir`     | That repository, or its folder. The entry's `sha` comes before its `ref`. `owner/repo` means a repository on GitHub |
+| `archive`                           | That archive, [without credentials](#install-from-an-archive) and only with the entry's SHA-256                     |
+
+The plugin's page and the **Plugins** list name the marketplace it came from. From then on, [the plugin follows what the marketplace lists](#how-a-plugin-from-a-marketplace-updates).
+
+### What the marketplace adds to a plugin
+
+A marketplace's entry can describe a plugin and list parts of it. DAIV combines the entry with the plugin's own `plugin.json` as Claude Code does:
+
+- The entry's description, author and homepage replace the plugin's. Its version applies only when `plugin.json` has none.
+- The `commands`, `agents` and `skills` the entry lists load besides the plugin's own. When the plugin is the whole repository of the marketplace, the entry's `skills` load instead of the others, if any of their paths exists.
+- For a plugin without a `plugin.json`, the entry stands in for it, with its MCP servers and options too. Beside a `plugin.json`, DAIV ignores those two in the entry.
+- DAIV skips the parts of an entry that it [does not load from any plugin](#parts-daiv-does-not-load), and a path of the entry that is missing or of the wrong kind. The review lists them under **Skipped**.
+
+An entry with `"strict": false` says that it lists every part itself. When the plugin's `plugin.json` exists and the entry lists parts too, DAIV refuses the plugin, as Claude Code does.
+
+### When a marketplace's plugin doesn't install
+
+The reason shows under the plugin's name in the marketplace, and nothing is installed. Most reasons are the ones of [any other install](#why-daiv-refuses-a-plugin). These come from the marketplace:
+
+| Message                                                        | What to do                                                                                                      |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| **Not found. DAIV can't read…, where this plugin lives.**      | Give DAIV access to the repository the message names, or tell the marketplace's author that it is gone.         |
+| **Its plugin.json and its marketplace entry both list parts…** | Ask the marketplace's author to remove `"strict": false` or the parts from the entry.                           |
+| **This review expired. Select Review again.**                  | Select **Review** again. The review is too old, or what the marketplace lists for the plugin has changed since. |
+| **…no longer lists…**                                          | The marketplace dropped the plugin since you opened the review.                                                 |
+| **The marketplace… was removed.**                              | An admin removed the marketplace. Add it again to install from it.                                              |
+| **Only admins can install plugins from marketplaces.**         | You are no longer an admin. Ask one to install the plugin.                                                      |
+
+### Refresh a marketplace
+
+DAIV checks each marketplace on the same schedule as [the installed plugins](#how-a-plugin-updates), with the same access as when you added it. When its branch or tag leads to another commit, the listing becomes that commit's. After each check that succeeds, DAIV checks the plugins installed from the marketplace.
+
+To check now, open the marketplace and select **Refresh**, which its menu in the list has too. A message says how many installed plugins DAIV is now checking, or that the listing could not be checked. When no plugin comes from the marketplace, it says whether the listing changed.
+
+A marketplace added at a commit reads **Pinned**, and its listing doesn't change. Its plugins that live in other repositories still follow their branches and tags. To follow another commit, remove the marketplace and add it again.
+
+When a check fails, the marketplace keeps the last listing it had and counts under **need attention**. The plugins installed from it keep running without updates. Its page says why:
+
+| The list reads                                                             | What happened                                                                                                                                                                                                 | What to do                                                                                                                              |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| **Refresh failed**                                                         | DAIV could not read the listing: nothing is at its address, the file isn't valid, the repository is too large, or the marketplace has another name. The banner has the reason and the time of the next check. | Wait for the next check, or select **Refresh**. If the marketplace has another name, remove it and add it again.                        |
+| **Not updating**, and the page says DAIV can no longer read the repository | DAIV lost its access to the repository, or the repository was deleted.                                                                                                                                        | Give DAIV access back. DAIV updates the listing at its next check.                                                                      |
+| **Not updating**, and the page says it leads to a different repository     | Another repository is now at the marketplace's address.                                                                                                                                                       | Remove the marketplace, then add it from the right URL. If the first repository comes back, DAIV updates the listing at its next check. |
+
+### Remove a marketplace
+
+Warning
+
+Removing a marketplace deletes it and its listing for every admin. To browse it again, you add it again.
+
+1. In **Settings → Plugins → Marketplaces**, open the marketplace's menu and select **Remove**.
+1. In the dialog, check which installed plugins came from it, then select **Remove**. They stay installed and keep loading, but they stop updating.
+
+To resume their updates, open one of the plugins and select **Add the marketplace again**, or add the marketplace yourself. It must have the same name and come from the same repository, at any branch, tag or commit. A message says how many plugins update again, from the next check on. A fork with the same name resumes none.
+
 ## What the review shows
 
 The review reads the plugin at one commit, or one archive, and stores nothing until you select **Install**:
 
-- **Source** holds the repository URL, the branch, tag or commit you entered, the commit it named, the subdirectory, and the platform repository when DAIV used its own access. For an archive, it holds the URL without its query, and the SHA-256.
+- **Source** holds the marketplace the plugin comes from, if any, the repository URL, the branch, tag or commit you entered, the commit it named, the subdirectory, and the platform repository when DAIV used its own access. For an archive, it holds the URL without its query, and the SHA-256.
 - **What it adds** lists each skill, command and agent with its full name, such as `/hookify:list`. **Hidden from the model** marks one that sets `disable-model-invocation: true`, and **Not in the / list** marks one that sets `user-invocable: false`.
 - **MCP servers** names each server, and the host it connects to or the option that holds the host. When the option has a default, it also names the host that default leads to, which is where DAIV connects if you leave the option empty. It warns about a host that resolves to an address DAIV can't connect to now. You can install the plugin anyway, and the server loads once that changes.
 - **Options** has a field for each value the plugin asks for.
@@ -96,7 +208,7 @@ The review reads the plugin at one commit, or one archive, and stores nothing un
 
 **Install** fetches the reviewed commit or archive again and installs it only when its files are the ones the review showed, even when the branch has moved since. A review is valid for one hour by default.
 
-The plugin's page then shows its version: the `version` in its `plugin.json`, or the first 12 characters of the commit or of the archive's SHA-256 when it has none.
+The plugin's page then shows its version: the `version` in its `plugin.json`, else the one in its marketplace's entry, else the first 12 characters of the commit or of the archive's SHA-256.
 
 ## Choose when a plugin loads
 
@@ -140,22 +252,70 @@ A server that can't load has no switch, and an amber dot marks its plugin. **Fix
 
 ## How a plugin updates
 
-DAIV checks the source of every installed plugin on a schedule, every 30 minutes by default, and fetches it once however many people installed from it. When the branch or tag you installed from leads to another commit, the plugin moves to that commit's version without you doing anything, unless the update [waits for you](#approve-an-update). Each run that starts afterwards uses the new version, in a session you already have open too. A run that is already going keeps the version it started with.
+DAIV checks the source of every plugin installed from a repository's URL on a schedule, every 30 minutes by default, and fetches it once however many people installed from it. When the branch or tag you installed from leads to another commit, the plugin moves to that commit's version without you doing anything, unless the update [waits for you](#approve-an-update). Each run that starts afterwards uses the new version, in a session you already have open too. A run that is already going keeps the version it started with.
 
 Your option values, the plugin's status and your switches stay as they are, and so does the status of each MCP server the plugin keeps. The value of an option that the new version no longer declares is deleted.
 
-A plugin installed from an archive or from a 40-character commit is pinned: DAIV never checks it. To move it to another version, remove it and install it again.
+A plugin installed from an archive or from a 40-character commit is pinned: DAIV never checks it. To move it to another version, remove it and install it again. A plugin installed from a marketplace moves when [its marketplace](#how-a-plugin-from-a-marketplace-updates) names another commit or archive.
 
-On the plugin's page, **Source** says when DAIV last checked and how often it does, or **Pinned · doesn't update**. An operator sets the schedule with [`PLUGINS_REFRESH_CRON`](https://docs.daivagent.com/dev/reference/env-variables/#plugins).
+On the plugin's page, **Source** says when DAIV last checked and how often it does, or **Pinned · doesn't update**. For a plugin from a marketplace, it says that the plugin updates with its marketplace. An operator sets the schedule with [`PLUGINS_REFRESH_CRON`](https://docs.daivagent.com/dev/reference/env-variables/#plugins).
 
 DAIV fetches an update with the same access as the install: with a short-lived token for the repository it used one for, and without credentials for any other. A personal plugin from a private repository updates only while you can read that repository.
+
+### How a plugin from a marketplace updates
+
+DAIV checks a plugin installed from a marketplace right after its marketplace, on the same schedule. The plugin moves to another version when:
+
+- The marketplace's entry names another `ref`, `sha`, `sha256` or path in the same repository, or another archive on the same host.
+- The entry is a path in the marketplace's repository, and the plugin's files there change.
+- The entry's description, version, `commands`, `strict` or another field changes.
+- The entry names a branch, a tag or nothing, and that leads to another commit of its repository.
+
+The update [waits for an admin](#approve-an-update) in the same cases as any other, whether the change comes from the plugin's files or from the entry. An admin can approve an update that waits after the plugin's updates stopped too.
+
+### When a marketplace renames a plugin
+
+A marketplace can rename a plugin it lists, with `renames` in its `marketplace.json`. At its next check, DAIV follows the rename, through several steps if there are any, and the plugin moves to the new entry's version. When that version's `plugin.json` has another name too, or there is no `plugin.json`, the plugin takes the new name. DAIV also renames a plugin whose later version takes the name its marketplace lists it under.
+
+From the next run on, the plugin's skills, commands and agents load under the new name, such as `/<new-name>:<skill>`. What you set for the plugin follows it:
+
+- Its status, its option values and the status of each of its MCP servers.
+- The switches for it and its servers in sessions, in schedules and in messages that wait for a run. They replace any switch for a member's personal plugin of the new name, which the renamed one [now shadows](#when-a-global-and-a-personal-plugin-share-a-name).
+- The models set for its skills on their pages, and the site's own models for its skills and subagents.
+
+What you wrote yourself keeps the old name, so change it where you use it:
+
+- The prompt of a schedule that calls `/<old-name>:<skill>`.
+- The models in a repository's `.daiv.yml`, and the ones an environment variable sets.
+
+The usage counts of its skills start again under the new name.
+
+When the update that renames a plugin [waits for approval](#approve-an-update), the banner lists the rename first, and the plugin keeps its old name until an admin approves it. Afterwards, the plugin's page says under **About** which name it had, which marketplace renamed it, and when.
+
+### When a marketplace drops a plugin
+
+A plugin that its marketplace no longer lists stays installed, and stops updating. A marketplace can instead ask to have such plugins removed, with `"forceRemoveDeletedPlugins": true` in its `marketplace.json`. Its page, and the review of each of its plugins, then say **The marketplace asks DAIV to remove a plugin that it stops listing.**
+
+Warning
+
+When such a marketplace drops a plugin, DAIV removes it at its next check without asking, with its option values and its MCP servers. Runs already going keep it until they finish.
+
+DAIV removes a plugin only after it has read the marketplace's current listing. It keeps the plugin when the marketplace's check fails, when the plugin's entry isn't valid, when a rename leads to a plugin the marketplace doesn't list, and when the marketplace itself was removed. While any entry of the listing has no valid name, DAIV also keeps the plugins that are missing from it. A plugin whose rename waits for approval, or couldn't go through, stays too as long as the marketplace lists its new entry.
+
+A marketplace that starts asking for removals later, or that you add again, also has the plugins it dropped before removed.
+
+### See what marketplaces changed
+
+For admins, a notice at the top of **Settings → Plugins** lists each plugin that a marketplace renamed or removed, with the date and the reason. **Show all** opens the ones after the first five. **Dismiss** clears the changes you see for every admin. What an admin did, such as removing a plugin or approving a rename, is not in the notice.
 
 ### Refresh a plugin now
 
 1. In **Settings → Plugins**, open the plugin.
 1. Select **Refresh**. The button reads **Checking…** until the check ends, and a message then says whether the plugin is up to date, has moved to another version, has an update that waits for you, or could not be checked.
 
-The plugin's menu in the list has **Refresh** too. A pinned plugin has none, and the button on the page is off while the page has unsaved changes.
+For a plugin from a marketplace, DAIV checks the marketplace first, then the plugin.
+
+The plugin's menu in the list has **Refresh** too. A pinned plugin has none, nor has one whose marketplace was removed, and the button on the page is off while the page has unsaved changes.
 
 ### Approve an update
 
@@ -180,11 +340,25 @@ When the source moves to another commit while an update waits, the banner shows 
 
 The plugin keeps the version it has, and its page tells its owner why:
 
-| The list reads                                                                 | What happened                                                                                                                                                                                            | What to do                                                                                                      |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| **Refresh failed**                                                             | DAIV could not check the source: nothing is at its address, the plugin is too large or not valid, or the update gives the plugin another name. The banner has the reason and the time of the next check. | Wait for the next check, or select **Refresh**. If the plugin has another name, remove it and install it again. |
-| **Not updating**, and the page says you no longer have access                  | You can no longer read the private repository the plugin comes from. For a global plugin, DAIV can no longer read it. It also reads so when the repository was deleted.                                  | Get access back, and DAIV updates the plugin at its next check. If the repository is gone, remove the plugin.   |
-| **Not updating**, and the page says the source leads to a different repository | Another repository is now at the address the plugin comes from. DAIV does not check the plugin again.                                                                                                    | Remove the plugin, then install it from the right URL.                                                          |
+| The list reads                                                                 | What happened                                                                                                                                                                                                                                                                   | What to do                                                                                                      |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| **Refresh failed**                                                             | DAIV could not check the source: nothing is at its address, the plugin is too large or not valid, or the update gives the plugin a name that isn't [its marketplace's new one](#when-a-marketplace-renames-a-plugin). The banner has the reason and the time of the next check. | Wait for the next check, or select **Refresh**. If the plugin has another name, remove it and install it again. |
+| **Not updating**, and the page says you no longer have access                  | You can no longer read the private repository the plugin comes from. For a global plugin, DAIV can no longer read it. It also reads so when the repository was deleted.                                                                                                         | Get access back, and DAIV updates the plugin at its next check. If the repository is gone, remove the plugin.   |
+| **Not updating**, and the page says the source leads to a different repository | Another repository is now at the address the plugin comes from. DAIV does not check the plugin again.                                                                                                                                                                           | Remove the plugin, then install it from the right URL.                                                          |
+
+A plugin installed from a marketplace can also stop for these reasons. It updates again at the first check after the cause is gone:
+
+| The list reads     | What the page says                                                                                                                                                           | What to do                                                                                                                         |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **Refresh failed** | The marketplace couldn't refresh.                                                                                                                                            | Open the marketplace and [mend what its page says](#refresh-a-marketplace).                                                        |
+| **Refresh failed** | The plugin's `plugin.json` and its marketplace entry both list parts, its path leads outside the marketplace's repository, or its archive doesn't match the entry's SHA-256. | Ask the marketplace's author to correct the entry.                                                                                 |
+| **Not updating**   | The marketplace stopped updating.                                                                                                                                            | Open the marketplace, which says why.                                                                                              |
+| **Not updating**   | The marketplace gets the plugin from a different repository, or from an archive on a different host.                                                                         | Updates resume if the entry goes back. To follow it to its new place, remove the plugin and install it from the marketplace again. |
+| **Not updating**   | The marketplace no longer lists the plugin.                                                                                                                                  | Keep the plugin as it is, or remove it. Updates resume if the marketplace lists it again.                                          |
+| **Not updating**   | The marketplace renamed the plugin, but another global plugin has the new name.                                                                                              | Remove the other plugin. The rename goes through at the next check, or when an admin approves the update that waits.               |
+| **Not updating**   | The marketplace renamed the plugin to one it doesn't list.                                                                                                                   | Ask the marketplace's author to correct `renames`.                                                                                 |
+| **Not updating**   | DAIV can't use the marketplace's entry, for one of the reasons a plugin [can't be installed](#find-a-plugin-in-a-marketplace).                                               | Ask the marketplace's author to correct the entry.                                                                                 |
+| **Not updating**   | The marketplace was removed.                                                                                                                                                 | Select **Add the marketplace again**.                                                                                              |
 
 ### What the list shows
 
@@ -259,7 +433,7 @@ The page starts with the facts that apply to you:
 - **Model**: what it runs on, for whoever can [change it](#set-the-model-of-a-plugins-skill).
 - **Used**: how often your runs used it in the last 30 days, when the plugin is your own. Admins have [the **Usage** tab](#see-how-a-plugins-skill-is-used) instead.
 
-**What it does** follows, with **Who can start it** when the agent or the `/` list doesn't offer it. **Files** then shows the skill's folder with `SKILL.md` open, [as on the page of any other skill](https://docs.daivagent.com/dev/customization/agent-skills/#read-what-a-skill-does). A command shows its one file, or its text when that is in `plugin.json`. The page shows only the size of a file over 1 MB, and it folds the folders of a skill with more than 50 files. Files elsewhere in the plugin are not shown, and nothing can be downloaded.
+**What it does** follows, with **Who can start it** when the agent or the `/` list doesn't offer it. **Files** then shows the skill's folder with `SKILL.md` open, [as on the page of any other skill](https://docs.daivagent.com/dev/customization/agent-skills/#read-what-a-skill-does). A command shows its one file, or its text when that is in `plugin.json` or in its marketplace's `marketplace.json`. The page shows only the size of a file over 1 MB, and it folds the folders of a skill with more than 50 files. Files elsewhere in the plugin are not shown, and nothing can be downloaded.
 
 ### Set the model of a plugin's skill
 
@@ -374,7 +548,7 @@ A refusal appears above **Fetch plugin**, with what you entered kept in the form
 | **Use a git repository URL, or an https archive with its SHA-256.**                    | Enter an https URL, or an ssh URL on the connected platform's host. DAIV does not fetch from other hosts over ssh, `git://` or `http://`. The same message appears for a branch, tag or commit that starts with `-`, for a subdirectory that leaves the repository, and for a download that is neither a tar nor a zip file.                                                   |
 | **Remove the user name and password.**                                                 | Take the credentials out of the URL. DAIV uses its own access to the connected platform.                                                                                                                                                                                                                                                                                       |
 | **DAIV couldn't fetch with its access to…**                                            | Ask an admin. DAIV can't create a token for the repository, or the platform refuses it or does not answer. DAIV logs the reason at ERROR.                                                                                                                                                                                                                                      |
-| **DAIV is still fetching another plugin for you.**                                     | Wait for that fetch to end, then try again.                                                                                                                                                                                                                                                                                                                                    |
+| **DAIV is still fetching another plugin or marketplace for you.**                      | Wait for that fetch to end, then try again.                                                                                                                                                                                                                                                                                                                                    |
 | **The archive's SHA-256 doesn't match the one you gave.**                              | Check that the SHA-256 is of the file at that URL. If it is, the file changed since.                                                                                                                                                                                                                                                                                           |
 | **Not found.**                                                                         | Check the URL and the branch, tag or commit. DAIV also gives this answer for a private repository that you can't read or [DAIV does not work on](#which-repositories-daiv-can-fetch), for a git server that redirects to another URL than the same one with `.git` added, and for a host on an internal network that the site does not allow, except the connected platform's. |
 | **It's larger than…**                                                                  | The plugin holds more bytes or files than the site allows, or declares more parts than it allows files. Only the subdirectory you enter counts.                                                                                                                                                                                                                                |
