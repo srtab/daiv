@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import logging
 import tarfile
 from typing import TYPE_CHECKING
@@ -21,7 +22,8 @@ logger = logging.getLogger("daiv.skills")
 
 
 class SkillText:
-    """What tells a skill's text in a tool's result: how each long line of the skill files starts."""
+    """What tells a skill's text in a tool's result: how each long line of the skill files starts, as written and as a
+    result in JSON, such as the ``bash`` tool's, writes it."""
 
     LENGTH = 40
 
@@ -33,7 +35,11 @@ class SkillText:
             lines = content.decode("utf-8").splitlines()
         except UnicodeDecodeError:
             return
-        self._prefixes.update(stripped[: self.LENGTH] for line in lines if len(stripped := line.strip()) >= self.LENGTH)
+        for line in lines:
+            start = line.strip()[: self.LENGTH]
+            # A rule such as ``-----`` is in any output.
+            if len(start) == self.LENGTH and any(map(str.isalnum, start)):
+                self._prefixes |= {start, json.dumps(start)[1:-1][: self.LENGTH]}
 
     def appears_in(self, text: str) -> bool:
         if not self._prefixes:
