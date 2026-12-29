@@ -12,16 +12,16 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
 from django.db.utils import Error as DjangoDBError
 from django.utils import timezone
+from django.utils.html import format_html
 from django.utils.translation import gettext
 
 import yaml
+from yaml.reader import ReaderError
 
 from core.model_choice import EMPTY_CHOICE, parse_model_choice
 from core.site_settings import site_settings
-from skills.catalog import FolderSkills, SkillOrigin
 from skills.constants import (
     ALLOWED_SUFFIXES,
-    BUILTIN_SKILLS_PATH,
     CODE_REVIEW_AGENTS_PATH,
     CODE_REVIEW_SKILL,
     FRONTMATTER_RE,
@@ -34,7 +34,7 @@ from skills.constants import (
     SKILL_NAME_RE,
     SKILLS_PATH,
 )
-from skills.files import SkillDocument, SkillFile
+from skills.files import SKILL_MD, SkillDocument, SkillFile
 from skills.models import Skill, SkillInvocation, SkillScope
 from skills.storage import OldUpload, SkillArchive
 
@@ -50,11 +50,23 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("daiv.skills")
 
+ENCRYPTED_FLAG = 0x1
+
 
 class SkillValidationError(Exception):
-    """Raised when an uploaded zip fails validation."""
+    """An uploaded ZIP is refused. ``reason`` is HTML for whoever uploaded it.
 
-    def __init__(self, reason: str, code: str) -> None:
+    Args:
+        text: The reason, trusted HTML with ``{placeholders}``.
+        code: Which requirement it breaks.
+        names: What fills the placeholders, set as code; it comes from the ZIP, so it is escaped.
+    """
+
+    def __init__(self, text: str, code: str, **names: str) -> None:
+        # ``code`` is never a placeholder: ``format_html`` refuses a call without arguments.
+        reason = format_html(
+            text, code=code, **{key: format_html("<code>{}</code>", name) for key, name in names.items()}
+        )
         super().__init__(reason)
         self.reason = reason
         self.code = code
@@ -62,14 +74,6 @@ class SkillValidationError(Exception):
 
 class SkillChangedError(Exception):
     """The skill that now has the name isn't the one the upload was meant to replace; nothing was stored."""
-
-
-@lru_cache(maxsize=1)
-def list_builtins() -> list[dict[str, str]]:
-    """Return ``[{"name", "description"}, ...]`` for each skill shipped under
-    ``BUILTIN_SKILLS_PATH``. Memoised — built-ins are fixed at deploy time."""
-    builtins = FolderSkills(BUILTIN_SKILLS_PATH, SkillOrigin.BUILTIN).skills
-    return [{"name": skill.name, "description": skill.description} for skill in builtins]
 
 
 class BundledSubagent(NamedTuple):
@@ -132,26 +136,34 @@ class SkillPackage:
 
     @classmethod
     def inspect(cls, stream: BinaryIO) -> SkillPackage:
-        zip_bytes = stream.read()
+        """The skill in ``stream``, a ZIP. Raises :class:`SkillValidationError` for the first requirement it breaks."""
+        zip_bytes = stream.read(MAX_ZIP_BYTES + 1)
         if len(zip_bytes) > MAX_ZIP_BYTES:
             raise SkillValidationError(
-                gettext("zip exceeds maximum size of %(max)d bytes") % {"max": MAX_ZIP_BYTES}, code="zip_too_large"
+                gettext("The ZIP is over 5 MB, the most a skill can hold."), code="zip_too_large"
             )
 
         try:
             zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
-        except zipfile.BadZipFile as err:
-            raise SkillValidationError(gettext("not a valid zip archive"), code="bad_zip") from err
+        # A crafted file makes ``zipfile`` raise more than ``BadZipFile``.
+        except Exception as err:
+            logger.warning("Refused a skill ZIP that can't be opened", exc_info=True)
+            raise cls._damaged("bad_zip") from err
 
         with zf:
+            entries = zf.infolist()
+            if any(info.flag_bits & ENCRYPTED_FLAG for info in entries):
+                raise SkillValidationError(
+                    gettext("The ZIP has a password. Zip the folder again without one."), code="encrypted"
+                )
             # __pycache__/*.pyc and similar hygiene noise routinely sneak into
             # uploaded zips. Drop them silently rather than refusing the whole
             # upload — they're not a security risk, the user almost always
             # wants the rest of the zip, and the agent never reads bytecode.
-            infos = [i for i in zf.infolist() if not i.is_dir() and not SkillFile.is_noise(i.filename)]
+            infos = [i for i in entries if not i.is_dir() and not SkillFile.is_noise(i.filename)]
             if len(infos) > MAX_FILES:
                 raise SkillValidationError(
-                    gettext("zip has too many files (max %(max)d)") % {"max": MAX_FILES}, code="too_many_files"
+                    gettext("The ZIP has over 200 files, the most a skill can hold."), code="too_many_files"
                 )
 
             total = 0
@@ -160,75 +172,79 @@ class SkillPackage:
                 total += info.file_size
                 if total > MAX_UNPACKED_BYTES:
                     raise SkillValidationError(
-                        gettext("unpacked total exceeds %(max)d bytes") % {"max": MAX_UNPACKED_BYTES},
+                        gettext("The files take over 25 MB once unpacked, the most a skill can hold."),
                         code="unpacked_too_large",
                     )
 
             top_level = cls._single_top_level(infos)
             if not SKILL_NAME_RE.match(top_level):
                 raise SkillValidationError(
-                    gettext("top-level directory name '%(name)s' is not a valid skill slug") % {"name": top_level},
+                    gettext(
+                        "{folder} can’t be a skill’s name. Use up to 63 lowercase letters, digits and hyphens, and "
+                        "don’t start with a hyphen."
+                    ),
                     code="bad_skill_name",
+                    folder=top_level,
                 )
             cls._check_unpacks(zf, infos)
 
-            skill_md_path = f"{top_level}/SKILL.md"
+            skill_md_path = f"{top_level}/{SKILL_MD}"
             try:
                 skill_md_bytes = SkillArchive.read_member(zf, zf.getinfo(skill_md_path))
             except KeyError as err:
                 raise SkillValidationError(
-                    gettext("missing %(path)s") % {"path": skill_md_path}, code="missing_skill_md"
+                    gettext("{path} is missing. Every skill needs one."), code="missing_skill_md", path=skill_md_path
                 ) from err
 
             try:
                 skill_md_text = skill_md_bytes.decode("utf-8")
             except UnicodeDecodeError as err:
                 raise SkillValidationError(
-                    gettext("%(path)s is not valid UTF-8") % {"path": skill_md_path}, code="bad_skill_md_encoding"
+                    gettext("{path} isn’t saved as UTF-8 text."), code="bad_skill_md_encoding", path=skill_md_path
                 ) from err
             frontmatter = cls._parse_frontmatter(skill_md_text)
-            cls._require_frontmatter_fields(frontmatter, top_level)
+            description = cls._require_frontmatter_fields(frontmatter, top_level)
 
             return cls(
                 name=top_level,
-                description=str(frontmatter["description"]),
-                summary=SkillDocument(skill_md_text, name=top_level).summary,
+                description=cls._storable(description),
+                summary=cls._storable(SkillDocument(skill_md_text, name=top_level).summary),
                 zip_bytes=zip_bytes,
                 zip_size_bytes=len(zip_bytes),
                 file_count=len(infos),
             )
 
     @staticmethod
+    def _storable(text: str) -> str:
+        """``text`` without what a YAML escape can write and the database can't hold: a NUL, half a surrogate pair."""
+        return text.encode("utf-8", "ignore").decode("utf-8").replace("\x00", "")
+
+    @staticmethod
+    def _damaged(code: str) -> SkillValidationError:
+        return SkillValidationError(gettext("This isn’t a ZIP file, or it’s damaged."), code=code)
+
+    @staticmethod
     def _check_entry(info: zipfile.ZipInfo) -> None:
+        name = info.filename
+        outside = gettext("{path} is a link or points outside the folder. Remove it and zip the folder again.")
         # Symlink check on unix-mode bits in external_attr (high 16 bits)
         if (info.external_attr >> 16) & 0o170000 == 0o120000:
-            raise SkillValidationError(
-                gettext("symlinks are not permitted: %(path)s") % {"path": info.filename}, code="symlink"
-            )
-
-        name = info.filename
-        if name.startswith("/") or (len(name) >= 2 and name[1] == ":"):
-            raise SkillValidationError(
-                gettext("absolute paths are not permitted: %(path)s") % {"path": name}, code="unsafe_path"
-            )
+            raise SkillValidationError(outside, code="symlink", path=name)
 
         parts = name.split("/")
-        if ".." in parts:
-            raise SkillValidationError(
-                gettext("path traversal is not permitted: %(path)s") % {"path": name}, code="unsafe_path"
-            )
+        if name.startswith("/") or (len(name) >= 2 and name[1] == ":") or ".." in parts:
+            raise SkillValidationError(outside, code="unsafe_path", path=name)
 
         for part in parts:
             if len(part.encode()) > MAX_PATH_SEGMENT_BYTES:
                 raise SkillValidationError(
-                    gettext("path has a segment longer than %(max)d bytes: %(path)s")
-                    % {"path": name, "max": MAX_PATH_SEGMENT_BYTES},
+                    gettext("{path} has a name that’s too long. Shorten it and zip the folder again."),
                     code="path_segment_too_long",
+                    path=name,
                 )
             if part.startswith("."):
                 raise SkillValidationError(
-                    gettext("path contains hidden segment '%(segment)s': %(path)s") % {"segment": part, "path": name},
-                    code="hidden_path_part",
+                    gettext("{path} is hidden. Remove it and zip the folder again."), code="hidden_path_part", path=name
                 )
 
         leaf = parts[-1]
@@ -238,93 +254,108 @@ class SkillPackage:
 
         if suffix not in ALLOWED_SUFFIXES:
             raise SkillValidationError(
-                gettext("file type not permitted: %(path)s") % {"path": name}, code="disallowed_suffix"
+                gettext("{path} isn’t a file type a skill can hold. Remove it and zip the folder again."),
+                code="disallowed_suffix",
+                path=name,
             )
 
         # Depth = number of "/" in the path. "demo/foo.md" has depth 1.
         if name.count("/") > MAX_PATH_DEPTH:
-            raise SkillValidationError(
-                gettext("path is nested too deeply: %(path)s") % {"path": name}, code="path_too_deep"
-            )
+            raise SkillValidationError(gettext("{path} is more than 8 folders deep."), code="path_too_deep", path=name)
 
         if info.file_size > MAX_PER_FILE_BYTES:
             raise SkillValidationError(
-                gettext("file '%(path)s' exceeds %(max)d bytes") % {"path": name, "max": MAX_PER_FILE_BYTES},
-                code="per_file_too_large",
+                gettext("{path} is over 1 MB, the most one file can be."), code="per_file_too_large", path=name
             )
 
-    @staticmethod
-    def _check_unpacks(zf: zipfile.ZipFile, infos: list[zipfile.ZipInfo]) -> None:
+    @classmethod
+    def _check_unpacks(cls, zf: zipfile.ZipFile, infos: list[zipfile.ZipInfo]) -> None:
         """Refuse what a run could not unpack, since the ZIP is stored without unpacking it."""
         directories = {parent for info in infos for parent in PurePosixPath(info.filename).parents}
         for info in infos:
             if PurePosixPath(info.filename) in directories:
-                raise SkillValidationError(
-                    gettext("path is both a file and a directory: %(path)s") % {"path": info.filename},
-                    code="path_conflict",
-                )
+                raise cls._damaged("path_conflict")
             try:
                 SkillArchive.read_member(zf, info)
-            # Damage, encryption and unsupported compression each raise their own unrelated type.
+            # Damage and unsupported compression each raise their own unrelated type.
             except Exception as err:
-                raise SkillValidationError(
-                    gettext("file can't be unpacked: %(path)s") % {"path": info.filename}, code="unreadable_file"
-                ) from err
+                logger.warning("Refused a skill ZIP over %r, which can't be unpacked", info.filename, exc_info=True)
+                raise cls._damaged("unreadable_file") from err
 
     @staticmethod
     def _single_top_level(infos: list[zipfile.ZipInfo]) -> str:
-        roots: set[str] = set()
-        for info in infos:
-            head, sep, _ = info.filename.partition("/")
-            if not sep:
-                raise SkillValidationError(
-                    gettext("zip contains an entry at the root with no enclosing directory"), code="no_top_level_dir"
-                )
-            roots.add(head)
-        if len(roots) != 1:
+        folders = {info.filename.partition("/")[0] for info in infos if "/" in info.filename}
+        if len(folders) != 1 or any("/" not in info.filename for info in infos):
             raise SkillValidationError(
-                gettext("zip must contain exactly one top-level directory"), code="multiple_top_level_dirs"
+                gettext("Put the skill in one folder, then zip that folder."), code="not_one_folder"
             )
-        return next(iter(roots))
+        return folders.pop()
 
-    @staticmethod
-    def _parse_frontmatter(content: str) -> dict:
+    @classmethod
+    def _parse_frontmatter(cls, content: str) -> dict:
         match = FRONTMATTER_RE.match(content)
         if not match:
-            raise SkillValidationError(gettext("SKILL.md has no YAML frontmatter"), code="missing_frontmatter")
+            raise cls._bad_frontmatter("missing_frontmatter")
         try:
             data = yaml.safe_load(match.group(1))
-        except yaml.YAMLError as err:
-            raise SkillValidationError(
-                gettext("SKILL.md frontmatter is not valid YAML: %(error)s") % {"error": err},
-                code="bad_frontmatter_yaml",
-            ) from err
+        # A value PyYAML can't convert raises more than ``YAMLError``: ``ValueError``, ``KeyError``, ``AttributeError``.
+        except Exception as err:
+            line = cls._yaml_error_line(err, match.group(1))
+            # The line counts from the top of the file, not of the block.
+            offset = content[: match.start(1)].count("\n")
+            raise cls._bad_frontmatter("bad_frontmatter_yaml", None if line is None else offset + line) from err
         if not isinstance(data, dict):
-            raise SkillValidationError(gettext("SKILL.md frontmatter must be a mapping"), code="bad_frontmatter_type")
+            raise cls._bad_frontmatter("bad_frontmatter_type")
         return data
 
     @staticmethod
-    def _require_frontmatter_fields(data: dict, top_level: str) -> None:
+    def _yaml_error_line(err: Exception, block: str) -> int | None:
+        """The line of ``block`` at fault, from 1; ``None`` when PyYAML doesn't say."""
+        if isinstance(err, yaml.MarkedYAMLError) and err.problem_mark is not None:
+            return err.problem_mark.line + 1
+        if isinstance(err, ReaderError):
+            return block[: err.position].count("\n") + 1
+        return None
+
+    @staticmethod
+    def _bad_frontmatter(code: str, line: int | None = None) -> SkillValidationError:
+        text = gettext(
+            "SKILL.md must start with a block between two <code>---</code> lines that sets <code>name</code> and "
+            "<code>description</code>."
+        )
+        if line is None:
+            return SkillValidationError(text, code=code)
+        at_fault = gettext("Line {line} isn’t valid.")
+        return SkillValidationError(f"{text} {at_fault}", code=code, line=str(line))
+
+    @staticmethod
+    def _require_frontmatter_fields(data: dict, top_level: str) -> str:
+        """Check the name and the description, and return the description."""
         raw_name = data.get("name")
         raw_description = data.get("description")
         name = "" if raw_name is None else str(raw_name).strip()
         description = "" if raw_description is None else str(raw_description).strip()
         if not name:
-            raise SkillValidationError(gettext("SKILL.md frontmatter is missing 'name'"), code="missing_name")
+            raise SkillValidationError(gettext("SKILL.md doesn’t set a <code>name</code>."), code="missing_name")
         if name != top_level:
             raise SkillValidationError(
-                gettext("SKILL.md frontmatter name '%(name)s' does not match top-level directory '%(directory)s'")
-                % {"name": name, "directory": top_level},
+                gettext("The folder is {folder}, but SKILL.md says {name}. Make them the same."),
                 code="name_mismatch",
+                folder=top_level,
+                name=name,
             )
         if not description:
             raise SkillValidationError(
-                gettext("SKILL.md frontmatter is missing 'description'"), code="missing_description"
+                gettext(
+                    "SKILL.md doesn’t set a <code>description</code>. The agent needs it to know when to use the skill."
+                ),
+                code="missing_description",
             )
         if len(description) > 1024:
             raise SkillValidationError(
-                gettext("SKILL.md frontmatter 'description' exceeds 1024 characters"), code="description_too_long"
+                gettext("The description is over 1,024 characters. Shorten it."), code="description_too_long"
             )
+        return description
 
 
 async def record_invocation(

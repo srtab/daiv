@@ -1453,8 +1453,15 @@ def _item_label(item) -> str:
 
 
 YOUR_SETTINGS = ["user_channels", "api_keys", "mfa_list_webauthn", "preferences"]
-MEMBER_SETTINGS = [*YOUR_SETTINGS, "sandbox_envs:list", "mcp_connectors:list", "plugins:list", "memory:list"]
-ADMIN_SETTINGS = ["user_list", "site_configuration_index", "schedule_template_list", "skills:list"]
+MEMBER_SETTINGS = [
+    *YOUR_SETTINGS,
+    "sandbox_envs:list",
+    "mcp_connectors:list",
+    "skills:list",
+    "plugins:list",
+    "memory:list",
+]
+ADMIN_SETTINGS = ["user_list", "site_configuration_index", "schedule_template_list"]
 NORMAL_PAGES = ["dashboard", "session_list", "schedule_list", "insights", "artifact_list", "notifications:list"]
 SETTINGS_ORDER = ["nav-settings-back", "nav-you-group", "nav-setup-group", "nav-admin-group", "nav-settings"]
 
@@ -1535,7 +1542,7 @@ class TestSidebarSettingsMode:
         assert "Global MCP servers" not in menu.get_text()
         assert not menu.select(f'a[href="{reverse("mcp_connectors:global_list")}"]')
 
-    def test_admin_group_lists_its_four_pages(self, admin_client):
+    def test_admin_group_lists_its_three_pages(self, admin_client):
         group = _sidebar(admin_client, "sandbox_envs:list").select_one('[data-testid="nav-admin-group"]')
 
         assert [link["href"] for link in group.select("a.sidebar__nav-item")] == [
@@ -1577,7 +1584,13 @@ class TestSidebarSettingsMode:
         group = _sidebar(member_client, "sandbox_envs:list").select_one('[data-testid="nav-setup-group"]')
         described = group.select(".sidebar__nav-item--described")
 
-        assert [_item_label(item) for item in described] == ["Sandbox environments", "MCP servers", "Plugins", "Memory"]
+        assert [_item_label(item) for item in described] == [
+            "Sandbox environments",
+            "MCP servers",
+            "Skills",
+            "Plugins",
+            "Memory",
+        ]
         for item in described:
             description = item.select_one('[data-testid="nav-description"]').get_text(strip=True)
             assert description

@@ -1,8 +1,8 @@
 {% load i18n %}
 {% comment %}
-Asks before deleting a custom skill. Context: `name`. `core/_confirm_dialog.html` says how to open it.
+Asks before deleting a custom skill. Context: `name` and its row's `pk`. `core/_confirm_dialog.html` says how to open it.
 {% endcomment %}
-{% url 'skills:delete' name as action %}
+{% url 'skills:delete' pk=pk as action %}
 {% translate "Runs that start from now on won’t load it. Download it first if you may need it." as body %}
 {% translate "Delete skill" as confirm_label %}
 {% include "core/_delete_dialog.html" with dialog_id="delete-skill-"|add:name %}

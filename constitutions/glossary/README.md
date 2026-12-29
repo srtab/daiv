@@ -26,7 +26,7 @@ as far as the next reader is concerned.
 | Status (of a plugin or an MCP server) | When it loads: Active, in every run; On-demand, only where a session or schedule switches it on; Disabled, never (`LoadStatus`). A session or schedule stores only the switches that deviate from it | state, enabled flag |
 | Refresh (of a plugin) | A check of a plugin's source for a commit it does not have yet, on a schedule or when its owner asks | sync, poll |
 | Held update | A plugin's version that waits for its owner's approval or for an option's value, while the active one keeps running (`Plugin.held_version`) | pending update, blocked update |
-| Shadowed | Said of a personal plugin or MCP server that does not load because a global one has its name | overridden, hidden |
+| Shadowed | Said of a personal plugin or MCP server that does not load because a global one has its name, and of a built-in skill that an uploaded or mounted one of its name replaces | overridden, hidden |
 | Subagent | A specialised agent the main agent delegates to: built-in, from a plugin (`<plugin>:<name>`), or from `.agents/subagents/` | worker |
 | Detector | A `/code-review` subagent (`cr-*`) that checks one concern | reviewer |
 | Middleware | A layer of the agent stack that provides tools or shapes the model request (`automation/agent/middlewares/`) | — |

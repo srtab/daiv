@@ -1,0 +1,15 @@
+{% load icon_tags l10n %}
+{% comment %}
+What the upload replaces, and the version of it that the form posts back. Context: `replacement`.
+{% endcomment %}
+<div class="notice notice--found">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    <div class="min-w-0">
+        <p class="notice__title">{{ replacement.title }}</p>
+        <p class="notice__body">{{ replacement.body }}</p>
+    </div>
+</div>
+{% if replacement.version %}
+<input type="hidden" name="replaces_skill" value="{{ replacement.version.skill_id|unlocalize }}">
+<input type="hidden" name="replaces_digest" value="{{ replacement.version.archive_digest }}">
+{% endif %}

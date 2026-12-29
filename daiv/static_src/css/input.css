@@ -1312,6 +1312,126 @@ html {
   }
 }
 
+/* -- Skills ------------------------------------------------------------- */
+
+@layer components {
+  /* Below `md` the name and the text take the full width, and the owner, the state and the menu one line under them. */
+  .skill-row {
+    @apply max-md:gap-x-3 max-md:px-4;
+  }
+  .skill-row .schedule-row__main {
+    @apply max-md:basis-full max-md:items-start;
+  }
+  .skill-row__model {
+    @apply inline-flex min-w-0 items-center gap-1 text-[12px] text-text-muted;
+  }
+  .skill-row__text {
+    @apply mt-px text-[13px] text-text-muted max-md:line-clamp-3 md:truncate;
+  }
+  .skill-row__text--warn {
+    @apply text-status-found;
+  }
+  .skill-row__note {
+    @apply mt-px text-[13px] text-text-faint;
+  }
+  .skill-row .schedule-row__status {
+    @apply text-[13px] text-text-muted max-md:min-w-0 max-md:flex-1 max-md:pl-12;
+  }
+  .skill-row__owner {
+    @apply flex w-28 items-center gap-2 max-md:w-auto;
+  }
+  .skill-row__uses {
+    @apply hidden w-36 tabular-nums lg:block;
+  }
+  .skill-row__state {
+    @apply w-24 max-md:ml-auto max-md:w-auto;
+  }
+  .skill-row .mcp-row__state {
+    @apply w-auto max-w-none;
+  }
+  .skill-row__no-actions {
+    @apply invisible max-md:hidden;
+  }
+
+  /* Where a file is chosen or dropped: a button, so the keyboard opens the picker too. */
+  .drop-box {
+    @apply mt-3.5 flex min-h-33 w-full flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed
+      border-text-faint bg-ground px-4 py-6 text-center text-[14px] text-text-muted transition-colors
+      duration-(--motion-fast) max-md:min-h-26;
+  }
+  button.drop-box:hover,
+  .drop-box--over {
+    @apply border-accent;
+  }
+  /* A child under the pointer would end the drag over the box. */
+  .drop-box--over > * {
+    @apply pointer-events-none;
+  }
+  .drop-box--busy {
+    @apply border-solid border-border;
+  }
+  .drop-box--busy .chat-spinner {
+    @apply size-5 text-accent;
+  }
+  .drop-box__action {
+    @apply font-medium text-accent;
+  }
+  .drop-box__hint {
+    @apply max-md:hidden;
+  }
+
+  .zip-result {
+    @apply mt-3.5 rounded-xl border border-border bg-ground;
+  }
+  .zip-file {
+    @apply flex flex-wrap items-center gap-x-2.5 gap-y-1 px-4 py-2.5 text-[13px] text-text-muted;
+  }
+  .zip-file__name {
+    @apply min-w-0 font-mono break-all text-text;
+  }
+  .zip-file__size {
+    @apply font-mono text-[12px] text-text-faint;
+  }
+  .zip-file__again {
+    @apply md:ml-auto;
+  }
+  .zip-verdict {
+    @apply flex gap-3 border-t border-border px-4 py-3.5 text-[14px];
+  }
+  .zip-verdict__name {
+    @apply font-semibold break-words text-text-strong;
+  }
+  .zip-verdict__description {
+    @apply break-words text-text-muted;
+  }
+  .zip-verdict__refusal {
+    @apply min-w-0 break-words text-text;
+  }
+  .zip-verdict__refusal code {
+    @apply font-mono text-[13px] text-text-strong;
+  }
+
+  .zip-needs {
+    @apply mt-3.5 text-[13px] text-text-muted;
+  }
+  .zip-needs__title {
+    @apply inline-flex cursor-pointer list-none items-center gap-2 rounded-md hover:text-text-strong
+      [&::-webkit-details-marker]:hidden;
+  }
+  .zip-needs__chevron {
+    @apply h-3 w-3 transition-transform duration-(--motion-fast);
+  }
+  .zip-needs[open] .zip-needs__chevron {
+    @apply rotate-90;
+  }
+  .zip-needs__list {
+    @apply grid list-disc gap-1.5 pt-2 pl-8.5;
+  }
+  .zip-needs code {
+    @apply font-mono text-[12px] text-text;
+  }
+}
+
 /* -- Form element base styles ------------------------------------------- */
 
 /* Fields are inset wells (`ground`) on the cards that hold them; focus is the global teal ring. */
@@ -6531,30 +6651,9 @@ html {
   }
 }
 
-/* -- Cards ---------------------------------------------------------------
-
-   Generic card surface used by the skills list page. Sized for grid layouts
-   (`flex flex-col` so cards in a row equalize to the tallest neighbour and
-   the footer hugs the bottom via `mt-auto`).
-
-   Composition:
-   - `.card` is the surface.
-   - `.card__overlay-link` is an absolutely-positioned full-card link; the
-     `.card__menu-item` rules apply `relative z-10` so dropdown items remain
-     clickable above the overlay.
-   - `.card__corner-badge` replaces the kebab on non-interactive cards. */
+/* -- Row menus, skill usage and empty states ------------------------------ */
 
 @layer components {
-  .card {
-    @apply relative flex flex-col rounded-2xl border border-border
-           bg-surface-2 p-5 transition-colors hover:bg-surface-3;
-  }
-
-  .card__overlay-link {
-    @apply absolute inset-0 rounded-2xl;
-  }
-
-  .card__menu       { @apply absolute right-3 top-3 z-10; }
   .card__menu-btn   { @apply rounded-lg p-2 text-text-muted transition
                              duration-(--motion-fast) hover:bg-surface-3 hover:text-text-strong; }
   .card__menu-panel { @apply absolute right-0 z-10 mt-1 w-40 overflow-hidden
@@ -6565,17 +6664,6 @@ html {
                              hover:bg-surface-3 hover:text-text; }
   .card__menu-item--danger {
     @apply text-status-fail hover:text-status-fail;
-  }
-
-  .card__title       { @apply block min-w-0 break-words pr-10 text-[15px] font-medium text-text-strong; }
-  .card__count-badge { @apply inline-flex items-center gap-1 self-start font-mono text-xs tabular-nums text-text-faint; }
-  .card__description { @apply mt-2 text-sm text-text-muted line-clamp-2; }
-  .card__description--lg { @apply line-clamp-4; }
-  .card__footer      { @apply mt-auto pt-3 text-xs text-text-faint; }
-
-  .card__corner-badge {
-    @apply absolute right-3 top-5 inline-flex items-center rounded-md
-           bg-surface-3 px-2 py-0.5 text-xs text-text-muted;
   }
 
   .skill-usage-chart {
@@ -7263,7 +7351,8 @@ html {
   .save-bar__status { @apply inline-flex items-center gap-2 text-[13px] text-text-muted; }
   .save-bar__dot { @apply h-2 w-2 rounded-full bg-accent; }
   .save-bar__actions { @apply ml-auto flex items-center gap-2; }
-  .save-bar__actions .btn-accent:disabled { @apply cursor-not-allowed opacity-50 hover:bg-accent active:scale-100; }
+  .save-bar__actions .btn-accent:disabled,
+  .zip-form .btn-accent:disabled:not([data-busy]) { @apply cursor-not-allowed opacity-50 hover:bg-accent active:scale-100; }
 }
 
 /* -- Plugins -------------------------------------------------------------- */

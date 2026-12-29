@@ -1,34 +1,27 @@
 from __future__ import annotations
 
-import io
-
 from django import forms
-from django.utils.translation import gettext_lazy as _
+from django.utils.functional import cached_property
 
-from skills.constants import MAX_ZIP_BYTES
+from skills.models import SkillVersion
 from skills.services import SkillPackage, SkillValidationError
 
 
 class SkillUploadForm(forms.Form):
-    """Form for uploading a zipped skill. Validation delegates to
-    ``SkillPackage.inspect`` so the form layer stays thin."""
+    """A skill's ZIP, which cleans to its ``SkillPackage``, and the version of the skill it was said to replace."""
 
-    zip = forms.FileField(label=_("Skill zip"), required=True)
-    force = forms.BooleanField(label=_("Replace existing"), required=False)
+    zip = forms.FileField(allow_empty_file=True)
+    replaces_skill = forms.CharField(required=False)
+    replaces_digest = forms.CharField(required=False)
 
-    def clean_zip(self):
-        uploaded = self.cleaned_data["zip"]
-        if uploaded.size > MAX_ZIP_BYTES:
-            raise forms.ValidationError(_("Zip exceeds maximum size of %(max)d bytes.") % {"max": MAX_ZIP_BYTES})
+    def clean_zip(self) -> SkillPackage:
         try:
-            return SkillPackage.inspect(io.BytesIO(uploaded.read()))
+            return SkillPackage.inspect(self.cleaned_data["zip"])
         except SkillValidationError as err:
-            raise forms.ValidationError(str(err)) from err
+            raise forms.ValidationError(err.reason, code=err.code) from err
 
-    def clean(self):
-        cleaned = super().clean() or {}
-        # Surface the inspected package on cleaned_data so the view doesn't
-        # need to know the form's internal shape.
-        if "zip" in cleaned and isinstance(cleaned["zip"], SkillPackage):
-            cleaned["package"] = cleaned["zip"]
-        return cleaned
+    @cached_property
+    def version(self) -> SkillVersion | None:
+        """``None`` when the form named no version."""
+        skill_id = self.cleaned_data["replaces_skill"]
+        return SkillVersion(int(skill_id), self.cleaned_data["replaces_digest"]) if skill_id.isdecimal() else None

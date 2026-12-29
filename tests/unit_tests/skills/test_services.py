@@ -11,23 +11,10 @@ from django.db import IntegrityError
 import pytest
 from skills.catalog import CatalogSkill, SkillCatalog, SkillOrigin
 from skills.models import Skill, SkillInvocation, SkillScope
-from skills.services import SkillChangedError, SkillPackage, SkillService, list_builtins, record_invocation
+from skills.services import SkillChangedError, SkillPackage, SkillService, record_invocation
 from skills.storage import SkillArchive
 
 from tests.unit_tests.conftest import write_skill
-
-
-def test_list_builtins_returns_dicts_with_name_and_description():
-    builtins = list_builtins()
-    assert builtins, "expected at least one shipped built-in skill"
-    sample = builtins[0]
-    assert set(sample.keys()) >= {"name", "description"}
-    # Sanity: every name is a non-empty string
-    for entry in builtins:
-        assert entry["name"]
-        # Description may be empty if a built-in lacks frontmatter, but it
-        # should always be a string.
-        assert isinstance(entry["description"], str)
 
 
 @pytest.mark.django_db(transaction=True)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date, datetime, time, timedelta
 from typing import ClassVar, NamedTuple, Self
 
 from django.conf import settings
@@ -139,6 +140,19 @@ class SkillInvocation(TimeStampedModel):
             ),
         ]
         constraints = [models.CheckConstraint(condition=Q(repo_slug__gt=""), name="skillinvocation_repo_slug_nonempty")]
+
+    @classmethod
+    def recent_days(cls) -> list[date]:
+        """The days the Skills pages count uses over, oldest first: today and the 29 before it."""
+        today = timezone.localdate()
+        return [today - timedelta(days=ago) for ago in reversed(range(30))]
+
+    @classmethod
+    def recent(cls) -> models.QuerySet[SkillInvocation]:
+        """The invocations of ``recent_days``."""
+        # A range on ``created`` itself, which the (name, source, -created) index serves; ``created__date`` cannot.
+        start = datetime.combine(cls.recent_days()[0], time.min)
+        return cls.objects.filter(created__gte=timezone.make_aware(start))
 
     def __str__(self) -> str:
         return f"{self.name} ({self.source}) @ {self.created:%Y-%m-%d %H:%M}"

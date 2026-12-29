@@ -11,7 +11,7 @@ from skills.models import SkillInvocation
 
 from tests.unit_tests.conftest import choose_language
 
-USAGE_URL = reverse("skills:usage", args=["plan"])
+USAGE_URL = reverse("skills:usage", kwargs={"name": "plan"})
 
 
 def _invocation(thread_id, created, *, repo_slug="daiv/api") -> SkillInvocation:

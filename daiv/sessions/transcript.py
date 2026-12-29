@@ -535,12 +535,15 @@ def mark_skill_links(turns: list[dict[str, Any]], thread_id: str | UUID) -> None
     rows = SkillInvocation.objects.filter(thread_id=thread_id, name__in={n for _, n in named})
     for name, source in rows.order_by("created").values_list("name", "source"):
         latest[name] = source
-    linkable = {name for name, source in latest.items() if source == SkillInvocation.Source.BUILTIN}
+    addresses: dict[str, dict[str, int | str]] = {
+        name: {"name": name} for name, source in latest.items() if source == SkillInvocation.Source.BUILTIN
+    }
     if global_names := [name for name, source in latest.items() if source == SkillInvocation.Source.GLOBAL]:
-        linkable.update(Skill.objects.shared().filter(name__in=global_names).values_list("name", flat=True))
+        uploads = Skill.objects.shared().filter(name__in=global_names).values_list("name", "pk")
+        addresses.update({name: {"pk": pk} for name, pk in uploads})
     for segment, name in named:
-        if name in linkable:
-            segment["skill_url"] = reverse("skills:detail", args=[name])
+        if name in addresses:
+            segment["skill_url"] = reverse("skills:detail", kwargs=addresses[name])
 
 
 def _batch_id(segment: dict[str, Any]) -> UUID | None:

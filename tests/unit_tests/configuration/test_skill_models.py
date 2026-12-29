@@ -8,7 +8,7 @@ from skills.services import SkillPackage, SkillService, skill_subagents
 
 from core.models import Provider, SiteConfiguration
 
-MODELS_URL = reverse("skills:models", args=["code-review"])
+MODELS_URL = reverse("skills:models", kwargs={"name": "code-review"})
 SKILL_FIELD = "agent_skill_models__code-review"
 SECURITY_FIELD = "agent_subagent_models__cr-security"
 
@@ -215,9 +215,9 @@ def _skill_zip(skill_md: str) -> bytes:
 @pytest.mark.django_db
 def test_a_skill_without_detectors_names_the_model_its_skill_md_declares(admin_client, admin_user, skill_roots):
     data = _skill_zip("---\nname: notes\ndescription: Takes notes\nmetadata:\n  model: zai:glm-5.2\n---\n\nBody.\n")
-    SkillService(admin_user).upload(SkillPackage.inspect(io.BytesIO(data)), replaces=None)
+    skill = SkillService(admin_user).upload(SkillPackage.inspect(io.BytesIO(data)), replaces=None)
 
-    response = admin_client.get(reverse("skills:models", args=["notes"]))
+    response = admin_client.get(reverse("skills:models", kwargs={"pk": skill.pk}))
 
     content = response.content.decode()
     assert "Detectors" not in content

@@ -135,7 +135,12 @@ class SkillDocument:
         """``None``, logged, when the agent can't load it."""
         from deepagents.middleware.skills import _parse_skill_metadata
 
-        return _parse_skill_metadata(self.text, f"{self._name}/{SKILL_MD}", self._name)
+        try:
+            return _parse_skill_metadata(self.text, f"{self._name}/{SKILL_MD}", self._name)
+        # It catches ``YAMLError`` only, and a value PyYAML can't convert, such as the date 2026-13-01, raises others.
+        except Exception:
+            logger.warning("Could not parse the SKILL.md of skill '%s'", self._name, exc_info=True)
+            return None
 
     @property
     def body(self) -> str:

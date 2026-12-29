@@ -75,7 +75,9 @@ class PageObjects:
         session = {"thread_id": self.run.session_id}
         artifact = session | {"pk": self.artifact.pk}
         schedule, template, env = ({"pk": row.pk} for row in (self.schedule, self.template, self.env))
-        skill, repo, server = {"name": self.skill.name}, {"repo_id": self.run.repo_id}, {"pk": self.server.pk}
+        repo, server = {"repo_id": self.run.repo_id}, {"pk": self.server.pk}
+        skill_tabs = ("", "files/", "models/", "usage/")
+        uploaded, builtin, old_address = {"pk": self.skill.pk}, {"name": "code-review"}, {"name": self.skill.name}
         return {
             "compare/<slug:slug>/": {"slug": "claude-code"},
             "blog/<slug:slug>/": {"slug": self.post_slug},
@@ -111,12 +113,9 @@ class PageObjects:
             "dashboard/schedules/<int:pk>/duplicate/": schedule,
             "dashboard/memory/consolidate/<path:repo_id>/": repo,
             "dashboard/memory/<path:repo_id>/": repo,
-            "dashboard/skills/<slug:name>/": skill,
-            "dashboard/skills/<slug:name>/files/": skill,
-            "dashboard/skills/<slug:name>/delete/": skill,
-            "dashboard/skills/<slug:name>/download/": skill,
-            "dashboard/skills/<slug:name>/models/": skill,
-            "dashboard/skills/<slug:name>/usage/": skill,
+            **{f"dashboard/skills/uploaded/<int:pk>/{tab}": uploaded for tab in (*skill_tabs, "delete/", "download/")},
+            **{f"dashboard/skills/built-in/<slug:name>/{tab}": builtin for tab in skill_tabs},
+            **{f"dashboard/skills/<slug:name>/{tab}": old_address for tab in skill_tabs},
             "dashboard/plugins/<int:pk>/": {"pk": self.plugin.pk},
             "dashboard/plugins/<int:pk>/status/": {"pk": self.plugin.pk},
             "dashboard/plugins/<int:pk>/refresh/": {"pk": self.plugin.pk},
