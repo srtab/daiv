@@ -18,17 +18,6 @@ def _truncate(text: str, limit: int) -> str:
     return text[:limit] + f"... [truncated {len(text) - limit} chars]"
 
 
-def _skill_call_ids(messages: list[Any]) -> set[str]:
-    """The calls that ran a skill or whose result holds one's text."""
-    marked = {
-        message.tool_call_id
-        for message in messages
-        if getattr(message, "type", None) == "tool" and is_left_out_of_memory(message)
-    }
-    calls = (call for message in messages for call in getattr(message, "tool_calls", None) or [])
-    return marked | {call["id"] for call in calls if names_skill(call)}
-
-
 def serialize_transcript(messages: list[Any], *, max_chars: int = MAX_TRANSCRIPT_CHARS) -> str:
     """Serialize a LangGraph message list into a compact plain-text transcript.
 
@@ -39,7 +28,8 @@ def serialize_transcript(messages: list[Any], *, max_chars: int = MAX_TRANSCRIPT
     holds outcomes/corrections — where extraction signal lives.
     """
     lines: list[str] = []
-    skill_calls = _skill_call_ids(messages)
+    # The line of the latest call of each id, blank for a skill's: some models reuse their ids in every reply.
+    call_lines: dict[str | None, int] = {}
     for message in messages:
         kind = synthetic_kind(message)
         if kind == ISSUE_CONTEXT_KIND:
@@ -48,9 +38,14 @@ def serialize_transcript(messages: list[Any], *, max_chars: int = MAX_TRANSCRIPT
         if kind is not None:
             continue
         msg_type = getattr(message, "type", "unknown")
-        if is_left_out_of_memory(message) or getattr(message, "tool_call_id", None) in skill_calls:
+        call_line = call_lines.get(message.tool_call_id) if msg_type == "tool" else None
+        if is_left_out_of_memory(message):
+            if call_line is not None:
+                lines[call_line] = ""
             continue
         if msg_type == "tool":
+            if call_line is not None and not lines[call_line]:
+                continue
             name = getattr(message, "name", None) or "tool"
             content = _truncate(extract_text_content(message.content), MAX_TOOL_OUTPUT_CHARS)
             lines.append(f"[tool:{name}] {content}")
@@ -58,12 +53,14 @@ def serialize_transcript(messages: list[Any], *, max_chars: int = MAX_TRANSCRIPT
         if text := extract_text_content(message.content):
             lines.append(f"[{msg_type}] {text}")
         for tool_call in getattr(message, "tool_calls", None) or []:
-            if tool_call.get("id") in skill_calls:
+            call_lines[tool_call.get("id")] = len(lines)
+            if names_skill(tool_call):
+                lines.append("")
                 continue
             args = _truncate(str(tool_call.get("args", {})), MAX_TOOL_ARG_CHARS)
             lines.append(f"[{msg_type}:tool_call] {tool_call.get('name', '?')}({args})")
 
-    transcript = "\n".join(lines)
+    transcript = "\n".join(filter(None, lines))
     if len(transcript) <= max_chars:
         return transcript
     head_chars = max_chars // 3

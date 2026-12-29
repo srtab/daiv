@@ -4,6 +4,7 @@ import json
 import os
 import re
 import socket
+import subprocess  # noqa: S404
 import tarfile
 import threading
 import uuid
@@ -424,17 +425,16 @@ class FakeSandboxClient:
         results: list[RunCommandResult] = []
         for command in request.commands:
             self.commands.append(command)
-            exit_code, output = 0, ""
-            for needle, (code, out) in self.responses.items():
-                if needle in command:
-                    exit_code, output = code, out
-                    break
+            exit_code, output = await self._execute(command)
             if exit_code == 0:
                 self._place_skills(session, command)
             results.append(RunCommandResult(command=command, output=output, exit_code=exit_code))
             if request.fail_fast and exit_code != 0:
                 break
         return RunCommandsResponse(results=results)
+
+    async def _execute(self, command: str) -> tuple[int, str]:
+        return next((answer for needle, answer in self.responses.items() if needle in command), (0, ""))
 
     @staticmethod
     def _place_skills(session: FakeSandboxSession, command: str) -> None:
@@ -444,6 +444,20 @@ class FakeSandboxClient:
         for path in [path for path in session.skill_parts if f"gzip -dc {path} " in command]:
             with tarfile.open(fileobj=io.BytesIO(session.skill_parts.pop(path)), mode="r:gz") as tar:
                 session.skills |= {member.name: tar.extractfile(member).read() for member in tar.getmembers()}
+
+
+class ShellSandboxClient(FakeSandboxClient):
+    """A ``FakeSandboxClient`` whose commands really run, in ``workspace`` in place of ``/workspace``."""
+
+    def __init__(self, workspace: Path) -> None:
+        super().__init__()
+        self.is_open = True
+        self._workspace = workspace
+
+    async def _execute(self, command: str) -> tuple[int, str]:
+        shell = ["sh", "-c", command.replace("/workspace", str(self._workspace))]
+        done = await asyncio.to_thread(subprocess.run, shell, capture_output=True, text=True, check=False)  # noqa: S603
+        return done.returncode, done.stdout + done.stderr
 
 
 @dataclass

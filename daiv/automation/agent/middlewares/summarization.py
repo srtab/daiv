@@ -7,6 +7,7 @@ from deepagents.middleware import SummarizationMiddleware
 from deepagents.middleware.summarization import _resolve_cutoff_index, compute_summarization_defaults
 from langchain_core.messages.utils import count_tokens_approximately
 
+from automation.agent.memory_marks import is_left_out_of_memory
 from automation.agent.synthetic import CHANGED_FACTS_KIND, synthetic_kind
 from automation.agent.usage_tracking import chat_model_name, resolve_window_by_name
 
@@ -21,10 +22,12 @@ if TYPE_CHECKING:
 COMPACTION_WINDOW_FRACTION = 0.85
 MAX_IMAGES_BEFORE_COMPACTION = 90
 SCREENSHOT_TOKENS = 1600
+SKILL_TEXT_LEFT_OUT = "[Not saved here: it may hold a skill's text.]"
 
 
-class HistoryWithoutRemindersMiddleware(SummarizationMiddleware):
-    """deepagents' summarization, whose saved history leaves out the reminders about changed facts.
+class SharedHistoryMiddleware(SummarizationMiddleware):
+    """deepagents' summarization, whose saved history is fit for whoever continues the session: it leaves out the
+    reminders about changed facts, and the text of messages marked as holding a skill's (``memory_marks``).
 
     A later run of the session can read that file, and a reminder may name the skills and MCP tools of the person who
     ran the one before. ``StablePromptMiddleware`` announces again the facts that still differ. The summary call keeps
@@ -38,7 +41,11 @@ class HistoryWithoutRemindersMiddleware(SummarizationMiddleware):
 
     def _filter_summary_messages(self, messages: list[AnyMessage]) -> list[AnyMessage]:
         kept = super()._filter_summary_messages(messages)
-        return [message for message in kept if synthetic_kind(message) != CHANGED_FACTS_KIND]
+        return [
+            message.model_copy(update={"content": SKILL_TEXT_LEFT_OUT}) if is_left_out_of_memory(message) else message
+            for message in kept
+            if synthetic_kind(message) != CHANGED_FACTS_KIND
+        ]
 
 
 def build_summarization_middleware(model: BaseChatModel, backend: BackendProtocol) -> SummarizationMiddleware:
@@ -77,7 +84,7 @@ def build_summarization_middleware(model: BaseChatModel, backend: BackendProtoco
     trigger_tokens = trigger[1] if trigger[0] == "tokens" else int(profile_window * trigger[1])
     tokens_per_image = max(SCREENSHOT_TOKENS, int(trigger_tokens // MAX_IMAGES_BEFORE_COMPACTION))
 
-    return HistoryWithoutRemindersMiddleware(
+    return SharedHistoryMiddleware(
         model=model,
         backend=backend,
         trigger=trigger,

@@ -74,7 +74,6 @@ def _balanced_call_args(src: str, callee: str) -> str:
 def test_skills_middleware_gets_what_the_workspace_placed_and_left_out():
     src = inspect.getsource(graph_module)
     skills_call = _balanced_call_args(src, "SkillsMiddleware(")
-    assert "skill_text=workspace.skills.text" in skills_call
     assert "provisioning_errors=workspace.skills_provisioning_errors" in skills_call
     assert "plugin_skills=PluginSkills.of(workspace.plugins)" in skills_call
 

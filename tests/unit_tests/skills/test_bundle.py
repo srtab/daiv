@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 import logging
 import tarfile
 
@@ -112,3 +113,17 @@ class TestSkillText:
     @pytest.mark.parametrize("result", ["", "# Title\nshort line", LINE[:39], LINE[5:]])
     def test_short_lines_and_other_text_are_not(self, text, result):
         assert not text.appears_in(result)
+
+    @pytest.mark.parametrize(
+        "line", ["Não publique a versão antes de avisar a equipa.", 'Say "the tide is out" before "the tide is in".']
+    )
+    def test_a_line_is_found_in_a_result_that_is_json(self, line):
+        text = SkillText()
+        text.add(line.encode())
+        assert text.appears_in(json.dumps({"commands": [{"output": f"first\n{line}\n"}]}))
+
+    @pytest.mark.parametrize("rule", ["-" * 60, "=" * 60, "|---" * 15])
+    def test_a_rule_is_no_skill_text(self, rule):
+        text = SkillText()
+        text.add(rule.encode())
+        assert not text.appears_in(rule)

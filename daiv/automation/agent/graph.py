@@ -314,7 +314,7 @@ async def create_daiv_agent(
     if ctx.skills.loads_review:
         subagents += load_builtin_code_review_detectors(
             model,
-            backend,
+            workspace,
             working_directory,
             fallback_models=fallback_models,
             configured_models=subagent_models,
@@ -361,6 +361,7 @@ async def create_daiv_agent(
             backend=backend,
             custom_tool_descriptions=CUSTOM_TOOL_DESCRIPTIONS,
             tools=WORKSPACE_FS_TOOLS,
+            skill_text=workspace.skills.text,
             _permissions=workspace.fs_permissions,
         ),
         # Like the filesystem middleware above, these two take the slots of deepagents' same-named defaults.
@@ -374,7 +375,6 @@ async def create_daiv_agent(
         SkillsMiddleware(
             backend=backend,
             sources=[(global_skills_source, "Global"), *[f"{agent_root}/{source}" for source in SKILLS_SOURCES]],
-            skill_text=workspace.skills.text,
             provisioning_errors=workspace.skills_provisioning_errors,
             configured_models=skill_models,
             plugin_skills=PluginSkills.of(workspace.plugins),

@@ -234,7 +234,9 @@ class TestAcquire:
 
         fresh = _credential("tok-2")
         second = _session(client, spec, credential=fresh)
-        await second.acquire(prior_id=session_id, prior_fingerprint=spec.fingerprint, seed=_seed())
+        await second.acquire(
+            prior_id=session_id, prior_fingerprint=spec.fingerprint, prior_person=first.person, seed=_seed()
+        )
 
         assert second.session_id == session_id
         assert client.method_names()[-3:] == ["session_exists", "update_egress", "run_commands"]
@@ -892,6 +894,23 @@ class TestSkills:
         assert session.acquisition is SandboxAcquisition.SKILLS_FAILED
         assert prior_id not in client.sessions
         assert set(client.sessions[session.session_id].skills) == {"plan/SKILL.md"}
+
+    @pytest.mark.parametrize("prior_person", ["1", None], ids=["someone-else", "not-recorded"])
+    async def test_a_kept_container_that_cannot_lose_another_persons_files_is_replaced(self, prior_person):
+        client = FakeSandboxClient.opened({"rm -rf /workspace/tmp": (1, "Permission denied")})
+        prior_id = await _running(client, None)
+        session = _session(client)
+
+        await session.acquire(
+            prior_id=prior_id,
+            prior_fingerprint=sandbox_spec().fingerprint,
+            prior_person=prior_person,
+            person_id=2,
+            seed=_seed(),
+        )
+
+        assert session.acquisition is SandboxAcquisition.SKILLS_FAILED
+        assert prior_id not in client.sessions
 
     async def test_a_fresh_container_that_cannot_hold_the_skills_fails_the_run_and_is_removed(self, tmp_path):
         client = FakeSandboxClient.opened()

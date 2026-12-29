@@ -390,6 +390,7 @@ _RESET_CHANNELS = {
     "published",
     "repo_publishes",
     "sandbox_fingerprint",
+    "sandbox_person",
     "session_id",
     "skills_load_errors",
     "skills_metadata",

@@ -404,7 +404,7 @@ To stop a skill from loading without losing it, [turn it off](#turn-a-skill-off-
 
 Every member can upload skills that only their own runs load. No admin has to add them, and no one else's runs get them.
 
-DAIV loads your skills in each run that acts for you, on any repository: your chats, your scheduled jobs, the jobs you start through the API or MCP, and the runs you trigger from an issue or a merge or pull request. A run that acts for someone else, for a [service account](../getting-started/accounts.md#service-accounts) or for nobody doesn't load them. In a session you share with other people, a later run for someone else goes without your skills, but the conversation and the working files keep what your run left there.
+DAIV loads your skills in each run that acts for you, on any repository: your chats, your scheduled jobs, the jobs you start through the API or MCP, and the runs you trigger from an issue or a merge or pull request. A run that acts for someone else, for a [service account](../getting-started/accounts.md#service-accounts) or for nobody doesn't load them. In a session you share with other people, a later run for someone else goes without your skills, but the conversation and the repository's files keep what your run left there. DAIV clears the scratchpad (`/workspace/tmp`) and the long tool results it saved with your skills' text before that run starts.
 
 Only you can replace, disable, download or delete your skill. Other members can't see it. Admins can open it, read its files, see how often it's used and set its model, but can't change anything else.
 

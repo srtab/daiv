@@ -162,6 +162,7 @@ def _build_general_purpose_middleware(
             backend=workspace.backend,
             custom_tool_descriptions=CUSTOM_TOOL_DESCRIPTIONS,
             tools=WORKSPACE_FS_TOOLS,
+            skill_text=workspace.skills.text,
             _permissions=workspace.fs_permissions,
         ),
         GitPlatformMiddleware(git_platform=runtime.git_platform, backend=workspace.backend),
@@ -188,7 +189,7 @@ def _build_general_purpose_middleware(
 
 
 def _build_detector_middleware(
-    model: BaseChatModel, backend: BackendProtocol, fallback_models: list[BaseChatModel] | None = None
+    model: BaseChatModel, workspace: Workspace, fallback_models: list[BaseChatModel] | None = None
 ) -> list:
     """Build the middleware stack for a code-review detector subagent.
 
@@ -204,13 +205,14 @@ def _build_detector_middleware(
     """
     return [
         DAIVFilesystemMiddleware(
-            backend=backend,
+            backend=workspace.backend,
             custom_tool_descriptions=CUSTOM_TOOL_DESCRIPTIONS,
             tools=READ_ONLY_FS_TOOLS,
+            skill_text=workspace.skills.text,
             _permissions=READ_ONLY_PERMISSIONS,
         ),
         *_shared_subagent_middleware(
-            model, backend, fallback_models, step_budget=StepBudgetMiddleware(final_report=True)
+            model, workspace.backend, fallback_models, step_budget=StepBudgetMiddleware(final_report=True)
         ),
         AnthropicPromptCachingMiddleware(),
     ]
@@ -218,7 +220,7 @@ def _build_detector_middleware(
 
 def load_builtin_code_review_detectors(
     model: BaseChatModel,
-    backend: BackendProtocol,
+    workspace: Workspace,
     working_directory: str,
     fallback_models: list[BaseChatModel] | None = None,
     *,
@@ -295,7 +297,7 @@ def load_builtin_code_review_detectors(
         detector_fallbacks = list(fallback_models or [])
         if detector_model is not model:
             detector_fallbacks.insert(0, model)
-        middleware = _build_detector_middleware(detector_model, backend, detector_fallbacks)
+        middleware = _build_detector_middleware(detector_model, workspace, detector_fallbacks)
         detectors.append(
             _compile_subagent(
                 name=frontmatter["name"],
@@ -406,6 +408,7 @@ def create_explore_subagent(
             backend=workspace.backend,
             custom_tool_descriptions=CUSTOM_TOOL_DESCRIPTIONS,
             tools=READ_ONLY_FS_TOOLS,
+            skill_text=workspace.skills.text,
             _permissions=[*READ_ONLY_PERMISSIONS, *(workspace.fs_permissions or [])],
         ),
         *_shared_subagent_middleware(model, workspace.backend, fallback_models),

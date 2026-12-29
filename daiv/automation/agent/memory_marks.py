@@ -1,25 +1,32 @@
 """The mark on messages repository memory must not read: those that hold a skill's text, and command replies.
 
 Unlike the synthetic mark, it hides nothing from people. ``memory`` reads it once the run is over, when the skills the
-run had may be gone.
+run had may be gone. The mark also decides where a long result is saved (``DAIVFilesystemMiddleware``), and what the
+history that compaction saves leaves out.
 """
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 
 from langchain_core.messages import BaseMessage
+from plugins.runs import PLUGINS_PATH
 from skills.constants import SKILLS_PATH
 
-from automation.agent.constants import SKILLS_TOOL_NAME
+from automation.agent.constants import SKILL_RESULTS_PATH, SKILLS_TOOL_NAME
 from automation.agent.tool_media import ToolContent
+from automation.agent.utils import extract_text_content
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from langgraph.types import Command
+    from skills.bundle import SkillText
 
 LEFT_OUT_KWARG = "daiv_not_for_memory"
+
+_SKILL_PATHS = (SKILLS_PATH, PLUGINS_PATH, SKILL_RESULTS_PATH)
 
 
 def leave_out_of_memory(result: BaseMessage | Command) -> None:
@@ -38,5 +45,25 @@ def result_messages(result: BaseMessage | Command) -> list[BaseMessage]:
 
 
 def names_skill(tool_call: Mapping[str, Any]) -> bool:
-    """Whether ``tool_call`` runs a skill or names the skills folder in its arguments."""
-    return tool_call.get("name") == SKILLS_TOOL_NAME or SKILLS_PATH in str(tool_call.get("args", {}))
+    """Whether ``tool_call`` runs a skill or names, in its arguments, a folder that holds skill text."""
+    return tool_call.get("name") == SKILLS_TOOL_NAME or _names_skill_path(str(tool_call.get("args", {})))
+
+
+def _names_skill_path(text: str) -> bool:
+    return any(path in text for path in _SKILL_PATHS)
+
+
+class SkillMarks:
+    """Marks the tool results that hold a skill: those of :func:`names_skill` calls, and those that name a folder of
+    skill text or hold ``skill_text``, the text of the files placed in ``/workspace/skills``."""
+
+    def __init__(self, skill_text: SkillText) -> None:
+        self._skill_text = skill_text
+
+    async def amark(self, tool_call: Mapping[str, Any], result: BaseMessage | Command) -> None:
+        if names_skill(tool_call) or await self._holds_skill(result):
+            leave_out_of_memory(result)
+
+    async def _holds_skill(self, result: BaseMessage | Command) -> bool:
+        text = "\n".join(extract_text_content(message.content) for message in result_messages(result))
+        return _names_skill_path(text) or await asyncio.to_thread(self._skill_text.appears_in, text)

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from deepagents.backends import FilesystemBackend
+from deepagents.backends import CompositeBackend, FilesystemBackend
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import StructuredTool
@@ -177,7 +177,9 @@ class AgentSession:
             requests=requests,
         )
         workspace = FakeWorkspace(
-            backend=FilesystemBackend(root_dir=self.root, virtual_mode=True),
+            backend=CompositeBackend(
+                default=FilesystemBackend(root_dir=self.root, virtual_mode=True), routes={}, artifacts_root="/workspace"
+            ),
             bash=MagicMock(),
             session=MagicMock(session_id=None),
             skills=bundle,

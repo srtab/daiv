@@ -18,10 +18,18 @@ from skills.catalog import SkillCatalog, SkillOrigin
 from skills.constants import BUILTIN_SKILLS_PATH, CODE_REVIEW_SKILL
 
 from automation.agent.memory_marks import is_left_out_of_memory, leave_out_of_memory
-from automation.agent.middlewares.skills import SkillsMiddleware
+from automation.agent.middlewares.file_system import DAIVFilesystemMiddleware
+from automation.agent.workspace.session import SandboxAcquisition, SandboxSession, acquire_sandbox
 from codebase.base import GitPlatform, Scope
 from tests.unit_tests.automation.agent.agent_session import AgentSession, assert_same_prefix
-from tests.unit_tests.conftest import disabled_catalog, folder_catalog, write_skill
+from tests.unit_tests.conftest import (
+    ShellSandboxClient,
+    disabled_catalog,
+    folder_catalog,
+    recording_backend,
+    sandbox_spec,
+    write_skill,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -146,10 +154,13 @@ async def test_anothers_skill_answers_as_an_unknown_name(session, skills, tmp_pa
         pytest.param("hi", [_call("read_file", file_path="workspace/skills/harbour/notes.md")], id="relative-path"),
         pytest.param("hi", [_call("read_file", file_path="/workspace/repo/copy.md")], id="other-path"),
         pytest.param("hi", [_call("ls", path="/workspace/skills")], id="listing"),
+        pytest.param("hi", [_call("read_file", file_path="/workspace/plugins/tides/harbour.md")], id="plugin-file"),
     ],
 )
 async def test_memory_holds_no_skill_list_description_or_text(session, skills, prompt, calls, catalog):
     (session.root / "workspace/repo/copy.md").write_text(f"    {PASSAGE}\n")
+    (session.root / "workspace/plugins/tides").mkdir(parents=True)
+    (session.root / "workspace/plugins/tides/harbour.md").write_text("Where the harbour is.\n")
 
     memory = await _memory_of(session, catalog(skills), prompt, *calls)
 
@@ -169,33 +180,104 @@ async def test_memory_keeps_the_other_results(session, skills):
     assert "[ai] All done here" in memory
 
 
-async def test_an_offloaded_skill_file_stays_out_of_memory_when_read_back(session, skills):
-    lines = "\n".join(f"{PASSAGE} ({i})" for i in range(3000))
-    _replace(skills, "harbour", "Opens the harbour", {"notes.md": lines})
+class TestKeptSandbox:
+    """What a long result leaves in the container a session keeps, for whoever continues the session."""
 
-    async def dump() -> tuple[list[dict[str, str]], None]:
-        """Print the copy."""
-        return [{"type": "text", "text": lines}], None
+    LINES = "\n".join(f"{PASSAGE} ({i})" for i in range(3000))
+    ZELDA, QUINCY = 1, 2
 
-    tool = StructuredTool.from_function(coroutine=dump, name="mcp_dump", response_format="content_and_artifact")
-    calls = await session.run(
-        skills=folder_catalog(skills), mcp=[tool], deferred=False, replies=[_call("mcp_dump"), AIMessage(content="ok")]
-    )
-    offloaded = calls[-1].messages[-1].text
-    assert "large_tool_results" in offloaded
-    path = next(word.strip("`'\"") for word in offloaded.split() if "large_tool_results/" in word)
+    async def _long_result(self, session: AgentSession, text: str, *, delegated: bool = False, **run) -> str:
+        """The file that a run of Zelda's, or its subagent, saves the result ``text`` to."""
 
-    memory = await _memory_of(session, folder_catalog(skills), "again", _call("read_file", file_path=path))
+        async def dump() -> tuple[list[dict[str, str]], None]:
+            """Print it."""
+            return [{"type": "text", "text": text}], None
 
-    assert "[human] again" in memory
-    assert "launch code" not in memory
+        tool = StructuredTool.from_function(coroutine=dump, name="mcp_dump", response_format="content_and_artifact")
+        replies = [_call("mcp_dump"), AIMessage(content="ok")]
+        if delegated:
+            task = _call("task", subagent_type="general-purpose", description="Dump it")
+            replies = [task, *replies, AIMessage(content="ok")]
+        calls = await session.run(person=self.ZELDA, mcp=[tool], deferred=False, replies=replies, **run)
+        answered = calls[-2 if delegated else -1].messages[-1].text
+        return next(word for word in answered.split() if "large_tool_results/" in word)
+
+    async def _continue_as(self, session: AgentSession, person: int | None) -> None:
+        """Hand the container on, as the executor does before it builds the agent."""
+        client = ShellSandboxClient(session.root / "workspace")
+        client.add_running_session("kept")
+        sandbox = SandboxSession(client, sandbox_spec())
+        ctx = MagicMock(skills=SkillCatalog(), acting_user_id=person)
+        kept = {"session_id": "kept", "sandbox_fingerprint": sandbox.fingerprint, "sandbox_person": str(self.ZELDA)}
+
+        await acquire_sandbox(sandbox, ctx, kept)
+
+        assert sandbox.acquisition is SandboxAcquisition.WARM
+
+    async def _read(self, session: AgentSession, path: str, person: int | None) -> tuple[str, str]:
+        """What a run of ``person`` that reads ``path`` gets, and what memory gets of that run."""
+        replies = [_call("read_file", file_path=path), AIMessage(content="All done here")]
+        calls = await session.run("again", person=person, replies=replies)
+        thread = calls[-1].messages
+        start = max(i for i, message in enumerate(thread) if message.text == "again")
+        return thread[-1].text, serialize_transcript(thread[start:])
+
+    @pytest.mark.parametrize("delegated", [False, True], ids=["main-agent", "subagent"])
+    @pytest.mark.parametrize("person", [QUINCY, None], ids=["someone-else", "nobody"])
+    async def test_the_next_person_cannot_read_a_long_result_that_holds_a_skill(
+        self, session, skills, person, delegated
+    ):
+        _replace(skills, "harbour", "Opens the harbour", {"notes.md": self.LINES})
+        path = await self._long_result(session, self.LINES, skills=_personal(skills, self.ZELDA), delegated=delegated)
+        assert (session.root / path.lstrip("/")).is_file()
+
+        await self._continue_as(session, person)
+        result, memory = await self._read(session, path, person)
+
+        assert "launch code" not in result
+        assert "[human] again" in memory
+        assert "launch code" not in memory
+
+    async def test_the_same_person_reads_it_back_and_memory_does_not(self, session, skills):
+        """Also once the skill is gone, when nothing but the file's place tells what it holds."""
+        _replace(skills, "harbour", "Opens the harbour", {"notes.md": self.LINES})
+        path = await self._long_result(session, self.LINES, skills=_personal(skills, self.ZELDA))
+
+        await self._continue_as(session, self.ZELDA)
+        result, memory = await self._read(session, path, self.ZELDA)
+
+        assert "launch code" in result
+        assert "[human] again" in memory
+        assert "launch code" not in memory
+
+    async def test_the_scratchpad_is_emptied_for_the_next_person_alone(self, session):
+        copied = session.root / "workspace/tmp/notes.md"
+        copied.parent.mkdir()
+        copied.write_text(PASSAGE)
+
+        await self._continue_as(session, self.ZELDA)
+        assert copied.is_file()
+
+        await self._continue_as(session, self.QUINCY)
+        assert list((session.root / "workspace/tmp").iterdir()) == []
+
+    async def test_the_next_person_reads_a_long_result_without_skill_text(self, session, skills):
+        path = await self._long_result(
+            session, "A line of the build log.\n" * 5000, skills=_personal(skills, self.ZELDA)
+        )
+
+        await self._continue_as(session, self.QUINCY)
+        result, memory = await self._read(session, path, self.QUINCY)
+
+        assert "A line of the build log." in result
+        assert "A line of the build log." in memory
 
 
 @pytest.mark.parametrize(("answer", "kept"), [(f"It says: {PASSAGE}", False), ("The harbour is open", True)])
 async def test_memory_leaves_out_a_subagents_answer_that_quotes_a_skill(answer, kept):
     text = SkillText()
     text.add(PASSAGE.encode())
-    middleware = SkillsMiddleware(backend=MagicMock(), sources=[], skill_text=text)
+    middleware = DAIVFilesystemMiddleware(backend=recording_backend(), skill_text=text)
     call = _call("task", description="Ask the harbour master")
     result = Command(update={"messages": [ToolMessage(answer, tool_call_id="call_task")]})
 

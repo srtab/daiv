@@ -252,13 +252,13 @@ class TestGeneralPurposeMiddleware:
         assert breakers[0].terminal == "error"
 
     def test_detector_stack_includes_loop_breaker_with_error_terminal(self, mock_model, mock_backend):
-        middleware = _build_detector_middleware(mock_model, mock_backend)
+        middleware = _build_detector_middleware(mock_model, FakeWorkspace(mock_backend))
         breakers = [m for m in middleware if isinstance(m, LoopBreakerMiddleware)]
         assert len(breakers) == 1
         assert breakers[0].terminal == "error"
 
     def test_detector_stack_ends_a_cut_off_reply_with_error_terminal(self, mock_model, mock_backend):
-        middleware = _build_detector_middleware(mock_model, mock_backend)
+        middleware = _build_detector_middleware(mock_model, FakeWorkspace(mock_backend))
         [truncated] = [m for m in middleware if isinstance(m, TruncatedResponseMiddleware)]
         assert truncated.terminal == "error"
 
@@ -266,7 +266,7 @@ class TestGeneralPurposeMiddleware:
         """The grep output-mode label lives on DAIV's filesystem subclass, so wiring the plain
         upstream middleware would hand the detectors grep tools with no label.
         """
-        middleware = _build_detector_middleware(mock_model, mock_backend)
+        middleware = _build_detector_middleware(mock_model, FakeWorkspace(mock_backend))
         fs = [m for m in middleware if isinstance(m, FilesystemMiddleware)]
         assert fs and all(isinstance(m, DAIVFilesystemMiddleware) for m in fs)
 
@@ -283,7 +283,7 @@ class TestGeneralPurposeMiddleware:
 
     def test_stacks_summarize_through_daivs_builder(self, mock_model, mock_backend, mock_runtime_ctx):
         with patch("automation.agent.subagents.build_summarization_middleware") as build:
-            detector = _build_detector_middleware(mock_model, mock_backend)
+            detector = _build_detector_middleware(mock_model, FakeWorkspace(mock_backend))
             general = _build_general_purpose_middleware(
                 mock_model,
                 _workspace(mock_backend, sandbox=False),
@@ -1035,7 +1035,7 @@ class TestDetectorMiddleware:
         from automation.agent.middlewares.file_system import READ_ONLY_FS_TOOLS, READ_ONLY_PERMISSIONS
         from automation.agent.subagents import _build_detector_middleware
 
-        middleware = _build_detector_middleware(mock_model, mock_backend)
+        middleware = _build_detector_middleware(mock_model, FakeWorkspace(mock_backend))
         fs = next(m for m in middleware if isinstance(m, FilesystemMiddleware))
         assert fs._permissions == READ_ONLY_PERMISSIONS
         # No sandbox means no shell, so the filesystem layer is now the *whole* write fence rather
@@ -1052,7 +1052,7 @@ class TestDetectorMiddleware:
 
         from automation.agent.subagents import _build_detector_middleware
 
-        middleware = _build_detector_middleware(mock_model, mock_backend)
+        middleware = _build_detector_middleware(mock_model, FakeWorkspace(mock_backend))
         assert not any(isinstance(m, SandboxMiddleware) for m in middleware)
         assert not any(isinstance(m, GitPlatformMiddleware) for m in middleware)
         assert not any(isinstance(m, WebSearchMiddleware) for m in middleware)
@@ -1065,7 +1065,7 @@ class TestDetectorMiddleware:
         # with the structured-findings pipeline).
         from automation.agent.subagents import _build_detector_middleware
 
-        middleware = _build_detector_middleware(mock_model, mock_backend)
+        middleware = _build_detector_middleware(mock_model, FakeWorkspace(mock_backend))
         assert not any(type(m).__name__ == "DeferredOutputMiddleware" for m in middleware)
 
 
@@ -1272,7 +1272,7 @@ class TestBuiltinCodeReviewDetectors:
         )
 
         result = load_builtin_code_review_detectors(
-            mock_model, mock_backend, working_directory="/workspace/repo/", agents_dir=agents_dir
+            mock_model, FakeWorkspace(mock_backend), working_directory="/workspace/repo/", agents_dir=agents_dir
         )
 
         names = {s["name"] for s in result}
@@ -1301,7 +1301,7 @@ class TestBuiltinCodeReviewDetectors:
         with patch("automation.agent.subagents.create_agent") as create_agent:
             load_builtin_code_review_detectors(
                 primary,
-                mock_backend,
+                FakeWorkspace(mock_backend),
                 "/workspace/repo/",
                 [fallback],
                 agents_dir=agents_dir,
@@ -1317,7 +1317,10 @@ class TestBuiltinCodeReviewDetectors:
         from automation.agent.subagents import load_builtin_code_review_detectors
 
         result = load_builtin_code_review_detectors(
-            mock_model, mock_backend, working_directory="/workspace/repo/", agents_dir=tmp_path / "missing"
+            mock_model,
+            FakeWorkspace(mock_backend),
+            working_directory="/workspace/repo/",
+            agents_dir=tmp_path / "missing",
         )
         assert result == []
 
@@ -1341,7 +1344,7 @@ class TestBuiltinCodeReviewDetectors:
             patch("automation.agent.configured_models.get_model", side_effect=ValueError("unknown provider")),
         ):
             result = load_builtin_code_review_detectors(
-                mock_model, mock_backend, working_directory="/workspace/repo/", agents_dir=agents_dir
+                mock_model, FakeWorkspace(mock_backend), working_directory="/workspace/repo/", agents_dir=agents_dir
             )
         assert {s["name"] for s in result} == {"cr-security"}
 
@@ -1354,7 +1357,9 @@ class TestBuiltinCodeReviewDetectors:
     def test_real_shipped_charters_load_all(self, mock_model, mock_backend):
         from automation.agent.subagents import CODE_REVIEW_DETECTOR_NAMES, load_builtin_code_review_detectors
 
-        result = load_builtin_code_review_detectors(mock_model, mock_backend, working_directory="/workspace/repo/")
+        result = load_builtin_code_review_detectors(
+            mock_model, FakeWorkspace(mock_backend), working_directory="/workspace/repo/"
+        )
         assert {s["name"] for s in result} == set(CODE_REVIEW_DETECTOR_NAMES)
 
     def test_skips_unreadable_charter_loads_rest(self, tmp_path, mock_model, mock_backend):
@@ -1369,7 +1374,7 @@ class TestBuiltinCodeReviewDetectors:
         (agents_dir / "cr-security.md").write_text(_make_subagent_md(name="cr-security", description="Good", body="y"))
 
         result = load_builtin_code_review_detectors(
-            mock_model, mock_backend, working_directory="/workspace/repo/", agents_dir=agents_dir
+            mock_model, FakeWorkspace(mock_backend), working_directory="/workspace/repo/", agents_dir=agents_dir
         )
         assert {s["name"] for s in result} == {"cr-security"}
 
@@ -1384,7 +1389,7 @@ class TestBuiltinCodeReviewDetectors:
         (agents_dir / "cr-security.md").write_text(_make_subagent_md(name="cr-security", description="Good", body="y"))
 
         result = load_builtin_code_review_detectors(
-            mock_model, mock_backend, working_directory="/workspace/repo/", agents_dir=agents_dir
+            mock_model, FakeWorkspace(mock_backend), working_directory="/workspace/repo/", agents_dir=agents_dir
         )
         assert {s["name"] for s in result} == {"cr-security"}
 
@@ -1411,7 +1416,7 @@ class TestBuiltinCodeReviewDetectors:
             patch("automation.agent.configured_models.get_model", side_effect=RuntimeError("provider disabled")),
         ):
             result = load_builtin_code_review_detectors(
-                mock_model, mock_backend, working_directory="/workspace/repo/", agents_dir=agents_dir
+                mock_model, FakeWorkspace(mock_backend), working_directory="/workspace/repo/", agents_dir=agents_dir
             )
         assert {s["name"] for s in result} == {"cr-security"}
 
@@ -1436,7 +1441,7 @@ class TestBuiltinCodeReviewDetectors:
         with caplog.at_level(logging.ERROR, logger="daiv.agent"):
             result = load_builtin_code_review_detectors(
                 mock_model,
-                mock_backend,
+                FakeWorkspace(mock_backend),
                 working_directory="/workspace/repo/",
                 agents_dir=agents_dir,
                 expected_names=("cr-correctness", "cr-security"),
@@ -1460,7 +1465,7 @@ class TestBuiltinCodeReviewDetectors:
         with caplog.at_level(logging.ERROR, logger="daiv.agent"):
             result = load_builtin_code_review_detectors(
                 mock_model,
-                mock_backend,
+                FakeWorkspace(mock_backend),
                 working_directory="/workspace/repo/",
                 agents_dir=agents_dir,
                 expected_names=("cr-correctness", "cr-security"),
@@ -1478,7 +1483,10 @@ class TestBuiltinCodeReviewDetectors:
 
         with caplog.at_level(logging.ERROR, logger="daiv.agent"):
             result = load_builtin_code_review_detectors(
-                mock_model, mock_backend, working_directory="/workspace/repo/", agents_dir=tmp_path / "does-not-exist"
+                mock_model,
+                FakeWorkspace(mock_backend),
+                working_directory="/workspace/repo/",
+                agents_dir=tmp_path / "does-not-exist",
             )
 
         assert result == []
@@ -1496,7 +1504,7 @@ class TestBuiltinCodeReviewDetectors:
         with caplog.at_level(logging.ERROR, logger="daiv.agent"):
             load_builtin_code_review_detectors(
                 mock_model,
-                mock_backend,
+                FakeWorkspace(mock_backend),
                 working_directory="/workspace/repo/",
                 agents_dir=agents_dir,
                 expected_names=("cr-security",),
@@ -1520,7 +1528,7 @@ class TestBuiltinCodeReviewDetectors:
 
         with patch("automation.agent.subagents.create_agent") as mock_create:
             load_builtin_code_review_detectors(
-                mock_model, mock_backend, working_directory="/workspace/repo/", agents_dir=agents_dir
+                mock_model, FakeWorkspace(mock_backend), working_directory="/workspace/repo/", agents_dir=agents_dir
             )
 
         assert mock_create.call_count == 2
@@ -1542,7 +1550,7 @@ class TestBuiltinCodeReviewDetectors:
             patch("automation.agent.subagents.create_agent") as create_agent,
         ):
             load_builtin_code_review_detectors(
-                run_model, mock_backend, "/workspace/repo/", [fallback], agents_dir=agents_dir
+                run_model, FakeWorkspace(mock_backend), "/workspace/repo/", [fallback], agents_dir=agents_dir
             )
 
         fallbacks = {
@@ -1569,7 +1577,7 @@ class TestBuiltinCodeReviewDetectors:
             patch("automation.agent.subagents.create_agent") as mock_create,
         ):
             load_builtin_code_review_detectors(
-                mock_model, mock_backend, working_directory="/workspace/repo/", agents_dir=agents_dir
+                mock_model, FakeWorkspace(mock_backend), working_directory="/workspace/repo/", agents_dir=agents_dir
             )
 
         get_model.assert_called_once_with(model="some:override", thinking_level=None)
@@ -1618,7 +1626,7 @@ class TestConfiguredDetectorModels:
         ):
             load_builtin_code_review_detectors(
                 RUN_MODEL,
-                Mock(spec=BackendProtocol),
+                FakeWorkspace(),
                 "/workspace/repo/",
                 agents_dir=agents_dir,
                 expected_names=tuple(charters),
@@ -1969,7 +1977,11 @@ class TestDetectorStepLimit:
         backend = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
         with patch("automation.agent.subagents.DETECTOR_STEP_LIMIT", step_limit):
             detectors = load_builtin_code_review_detectors(
-                _RestlessDetector(cut_off=cut_off), backend, "/", agents_dir=agents_dir, expected_names=("cr-tests",)
+                _RestlessDetector(cut_off=cut_off),
+                FakeWorkspace(backend),
+                "/",
+                agents_dir=agents_dir,
+                expected_names=("cr-tests",),
             )
         tasks = [
             {"name": "task", "args": {"description": "Review", "subagent_type": "cr-tests"}, "id": call_id}
@@ -2082,6 +2094,6 @@ class TestSubagentSystemPromptCacheBreakpoint:
 
     async def test_detector(self):
         model = _anthropic()
-        middleware = _build_detector_middleware(model, Mock(spec=BackendProtocol))
+        middleware = _build_detector_middleware(model, FakeWorkspace())
 
         assert _last_block_cache_control(await _system_message_reaching_model(middleware, model))
