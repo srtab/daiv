@@ -24,7 +24,7 @@ dependencies = [
   "ddgs==9.16.1",
   "deepagents==0.7.58",
   "django==6.1.4",
-  "django-allauth[mfa,socialaccount]==65.23.4",
+  "django-allauth[mfa,socialaccount]==65.23.2",
   "django-crontask==2.3.0",
   "django-extensions==4.1",
   "django-filter==26.2",
