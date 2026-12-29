@@ -5,18 +5,19 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from functools import cached_property
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
-from django.db.models import Count
 from django.urls import reverse
 from django.utils.formats import number_format
 from django.utils.html import format_html
 from django.utils.text import Truncator
 from django.utils.translation import gettext, ngettext
 
+from accounts.models import User
 from core.site_settings import site_settings
 from core.utils import short_model_name
 from skills.catalog import SkillCatalog, SkillOrigin
+from skills.constants import MAX_PERSONAL_SKILLS
 from skills.load_problems import LoadProblem
 from skills.models import SkillInvocation
 from skills.services import site_model_entries
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
 
     from django.utils.safestring import SafeString
 
-    from accounts.models import User
+    from core.site_settings import SiteSnapshot
     from skills.catalog import CatalogSkill
 
 
@@ -41,6 +42,9 @@ class SkillRow:
     )
 
     skill: CatalogSkill
+    owner: User | None = None
+    """Whose it is, when personal."""
+    is_own: bool = False
     problem: LoadProblem | None = None
     replaces: SafeString | str = ""
     model: str = ""
@@ -67,36 +71,75 @@ class SkillRow:
 
 
 class SkillList:
-    """The rows ``viewer`` sees, by name, an uploaded skill before the built-in one of its name."""
+    """The rows ``viewer`` sees: their own skills, then the others, each by name, an uploaded skill before the built-in
+    one of its name."""
 
     def __init__(self, viewer: User) -> None:
-        self._is_admin = viewer.is_admin
+        self._viewer = viewer
         self._catalog = SkillCatalog.for_page(viewer)
 
     @cached_property
     def rows(self) -> tuple[SkillRow, ...]:
-        if not self._is_admin:
-            return tuple(SkillRow(skill, self._problem(skill)) for skill in self._catalog.with_page)
-        uses = self._uses()
+        skills = sorted(self._catalog.with_page, key=lambda skill: not self._is_own(skill))
+        if not self._viewer.is_admin:
+            return tuple(self._row(skill) for skill in skills)
+        uses = SkillInvocation.recent().counts(skills)
         site = site_settings.snapshot()
         return tuple(
-            SkillRow(
+            self._row(
                 skill,
-                self._problem(skill),
                 replaces=self._replaces(skill),
-                model=short_model_name(site_model_entries(skill.name, site)[0].model),
-                uses=self._uses_label(uses.get((skill.name, skill.origin.value), 0)),
-                is_editable=skill.skill_id is not None,
+                model=self._model(skill, site),
+                uses=self._uses_label(uses.get(skill.skill_id or skill.name, 0)),
             )
-            for skill in self._catalog.with_page
+            for skill in skills
         )
+
+    @cached_property
+    def _own_count(self) -> int:
+        return sum(self._is_own(skill) for skill in self._catalog.entries)
+
+    @property
+    def has_own(self) -> bool:
+        return self._own_count > 0
+
+    @property
+    def is_full(self) -> bool:
+        """Whether ``viewer`` has as many skills as one person can have."""
+        return self._own_count >= MAX_PERSONAL_SKILLS
+
+    @property
+    def has_editable(self) -> bool:
+        return any(row.is_editable for row in self.rows)
 
     @property
     def shadowed(self) -> int:
         return sum(1 for row in self.rows if row.problem is not None and row.problem.is_shadowed)
 
-    def _problem(self, skill: CatalogSkill) -> LoadProblem | None:
-        return LoadProblem.of(skill, self._catalog)
+    def _row(self, skill: CatalogSkill, **for_admins: Any) -> SkillRow:
+        return SkillRow(
+            skill,
+            owner=None if skill.owner_id is None else self._owners[skill.owner_id],
+            is_own=self._is_own(skill),
+            problem=LoadProblem.of(skill, self._catalog),
+            is_editable=self._is_own(skill) or (skill.origin == SkillOrigin.UPLOADED and self._viewer.is_admin),
+            **for_admins,
+        )
+
+    def _is_own(self, skill: CatalogSkill) -> bool:
+        return skill.owner_id == self._viewer.pk
+
+    @cached_property
+    def _owners(self) -> Mapping[int, User]:
+        others = {skill.owner_id for skill in self._catalog.entries} - {None, self._viewer.pk}
+        return {self._viewer.pk: self._viewer} | (User.objects.in_bulk(others) if others else {})
+
+    @staticmethod
+    def _model(skill: CatalogSkill, site: SiteSnapshot) -> str:
+        """The model someone set for ``skill``. The site's entries go by name, so none is a personal skill's."""
+        if skill.is_personal:
+            return ""
+        return short_model_name(site_model_entries(skill.name, site)[0].model)
 
     def _replaces(self, skill: CatalogSkill) -> SafeString | str:
         """What ``skill`` loads in place of."""
@@ -110,18 +153,6 @@ class SkillList:
         else:
             text = gettext("Replaces DAIV’s built-in {name}.")
         return format_html(text, name=format_html("<code>{}</code>", skill.name))
-
-    def _uses(self) -> Mapping[tuple[str, str], int]:
-        """How often each listed skill ran over the days the Usage tab charts, by name and source."""
-        skills = self._catalog.with_page
-        rows = (
-            SkillInvocation
-            .recent()
-            .filter(name__in={skill.name for skill in skills}, source__in={skill.origin.value for skill in skills})
-            .values_list("name", "source")
-            .annotate(count=Count("id"))
-        )
-        return {(name, source): count for name, source, count in rows}
 
     @staticmethod
     def _uses_label(count: int) -> str:

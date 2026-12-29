@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
-from typing import ClassVar, NamedTuple, Self
+from typing import TYPE_CHECKING, ClassVar, NamedTuple, Self
 
 from django.conf import settings
+from django.core.exceptions import PermissionDenied
 from django.core.validators import RegexValidator
 from django.db import models
-from django.db.models import Q
+from django.db.models import Count, Q
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
@@ -15,6 +17,12 @@ from django_extensions.db.models import TimeStampedModel
 
 from core.models import LoadStatus
 from skills.constants import INVOKED_SKILL_NAME_RE, SKILL_NAME_RE
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from accounts.models import User
+    from skills.catalog import CatalogSkill
 
 
 class SkillScope(models.TextChoices):
@@ -33,8 +41,32 @@ class SkillVersion(NamedTuple):
 
 class SkillQuerySet(models.QuerySet["Skill"]):
     def shared(self) -> Self:
-        """The skills stored for everyone. Every read that finds, lists, loads or counts skills starts here."""
+        """The skills stored for everyone."""
         return self.filter(scope=SkillScope.GLOBAL)
+
+    def of_owner(self, user: User, scope: SkillScope) -> Self:
+        """The skills of one owner: of the admins as one group for ``GLOBAL``, else ``user``'s own."""
+        return self.shared() if scope == SkillScope.GLOBAL else self.filter(scope=scope, user=user)
+
+    def available_to(self, user_id: int | None) -> Self:
+        """The skills stored for everyone, and person ``user_id``'s own; ``None`` is nobody."""
+        shared = Q(scope=SkillScope.GLOBAL)
+        return self.filter(shared if user_id is None else shared | Q(scope=SkillScope.USER, user_id=user_id))
+
+    def visible_to(self, user: User) -> Self:
+        """What ``user`` may open: an admin, every skill; a member, the shared ones and their own."""
+        return self if user.is_admin else self.available_to(user.pk)
+
+    def visible_get(self, user: User, pk: int) -> Skill:
+        """Skill ``pk`` for reading. One ``user`` may not see answers as not found, so nobody can probe for it."""
+        return get_object_or_404(self.visible_to(user).select_related("user", "uploaded_by"), pk=pk)
+
+    def owned_get(self, user: User, pk: int) -> Skill:
+        """Skill ``pk`` for an owner's action. One ``user`` sees without owning it is refused, not hidden."""
+        skill = self.visible_get(user, pk)
+        if not skill.is_owned_by(user):
+            raise PermissionDenied("Only the skill's owner can change it")
+        return skill
 
 
 class SkillManager(models.Manager.from_queryset(SkillQuerySet)):  # ty: ignore[unsupported-base]
@@ -44,8 +76,9 @@ class SkillManager(models.Manager.from_queryset(SkillQuerySet)):  # ty: ignore[u
 class Skill(TimeStampedModel):
     """An uploaded skill. Its files are the ZIP ``archive_digest`` names (:class:`skills.storage.SkillArchive`).
 
-    A global skill belongs to the admins as one group: it has no ``user``, and outlives the admin who uploaded it. The
-    manager is unfiltered, so that a personal skill's files count as held.
+    A global skill belongs to the admins as one group: it has no ``user``, and outlives the admin who uploaded it. A
+    personal one belongs to its ``user``, and has no ``uploaded_by``. The manager is unfiltered, so that a personal
+    skill's files count as held.
     """
 
     scope = models.CharField(_("scope"), max_length=10, choices=SkillScope.choices, default=SkillScope.GLOBAL)
@@ -96,6 +129,63 @@ class Skill(TimeStampedModel):
     def version(self) -> SkillVersion:
         return SkillVersion(self.pk, self.archive_digest)
 
+    def is_owned_by(self, user: User) -> bool:
+        """Whether ``user`` may replace, download or delete it."""
+        return user.is_admin if self.scope == SkillScope.GLOBAL else self.user_id == user.pk
+
+
+class SkillInvocationQuerySet(models.QuerySet["SkillInvocation"]):
+    """Which uses are a skill's: those that name its row, or, for one without a row, those of its name and source."""
+
+    def of(self, *skills: CatalogSkill) -> Self:
+        return self.filter(
+            Q(skill_id__in=[skill.skill_id for skill in skills if skill.skill_id is not None])
+            | Q(source=SkillInvocation.Source.BUILTIN, name__in=[skill.name for skill in skills if not skill.skill_id])
+        )
+
+    def counts(self, skills: Iterable[CatalogSkill]) -> dict[int | str, int]:
+        """How many uses each of ``skills`` has, by its row, or by its name when it has none."""
+        rows = self.of(*skills).values_list("skill_id", "name").annotate(count=Count("id"))
+        return {name if skill_id is None else skill_id: count for skill_id, name, count in rows}
+
+    def page_addresses(self, viewer: User) -> dict[tuple[str, str], dict[str, int | str] | None]:
+        """What the URLs of the page of each use's skill take, by the use's name and call id, empty when it has none;
+        ``None`` when ``viewer`` can open no such page. A use without a call id is of the shared skill of its name."""
+        source_of = SkillInvocation.Source
+        # The name is part of the key: some models number their calls anew in every reply.
+        uses = {
+            (name, call_id or ""): (source, skill_id)
+            for name, call_id, source, skill_id in self.order_by("created").values_list(
+                "name", "tool_call_id", "source", "skill_id"
+            )
+        }
+        ids = {skill_id for _, skill_id in uses.values() if skill_id is not None}
+        names = {name for (name, call_id), (source, _) in uses.items() if not call_id and source == source_of.GLOBAL}
+        visible: set[int] = set()
+        shared: dict[str, int] = {}
+        if ids or names:
+            stored = Skill.objects.visible_to(viewer).filter(Q(pk__in=ids) | Q(name__in=names, scope=SkillScope.GLOBAL))
+            for pk, name, scope in stored.values_list("pk", "name", "scope"):
+                visible.add(pk)
+                if scope == SkillScope.GLOBAL:
+                    shared[name] = pk
+
+        addresses: dict[tuple[str, str], dict[str, int | str] | None] = {}
+        for (name, call_id), (source, skill_id) in uses.items():
+            address: dict[str, int | str] | None = None
+            if source == source_of.BUILTIN:
+                address = {"name": name}
+            elif call_id and skill_id in visible:
+                address = {"pk": skill_id}
+            elif not call_id and source == source_of.GLOBAL and name in shared:
+                address = {"pk": shared[name]}
+            addresses[name, call_id] = address
+        return addresses
+
+
+class SkillInvocationManager(models.Manager.from_queryset(SkillInvocationQuerySet)):  # ty: ignore[unsupported-base]
+    pass
+
 
 class SkillInvocation(TimeStampedModel):
     """One row per skill invocation by the agent.
@@ -126,9 +216,11 @@ class SkillInvocation(TimeStampedModel):
     tool_call_id = models.CharField(_("tool call id"), max_length=255, null=True, blank=True)  # noqa: DJ001
     plugin_id = models.BigIntegerField(_("plugin id"), null=True, blank=True)
 
+    objects: ClassVar[SkillInvocationManager] = SkillInvocationManager()
+
     class Meta:
-        # (name, source, -created) serves the Skills pages' counts and 30-day chart; thread_id, a session
-        # transcript's skill links.
+        # (name, source, -created) and (skill, -created) serve the Skills pages' counts and 30-day chart; thread_id, a
+        # session transcript's skill links.
         indexes = [
             models.Index(fields=["name", "source", "-created"]),
             models.Index(fields=["thread_id"]),
@@ -148,9 +240,9 @@ class SkillInvocation(TimeStampedModel):
         return [today - timedelta(days=ago) for ago in reversed(range(30))]
 
     @classmethod
-    def recent(cls) -> models.QuerySet[SkillInvocation]:
+    def recent(cls) -> SkillInvocationQuerySet:
         """The invocations of ``recent_days``."""
-        # A range on ``created`` itself, which the (name, source, -created) index serves; ``created__date`` cannot.
+        # A range on ``created`` itself, which the indexes serve; ``created__date`` cannot.
         start = datetime.combine(cls.recent_days()[0], time.min)
         return cls.objects.filter(created__gte=timezone.make_aware(start))
 

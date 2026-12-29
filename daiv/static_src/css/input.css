@@ -1353,6 +1353,13 @@ html {
     @apply invisible max-md:hidden;
   }
 
+  .skill-invite {
+    @apply flex items-center gap-3 border-b border-border px-5 py-3 text-[13px] text-text-muted;
+  }
+  .skill-invite .schedule-row__tile {
+    @apply border-dashed;
+  }
+
   /* Where a file is chosen or dropped: a button, so the keyboard opens the picker too. */
   .drop-box {
     @apply mt-3.5 flex min-h-33 w-full flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed
@@ -1541,7 +1548,7 @@ html {
     background: transparent;
   }
 
-  .schedule-card:has(.choice-cards) {
+  :is(.panel, .schedule-card):has(.choice-cards) {
     @apply @container;
   }
   .choice-cards {

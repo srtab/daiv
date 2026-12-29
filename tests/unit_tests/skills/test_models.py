@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import uuid
 
+from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
+from django.http import Http404
 
 import pytest
 from skills.models import Skill, SkillInvocation, SkillScope
@@ -58,6 +60,36 @@ def test_shared_leaves_out_personal_skills(member_user):
     _skill(scope=SkillScope.USER, user=member_user)
 
     assert list(Skill.objects.shared()) == [shared]
+
+
+@pytest.mark.django_db
+def test_who_may_open_and_who_may_change_a_skill(admin_user, member_user, other_user):
+    shared = _skill("shared")
+    own = _skill("own", scope=SkillScope.USER, user=member_user)
+
+    def answer(get, user, skill) -> int:
+        try:
+            get(user, skill.pk)
+        except Http404:
+            return 404
+        except PermissionDenied:
+            return 403
+        return 200
+
+    readers = [admin_user, member_user, other_user]
+    assert [answer(Skill.objects.visible_get, user, shared) for user in readers] == [200, 200, 200]
+    assert [answer(Skill.objects.owned_get, user, shared) for user in readers] == [200, 403, 403]
+    assert [answer(Skill.objects.visible_get, user, own) for user in readers] == [200, 200, 404]
+    assert [answer(Skill.objects.owned_get, user, own) for user in readers] == [403, 200, 404]
+
+
+@pytest.mark.django_db
+def test_nobody_has_no_skill_of_their_own(member_user):
+    _skill("shared")
+    _skill("own", scope=SkillScope.USER, user=member_user)
+
+    assert {skill.name for skill in Skill.objects.available_to(None)} == {"shared"}
+    assert {skill.name for skill in Skill.objects.available_to(member_user.pk)} == {"own", "shared"}
 
 
 @pytest.mark.django_db

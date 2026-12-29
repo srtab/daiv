@@ -20,16 +20,37 @@ What the script focuses is hidden with `:hidden`: `x-show` shows an element too 
 <div class="page-header">
     <div class="page-header__title">
         <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Upload skill" %}</h1>
-        <p class="page-lede">{% translate "A skill teaches the agent one task." %}</p>
+        <p class="page-lede">{% if user.is_admin %}{% translate "A skill teaches the agent one task." %}{% else %}{% translate "A skill teaches the agent one task. Only your runs load the ones you upload." %}{% endif %}</p>
     </div>
 </div>
 
 <form method="post"
       action="{% url 'skills:upload' %}"
       class="zip-form mt-5 space-y-5"
-      x-data="skillUpload('{% url 'skills:upload_check' %}', {{ max_zip_bytes|unlocalize }})"
+      x-data="skillUpload('{% url 'skills:upload_check' %}', {{ max_zip_bytes|unlocalize }}, '{{ scope }}')"
       @submit.prevent="upload()">
     {% csrf_token %}
+    {% if user.is_admin %}
+    <section class="panel" aria-labelledby="skill-who-title">
+        <h2 id="skill-who-title" class="schedule-card__title">{% translate "Who it’s for" %}</h2>
+        <div class="choice-cards choice-cards--2" role="radiogroup" aria-labelledby="skill-who-title">
+            <label class="choice-card">
+                <input type="radio" name="scope" value="user" class="choice-card__input" x-model="scope" :disabled="uploading"{% if scope == "user" %} checked{% endif %}>
+                <span>
+                    <span class="choice-card__title">{% translate "Just me" %}</span>
+                    <span class="choice-card__desc">{% translate "Only your runs load it." %}</span>
+                </span>
+            </label>
+            <label class="choice-card">
+                <input type="radio" name="scope" value="global" class="choice-card__input" x-model="scope" :disabled="uploading"{% if scope == "global" %} checked{% endif %}>
+                <span>
+                    <span class="choice-card__title">{% translate "Everyone" %}</span>
+                    <span class="choice-card__desc">{% translate "Every member’s runs load it." %}</span>
+                </span>
+            </label>
+        </div>
+    </section>
+    {% endif %}
     <section class="panel" aria-labelledby="skill-zip-title">
         <h2 id="skill-zip-title" class="schedule-card__title">{% translate "Skill ZIP" %}</h2>
         <input type="file" accept=".zip,application/zip" x-ref="input" hidden aria-label="{% translate 'Skill ZIP' %}"

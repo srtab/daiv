@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
@@ -26,6 +28,7 @@ from skills.services import site_model_entries
 
 if TYPE_CHECKING:
     from django.http import HttpRequest
+    from django.http.response import HttpResponseBase
 
     from accounts.models import User
     from core.model_choice import ModelChoice
@@ -51,38 +54,59 @@ class SkillPage:
 
     skill: CatalogSkill
     content: SkillContent
+    viewer: User
+    catalog: SkillCatalog
     upload: Skill | None = None
-    problem: LoadProblem | None = None
 
     @classmethod
     def of(cls, viewer: User, *, pk: int | None = None, name: str | None = None) -> SkillPage:
         """The page of upload ``pk``, or of built-in ``name``; ``Http404`` when ``viewer`` may see no such skill or its
         files can't be read."""
-        catalog = SkillCatalog.for_page(viewer)
+        upload = None if pk is None else Skill.objects.visible_get(viewer, pk)
+        catalog = SkillCatalog.for_page(viewer, name=name if upload is None else upload.name)
         address = {"name": name} if pk is None else {"pk": pk}
         skill = next((skill for skill in catalog.with_page if skill.address == address), None)
         if skill is None:
             raise Http404("skill not found")
-        upload = Skill.objects.shared().select_related("uploaded_by").filter(pk=skill.skill_id).first()
         try:
             content = skill.source.read() if skill.has_files else SkillContent({})
         except SkillFilesError as err:
             logger.exception("The files of skill %r can't be read for its page", skill.name)
             raise Http404("skill files unreadable") from err
-        return cls(skill, content, upload, LoadProblem.of(skill, catalog))
+        return cls(skill, content, viewer, catalog, upload)
 
     @property
     def name(self) -> str:
         return self.skill.name
 
     @property
+    def is_personal(self) -> bool:
+        return self.skill.is_personal
+
+    @cached_property
+    def problem(self) -> LoadProblem | None:
+        return LoadProblem.of(self.skill, self.catalog, owner=self.other_owner)
+
+    @property
+    def is_editable(self) -> bool:
+        """Whether the viewer may replace, download or delete it."""
+        return self.upload is not None and self.upload.is_owned_by(self.viewer)
+
+    @property
+    def other_owner(self) -> str:
+        """The name of the person whose skill it is; empty when it is the viewer's own, or shared."""
+        owner = self.upload.user if self.upload is not None else None
+        return "" if owner is None or owner == self.viewer else owner.name or owner.email
+
+    @property
+    def uploader(self) -> User | None:
+        """``None`` for a built-in skill, and once the admin's account is gone."""
+        return None if self.upload is None else self.upload.user or self.upload.uploaded_by
+
+    @property
     def text(self) -> str:
         """What the skill does: its summary, else its description."""
         return self.skill.summary or self.skill.description
-
-    @property
-    def source(self) -> SkillInvocation.Source:
-        return SkillInvocation.Source(self.skill.origin.value)
 
     @property
     def has_files(self) -> bool:
@@ -113,13 +137,32 @@ class SkillPage:
         return bool(choice) + subagents
 
 
-class SkillPageMixin(BreadcrumbMixin):
+class SkillPageMixin(LoginRequiredMixin, BreadcrumbMixin):
     """A skill page's tab view: ``skill_page`` from the URL's ``pk`` or ``name``, and the header and tabs in its
-    context. A member gets neither the admins' tabs nor the use count."""
+    context. A member gets neither the admins' tabs nor the use count.
+
+    Someone else's skill answers as not found at an admins' tab too, so a refusal never tells that it exists.
+    """
 
     skill_tab: ClassVar[str]
     kwargs: dict[str, Any]
     request: HttpRequest
+
+    def dispatch(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+        if request.user.is_authenticated:
+            self._check_tab()
+        return super().dispatch(request, *args, **kwargs)
+
+    def _check_tab(self) -> None:
+        if self.skill_tab in self._missing_tabs(self.skill_page):
+            raise Http404("the skill has no such tab")
+        if self.skill_tab in ADMIN_TABS and not self.viewer.is_admin:
+            raise PermissionDenied
+
+    @staticmethod
+    def _missing_tabs(page: SkillPage) -> frozenset[str]:
+        """The Models tab saves by name, so a personal skill has none."""
+        return frozenset({"models"}) if page.is_personal else frozenset()
 
     @property
     def viewer(self) -> User:
@@ -132,14 +175,13 @@ class SkillPageMixin(BreadcrumbMixin):
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = {**super().get_context_data(**kwargs), "skill": self.skill_page, "skill_tabs": self._tabs()}
         if self.viewer.is_admin:
-            uses = SkillInvocation.objects.filter(name=self.skill_page.name, source=self.skill_page.source)
-            context["invocations_total"] = uses.count()
+            context["invocations_total"] = SkillInvocation.objects.of(self.skill_page.skill).count()
         return context
 
     def _tabs(self) -> list[dict[str, Any]]:
         page = self.skill_page
         counts = {"files": len(page.files)}
-        hidden = set() if page.has_files else {"files"}
+        hidden = self._missing_tabs(page) | (set() if page.has_files else {"files"})
         if self.viewer.is_admin:
             counts["models"] = page.model_entry_count()
         else:

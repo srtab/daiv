@@ -7,20 +7,20 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from itertools import groupby
 from operator import attrgetter
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, ClassVar, Self
 
 from django.db import models
 
 from core.model_choice import EMPTY_CHOICE
 from core.models import LoadStatus
 from skills.conf import settings
-from skills.constants import BUILTIN_SKILLS_PATH
+from skills.constants import BUILTIN_SKILLS_PATH, SKILLS_PATH
 from skills.files import SkillDocument, SkillFilesError, SkillFolder, SkillSource
-from skills.models import Skill
+from skills.models import Skill, SkillScope
 from skills.storage import OldUpload, SkillArchive, StoredSkill
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Mapping, Sequence
     from pathlib import Path
 
     from accounts.models import User
@@ -30,8 +30,8 @@ logger = logging.getLogger("daiv.skills")
 
 
 class SkillOrigin(models.TextChoices):
-    """Where a skill comes from; of one name, the first here that can load does. The values are those of
-    ``SkillInvocation.Source``."""
+    """Where a skill comes from; of one name, the first shared one here that can load does. A personal one loads only
+    when no shared one has its name. The values are those of ``SkillInvocation.Source``."""
 
     UPLOADED = "global"
     MOUNTED = "mounted"
@@ -49,13 +49,17 @@ class CatalogSkill:
     summary: str = ""
     status: LoadStatus = LoadStatus.ACTIVE
     taken_by: SkillOrigin | None = None
-    """The origin of the skill that has its name and loads instead."""
+    """The origin of the skill that has its name and keeps it from loading."""
     skill_id: int | None = None
     """Its row, when uploaded."""
     owner_id: int | None = None
     """Whose it is, when personal."""
     has_files: bool = True
     """Whether an upload's ZIP is on the media volume."""
+
+    @property
+    def is_personal(self) -> bool:
+        return self.origin == SkillOrigin.PERSONAL
 
     @property
     def loads(self) -> bool:
@@ -84,30 +88,46 @@ class CatalogSkill:
 class SkillCatalog:
     """The skills there are for one person or page, fixed once built."""
 
+    PRECEDENCE: ClassVar[tuple[SkillOrigin, ...]] = tuple(SkillOrigin)
+
     entries: tuple[CatalogSkill, ...] = ()
-    """Every skill, by name, then in the order in which one of a name takes it."""
+    """Every skill, by name, then in the order in which one of a name takes it. An admin's page holds every member's
+    personal ones, so several may have one name."""
     warnings: tuple[str, ...] = ()
     """What was left out and why, worded for the agent: no host path."""
+    person_id: int | None = None
+    """Whose personal skills load; ``None`` for nobody's."""
 
     @classmethod
-    def for_user(cls, user_id: int | None) -> Self:  # noqa: ARG003
-        """The skills a run that acts for ``user_id`` may load, ``None`` for nobody: those for everyone."""
-        return cls._shared()
+    def for_user(cls, user_id: int | None) -> Self:
+        """The skills a run that acts for ``user_id`` may load: those for everyone and their own. ``None``, for nobody,
+        gives those for everyone."""
+        return cls._of(Skill.objects.available_to(user_id), user_id)
 
     @classmethod
-    def for_page(cls, viewer: User) -> Self:  # noqa: ARG003
-        """The skills ``viewer`` may see: those for everyone."""
-        return cls._shared()
+    def for_page(cls, viewer: User, *, name: str | None = None) -> Self:
+        """The skills ``viewer`` may see: those for everyone and their own; for an admin, every member's too. With
+        ``name``, no stored skill of another name is among them."""
+        rows = Skill.objects.visible_to(viewer)
+        return cls._of(rows if name is None else rows.filter(name=name), viewer.pk)
 
     @cached_property
     def loading(self) -> Mapping[str, CatalogSkill]:
-        """The skill that loads, by name."""
-        return {skill.name: skill for skill in self.entries if skill.loads}
+        """The skill that loads in the person's runs, by name."""
+        return {skill.name: skill for skill in self.entries if skill.loads and self._is_theirs(skill)}
+
+    def placed(self, name: str, path: str) -> CatalogSkill | None:
+        """The run's skill ``name`` when ``path`` is where the run's skills are placed; ``None`` for a repository's."""
+        return self.loading.get(name) if path.startswith(f"{SKILLS_PATH}/") else None
 
     def without_upload(self, name: str) -> CatalogSkill | None:
-        """The skill ``name`` that loads when no uploaded one takes it."""
-        namesakes = (skill for skill in self.entries if skill.name == name and skill.origin != SkillOrigin.UPLOADED)
+        """The shared skill ``name`` that loads when no uploaded one takes it."""
+        namesakes = (skill for skill in self._shared_named(name) if skill.origin != SkillOrigin.UPLOADED)
         return next((skill for skill in namesakes if skill._can_load), None)
+
+    def holder(self, name: str) -> CatalogSkill | None:
+        """The shared skill that keeps a personal one ``name`` from loading."""
+        return self._holder(self._shared_named(name))
 
     @property
     def with_page(self) -> tuple[CatalogSkill, ...]:
@@ -116,49 +136,78 @@ class SkillCatalog:
 
     @property
     def lost(self) -> tuple[CatalogSkill, ...]:
-        """The skills that would load if the media volume still had their files."""
-        return tuple(skill for skill in self.entries if skill.status == LoadStatus.ACTIVE and not skill.has_files)
+        """The skills that would load in the person's runs if the media volume still had their files."""
+        return tuple(
+            skill
+            for skill in self.entries
+            if skill.status == LoadStatus.ACTIVE
+            and not skill.has_files
+            and skill.taken_by is None
+            and self._is_theirs(skill)
+        )
 
     def disabled(self, name: str) -> CatalogSkill | None:
-        """The Disabled skill ``name``, only when nothing of that name loads."""
+        """The Disabled skill ``name``, only when nothing of that name loads in the person's runs."""
         if name in self.loading:
             return None
-        return next((s for s in self.entries if s.name == name and s.status == LoadStatus.DISABLED), None)
+        theirs = (skill for skill in self.entries if skill.name == name and self._is_theirs(skill))
+        return next((skill for skill in theirs if skill.status == LoadStatus.DISABLED), None)
+
+    def _is_theirs(self, skill: CatalogSkill) -> bool:
+        """Whether ``skill`` is for everyone or the person's own."""
+        if not skill.is_personal:
+            return True
+        return skill.owner_id is not None and skill.owner_id == self.person_id
+
+    def _shared_named(self, name: str) -> list[CatalogSkill]:
+        return [skill for skill in self.entries if skill.name == name and not skill.is_personal]
+
+    @staticmethod
+    def _holder(shared: Sequence[CatalogSkill]) -> CatalogSkill | None:
+        """Of the ``shared`` skills of one name, the one that loads, else the first: a Disabled one keeps its name."""
+        return next((skill for skill in shared if skill._can_load), shared[0] if shared else None)
 
     @classmethod
-    def _shared(cls) -> Self:
+    def _of(cls, rows: Iterable[Skill], person_id: int | None) -> Self:
         folders = [FolderSkills(BUILTIN_SKILLS_PATH, SkillOrigin.BUILTIN)]
         if settings.CUSTOM_SKILLS_PATH is not None and settings.CUSTOM_SKILLS_PATH.exists():
             folders.insert(0, FolderSkills(settings.CUSTOM_SKILLS_PATH, SkillOrigin.MOUNTED))
-        entries = [*cls._uploaded(), *(skill for folder in folders for skill in folder.skills)]
+        entries = [*cls._stored(rows), *(skill for folder in folders for skill in folder.skills)]
         warnings = tuple(warning for folder in reversed(folders) for warning in folder.warnings)
-        return cls(tuple(cls._settle(entries)), warnings)
+        return cls(tuple(cls._settle(entries)), warnings, person_id)
 
     @staticmethod
-    def _uploaded() -> Iterable[CatalogSkill]:
-        for skill in Skill.objects.shared():
+    def _stored(rows: Iterable[Skill]) -> Iterable[CatalogSkill]:
+        for skill in rows:
             yield CatalogSkill(
                 name=skill.name,
-                origin=SkillOrigin.UPLOADED,
+                origin=SkillOrigin.PERSONAL if skill.scope == SkillScope.USER else SkillOrigin.UPLOADED,
                 description=skill.description,
                 summary=skill.summary,
                 status=LoadStatus(skill.status),
                 skill_id=skill.pk,
+                owner_id=skill.user_id,
                 has_files=not SkillArchive.is_missing(skill.archive_digest),
                 source=StoredSkill(skill.archive_digest),
             )
 
-    @staticmethod
-    def _settle(skills: Iterable[CatalogSkill]) -> Iterable[CatalogSkill]:
-        """``skills`` by name, those after the one that loads marked as taken by it."""
-        precedence = list(SkillOrigin)
-        ordered = sorted(skills, key=lambda skill: (skill.name, precedence.index(skill.origin)))
-        for _name, namesakes in groupby(ordered, key=attrgetter("name")):
+    @classmethod
+    def _settle(cls, skills: Iterable[CatalogSkill]) -> Iterable[CatalogSkill]:
+        """``skills`` by name, each marked as taken by the shared skill that keeps it from loading."""
+        ordered = sorted(
+            skills, key=lambda skill: (skill.name, cls.PRECEDENCE.index(skill.origin), skill.skill_id or 0)
+        )
+        for _name, group in groupby(ordered, key=attrgetter("name")):
+            namesakes = list(group)
+            shared = [skill for skill in namesakes if not skill.is_personal]
             taken_by = None
-            for skill in namesakes:
+            for skill in shared:
                 yield replace(skill, taken_by=taken_by)
                 if taken_by is None and skill._can_load:
                     taken_by = skill.origin
+            holder = cls._holder(shared)
+            for skill in namesakes[len(shared) :]:
+                yield replace(skill, taken_by=holder and holder.origin)
 
 
 class FolderSkills:

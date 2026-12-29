@@ -1,6 +1,7 @@
 {% load i18n icon_tags %}
 {% comment %}
-What the check says about the chosen ZIP. Context: `file`, `shows_size`, and `package` or the `refusal`, which is HTML.
+What the check says about the chosen ZIP. Context: `file`, `shows_size`, `package` once the ZIP itself passed, and the
+`refusal`, which is HTML.
 Its button calls the `skillUpload` component the form puts it in.
 {% endcomment %}
 <div class="zip-file">
@@ -11,7 +12,7 @@ Its button calls the `skillUpload` component the form puts it in.
     </span>
     <button type="button" class="link zip-file__again" :disabled="uploading" @click="chooseAnother()">{% translate "Choose another" %}</button>
 </div>
-{% if package %}
+{% if not refusal %}
 <div class="zip-verdict">
     <span class="schedule-row__tile">{% icon "puzzle-piece" "h-4 w-4" %}</span>
     <div class="min-w-0">

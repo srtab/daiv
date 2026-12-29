@@ -37,8 +37,8 @@ Context comes from `skills.pages.SkillPageMixin`.
         {% if skill.upload %}
         <div class="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-text-faint">
             <span>{% translate "Uploaded by" %}</span>
-            {% if skill.upload.uploaded_by %}
-            {% include "accounts/_avatar.html" with user=skill.upload.uploaded_by label=_("Uploaded by") %}
+            {% if skill.uploader %}
+            {% include "accounts/_avatar.html" with user=skill.uploader label=_("Uploaded by") %}
             {% else %}
             <span>{% translate "(unknown)" %}</span>
             {% endif %}
@@ -46,7 +46,7 @@ Context comes from `skills.pages.SkillPageMixin`.
         </div>
         {% endif %}
     </div>
-    {% if skill.upload and user.is_admin %}
+    {% if skill.is_editable %}
     <div class="page-header__actions" x-data>
         {% if skill.has_files %}
         <a href="{% url 'skills:download' pk=skill.upload.pk %}" class="btn-secondary btn-sm">
@@ -64,13 +64,20 @@ Context comes from `skills.pages.SkillPageMixin`.
     {% endif %}
 </div>
 
+{% if skill.other_owner %}
+<div class="notice mt-6">
+    {% icon "users" "notice__icon" %}
+    <p>{% blocktranslate with owner=skill.other_owner %}{{ owner }}’s own skill. Only {{ owner }} can change it.{% endblocktranslate %}</p>
+</div>
+{% endif %}
+
 {% if skill.problem %}
 <div class="notice notice--found mt-6">
     {% icon "exclamation-triangle" "notice__icon" %}
     <p>
         {{ skill.problem.notice }}
         {% if not skill.problem.is_shadowed %}
-        {% if user.is_admin %}<a href="{% url 'skills:upload' %}" class="link">{% translate "Upload its ZIP again" %}</a>{% else %}{% translate "An admin can upload it again." %}{% endif %}
+        {% if skill.is_editable %}<a href="{% url 'skills:upload' %}{% if not skill.is_personal %}?scope=global{% endif %}" class="link">{% translate "Upload its ZIP again" %}</a>{% elif skill.is_personal %}{% blocktranslate with owner=skill.other_owner %}{{ owner }} can upload it again.{% endblocktranslate %}{% else %}{% translate "An admin can upload it again." %}{% endif %}
         {% endif %}
     </p>
 </div>

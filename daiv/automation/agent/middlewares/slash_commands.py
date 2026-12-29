@@ -79,7 +79,7 @@ class SlashCommandMiddleware(AgentMiddleware):
                     repo_client=context.repo.client,
                     issue_iid=context.issue.iid if context.issue else None,
                     merge_request_id=context.merge_request.merge_request_id if context.merge_request else None,
-                    available_skills={skill.name: skill.description for skill in context.skills.loading.values()},
+                    available_skills=self._available_skills(context),
                     available_subagents=self.subagents,
                 )
         except Exception:
@@ -107,6 +107,15 @@ class SlashCommandMiddleware(AgentMiddleware):
                 # (we jump to end), so reset it, and the skill's model and level, explicitly.
                 update.update(dict.fromkeys((*ACTIVE_SKILL_KEYS, SENT_PROMPT_KEY, LOADED_TOOL_NAMES_KEY)))
             return update
+
+    @staticmethod
+    def _available_skills(context: RuntimeCtx) -> dict[str, str]:
+        """The run's skills by name, without the person's own when others can read the reply."""
+        return {
+            skill.name: skill.description
+            for skill in context.skills.loading.values()
+            if not skill.is_personal or not context.has_public_reply
+        }
 
     @staticmethod
     def _extract_slash_command(messages: Sequence[BaseMessage], bot_username: str) -> SlashCommandCommand | None:

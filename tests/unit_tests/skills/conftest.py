@@ -7,8 +7,11 @@ from typing import TYPE_CHECKING
 from django.core.files.storage import InMemoryStorage, default_storage
 
 import pytest
+from skills.constants import MAX_PERSONAL_SKILLS
 from skills.services import SkillPackage, SkillService
 from skills.storage import SkillArchive
+
+from accounts.models import User
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -26,18 +29,41 @@ def media(monkeypatch):
 
 @pytest.fixture
 def upload(admin_user, skill_roots, build_skill_zip) -> Callable[..., Skill]:
-    """Return a helper that uploads a skill as an admin, over the one of its name; no other skill exists."""
+    """Return a helper that uploads a skill, over the one of its name: as an admin for everyone, or as ``owner`` for
+    themselves. No other skill exists."""
 
-    def _upload(skill_name: str = "demo", **zip_options) -> Skill:
-        from skills.models import Skill
+    def _upload(skill_name: str = "demo", *, owner=None, **zip_options) -> Skill:
+        from skills.models import Skill, SkillScope
 
         content = build_skill_zip(skill_name=skill_name, **zip_options)
-        current = Skill.objects.shared().filter(name=skill_name).first()
-        return SkillService(admin_user).upload(
-            SkillPackage.inspect(io.BytesIO(content)), replaces=current.version if current else None
+        user, scope = (admin_user, SkillScope.GLOBAL) if owner is None else (owner, SkillScope.USER)
+        current = Skill.objects.of_owner(user, scope).filter(name=skill_name).first()
+        return SkillService(user).upload(
+            SkillPackage.inspect(io.BytesIO(content)), scope=scope, replaces=current.version if current else None
         )
 
     return _upload
+
+
+@pytest.fixture
+def fill_skills(db) -> Callable[..., None]:
+    """Return a helper that gives a person as many skills of their own as one can have: ``own-0`` and on."""
+
+    def _fill(owner: User, *, size_bytes: int = 1) -> None:
+        from skills.models import Skill, SkillScope
+
+        Skill.objects.bulk_create(
+            Skill(name=f"own-{n}", scope=SkillScope.USER, user=owner, size_bytes=size_bytes, file_count=1)
+            for n in range(MAX_PERSONAL_SKILLS)
+        )
+
+    return _fill
+
+
+@pytest.fixture
+def other_user(db) -> User:
+    """A second member."""
+    return User.objects.create_user("other", "other@x.test", "x")
 
 
 @pytest.fixture

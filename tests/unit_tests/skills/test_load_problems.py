@@ -81,3 +81,40 @@ def test_an_upload_without_its_files_names_what_loads_instead(skill_roots, uploa
     assert not problem.is_shadowed
     assert problem.reason == "Doesn’t load: its files are missing."
     assert problem.notice == f"This skill’s files are missing, so no run loads it.{instead}"
+
+
+@pytest.mark.parametrize("owner", ["", "Ana <b>"])
+@pytest.mark.parametrize(("root", "who"), [(0, "DAIV has a built-in skill"), (1, "Everyone has a skill")])
+def test_a_personal_skill_says_who_has_its_name_and_only_its_owner_what_to_do(
+    skill_roots, member_user, upload, root, who, owner
+):
+    write_skill(skill_roots[root], "notes", "x")
+    upload("notes", owner=member_user)
+    catalog = SkillCatalog.for_user(member_user.pk)
+    [mine] = [skill for skill in catalog.entries if skill.origin == SkillOrigin.PERSONAL]
+
+    problem = LoadProblem.of(mine, catalog, owner=owner)
+
+    assert problem.is_shadowed
+    assert problem.reason == f"Doesn’t load: {who[0].lower() if root else who[0]}{who[1:]} with this name."
+    if owner:
+        assert problem.notice == f"{who} named <code>notes</code>, so Ana &lt;b&gt;’s doesn’t load."
+    else:
+        assert problem.notice == (
+            f"{who} named <code>notes</code>, so yours doesn’t load. To use yours, rename it and upload it again."
+        )
+
+
+def test_a_lost_personal_skill_names_nothing_that_loads_instead(
+    skill_roots, admin_user, member_user, upload, lose_files
+):
+    upload("notes", owner=admin_user, description="the admin's own")
+    lost = upload("notes", owner=member_user)
+    lose_files(lost)
+    catalog = SkillCatalog.for_page(admin_user)
+    [skill] = [skill for skill in catalog.entries if skill.skill_id == lost.pk]
+
+    problem = LoadProblem.of(skill, catalog, owner="Ana")
+
+    assert problem.reason == "Doesn’t load: its files are missing."
+    assert problem.notice == "This skill’s files are missing, so no run loads it."

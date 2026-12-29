@@ -18,6 +18,8 @@ from skills.models import SkillInvocation
 if TYPE_CHECKING:
     from uuid import UUID
 
+    from skills.catalog import CatalogSkill
+
 RECENT_RUNS = 20
 
 
@@ -46,13 +48,12 @@ class SkillRun:
         return self.session.repo_id if self.session else self.invocation.repo_slug
 
 
-def skill_usage(name: str, source: SkillInvocation.Source) -> dict[str, Any]:
-    """Skill ``name``'s invocations from ``source`` over the last 30 days: a ``daily_series``, oldest first, and its
-    ``last_30_total``."""
+def skill_usage(skill: CatalogSkill) -> dict[str, Any]:
+    """``skill``'s invocations over the last 30 days: a ``daily_series``, oldest first, and its ``last_30_total``."""
     by_day = dict(
         SkillInvocation
         .recent()
-        .filter(name=name, source=source)
+        .of(skill)
         .annotate(day=TruncDate("created"))
         .values("day")
         .annotate(count=Count("id"))

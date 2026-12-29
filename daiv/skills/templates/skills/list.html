@@ -11,25 +11,35 @@
         <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Skills" %}</h1>
         <p class="page-lede">{% translate "Each skill teaches the agent one task. Type its name after / in a chat, or just ask." %}</p>
     </div>
-    {% if user.is_admin %}
     <div class="page-header__actions">
         <a href="{% url 'skills:upload' %}" class="btn-accent gap-2">
             {% icon "plus" "h-4 w-4" %}
             {% translate "Upload skill" %}
         </a>
     </div>
-    {% endif %}
 </div>
+
+{% if skills.is_full %}
+<div class="notice mt-5">
+    <p>{% translate "You have 50 skills, the most one person can have. Delete one to upload another." %}</p>
+</div>
+{% endif %}
 
 <section class="panel-list mt-8" aria-label="{% translate 'Skills' %}">
     <div class="list-summary">
         <h2 class="schedule-card__title">{% blocktranslate count counter=total %}{{ counter }} skill{% plural %}{{ counter }} skills{% endblocktranslate %}</h2>
-        {% if shadowed %}
+        {% if skills.shadowed %}
         <p class="list-summary__counts">
-            <span class="list-summary__count"><span class="status-dot status-dot-waiting"></span>{% blocktranslate count counter=shadowed context "skill" %}{{ counter }} shadowed{% plural %}{{ counter }} shadowed{% endblocktranslate %}</span>
+            <span class="list-summary__count"><span class="status-dot status-dot-waiting"></span>{% blocktranslate count counter=skills.shadowed context "skill" %}{{ counter }} shadowed{% plural %}{{ counter }} shadowed{% endblocktranslate %}</span>
         </p>
         {% endif %}
     </div>
+    {% if not skills.has_own %}
+    <div class="skill-invite">
+        <span class="schedule-row__tile">{% icon "plus" "h-4 w-4" %}</span>
+        <p>{% translate "You haven’t added a skill of your own." %} <a href="{{ build_info.docs_url }}customization/agent-skills/" class="link">{% translate "How to write one" %}</a></p>
+    </div>
+    {% endif %}
     {% for row in rows %}
     {% include "skills/_skill_row.html" %}
     {% endfor %}

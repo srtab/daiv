@@ -4,7 +4,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 
 import pytest
 from skills.forms import SkillUploadForm
-from skills.models import SkillVersion
+from skills.models import SkillScope, SkillVersion
 from skills.services import SkillPackage
 
 
@@ -41,3 +41,12 @@ def test_the_version_is_the_pair_the_check_wrote(build_skill_zip, data, version)
 
     assert form.is_valid()
     assert form.version == version
+
+
+@pytest.mark.parametrize(
+    ("data", "scope"),
+    [({"scope": "global"}, SkillScope.GLOBAL), ({"scope": "user"}, SkillScope.USER), ({"scope": "x"}, SkillScope.USER)]
+    + [({}, SkillScope.USER)],
+)
+def test_a_skill_is_for_everyone_only_when_the_form_says_so(data, scope):
+    assert _form(b"", **data).scope == scope

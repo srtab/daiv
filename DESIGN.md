@@ -821,9 +821,12 @@ place in the form's card holds four states, so nothing below it jumps:
   `.zip-file`, over the `.zip-verdict`: the skill's tile, name and description, or the reason as an alert. It takes the
   focus when the check ends.
 
-The requirements fold under it (`.zip-needs`) and open on a refusal. What the upload replaces is a `notice--found` below
-the card, and the submit stays disabled until a file passes. A failed upload keeps
-the file. So does a check that couldn't reach DAIV, and **Upload** then checks it again.
+The requirements fold under it (`.zip-needs`) and open when the ZIP itself is at fault, not when a limit on the person
+is. Admins choose who the skill is for on two choice cards above it; the check answers for both, so a switch
+changes the verdict, the notices and the submit's label at once. The notices are a stack below the card: `notice--found`
+for what the upload replaces or keeps from loading, a plain `notice` for what only informs. The submit stays disabled
+until a file passes for the chosen one. A failed upload keeps the file. So does a check that couldn't reach DAIV, and
+**Upload** then checks it again.
 
 ### Notices
 

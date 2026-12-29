@@ -397,7 +397,7 @@ def skill_model_entries(page: SkillPage) -> list[ModelEntry]:
     return entries
 
 
-class SkillModelsView(AdminRequiredMixin, SkillPageMixin, TemplateView):
+class SkillModelsView(SkillPageMixin, TemplateView):
     """The skill page's Models tab: the site's model entries for the skill and the subagents it ships."""
 
     template_name = "configuration/skill_models.html"

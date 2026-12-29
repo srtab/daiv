@@ -3,17 +3,22 @@ from __future__ import annotations
 import io
 import logging
 import uuid
+from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError
+from django.db.models.sql.compiler import SQLCompiler
 
 import pytest
 from skills.catalog import CatalogSkill, SkillCatalog, SkillOrigin
-from skills.models import Skill, SkillInvocation, SkillScope
-from skills.services import SkillChangedError, SkillPackage, SkillService, record_invocation
+from skills.constants import MAX_PERSONAL_SKILLS
+from skills.models import Skill, SkillInvocation, SkillScope, SkillVersion
+from skills.services import SkillChangedError, SkillLimitError, SkillPackage, SkillService, record_invocation
 from skills.storage import SkillArchive
 
+from accounts.models import User
+from core.models import LoadStatus
 from tests.unit_tests.conftest import write_skill
 
 
@@ -49,7 +54,9 @@ def _runtime(
 
 
 def _catalog(name: str, origin: SkillOrigin, skill_id: int | None = None) -> SkillCatalog:
-    return SkillCatalog((CatalogSkill(name, origin, "x", MagicMock(), skill_id=skill_id),))
+    owner_id = 1 if origin == SkillOrigin.PERSONAL else None
+    skill = CatalogSkill(name, origin, "x", MagicMock(), skill_id=skill_id, owner_id=owner_id)
+    return SkillCatalog((skill,), person_id=1)
 
 
 @pytest.mark.django_db(transaction=True)
@@ -212,7 +219,7 @@ class TestSkillService:
         monkeypatch.setattr("skills.conf.settings.CUSTOM_SKILLS_PATH", None)
         content = build_skill_zip(extra_files={"scripts/run.py": b"print()"})
 
-        skill = SkillService(admin_user).upload(_package(content), replaces=None)
+        skill = SkillService(admin_user).upload(_package(content), scope=SkillScope.GLOBAL, replaces=None)
 
         assert SkillArchive.load(skill.archive_digest).content == content
         assert (skill.scope, skill.user, skill.uploaded_by) == (SkillScope.GLOBAL, None, admin_user)
@@ -250,47 +257,143 @@ class TestSkillService:
         before = _stored(media)
 
         with pytest.raises(SkillChangedError):
-            SkillService(admin_user).upload(_package(build_skill_zip(description="v3")), replaces=seen.version)
+            SkillService(admin_user).upload(
+                _package(build_skill_zip(description="v3")), scope=SkillScope.GLOBAL, replaces=seen.version
+            )
 
         assert _stored(media) == before
         assert [skill.description for skill in Skill.objects.all()] == (["v2"] if taken else [])
 
     def test_a_name_someone_else_took_meanwhile_is_a_change_and_leaves_no_zip(self, admin_user, build_skill_zip, media):
         with patch.object(Skill, "save", side_effect=IntegrityError("taken")), pytest.raises(SkillChangedError):
-            SkillService(admin_user).upload(_package(build_skill_zip()), replaces=None)
+            SkillService(admin_user).upload(_package(build_skill_zip()), scope=SkillScope.GLOBAL, replaces=None)
 
         assert _stored(media) == set()
 
     def test_a_failed_upload_leaves_no_zip_behind(self, admin_user, build_skill_zip, media):
         with patch.object(Skill, "save", side_effect=OSError("disk full")), pytest.raises(OSError, match="disk full"):
-            SkillService(admin_user).upload(_package(build_skill_zip()), replaces=None)
+            SkillService(admin_user).upload(_package(build_skill_zip()), scope=SkillScope.GLOBAL, replaces=None)
 
         assert _stored(media) == set()
         assert not Skill.objects.exists()
 
-    def test_a_member_can_change_nothing(self, member_user, upload, build_skill_zip, media):
+    def test_a_member_can_change_no_shared_skill(self, member_user, upload, build_skill_zip, media):
         skill = upload(description="v1")
         service = SkillService(member_user)
+        new, over = (_package(build_skill_zip(skill_name=name, description="v2")) for name in ("mine", "demo"))
 
-        with pytest.raises(PermissionDenied):
-            service.upload(_package(build_skill_zip(skill_name="mine")), replaces=None)
-        with pytest.raises(PermissionDenied):
-            service.upload(_package(build_skill_zip(description="v2")), replaces=skill.version)
-        with pytest.raises(PermissionDenied):
-            service.delete(skill)
+        for attempt in (
+            lambda: service.upload(new, scope=SkillScope.GLOBAL, replaces=None),
+            lambda: service.upload(over, scope=SkillScope.GLOBAL, replaces=skill.version),
+            lambda: service.upload(over, scope=SkillScope.USER, replaces=skill.version),
+            lambda: service.delete(skill),
+        ):
+            with pytest.raises(PermissionDenied):
+                attempt()
 
         assert [(row.name, row.description) for row in Skill.objects.all()] == [("demo", "v1")]
         assert _stored(media) == {skill.archive_digest}
 
-    def test_nobody_deletes_another_persons_skill_as_a_shared_one(self, admin_user, member_user):
-        personal = Skill.objects.create(
-            name="mine", scope=SkillScope.USER, user=member_user, size_bytes=1, file_count=1
-        )
+    @pytest.mark.parametrize("scope", SkillScope)
+    def test_an_admin_can_not_change_a_member_s_skill(self, admin_user, member_user, upload, build_skill_zip, scope):
+        skill = upload(owner=member_user, description="v1")
+        service = SkillService(admin_user)
 
         with pytest.raises(PermissionDenied):
-            SkillService(admin_user).delete(personal)
+            service.upload(_package(build_skill_zip(description="v2")), scope=scope, replaces=skill.version)
+        with pytest.raises(PermissionDenied):
+            service.delete(skill)
 
-        assert Skill.objects.filter(pk=personal.pk).exists()
+        assert [(row.user, row.description) for row in Skill.objects.all()] == [(member_user, "v1")]
+
+    def test_naming_a_skill_the_person_may_not_see_tells_nothing_of_it(
+        self, member_user, admin_user, upload, build_skill_zip
+    ):
+        skill = upload(owner=admin_user)
+
+        for version in (skill.version, SkillVersion(skill.pk + 1000, "x")):
+            with pytest.raises(SkillChangedError):
+                SkillService(member_user).upload(_package(build_skill_zip()), scope=SkillScope.USER, replaces=version)
+
+    def test_a_personal_upload_is_its_owner_s_and_active(self, member_user, upload):
+        skill = upload(owner=member_user)
+
+        assert (skill.scope, skill.user, skill.uploaded_by) == (SkillScope.USER, member_user, None)
+        assert skill.status == LoadStatus.ACTIVE
+
+    def test_replacing_or_deleting_one_s_own_leaves_the_namesakes(self, admin_user, member_user, upload):
+        shared = upload(description="shared")
+        theirs = upload(owner=admin_user, description="theirs")
+        first = upload(owner=member_user, description="v1")
+
+        second = upload(owner=member_user, description="v2")
+        SkillService(member_user).delete(second)
+
+        assert second.pk == first.pk
+        assert set(Skill.objects.values_list("pk", "description")) == {(shared.pk, "shared"), (theirs.pk, "theirs")}
+
+    def test_a_fifty_first_skill_is_refused_and_a_replacement_or_one_for_everyone_is_not(
+        self, admin_user, upload, fill_skills, media
+    ):
+        fill_skills(admin_user)
+
+        with pytest.raises(SkillLimitError, match="You have 50 skills"):
+            upload("one-more", owner=admin_user)
+        assert _stored(media) == set()
+
+        upload("own-7", owner=admin_user)
+        upload("one-more")
+        assert Skill.objects.of_owner(admin_user, SkillScope.USER).count() == MAX_PERSONAL_SKILLS
+
+    def test_a_person_s_zips_are_refused_over_50_mb_and_a_replacement_counts_once(
+        self, admin_user, member_user, upload, build_skill_zip
+    ):
+        mib = 1024 * 1024
+        for name, size in (("big", 5 * mib), ("rest", 43 * mib)):
+            Skill.objects.create(name=name, scope=SkillScope.USER, user=member_user, size_bytes=size, file_count=1)
+        package = _package(build_skill_zip())
+        service = SkillService(member_user)
+
+        with pytest.raises(SkillLimitError, match="over 50 MB in total"):
+            service.check_limits(replace(package, zip_size_bytes=3 * mib))
+        service.check_limits(replace(package, zip_size_bytes=2 * mib))
+        service.check_limits(replace(package, name="big", zip_size_bytes=4 * mib))
+        SkillService(admin_user).check_limits(replace(package, zip_size_bytes=5 * mib))
+
+        with pytest.raises(SkillLimitError):
+            service.upload(replace(package, zip_size_bytes=3 * mib), scope=SkillScope.USER, replaces=None)
+
+    def test_the_limits_are_checked_with_the_person_locked(self, member_user, upload):
+        steps = []
+        compile_sql, check_limits = SQLCompiler.as_sql, SkillService.check_limits
+
+        def note_lock(compiler, *args, **kwargs):
+            if compiler.query.select_for_update:
+                steps.append(compiler.query.model)
+            return compile_sql(compiler, *args, **kwargs)
+
+        def note_check(service, package):
+            steps.append("limits")
+            check_limits(service, package)
+
+        with patch.object(SQLCompiler, "as_sql", note_lock), patch.object(SkillService, "check_limits", note_check):
+            upload(owner=member_user)
+
+        assert steps == [User, Skill, "limits"]
+
+    def test_an_old_upload_of_a_shared_namesake_stays_when_a_personal_skill_changes(
+        self, member_user, upload, skill_roots, django_capture_on_commit_callbacks
+    ):
+        _, custom = skill_roots
+        write_skill(custom, "demo", "x")
+        (custom / ".zips").mkdir()
+        (custom / ".zips" / "demo.zip").write_bytes(b"old")
+
+        with django_capture_on_commit_callbacks(execute=True):
+            SkillService(member_user).delete(upload(owner=member_user))
+
+        assert (custom / "demo").exists()
+        assert (custom / ".zips" / "demo.zip").exists()
 
     @pytest.mark.parametrize("action", ["replace", "delete"])
     def test_what_an_old_upload_left_goes_and_a_mounted_folder_stays(

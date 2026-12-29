@@ -294,20 +294,16 @@ class SpendExportView(LoginRequiredMixin, SpendScopeMixin, View):
         return str(value)
 
 
-class SkillUsageView(AdminRequiredMixin, SkillPageMixin, TemplateView):
+class SkillUsageView(SkillPageMixin, TemplateView):
     """The skill page's Usage tab."""
 
     template_name = "dashboard/skill_usage.html"
     skill_tab = "usage"
 
     def get_context_data(self, **kwargs):
-        page = self.skill_page
-        recent = list(
-            SkillInvocation.objects.filter(name=page.name, source=page.source).order_by("-created")[:RECENT_RUNS]
-        )
-        return super().get_context_data(
-            usage=skill_usage(page.name, page.source), recent_runs=match_runs(recent), **kwargs
-        )
+        skill = self.skill_page.skill
+        recent = list(SkillInvocation.objects.of(skill).order_by("-created")[:RECENT_RUNS])
+        return super().get_context_data(usage=skill_usage(skill), recent_runs=match_runs(recent), **kwargs)
 
 
 class SidebarListsView(LoginRequiredMixin, TemplateView):

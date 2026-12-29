@@ -7,6 +7,7 @@ from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from skills.catalog import CatalogSkill, SkillCatalog, SkillOrigin
 from skills.files import SkillFolder
 
+from automation.agent.context import RuntimeCtx
 from automation.agent.events import ASSISTANT_MESSAGE_EVENT
 from automation.agent.middlewares.slash_commands import SlashCommandMiddleware, resets_thread, skips_sandbox
 from automation.agent.synthetic import ISSUE_CONTEXT_KIND, synthetic_message
@@ -23,6 +24,7 @@ def _runtime(*, scope=Scope.GLOBAL, bot_username="daiv", replies_on_platform=Fal
     rt = MagicMock()
     rt.context.scope = scope
     rt.context.replies_on_platform = replies_on_platform
+    rt.context.has_public_reply = RuntimeCtx.has_public_reply.fget(rt.context)
     rt.context.bot_username = bot_username
     rt.context.repository.slug = "group/repo"
     rt.context.issue = None
@@ -38,7 +40,7 @@ def _command_stub(*, resets_thread=False, **execute_kwargs):
     return command
 
 
-async def _run_command(*, raw, commands, skills=None, scope=Scope.GLOBAL, replies_on_platform=False):
+async def _run_command(*, raw, commands, skills=None, own=(), scope=Scope.GLOBAL, replies_on_platform=False):
     """Drive ``abefore_agent`` past the parser with the registry and skill list stubbed.
 
     The command stubs stay addressable through the ``commands`` passed in; the dispatched events
@@ -57,6 +59,8 @@ async def _run_command(*, raw, commands, skills=None, scope=Scope.GLOBAL, replie
                 CatalogSkill(name, SkillOrigin.BUILTIN, description, SkillFolder(Path(name)))
                 for name, description in (skills or {}).items()
             )
+            + own,
+            person_id=7,
         )
         return await mw.abefore_agent({"messages": [HumanMessage(content=raw)]}, runtime, {"cfg": 1})
 
@@ -247,6 +251,36 @@ async def test_help_replies_in_the_instance_default_on_the_platform_and_english_
 
     heading = entries["%(bot_name)s Slash Commands"] if language == "pt" else "%(bot_name)s Slash Commands"
     assert f"### 🤖 {heading % {'bot_name': BOT_NAME}}" in result["messages"][-1].content
+
+
+@pytest.mark.parametrize(
+    ("scope", "replies_on_platform", "lists_own"),
+    [
+        (Scope.ISSUE, False, False),
+        (Scope.MERGE_REQUEST, False, False),
+        (Scope.GLOBAL, True, False),
+        (Scope.GLOBAL, False, True),
+    ],
+    ids=["issue", "merge-request", "reply-on-the-platform", "chat"],
+)
+async def test_help_lists_a_persons_own_skills_only_where_they_alone_read_it(
+    emit_custom_event, platform, scope, replies_on_platform, lists_own
+):
+    command = HelpSlashCommand(scope=scope, repo_id="group/repo", bot_username="daiv")
+    own = CatalogSkill("release-notes", SkillOrigin.PERSONAL, "My notes", SkillFolder(Path("x")), owner_id=7)
+
+    result = await _run_command(
+        raw="/help",
+        commands=[command],
+        skills={"plan": "Plans"},
+        own=(own,),
+        scope=scope,
+        replies_on_platform=replies_on_platform,
+    )
+
+    reply = result["messages"][-1].content
+    assert "/plan" in reply
+    assert ("/release-notes" in reply, "My notes" in reply) == (lists_own, lists_own)
 
 
 async def test_a_failed_command_says_so_in_the_instance_default_on_the_platform(emit_custom_event, portuguese_default):

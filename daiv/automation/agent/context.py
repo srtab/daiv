@@ -250,6 +250,11 @@ class RuntimeCtx:
             raise ValueError("RuntimeCtx needs at least one repository handle")
 
     @property
+    def has_public_reply(self) -> bool:
+        """Whether DAIV posts this run's reply on GitLab or GitHub, where everyone with the repository can read it."""
+        return self.scope in (Scope.ISSUE, Scope.MERGE_REQUEST) or self.replies_on_platform
+
+    @property
     def repo(self) -> RepoHandle:
         return self.repos[0]
 
@@ -299,7 +304,7 @@ runtime_ctx: ContextVar[RuntimeCtx | None] = ContextVar[RuntimeCtx | None]("runt
 def message_language(ctx: RuntimeCtx) -> str:
     """The language of the fixed text the agent posts as its own message in the run ``ctx``: the instance default
     when the reply is posted on GitLab or GitHub, English when it only shows in web chat."""
-    if ctx.scope in (Scope.ISSUE, Scope.MERGE_REQUEST) or ctx.replies_on_platform:
+    if ctx.has_public_reply:
         return site_settings.reader_language()
     return settings.LANGUAGE_CODE
 
