@@ -1,3 +1,4 @@
+import base64
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -256,3 +257,63 @@ async def test_a_rejected_calls_results_are_each_saved_by_their_own_mark(tmp_pat
         "skills/skill": results["skill"],
         "log": results["log"],
     }
+
+
+async def test_a_rejected_call_recovers_when_its_result_is_a_saved_skills_note(tmp_path):
+    (tmp_path / "large_tool_results/skills").mkdir(parents=True)
+    saved = tmp_path / "large_tool_results/skills/c1"
+    saved.write_text("The whole of a long skill")
+    note = (
+        "Tool result too large, the result of this tool call c1 was saved in the filesystem at this path: "
+        "/workspace/large_tool_results/skills/c1"
+    )
+    result = ToolMessage(f"{note}\n\nHere is a preview:\n{LARGE_CONTENT}", tool_call_id="c1", id="tm1")
+    leave_out_of_memory(result)
+    messages = [
+        HumanMessage("Go", id="h0"),
+        AIMessage("", id="a0", tool_calls=[{"id": "c1", "name": "bash", "args": {}}]),
+        result,
+    ]
+    model = FakeListChatModel(responses=["ok"], profile={"max_input_tokens": 200_000})
+    files = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
+    backend = CompositeBackend(default=StateBackend(), routes={"/workspace/": files}, artifacts_root="/workspace")
+    request = ModelRequest(
+        model=model, messages=messages, state={"messages": messages}, runtime=SimpleNamespace(context=None)
+    )
+    handler = AsyncMock(
+        side_effect=[ContextOverflowError("prompt is too long"), ModelResponse(result=[AIMessage("done")])]
+    )
+
+    await build_summarization_middleware(model, backend).awrap_model_call(request, handler)
+
+    assert handler.await_args.args[0].messages[-1].text == note
+    assert saved.read_text() == "The whole of a long skill"
+
+
+@pytest.mark.parametrize("marked", [True, False], ids=["skill", "other"])
+async def test_compaction_saves_no_image_of_a_skill(tmp_path, marked):
+    picture = base64.b64encode(b"\x89PNG\r\n\x1a\n a picture").decode()
+    image = ToolMessage(
+        [{"type": "image", "base64": picture, "mime_type": "image/png"}], tool_call_id="c1", id="tm1", name="read_file"
+    )
+    if marked:
+        leave_out_of_memory(image)
+    messages = [
+        HumanMessage("Go", id="h0"),
+        AIMessage("", id="a0", tool_calls=[{"id": "c1", "name": "read_file", "args": {}}]),
+        image,
+        *(HumanMessage(LARGE_CONTENT, id=f"h{i}") for i in range(1, 150)),
+    ]
+    model = FakeListChatModel(responses=["A summary"], profile={"max_input_tokens": 100_000})
+    files = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
+    backend = CompositeBackend(default=StateBackend(), routes={"/workspace/": files}, artifacts_root="/workspace")
+    request = ModelRequest(
+        model=model, messages=messages, state={"messages": messages}, runtime=SimpleNamespace(context=None)
+    )
+
+    await build_summarization_middleware(model, backend).awrap_model_call(
+        request, AsyncMock(return_value=ModelResponse(result=[AIMessage("done")]))
+    )
+
+    assert list(tmp_path.glob("conversation_history/*.md"))
+    assert bool(list(tmp_path.glob("conversation_history/media/*"))) is not marked
