@@ -51,7 +51,7 @@ class ListedPlugin:
         self.entry = entry
         self.origin = EntryOrigin(marketplace.pk, marketplace.name, entry.name)
         platform = PlatformAddresses.connected()
-        self.source = entry.source(GitSource(self._marketplace_url(platform), marketplace.commit), platform)
+        self.source = entry.source(GitSource(marketplace.url_on(platform), marketplace.commit), platform)
 
     @classmethod
     def read(cls, origin: EntryOrigin, *, lock: bool = False) -> Self:
@@ -64,18 +64,25 @@ class ListedPlugin:
         marketplace = marketplaces.filter(pk=origin.marketplace_id).first()
         if marketplace is None:
             raise PluginRefusedError(Code.MARKETPLACE_GONE, name=origin.marketplace)
-        entry = Listing(marketplace.document).by_name.get(origin.entry)
+        return cls.of(marketplace, origin.entry)
+
+    @classmethod
+    def of(cls, marketplace: Marketplace, name: str) -> Self:
+        """What ``marketplace`` lists as ``name``.
+
+        Raises :class:`PluginRefusedError` when it lists no such plugin, or lists it in a way DAIV can't install.
+        """
+        entry = Listing(marketplace.document).by_name.get(name)
         if entry is None:
-            raise PluginRefusedError(Code.ENTRY_GONE, marketplace=marketplace.name, plugin=origin.entry)
+            raise PluginRefusedError(Code.ENTRY_GONE, marketplace=marketplace.name, plugin=name)
         if entry.problem is not None:
             raise PluginRefusedError(entry.problem.code, **entry.problem.params)
         return cls(marketplace, entry)
 
-    def _marketplace_url(self, platform: PlatformAddresses) -> str:
-        """Where the marketplace's repository is now. A refresh follows its rename on the platform and records the new
-        path, while an install is refused the old one."""
-        url, path = self.marketplace.url, self.marketplace.repository_path
-        return platform.web.url(path) if path and platform.repo_id(url) not in (None, path) else url
+    @property
+    def recorded(self) -> dict[str, Any]:
+        """The fields a plugin installed from the entry keeps of it."""
+        return self.marketplace.recorded_for(self.entry.name) | {"entry_digest": self.entry.digest}
 
     def is_at(self, source: GitSource | ArchiveSource) -> bool:
         """Whether the entry still leads to ``source``'s repository and folder, or to that archive. Another commit of

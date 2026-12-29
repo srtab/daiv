@@ -498,25 +498,6 @@ class TestPlatform:
         assert TOKEN not in f"{caplog.text}{state}{refused(state)}"
 
 
-class TestNoUpdates:
-    def test_the_cron_leaves_it_as_installed(self, admin_user, listed, served, git_server):
-        source = {"source": "url", "url": git_server.url("owner/tool")}
-        tool = git_server.repository("owner/tool")
-        tool.commit({"skills/a/SKILL.md": skill()})
-        marketplace = listed(entry("tool", source=source))
-        confirm(admin_user, review(admin_user, marketplace, "tool"))
-        plugin = Plugin.objects.get()
-        tool.commit({"skills/b/SKILL.md": skill()})
-        served.commit(marketplace_json(entry("tool", source=source)))
-
-        for _ in ("listed", "its marketplace removed"):
-            git_server.requests.clear()
-            refresh_plugins_cron_task.enqueue()
-            assert not any("owner/tool" in path for path, _headers in git_server.requests)
-            Marketplace.objects.all().delete()
-        assert Plugin.objects.get().active_version_id == plugin.active_version_id
-
-
 def test_a_folder_is_not_the_repository_of_the_same_path():
     url = "https://git.example.com/a/b"
     marketplace = store_marketplace(entry(source={"source": "git-subdir", "url": f"{url}.git", "path": "c"}))

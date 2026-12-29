@@ -57,12 +57,10 @@
     <li class="schedule-about__item">
         <span class="schedule-about__icon" aria-hidden="true">{% icon "clock" "h-4 w-4" %}</span>
         <span class="schedule-about__text" data-testid="plugin-checks">
-            {% if origin %}
-            {% translate "Doesn’t update yet" %}
-            {% elif page.source.is_pinned %}
+            {% if page.source.is_pinned and not origin %}
             {% translate "Pinned · doesn’t update" %}
             {% else %}
-            {% blocktranslate with ago=plugin.last_check|timesince %}Checked {{ ago }} ago{% endblocktranslate %}{% if plugin.is_followed %} · {% blocktranslate with interval=schedule.interval %}Checks every {{ interval }}{% endblocktranslate %}{% endif %}
+            {% blocktranslate with ago=plugin.last_check|timesince %}Checked {{ ago }} ago{% endblocktranslate %}{% if origin and plugin.has_refresh %} · {% blocktranslate with interval=schedule.interval %}Updates with its marketplace, every {{ interval }}{% endblocktranslate %}{% elif plugin.is_followed %} · {% blocktranslate with interval=schedule.interval %}Checks every {{ interval }}{% endblocktranslate %}{% endif %}
             {% endif %}
         </span>
     </li>

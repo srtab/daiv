@@ -7,6 +7,8 @@ The format is Claude Code's: https://code.claude.com/docs/en/plugins/marketplace
 from __future__ import annotations
 
 import dataclasses
+import hashlib
+import json
 import math
 import posixpath
 import re
@@ -110,6 +112,12 @@ class Entry:
     problem: Reason | None = None
     folder: str | None = None
     data: Mapping[str, Any] = dataclasses.field(default_factory=dict, repr=False, compare=False)
+
+    @property
+    def digest(self) -> str:
+        """The SHA-384 of what the entry says, whatever the way it writes a folder of the marketplace's repository."""
+        fields = dict(self.data) if self.folder is None else {**self.data, "source": f"./{self.folder}"}
+        return hashlib.sha384(json.dumps(fields, sort_keys=True).encode()).hexdigest()
 
     @property
     def manifest(self) -> ListedManifest:

@@ -1,5 +1,8 @@
 """Adds a marketplace for the admins, keeps its listing on its repository's latest commit, and removes it.
 
+Each successful refresh queues one of every plugin installed from it (:mod:`plugins.marketplace_updates`). Removing it
+stops their updates, and adding the same repository again resumes them.
+
 A worker fetches the repository and reads its ``marketplace.json``; nothing it names runs or installs. A refresh that
 fails or stops leaves the last listing as it is.
 """
@@ -7,14 +10,16 @@ fails or stops leaves the last listing as it is.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
 from django.db import transaction
 from django.utils import timezone
 
+from codebase.clients.addresses import PlatformAddresses
 from plugins.conf import settings
 from plugins.marketplace_listing import Listing, ReservedNames
-from plugins.models import Marketplace, PluginScope, RefreshState
+from plugins.models import Marketplace, MarketplaceProblem, Plugin, PluginScope, RefreshState
 from plugins.platform import InstallerAccess
 from plugins.reasons import Code, PluginRefusedError, Reason
 from plugins.services import Fetch, FetchStatus, PluginService
@@ -65,20 +70,36 @@ class MarketplaceService:
             listing = Listing.read(fetched.document)
             if ReservedNames.refuses(listing.name, source):
                 raise PluginRefusedError(Code.RESERVED_NAME, name=listing.name)
-            marketplace = self._store(fetch, source, fetched, listing)
-            fetch.finish(FetchStatus.ADDED, marketplace_id=marketplace.pk, name=marketplace.name)
+            marketplace, resumed = self._store(fetch, source, fetched, listing)
+            fetch.finish(FetchStatus.ADDED, marketplace_id=marketplace.pk, name=marketplace.name, resumed=resumed)
 
         fetch.run(add, interrupted=Code.MARKETPLACE_INTERRUPTED)
 
     @staticmethod
     def remove(marketplace: Marketplace) -> None:
+        """Delete ``marketplace``. Its plugins stay, with where its repository is now, to add it from again."""
         with transaction.atomic():
             # An install holds this lock until its plugin is stored, so the delete detaches that plugin too.
             locked = Marketplace.objects.without_documents().select_for_update().filter(pk=marketplace.pk).first()
-            if locked is not None:
-                locked.delete()
+            if locked is None:
+                return
+            plugin_ids = locked.plugin_ids
+            source_id = SourceKey.of_marketplace(locked).id
+            if (url := locked.url_on(PlatformAddresses.connected())) != locked.url:
+                Plugin.objects.filter(marketplace=locked).update(marketplace_url=url)
+            locked.delete()
+        if plugin_ids:
+            logger.warning(
+                "The plugins %s stopped following the marketplace source %s: %s",
+                plugin_ids,
+                source_id,
+                MarketplaceProblem.REMOVED.value,
+            )
 
-    def _store(self, fetch: Fetch, source: GitSource, fetched: FetchedMarketplace, listing: Listing) -> Marketplace:
+    def _store(
+        self, fetch: Fetch, source: GitSource, fetched: FetchedMarketplace, listing: Listing
+    ) -> tuple[Marketplace, int]:
+        """The marketplace, and how many plugins of a removed one it brings updates to again."""
         with transaction.atomic():
             if PluginService(self.user).lock_owner(PluginScope.GLOBAL) != PluginScope.GLOBAL:
                 raise PluginRefusedError(Code.NOT_ADMIN)
@@ -87,7 +108,7 @@ class MarketplaceService:
             self._check_name(listing.name)
             self._check_limit()
             now = timezone.now()
-            return Marketplace.objects.create(
+            marketplace = Marketplace.objects.create(
                 name=listing.name,
                 url=source.url,
                 ref=source.ref,
@@ -98,6 +119,7 @@ class MarketplaceService:
                 refreshed_at=now,
                 **Marketplace.recorded(fetched.repository),
             )
+            return marketplace, Plugin.objects.resume(marketplace)
 
     @staticmethod
     def _check_name(name: str) -> None:
@@ -129,14 +151,14 @@ class MarketplaceRefresh:
             if state := self._stopped(marketplace, access):
                 self._stop(marketplace, state)
                 return
-            self._settle(access, **self._changes(marketplace, access))
-        except SourceUnchangedError:
-            self._settle(access)
+            changes = self._changes(marketplace, access)
+            self._settle(access, **changes)
+            self._queue_plugins(marketplace, is_changed=bool(changes) or marketplace.needs_attention)
         except PluginRefusedError as refused:
             self._fail(marketplace, refused.reason)
         except Exception:
             # Safe to end here: the marketplace keeps its listing, and the next refresh tries again.
-            logger.exception("Could not refresh the marketplace source %s", self._source_id(marketplace))
+            logger.exception("Could not refresh the marketplace source %s", SourceKey.of_marketplace(marketplace).id)
             self._fail(marketplace, Reason.of(Code.INTERRUPTED))
 
     @staticmethod
@@ -145,12 +167,14 @@ class MarketplaceRefresh:
 
     @staticmethod
     def _changes(marketplace: Marketplace, access: FollowedAccess) -> dict[str, Any]:
-        """The fields a new commit changes.
+        """The fields a new commit changes; none when there is no new one.
 
-        Raises :class:`SourceUnchangedError` when there is none, and :class:`PluginRefusedError` when the marketplace
-        can't take its listing.
+        Raises :class:`PluginRefusedError` when the marketplace can't take its listing.
         """
-        fetched = MarketplaceFetcher(marketplace.source, platform=access, known_commit=marketplace.commit).fetch()
+        try:
+            fetched = MarketplaceFetcher(marketplace.source, platform=access, known_commit=marketplace.commit).fetch()
+        except SourceUnchangedError:
+            return {}
         listing = Listing.read(fetched.document)
         if listing.name != marketplace.name:
             raise PluginRefusedError(Code.MARKETPLACE_RENAMED, name=listing.name)
@@ -162,27 +186,39 @@ class MarketplaceRefresh:
             fields["repository_path"] = access.found.slug
         self._record("", None, refreshed_at=timezone.now(), **fields)
 
+    @staticmethod
+    def _queue_plugins(marketplace: Marketplace, *, is_changed: bool) -> None:
+        """Queue a refresh of each plugin installed from the marketplace. One already going may have read the
+        marketplace as it was before it changed, so it stands in only when nothing did."""
+        from plugins.tasks import refresh_marketplace_plugin_task
+
+        task = replace(refresh_marketplace_plugin_task, dedup=not is_changed)
+        for plugin_id in marketplace.plugin_ids:
+            task.enqueue(plugin_id=plugin_id)
+
     def _stop(self, marketplace: Marketplace, state: RefreshState) -> None:
         if state != marketplace.refresh_state:
             logger.error(
-                "The marketplace source %s stopped being followed: %s", self._source_id(marketplace), state.value
+                "The marketplace source %s of the plugins %s stopped being followed: %s",
+                SourceKey.of_marketplace(marketplace).id,
+                marketplace.plugin_ids,
+                state.value,
             )
         self._record(state, None)
 
     def _fail(self, marketplace: Marketplace, reason: Reason) -> None:
-        logger.error("Could not refresh the marketplace source %s: %s", self._source_id(marketplace), reason.code.value)
+        logger.error(
+            "Could not refresh the marketplace source %s of the plugins %s: %s",
+            SourceKey.of_marketplace(marketplace).id,
+            marketplace.plugin_ids,
+            reason.code.value,
+        )
         self._record(RefreshState.FAILED, reason.as_dict())
 
     def _record(self, state: str, reason: dict[str, Any] | None, **fields: Any) -> None:
         Marketplace.objects.filter(pk=self._marketplace_id).update(
             refresh_state=state, refresh_reason=reason, checked_at=timezone.now(), **fields
         )
-
-    @staticmethod
-    def _source_id(marketplace: Marketplace) -> str:
-        return SourceKey(
-            marketplace.url, marketplace.ref, "", marketplace.repository_platform, marketplace.repository_id
-        ).id
 
 
 class MarketplaceRefreshRequest(SourceRefreshRequest[Marketplace]):

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 04:51+0000\n"
+"POT-Creation-Date: 2026-12-29 07:49+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -195,6 +195,15 @@ msgstr "Acesso perdido"
 msgid "Repository changed"
 msgstr "Repositório alterado"
 
+msgid "Host changed"
+msgstr "Anfitrião alterado"
+
+msgid "No longer listed"
+msgstr "Já não listado"
+
+msgid "Entry unusable"
+msgstr "Entrada inutilizável"
+
 msgid "Needs a value"
 msgstr "Precisa de um valor"
 
@@ -266,6 +275,9 @@ msgstr "nome no marketplace"
 
 msgid "commit of the last check"
 msgstr "commit da última verificação"
+
+msgid "marketplace entry SHA-384 of the last check"
+msgstr "SHA-384 da entrada no marketplace na última verificação"
 
 msgid "plugin"
 msgstr "plugin"
@@ -379,10 +391,10 @@ msgid "You can’t browse it until you add it again. No installed plugin comes f
 msgstr "Não o pode consultar até o adicionar novamente. Nenhum plugin instalado vem dele."
 
 #, python-format
-msgid "You can’t browse it until you add it again. The plugin installed from it stays installed: %(names)s."
-msgid_plural "You can’t browse it until you add it again. The %(count)d plugins installed from it stay installed: %(names)s."
-msgstr[0] "Não o pode consultar até o adicionar novamente. O plugin instalado a partir dele continua instalado: %(names)s."
-msgstr[1] "Não o pode consultar até o adicionar novamente. Os %(count)d plugins instalados a partir dele continuam instalados: %(names)s."
+msgid "The plugin installed from it stays installed and stops updating: %(names)s. Add it again to resume its updates."
+msgid_plural "The %(count)d plugins installed from it stay installed and stop updating: %(names)s. Add it again to resume their updates."
+msgstr[0] "O plugin instalado a partir dele continua instalado e deixa de ser atualizado: %(names)s. Adicione-o novamente para retomar as atualizações."
+msgstr[1] "Os %(count)d plugins instalados a partir dele continuam instalados e deixam de ser atualizados: %(names)s. Adicione-o novamente para retomar as atualizações."
 
 #, python-format
 msgid "%(names)s and %(count)d more"
@@ -461,8 +473,38 @@ msgid "Approved. %(version)s still waits for a value for %(option)s."
 msgstr "Aprovada. %(version)s ainda aguarda um valor para %(option)s."
 
 #, python-format
+msgid "the marketplace %(marketplace)s was removed"
+msgstr "o marketplace %(marketplace)s foi removido"
+
+#, python-format
+msgid "%(marketplace)s couldn’t refresh, %(reason)s"
+msgstr "não foi possível verificar %(marketplace)s, %(reason)s"
+
+#, python-format
+msgid "%(marketplace)s stopped updating"
+msgstr "%(marketplace)s deixou de ser atualizado"
+
+#, python-format
+msgid "%(marketplace)s now gets %(plugin)s from a different repository"
+msgstr "%(marketplace)s obtém agora %(plugin)s de outro repositório"
+
+#, python-format
+msgid "%(marketplace)s now gets %(plugin)s from a different host"
+msgstr "%(marketplace)s obtém agora %(plugin)s de outro anfitrião"
+
+#, python-format
+msgid "%(marketplace)s no longer lists %(plugin)s"
+msgstr "%(marketplace)s já não lista %(plugin)s"
+
+#, python-format
 msgid "you no longer have access to %(repository)s"
 msgstr "já não tem acesso a %(repository)s"
+
+#, python-format
+msgid "Added %(marketplace)s. Updates resume for %(count)d installed plugin."
+msgid_plural "Added %(marketplace)s. Updates resume for %(count)d installed plugins."
+msgstr[0] "%(marketplace)s adicionado. As atualizações são retomadas para %(count)d plugin instalado."
+msgstr[1] "%(marketplace)s adicionado. As atualizações são retomadas para %(count)d plugins instalados."
 
 #, python-format
 msgid "Added %(marketplace)s. It lists %(count)d plugin."
@@ -473,6 +515,12 @@ msgstr[1] "%(marketplace)s adicionado. Lista %(count)d plugins."
 #, python-format
 msgid "Removed %(name)s."
 msgstr "%(name)s removido."
+
+#, python-format
+msgid "Refreshed %(marketplace)s. DAIV is checking its %(count)d installed plugin now."
+msgid_plural "Refreshed %(marketplace)s. DAIV is checking its %(count)d installed plugins now."
+msgstr[0] "%(marketplace)s verificado. O DAIV está agora a verificar o seu %(count)d plugin instalado."
+msgstr[1] "%(marketplace)s verificado. O DAIV está agora a verificar os seus %(count)d plugins instalados."
 
 #, python-format
 msgid "Updated %(marketplace)s’s listing: %(count)d plugin."
@@ -833,6 +881,18 @@ msgstr "manifesto inválido, %(problem)s"
 msgid "DAIV couldn’t finish the check"
 msgstr "o DAIV não conseguiu concluir a verificação"
 
+msgid "the archive’s SHA-256 doesn’t match the one its entry gives"
+msgstr "o SHA-256 do arquivo não corresponde ao que a sua entrada indica"
+
+msgid "the archive isn’t a tar or zip DAIV can read"
+msgstr "o arquivo não é um tar ou zip que o DAIV consiga ler"
+
+msgid "its plugin.json and its marketplace entry both list parts"
+msgstr "o seu plugin.json e a sua entrada no marketplace indicam ambos partes"
+
+msgid "its path leads outside the marketplace’s repository"
+msgstr "o seu caminho leva para fora do repositório do marketplace"
+
 msgid "it has no marketplace.json"
 msgstr "não tem marketplace.json"
 
@@ -985,6 +1045,9 @@ msgstr "Todos"
 
 msgid "A global plugin, loaded in every member’s runs."
 msgstr "Um plugin global, carregado nas execuções de todos os membros."
+
+msgid "Its plugins keep running without updates."
+msgstr "Os seus plugins continuam a funcionar sem atualizações."
 
 #, python-format
 msgid "Couldn’t refresh %(name)s: %(reason)s."
@@ -1150,15 +1213,16 @@ msgstr "Repositório: <span class=\"font-mono break-all\">%(path)s</span> no %(p
 msgid "Commit"
 msgstr "Commit"
 
-msgid "Doesn’t update yet"
-msgstr "Ainda não é atualizado"
-
 msgid "Pinned · doesn’t update"
 msgstr "Versão fixa · não é atualizado"
 
 #, python-format
 msgid "Checked %(ago)s ago"
 msgstr "Verificado há %(ago)s"
+
+#, python-format
+msgid "Updates with its marketplace, every %(interval)s"
+msgstr "Atualiza com o seu marketplace, a cada %(interval)s"
 
 #, python-format
 msgid "Checks every %(interval)s"
@@ -1171,6 +1235,58 @@ msgstr "Não foi possível verificar se há atualizações: %(reason)s."
 #, python-format
 msgid "%(name)s keeps running %(current)s. DAIV tries again at %(next)s. Select Refresh to try now."
 msgstr "%(name)s continua a usar %(current)s. O DAIV tenta novamente em %(next)s. Selecione Verificar para tentar agora."
+
+#, python-format
+msgid "The marketplace %(marketplace)s was removed, so %(name)s stopped updating."
+msgstr "O marketplace %(marketplace)s foi removido, por isso %(name)s deixou de ser atualizado."
+
+#, python-format
+msgid "It keeps running %(current)s. <a href=\"%(add_url)s?repository=%(repository)s\" class=\"link\">Add the marketplace again</a> to resume its updates."
+msgstr "Continua a usar %(current)s. <a href=\"%(add_url)s?repository=%(repository)s\" class=\"link\">Adicione o marketplace novamente</a> para retomar as atualizações."
+
+#, python-format
+msgid "Couldn’t check for updates: %(marketplace)s couldn’t refresh, %(reason)s."
+msgstr "Não foi possível verificar se há atualizações: não foi possível verificar %(marketplace)s, %(reason)s."
+
+#, python-format
+msgid "It keeps running %(current)s. DAIV tries again at %(next)s. Select Refresh to try now."
+msgstr "Continua a usar %(current)s. O DAIV tenta novamente em %(next)s. Selecione Verificar para tentar agora."
+
+#, python-format
+msgid "%(marketplace)s stopped updating, so %(name)s did too."
+msgstr "%(marketplace)s deixou de ser atualizado, por isso %(name)s também."
+
+#, python-format
+msgid "It keeps running %(current)s. See <a href=\"%(marketplace_url)s\" class=\"link\">the marketplace</a> for why."
+msgstr "Continua a usar %(current)s. Veja porquê no <a href=\"%(marketplace_url)s\" class=\"link\">marketplace</a>."
+
+#, python-format
+msgid "%(marketplace)s no longer lists %(name)s, so it stopped updating."
+msgstr "%(marketplace)s já não lista %(name)s, por isso deixou de ser atualizado."
+
+#, python-format
+msgid "It keeps running %(current)s. Updates resume if the marketplace lists it again."
+msgstr "Continua a usar %(current)s. As atualizações são retomadas se o marketplace o voltar a listar."
+
+#, python-format
+msgid "DAIV can’t use %(marketplace)s’s entry for %(name)s, so it stopped updating: %(reason)s"
+msgstr "O DAIV não consegue usar a entrada de %(name)s em %(marketplace)s, por isso deixou de ser atualizado: %(reason)s"
+
+#, python-format
+msgid "It keeps running %(current)s. Updates resume once the marketplace fixes the entry."
+msgstr "Continua a usar %(current)s. As atualizações são retomadas quando o marketplace corrigir a entrada."
+
+#, python-format
+msgid "%(marketplace)s now gets %(name)s from a different host, so it stopped updating."
+msgstr "%(marketplace)s obtém agora %(name)s de outro anfitrião, por isso deixou de ser atualizado."
+
+#, python-format
+msgid "%(marketplace)s now gets %(name)s from a different repository, so it stopped updating."
+msgstr "%(marketplace)s obtém agora %(name)s de outro repositório, por isso deixou de ser atualizado."
+
+#, python-format
+msgid "It keeps running %(current)s. Updates resume if it goes back. To follow it instead, remove the plugin and install it from the marketplace again."
+msgstr "Continua a usar %(current)s. As atualizações são retomadas se voltar atrás. Para o seguir, remova o plugin e instale-o novamente a partir do marketplace."
 
 #, python-format
 msgid "The source now leads to a different repository, so %(name)s stopped updating."
@@ -1187,6 +1303,10 @@ msgstr "Já não tem acesso a %(repository)s, por isso %(name)s deixou de ser at
 #, python-format
 msgid "It keeps running %(current)s. Updates resume once you can read the repository again."
 msgstr "Continua a usar %(current)s. As atualizações são retomadas quando voltar a conseguir ler o repositório."
+
+#, python-format
+msgid "It keeps running %(current)s. Updates resume once DAIV can read the repository again."
+msgstr "Continua a usar %(current)s. As atualizações são retomadas quando o DAIV voltar a conseguir ler o repositório."
 
 #, python-format
 msgid "It keeps running %(current)s."

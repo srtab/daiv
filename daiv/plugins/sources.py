@@ -280,8 +280,8 @@ class ArchiveSource(PluginSource):
         return True
 
     def at(self, commit: str) -> ArchiveSource:
-        """The archive itself: its SHA-256 already pins it."""
-        return self
+        """The archive whose SHA-256 is ``commit``."""
+        return replace(self, sha256=commit)
 
 
 @dataclass(frozen=True)

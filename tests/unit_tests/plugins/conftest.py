@@ -6,7 +6,9 @@ from django.core.cache import cache
 from django.core.files.storage import default_storage
 
 import pytest
+from plugins.archives import ArchiveFetcher
 from plugins.conf import settings
+from plugins.sources import PluginFetcher
 
 from accounts.models import Role
 from codebase.conf import settings as codebase_settings
@@ -55,6 +57,37 @@ def git_platform(platform, git_server, monkeypatch):
     fake = FakePlatform(git_server, platform)
     monkeypatch.setattr("plugins.platform.RepoClient.create_instance", lambda: fake)
     return fake
+
+
+@pytest.fixture
+def fetches(monkeypatch):
+    """The sources of the plugins fetched so far."""
+    seen = []
+    for fetcher in (PluginFetcher, ArchiveFetcher):
+
+        def counted(self, _fetch=fetcher.fetch):
+            seen.append(self.source)
+            return _fetch(self)
+
+        monkeypatch.setattr(fetcher, "fetch", counted)
+    return seen
+
+
+@pytest.fixture
+def during_fetch(monkeypatch):
+    """Runs an action once ``fetcher`` has fetched, before anything is stored."""
+
+    def on_fetch(fetcher, action) -> None:
+        fetch = fetcher.fetch
+
+        def fetched(self):
+            result = fetch(self)
+            action()
+            return result
+
+        monkeypatch.setattr(fetcher, "fetch", fetched)
+
+    return on_fetch
 
 
 @pytest.fixture

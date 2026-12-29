@@ -21,6 +21,7 @@ from plugins.runs import RunPlugin
 from plugins.signals import plugin_changed
 from plugins.sources import PluginFile
 from plugins.storage import PluginArchive
+from plugins.tasks import refresh_plugins_cron_task
 from skills.models import SkillInvocation
 
 from core.models import LoadStatus
@@ -31,11 +32,23 @@ if TYPE_CHECKING:
     from plugins.user_config import OptionValues
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
+SKILL = "skills/a/SKILL.md"
+SECRET = {"type": "string", "title": "Token", "description": "d", "sensitive": True}
 
 
 def soup(response) -> BeautifulSoup:
     assert response.status_code == 200
     return BeautifulSoup(response.content, "html.parser")
+
+
+def refresh() -> None:
+    refresh_plugins_cron_task.enqueue()
+
+
+def text_of(plugin: Plugin) -> str:
+    """The description of the skill the plugin's active version has."""
+    plugin.refresh_from_db()
+    return plugin.active_version.manifest.parts[0].description
 
 
 def toasts(response) -> list[tuple[str, str]]:

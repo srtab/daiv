@@ -486,7 +486,7 @@ class PluginService:
             if listed is not None:
                 self._check_admin()
                 listed.check_unchanged()
-                recorded = listed.marketplace.recorded_for(listed.entry.name)
+                recorded = listed.recorded
             self._check_name(manifest.name, scope)
             self._check_limit(scope)
             archive.store()
