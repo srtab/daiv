@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-25 17:08+0000\n"
+"POT-Creation-Date: 2026-12-28 19:52+0000\n"
 "PO-Revision-Date: 2026-12-20 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -772,6 +772,9 @@ msgstr "A competência inteira, sempre: as competências nunca são cortadas par
 
 msgid "Open %(name)s in Skills ↗"
 msgstr "Abrir %(name)s em Competências ↗"
+
+msgid "Open %(name)s in Plugins ↗"
+msgstr "Abrir %(name)s em Plugins ↗"
 
 msgid "Show the whole prompt"
 msgstr "Mostrar o prompt completo"

@@ -1,10 +1,10 @@
 {% load i18n %}
 {% comment %}
-The Model fact of a skill's page, which saving it renders again. Context: `model_fact`, a `dashboard.skill_model.SkillModelFact`.
+The Model fact of a skill's page, which saving it renders again. Context: `model_fact`, a `dashboard.skill_model.ModelFact`.
 {% endcomment %}
 {% with picker=model_fact.picker %}
 <div id="skill-model"{% if not model_fact.is_on_tab and not model_fact.is_locked %}
-     x-data="skillModel('{{ model_fact.save_url }}')" @skill-model-closed="save($event.detail)"{% endif %}>
+     x-data="skillModel('{{ model_fact.save_url|escapejs }}')" @skill-model-closed="save($event.detail)"{% endif %}>
     <dt>{% translate "Model" %}</dt>
     <dd>
         {% if model_fact.is_on_tab %}

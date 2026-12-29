@@ -64,8 +64,13 @@ document.addEventListener("alpine:init", () => {
       if (path === this._path && this._opened.has(path)) return;
       this._path = path;
       for (const button of this.$root.querySelectorAll("button[data-file]")) {
-        if (button.dataset.file === path) button.setAttribute("aria-current", "true");
-        else button.removeAttribute("aria-current");
+        if (button.dataset.file !== path) {
+          button.removeAttribute("aria-current");
+          continue;
+        }
+        button.setAttribute("aria-current", "true");
+        const folder = button.closest("details");
+        if (folder) folder.open = true;
       }
       if (this.$refs.current) this.$refs.current.textContent = path;
       this._pane().setAttribute("aria-busy", "true");

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import logging
 
+from django.urls import NoReverseMatch
+
 import pytest
 
 from core.file_viewer import FileSet, FileViewer, UnreadableFilesError
@@ -10,7 +12,7 @@ PNG = b"\x89PNG\0"
 
 
 class _Files(FileSet):
-    MAIN_FILE = "MAIN.md"
+    main_file = "MAIN.md"
 
     def __init__(self, files: dict[str, bytes], *, unreadable: tuple[str, ...] = ()) -> None:
         self._files = files
@@ -27,11 +29,12 @@ class _Files(FileSet):
             raise UnreadableFilesError(path)
         return self._files[path]
 
-    def page_url(self, path: str) -> str:
-        return f"?file={path}"
+    page_address = "/set/"
 
-    def raw_url(self, path: str) -> str | None:
-        return None if "\n" in path else f"/raw/{path}"
+    def _raw_address(self, path: str) -> str:
+        if "\n" in path:
+            raise NoReverseMatch
+        return f"/raw/{path}"
 
 
 def _open(content: bytes, path: str = "MAIN.md"):
@@ -98,3 +101,58 @@ def test_only_a_file_over_sixty_lines_folds():
 
     assert (_open(short).line_count, _open(short).markdown.parts) == (60, ())
     assert (_open(long).line_count, len(_open(long).markdown.parts)) == (61, 2)
+
+
+class _LimitedFiles(_Files):
+    max_shown_size = 10
+    max_open_count = 3
+
+
+@pytest.mark.parametrize("path", ["MAIN.md", "a.txt", "logo.png"])
+def test_a_file_over_the_limit_shows_its_size_and_is_not_read(path):
+    files = {path: b"x" * 11}
+    opened = FileViewer(_LimitedFiles(files, unreadable=(path,)), path).open
+
+    assert (opened.is_readable, opened.size, opened.text, opened.markdown, opened.image_url) == (
+        True,
+        11,
+        None,
+        None,
+        None,
+    )
+    assert _LimitedFiles({path: b"x" * 10}).is_too_big(path) is False
+    assert _open(b"x" * 11, path).size == 11
+
+
+def test_markdown_shows_no_image_over_the_limit():
+    text = b"![](a.png)"
+
+    big, small = (FileViewer(_LimitedFiles({"MAIN.md": text, "a.png": b"x" * size})).open for size in (11, 10))
+    assert "<img" not in big.markdown.opening
+    assert "<img" in small.markdown.opening
+
+
+def test_folders_fold_only_over_the_count_and_never_the_open_files():
+    files = {"MAIN.md": b"x", "docs/a.md": b"x", "scripts/b.py": b"x"}
+    assert not any(group.is_folded for group in FileViewer(_LimitedFiles(files)).groups)
+
+    many = FileViewer(_LimitedFiles({**files, "scripts/c.py": b"x"}), "docs/a.md")
+    assert [(group.folder, group.is_folded) for group in many.groups if group.folder] == [
+        ("docs", False),
+        ("scripts", True),
+    ]
+    assert not FileViewer(_Files({f"d/{number}": b"x" for number in range(99)})).folds_folders
+
+
+def test_a_single_file_has_no_tree_and_the_set_says_what_type_it_is():
+    class Single(_Files):
+        main_file = "plugin.json"
+        is_single = True
+
+        def content_type(self, path: str) -> str:
+            return "text/markdown"
+
+    viewer = FileViewer(Single({"plugin.json": b"# Tag"}))
+
+    assert viewer.groups == []
+    assert "Tag" in viewer.open.markdown.opening

@@ -16,7 +16,12 @@ Context: `viewer`, a `core.file_viewer.FileViewer`. The page loads `core/js/fetc
         </button>
         <form method="get" id="file-viewer-list" class="file-viewer__list" :class="{ 'file-viewer__list--open': listed }">
             {% for group in viewer.groups %}
-            {% if group.folder %}<p class="file-viewer__folder">{% icon "folder" "h-3.5 w-3.5 shrink-0" %}<span class="min-w-0 truncate" title="{{ group.folder }}/">{{ group.folder }}/</span></p>{% endif %}
+            {% if group.folder and viewer.folds_folders %}
+            <details{% if not group.is_folded %} open{% endif %}>
+            <summary class="file-viewer__folder file-viewer__folder--folds">{% icon "chevron-right" "file-viewer__fold" %}{% icon "folder" "h-3.5 w-3.5 shrink-0" %}<span class="min-w-0 truncate" title="{{ group.folder }}/">{{ group.folder }}/</span><span class="file-viewer__size ml-auto">{{ group.entries|length }}</span></summary>
+            {% elif group.folder %}
+            <p class="file-viewer__folder">{% icon "folder" "h-3.5 w-3.5 shrink-0" %}<span class="min-w-0 truncate" title="{{ group.folder }}/">{{ group.folder }}/</span></p>
+            {% endif %}
             {% for entry in group.entries %}
             <button name="file" value="{{ entry.path }}" data-file="{{ entry.path }}" data-url="{{ entry.url }}" title="{{ entry.path }}"
                     class="file-viewer__file{% if group.folder %} file-viewer__file--nested{% endif %}"{% if entry.path == open.path %} aria-current="true"{% endif %}>
@@ -25,6 +30,7 @@ Context: `viewer`, a `core.file_viewer.FileViewer`. The page loads `core/js/fetc
                 <span class="file-viewer__size">{{ entry.size|filesizeformat }}</span>
             </button>
             {% endfor %}
+            {% if group.folder and viewer.folds_folders %}</details>{% endif %}
             {% endfor %}
         </form>
     </div>

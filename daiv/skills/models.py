@@ -7,7 +7,7 @@ from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.core.validators import RegexValidator
 from django.db import models
-from django.db.models import Count, Q
+from django.db.models import Count, Max, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
@@ -183,6 +183,27 @@ class SkillInvocationQuerySet(models.QuerySet["SkillInvocation"]):
         """How many uses each of ``skills`` has, by its row, or by its name when it has none."""
         rows = self.of(*skills).values_list("skill_id", "name").annotate(count=Count("id"))
         return {name if skill_id is None else skill_id: count for skill_id, name, count in rows}
+
+    def of_plugin(self, plugin_id: int, name: str) -> Self:
+        """The uses of an installed plugin's skill or command, by its full name."""
+        return self.filter(plugin_id=plugin_id, name=name)
+
+    def plugin_counts(self, plugin_id: int) -> dict[str, int]:
+        """How many uses each skill and command of an installed plugin has, by its full name."""
+        rows = self.filter(plugin_id=plugin_id).order_by().values_list("name").annotate(count=Count("id"))
+        return dict(rows)
+
+    def last_without_plugin(self, name: str, since: datetime) -> datetime | None:
+        """When a plugin's skill ``name`` was last used after ``since`` without a record of whose plugin it was."""
+        uses = self.filter(name=name, source=SkillInvocation.Source.PLUGIN, plugin_id__isnull=True, created__gt=since)
+        return uses.aggregate(last=Max("created"))["last"]
+
+    def plugin_calls(self) -> dict[tuple[str, str], int]:
+        """The installed plugin each recorded call used, by the skill's full name and the call's id."""
+        calls = self.filter(tool_call_id__isnull=False).order_by("created")
+        # The latest use of an id decides, also when it names no plugin: some models number their calls anew.
+        latest = {(name, call_id): pk for name, call_id, pk in calls.values_list("name", "tool_call_id", "plugin_id")}
+        return {call: pk for call, pk in latest.items() if pk is not None}
 
     def page_addresses(self, viewer: User) -> dict[tuple[str, str], dict[str, int | str] | None]:
         """What the URLs of the page of each use's skill take, by the use's name and call id, empty when it has none;

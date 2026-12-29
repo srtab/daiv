@@ -658,7 +658,8 @@ a URL use `.details-tabs` (§Session sidebar) instead.
 
 What someone needs to know about a thing first, on its page (`dashboard/skill_overview.html`): a `<dl class="key-facts">`
 of `<div>`s, each a `<dt>` in 12px `text-faint` over a `<dd>` in 14px `text-strong`, with a rule between them. The facts
-share one row; below `md:` they sit two by two, and with an odd number the first takes the whole row. A fact that doesn't
+share one row; below `md:`, or `lg:` with `.key-facts--lg` for facts with long values (a plugin skill's page), they sit
+two by two, and with an odd number the first takes the whole row. A fact that doesn't
 apply to the viewer is left out, never shown empty. One that can be changed holds its control and saves at once with a
 toast; `.skill-fact__note`, with `--warn` for a model that is gone, says under it what the control can't.
 
@@ -669,13 +670,20 @@ the tree in a 292px column on `surface-1`, and the open file beside it.
 
 - **Tree.** One `<button>` per file with its size, the main file first, then the others at the top, then each folder's
   under its name. The open one carries `aria-current`, on `surface-3`. Below 900px the tree folds into a picker above the
-  file, which names it.
+  file, which names it. A set that is one file by nature, such as a command, has no tree. A set can fold its folders
+  past a number of files (`max_open_count`): each is then a native `<details>` with a chevron, and the open file's is open.
 - **Opening a file** swaps the pane, puts `?file=` in the address and keeps the files already opened. One that can't be
   opened says "Couldn’t open this file." in the pane, never as a page error.
 - **Folded parts.** Markdown over 60 lines with two or more second-level headings shows its opening text, then a native
   `<details class="file-part">` per heading with its line count, and **Open all** in the pane's header.
 - **Content.** Markdown goes through `core/untrusted_markdown.py` into `.prose-dark`, other text into a `<pre>`, images
-  through `<img>` only, and anything else shows its size. Never pass it `render_markdown`.
+  through `<img>` only, and anything else shows its size, as does a file over the set's `max_shown_size`. Never pass it `render_markdown`.
+
+### Rows that open a page
+
+The skills and commands on a plugin's page (`plugins/_plugin_parts.html`): the name is the row's one link, stretched over
+the row by `.plugin-part__open`, with a model tag beside it, the 30-day count at the right and a chevron at the end. The
+row takes `surface-3` on hover and the focus outline. Coming back shows the row's tab, with the row in view and focused.
 
 ### Filter bar
 

@@ -10,8 +10,6 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from django.core.files.storage import default_storage
-
 from core.archives import DigestArchive
 from skills.conf import settings
 from skills.constants import ZIPS_DIR
@@ -34,22 +32,6 @@ class SkillArchive(DigestArchive):
     def is_held(cls, digest: str) -> bool:
         """Every row counts, a personal skill's too: one file serves them all."""
         return Skill.objects.filter(archive_digest=digest).exists()
-
-    @classmethod
-    def is_missing(cls, digest: str) -> bool:
-        """Whether the store has no such file. A store that can't be read doesn't say so, and the file counts as there.
-
-        ``Storage.exists`` would not do: it answers ``False`` for a file it may not look at.
-        """
-        if not digest:
-            return True
-        try:
-            default_storage.size(cls.key(digest))
-        except FileNotFoundError:
-            return True
-        except OSError:
-            logger.exception("Could not look up the skill archive %s", digest)
-        return False
 
     @staticmethod
     def read_member(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:

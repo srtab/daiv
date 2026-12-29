@@ -176,6 +176,19 @@ class TestFilters:
         assert clear["href"] == LIST_URL
         assert "You haven’t added a skill" not in soup.get_text()
 
+    @pytest.mark.parametrize(
+        ("query", "shown"),
+        [({"q": "nothing"}, True), ({"q": "nothing", "status": "active"}, True), ({"owner": "me"}, False)],
+        ids=["text", "text-and-filter", "filter"],
+    )
+    def test_a_text_without_a_match_points_to_the_plugins(self, member_client, skill_roots, query, shown):
+        soup = _soup(member_client.get(LIST_URL, query).content)
+
+        assert "No skills match" in soup.get_text()
+        assert ("Skills from plugins are on their plugin’s page." in soup.get_text()) is shown
+        links = [link for link in soup.select("#skill-results a") if link.get_text() == "Open Plugins"]
+        assert [link["href"] for link in links] == [reverse("plugins:list")] * shown
+
     def test_a_member_s_page_names_no_other_member(self, member_client, admin_client, personal, other_user, upload):
         other_user.name = "Rui Costa"
         other_user.save()

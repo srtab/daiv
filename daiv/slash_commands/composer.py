@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from django.utils.text import Truncator
 
-from plugins.runs import RunPlugin
+from plugins.models import Plugin
 from skills.catalog import SkillCatalog
 
 from codebase.base import Scope
@@ -37,8 +37,8 @@ def composer_command_rows(user: User) -> list[dict[str, str]]:
     skills = [_row(skill.name, skill.description, "skill") for skill in SkillCatalog.for_user(user.pk).loading.values()]
     parts = [
         _row(part.name, part.description, part.kind.value) | {"plugin": plugin.name}
-        for plugin in RunPlugin.for_user(user.pk)
-        for part in plugin.manifest.prompts
+        for plugin in Plugin.objects.pool_for(user.pk)
+        for part in plugin.active_version.manifest.prompts
         if not part.hidden_from_people
     ]
     return [*commands, *skills, *parts]

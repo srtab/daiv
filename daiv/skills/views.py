@@ -36,6 +36,8 @@ from skills.uploads import UploadAnswer
 if TYPE_CHECKING:
     from django.http import HttpRequest
 
+    from core.file_viewer import FileSet
+
 logger = logging.getLogger("daiv.skills")
 
 
@@ -153,15 +155,21 @@ class SkillRawFileView(LoginRequiredMixin, View):
 
     http_method_names = ["get", "head"]
 
-    def get(self, request: HttpRequest, path: str, pk: int | None = None, name: str | None = None) -> HttpResponse:
-        page = SkillPage.of(request.user, pk=pk, name=name)  # ty: ignore[invalid-argument-type]
+    def _page(self, **address: Any) -> Any:
+        return SkillPage.of(self.request.user, **address)  # ty: ignore[invalid-argument-type]
+
+    def _is_served(self, files: FileSet, path: str) -> bool:
+        return files.has(path)
+
+    def get(self, request: HttpRequest, path: str, **address: Any) -> HttpResponse:
+        page = self._page(**address)
         files = page.files
         try:
-            if not page.has_files or not files.has(path):
+            if not page.has_files or not self._is_served(files, path):
                 raise Http404("the skill has no such file")
             content = files.read(path)
         except UnreadableFilesError as err:
-            logger.exception("Could not serve %r of a skill", path)
+            logger.exception("Could not serve %r", request.path)
             raise Http404("the file can't be read") from err
         return InertFileResponse(content, path)
 

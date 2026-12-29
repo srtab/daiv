@@ -540,7 +540,8 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
             skill_mode = loaded_skill.get("metadata", {}).get("mode")
             placed = runtime.context.skills.placed(skill, loaded_skill["path"])  # ty: ignore[missing-attribute]
             own = self._models.entry(skill) if placed is None else placed.chosen(self._models.entries)
-            choice = self._models.skill_choice(skill, own, self._file_choice(loaded_skill))
+            on_page = EMPTY_CHOICE if plugin_skill is None else plugin_skill.choice
+            choice = self._models.skill_choice(skill, on_page, own, self._file_choice(loaded_skill))
             update: dict = {
                 "messages": [ToolMessage(content=body, tool_call_id=runtime.tool_call_id)],
                 "active_skill_model": choice.model or None,

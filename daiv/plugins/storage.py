@@ -37,13 +37,13 @@ class PluginArchive(DigestArchive):
     def is_held(cls, digest: str) -> bool:
         return PluginVersion.objects.filter(archive_digest=digest).exists()
 
-    def files(self) -> dict[str, PluginFile]:
-        """The files it was built from, by path."""
+    def files(self, under: str = "") -> dict[str, PluginFile]:
+        """The files it was built from, by path: those whose path starts with ``under``."""
         with tarfile.open(fileobj=io.BytesIO(self.content)) as tar:
             return {
                 member.name: PluginFile(file.read(), executable=bool(member.mode & 0o100))
                 for member in tar
-                if member.isfile() and (file := tar.extractfile(member)) is not None
+                if member.isfile() and member.name.startswith(under) and (file := tar.extractfile(member)) is not None
             }
 
     def extract(self, directory: Path) -> None:

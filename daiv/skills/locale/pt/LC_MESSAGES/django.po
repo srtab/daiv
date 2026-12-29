@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 08:03+0000\n"
+"POT-Creation-Date: 2026-12-28 19:51+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -78,15 +78,6 @@ msgstr "Substitui a {name} instalada no servidor."
 #, python-brace-format
 msgid "Replaces DAIV’s built-in {name}."
 msgstr "Substitui a {name} integrada do DAIV."
-
-msgid "Not used in 30 days"
-msgstr "Sem utilização em 30 dias"
-
-#, python-format
-msgid "%(count)s use in 30 days"
-msgid_plural "%(count)s uses in 30 days"
-msgstr[0] "%(count)s utilização em 30 dias"
-msgstr[1] "%(count)s utilizações em 30 dias"
 
 #, python-brace-format
 msgid "Runs load DAIV’s built-in {name} instead."
@@ -277,18 +268,6 @@ msgstr "Um administrador"
 msgid "%(person)s, %(date)s"
 msgstr "%(person)s, %(date)s"
 
-#, python-format
-msgid "%(count)s time in 30 days"
-msgid_plural "%(count)s times in 30 days"
-msgstr[0] "%(count)s vez em 30 dias"
-msgstr[1] "%(count)s vezes em 30 dias"
-
-msgid "Not in 30 days"
-msgstr "Nenhuma em 30 dias"
-
-msgid "Never"
-msgstr "Nunca"
-
 msgid "Skills"
 msgstr "Competências"
 
@@ -397,6 +376,12 @@ msgstr "Nenhuma competência corresponde"
 msgid "Clear filters"
 msgstr "Limpar filtros"
 
+msgid "Skills from plugins are on their plugin’s page."
+msgstr "As competências dos plugins estão na página do respetivo plugin."
+
+msgid "Open Plugins"
+msgstr "Abrir Plugins"
+
 #, python-format
 msgid "%(counter)s of %(total)s skill"
 msgid_plural "%(counter)s of %(total)s skills"
@@ -430,15 +415,15 @@ msgid_plural "%(counter)s shadowed"
 msgstr[0] "%(counter)s sobreposta"
 msgstr[1] "%(counter)s sobrepostas"
 
+#, python-format
+msgid "More actions for %(name)s"
+msgstr "Mais ações para %(name)s"
+
 msgid "Download zip"
 msgstr "Transferir zip"
 
 msgid "Replace…"
 msgstr "Substituir…"
-
-#, python-format
-msgid "More actions for %(name)s"
-msgstr "Mais ações para %(name)s"
 
 #, python-format
 msgid "%(owner)s’s own skill. You can change its model, and nothing else."
@@ -463,6 +448,9 @@ msgstr "Abrir %(name)s"
 
 msgid "Model"
 msgstr "Modelo"
+
+msgid "Skill"
+msgstr "Competência"
 
 msgid "Disable"
 msgstr "Desativar"
@@ -511,9 +499,6 @@ msgstr "Eliminar competência"
 
 msgid "Cancel"
 msgstr "Cancelar"
-
-msgid "Skill"
-msgstr "Competência"
 
 msgid "A skill teaches the agent one task."
 msgstr "Uma competência ensina uma tarefa ao agente."
@@ -650,6 +635,27 @@ msgstr "%(name)s carregada. As execuções que começarem a partir de agora carr
 #, python-format
 msgid "Deleted %(name)s."
 msgstr "%(name)s eliminada."
+
+msgid "Not used in 30 days"
+msgstr "Sem utilização em 30 dias"
+
+#, python-format
+msgid "%(count)s use in 30 days"
+msgid_plural "%(count)s uses in 30 days"
+msgstr[0] "%(count)s utilização em 30 dias"
+msgstr[1] "%(count)s utilizações em 30 dias"
+
+#, python-format
+msgid "%(count)s time in 30 days"
+msgid_plural "%(count)s times in 30 days"
+msgstr[0] "%(count)s vez em 30 dias"
+msgstr[1] "%(count)s vezes em 30 dias"
+
+msgid "Not in 30 days"
+msgstr "Nenhuma em 30 dias"
+
+msgid "Never"
+msgstr "Nunca"
 
 #~ msgid "SKILL.md"
 #~ msgstr "SKILL.md"

@@ -9,9 +9,8 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from django.urls import reverse
-from django.utils.formats import number_format
 from django.utils.text import Truncator
-from django.utils.translation import gettext, ngettext, pgettext
+from django.utils.translation import gettext, pgettext
 
 from accounts.models import User
 from core.site_settings import site_settings
@@ -161,7 +160,7 @@ class SkillList:
             skill.key: {
                 "replaces": self._replaces(skill),
                 "model": short_model_name(skill.chosen(site.agent_skill_models).model),
-                "uses": self._uses_label(uses.get(skill.skill_id or skill.name, 0)),
+                "uses": SkillWording.uses_in_30_days(uses.get(skill.skill_id or skill.name, 0)),
             }
             for skill in managed
         }
@@ -219,10 +218,3 @@ class SkillList:
         else:
             text = gettext("Replaces DAIV’s built-in {name}.")
         return SkillWording.with_name(skill.name, text)
-
-    @staticmethod
-    def _uses_label(count: int) -> str:
-        if not count:
-            return gettext("Not used in 30 days")
-        text = ngettext("%(count)s use in 30 days", "%(count)s uses in 30 days", count)
-        return text % {"count": number_format(count)}

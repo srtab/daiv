@@ -80,6 +80,7 @@ class PageObjects:
         skill_paths = (*old_tabs, "status/", "model/")
         skill_md = {"path": "SKILL.md"}
         uploaded, builtin, old_address = {"pk": self.skill.pk}, {"name": "code-review"}, {"name": self.skill.name}
+        plugin_skill = {"pk": self.plugin.pk, "name": "s0"}
         return {
             "compare/<slug:slug>/": {"slug": "claude-code"},
             "blog/<slug:slug>/": {"slug": self.post_slug},
@@ -125,6 +126,8 @@ class PageObjects:
             "dashboard/plugins/<int:pk>/refresh/": {"pk": self.plugin.pk},
             "dashboard/plugins/<int:pk>/refreshed/": {"pk": self.plugin.pk},
             "dashboard/plugins/<int:pk>/remove/": {"pk": self.plugin.pk},
+            **{f"dashboard/plugins/<int:pk>/skills/<str:name>/{tab}": plugin_skill for tab in ("", "model/", "usage/")},
+            "dashboard/plugins/<int:pk>/skills/<str:name>/raw/<path:path>": plugin_skill | {"path": "logo.png"},
             "dashboard/mcp-servers/<int:pk>/": server,
             "dashboard/mcp-servers/<int:pk>/edit/": server,
             "dashboard/mcp-servers/<int:pk>/delete/": server,
@@ -233,9 +236,9 @@ class PageObjects:
 
     @cached_property
     def plugin(self):
-        from tests.unit_tests.plugins.helpers import install
+        from tests.unit_tests.plugins.helpers import FULL_PLUGIN, install
 
-        return install(self.owner)
+        return install(self.owner, FULL_PLUGIN | {"skills/s0/logo.png": b"\x89PNG\r\n\x1a\n"}, has_files=True)
 
     @cached_property
     def skill(self):

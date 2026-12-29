@@ -45,11 +45,13 @@ const makePane = (path, parts = [], failed = false) => {
   return pane;
 };
 let shown = makePane("MAIN.md", firstFailed ? [] : ["file--one", "file--two"], firstFailed);
+const folder = { open: false };
 const buttons = Object.keys(answers).map((path) => {
   const attributes = path === "MAIN.md" ? { "aria-current": "true" } : {};
   return {
     tagName: "BUTTON", dataset: { file: path, url: path === "MAIN.md" ? "/page" : `/page?file=${path}` }, attributes,
     setAttribute: (name, value) => (attributes[name] = value), removeAttribute: (name) => delete attributes[name],
+    closest: () => (path === "b.md" ? folder : null),
   };
 });
 const sandbox = {
@@ -111,7 +113,7 @@ for (const [name, ...args] of steps) {
     current: buttons.filter((button) => "aria-current" in button.attributes).map((button) => button.dataset.file),
     address: location.href.replace("https://daiv.test/page", ""), prevented: prevented === true, busy: shown.busy,
     open: shown.parts.filter((part) => part.open).map((part) => part.id), all: shown.openAll.textContent,
-    listed: viewer.listed,
+    listed: viewer.listed, folder: folder.open,
   });
 }
 process.stdout.write(JSON.stringify({ states, requests, focused, scrolled, first: shown.parts.map((p) => p.open) }));
@@ -202,3 +204,9 @@ def test_picking_from_the_folded_tree_folds_it_and_keeps_the_focus():
 
 def test_a_file_opened_from_far_down_the_page_starts_at_its_top():
     assert drive(("scroll",), ("open", "a.md"))["scrolled"] == ["pane"]
+
+
+def test_a_link_into_a_folded_folder_unfolds_it():
+    result = drive(("link", "a.md", ""), ("link", "b.md", ""))
+
+    assert [state["folder"] for state in result["states"]] == [False, True]

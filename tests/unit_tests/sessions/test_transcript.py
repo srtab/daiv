@@ -39,6 +39,8 @@ from core.constants import (
 from core.provider_failures import failure_message
 from tests.unit_tests import translation_stub
 from tests.unit_tests.chat.transcript_fixtures import setup_listing
+from tests.unit_tests.plugins.helpers import install, plugin_json, use
+from tests.unit_tests.plugins.helpers import skill as skill_md
 from tests.unit_tests.sessions.conftest import (
     delegate_segment,
     delegate_turns,
@@ -995,6 +997,64 @@ def test_each_call_links_to_the_skill_it_used(member_user, admin_user):
         *(reverse("skills:detail", kwargs={"pk": skill.pk}) for skill in skills),
         None,
     ]
+
+
+@pytest.mark.django_db
+class TestPluginSkillLinks:
+    FILES = plugin_json(name="demo") | {"skills/hello/SKILL.md": skill_md()}
+
+    @staticmethod
+    def _use(plugin, thread_id, call_id="t1", name="demo:hello") -> None:
+        use(plugin and plugin.pk, name, thread_id=thread_id, tool_call_id=call_id)
+
+    @staticmethod
+    def _links(viewer, thread_id, *names) -> list[tuple[str | None, str | None]]:
+        segments = [skill_segment(name, call_id=f"t{n}") for n, name in enumerate(names, 1)]
+        mark_skill_links([{"role": "assistant", "segments": segments}], thread_id, viewer)
+        return [(segment.get("skill_url"), segment.get("skill_in")) for segment in segments]
+
+    def test_lead_who_can_open_the_plugin_to_its_skills_page(self, member_user, admin_user, other_user):
+        thread_id = uuid.uuid4()
+        plugin = install(member_user, self.FILES)
+        self._use(plugin, thread_id)
+        link = (reverse("plugins:skill", args=[plugin.pk, "hello"]), "plugins")
+
+        assert [self._links(viewer, thread_id, "demo:hello") for viewer in (member_user, admin_user, other_user)] == [
+            [link],
+            [link],
+            [(None, None)],
+        ]
+
+        plugin.delete()
+        assert self._links(admin_user, thread_id, "demo:hello") == [(None, None)]
+
+    def test_are_of_the_plugin_each_call_used(self, member_user, admin_user):
+        thread_id = uuid.uuid4()
+        plugins = [install(owner, self.FILES) for owner in (member_user, admin_user)]
+        for number, plugin in enumerate([*plugins, None], 1):
+            self._use(plugin, thread_id, f"t{number}")
+
+        assert [url for url, _ in self._links(admin_user, thread_id, *["demo:hello"] * 4)] == [
+            *(reverse("plugins:skill", args=[plugin.pk, "hello"]) for plugin in plugins),
+            None,
+            None,
+        ]
+
+    def test_are_missing_for_a_skill_the_plugin_dropped(self, member_user):
+        thread_id = uuid.uuid4()
+        self._use(install(member_user, self.FILES), thread_id, name="demo:gone")
+
+        assert self._links(member_user, thread_id, "demo:gone") == [(None, None)]
+
+    def test_take_two_queries_however_many_calls(self, member_user, django_assert_num_queries):
+        thread_id = uuid.uuid4()
+        plugin = install(member_user, self.FILES)
+        for number in range(1, 4):
+            self._use(plugin, thread_id, f"t{number}")
+
+        with django_assert_num_queries(2):
+            links = self._links(member_user, thread_id, *["demo:hello"] * 3)
+        assert all(url for url, _ in links)
 
 
 @pytest.mark.django_db

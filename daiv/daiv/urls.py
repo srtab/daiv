@@ -7,6 +7,9 @@ from dashboard.sitemaps import ComparisonSitemap, StaticSitemap
 from dashboard.views import (
     ComparisonView,
     HomepageView,
+    PluginSkillModelView,
+    PluginSkillOverviewView,
+    PluginSkillUsageView,
     PrivacyContactView,
     PrivacyView,
     SkillModelView,
@@ -43,8 +46,14 @@ skills_patterns = [
     *skills_urls.old_address_patterns,
 ]
 
-# A plugin's page shows its MCP servers, whose app sits above plugins.
-plugins_patterns = [*plugins_urls.urlpatterns, path("<int:pk>/", PluginPageView.as_view(), name="detail")]
+# These pages of a plugin and of its skills live in apps above plugins.
+plugins_patterns = [
+    *plugins_urls.urlpatterns,
+    path("<int:pk>/", PluginPageView.as_view(), name="detail"),
+    path("<int:pk>/skills/<str:name>/", PluginSkillOverviewView.as_view(), name="skill"),
+    path("<int:pk>/skills/<str:name>/model/", PluginSkillModelView.as_view(), name="skill_model"),
+    path("<int:pk>/skills/<str:name>/usage/", PluginSkillUsageView.as_view(), name="skill_usage"),
+]
 
 # Ahead of the memory routes: a repository's page takes any path.
 memory_patterns = [path("settings/", MemorySettingsView.as_view(), name="settings"), *memory_urls.urlpatterns]
