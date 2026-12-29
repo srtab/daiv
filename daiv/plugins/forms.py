@@ -142,7 +142,7 @@ class MarketplaceSourceForm(forms.Form):
         """The repository's URL. One with a credential passes, for :meth:`source` to refuse."""
         text = self.cleaned_data["repository"]
         if self._GITHUB.fullmatch(text):
-            return f"https://github.com/{text.removesuffix('.git')}.git"
+            return GitSource.github_url(text)
         if self._LOCAL_PATH.match(text):
             raise ValidationError(self.NOT_GIT)
         if not GitSource.is_url(text):

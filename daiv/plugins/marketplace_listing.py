@@ -6,7 +6,9 @@ The format is Claude Code's: https://code.claude.com/docs/en/plugins/marketplace
 
 from __future__ import annotations
 
+import dataclasses
 import math
+import posixpath
 import re
 from collections import Counter
 from dataclasses import dataclass, replace
@@ -14,12 +16,14 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Any, Self
 from urllib.parse import urlsplit
 
-from plugins.manifest import PLUGIN_NAME_MAX_LENGTH, JsonObject, ManifestFields, SafeText
+from plugins.manifest import PLUGIN_NAME_MAX_LENGTH, JsonObject, ListedManifest, ManifestFields, SafeText
 from plugins.reasons import Code, PartSkippedError, PluginRefusedError, Reason
 from plugins.sources import ArchiveSource, GitSource
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+    from codebase.clients.addresses import PlatformAddresses
 
 
 class ListedName:
@@ -92,6 +96,8 @@ class Entry:
         position: Its place in the file, from 1.
         name: Its name; empty when the entry has none Claude Code can use.
         problem: Why DAIV can't install it, if it can't.
+        folder: Its folder in the marketplace's own repository; ``None`` when it lives elsewhere.
+        data: The entry's fields, as Claude Code reads them.
     """
 
     position: int
@@ -102,6 +108,41 @@ class Entry:
     author: str = ""
     tags: tuple[str, ...] = ()
     problem: Reason | None = None
+    folder: str | None = None
+    data: Mapping[str, Any] = dataclasses.field(default_factory=dict, repr=False, compare=False)
+
+    @property
+    def manifest(self) -> ListedManifest:
+        """What the entry adds to the plugin's own manifest."""
+        return ListedManifest(self.data, is_repository_root=self.folder == "")
+
+    def source(self, marketplace: GitSource, platform: PlatformAddresses) -> GitSource | ArchiveSource:
+        """Where a usable entry's plugin is fetched from, in a listing read from ``marketplace``, while
+        ``platform`` is connected.
+
+        Raises :class:`PluginRefusedError` for a source DAIV can't fetch.
+        """
+        if self.folder is not None:
+            return self._git(marketplace.url, marketplace.ref, self.folder, platform)
+        fields = self.data["source"]
+        kind = fields["source"]
+        if kind == "archive":
+            return ArchiveSource.parse(fields["url"], fields["sha256"])
+        url = fields["repo"] if kind == "github" else fields["url"]
+        if kind != "url" and EntryReader.REPOSITORY.fullmatch(url):
+            url = GitSource.github_url(url)
+        path = fields["path"] if kind == "git-subdir" else ""
+        return self._git(url, fields.get("sha") or fields.get("ref") or "", path, platform)
+
+    @staticmethod
+    def _git(url: str, ref: str, path: str, platform: PlatformAddresses) -> GitSource:
+        try:
+            return GitSource.parse(url, ref, path, platform=platform)
+        except PluginRefusedError as refused:
+            if refused.reason.code != Code.NOT_FOUND:
+                raise
+            source = GitSource.parse(url, "", path, platform=platform)
+            raise PluginRefusedError(Code.ENTRY_NOT_FOUND, source=source.label) from None
 
     @property
     def category_key(self) -> str:
@@ -119,18 +160,18 @@ class EntryReader:
     Args:
         data: The entry.
         position: Its place in the file, from 1.
-        has_plugin_root: Whether the marketplace says where bare source names are.
+        plugin_root: The folder the marketplace says bare source names are in, if it does.
     """
 
-    _REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9._-]+")
+    REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9._-]+")
     # Claude Code installs an entry that holds another type in these.
     _IGNORED_UNLESS_OBJECT = frozenset({"metadata", "engines", "experimental"})
 
-    def __init__(self, data: Any, position: int, *, has_plugin_root: bool) -> None:
+    def __init__(self, data: Any, position: int, *, plugin_root: str) -> None:
         self._data: Mapping[str, Any] = data if isinstance(data, dict) else {}
         self._is_object = isinstance(data, dict)
         self._position = position
-        self._has_plugin_root = has_plugin_root
+        self._plugin_root = plugin_root
 
     def read(self) -> Entry:
         author = self._data.get("author")
@@ -144,6 +185,8 @@ class EntryReader:
             author=self._shown(author.get("name") if isinstance(author, dict) else author, 200),
             tags=tuple(tag for tag in tags if isinstance(tag, str)) if isinstance(tags, list) else (),
             problem=self._problem(),
+            folder=self._folder(),
+            data=self._fields(),
         )
 
     def _name(self) -> str:
@@ -176,6 +219,8 @@ class EntryReader:
             self._check_source(source)
         except PluginRefusedError as refused:
             return Reason.of(Code.ENTRY_INVALID, problem=refused.reason.params["problem"])
+        if isinstance(source, str) and self._escapes(source):
+            return Reason.of(Code.ENTRY_ESCAPES)
         if kind == "archive":
             if self._data.get("headers") or self._data.get("headersHelper"):
                 return Reason.of(Code.ENTRY_ARCHIVE_HEADERS)
@@ -187,17 +232,20 @@ class EntryReader:
         if not self._is_object:
             raise PluginRefusedError.invalid_manifest(Code.FIELD_OBJECT, field=f"plugins[{self._position - 1}]")
         ListedName.check(ManifestFields.string(self._data, "name", required=True))
-        fields = {
-            name: value
-            for name, value in self._data.items()
-            if name not in self._IGNORED_UNLESS_OBJECT or isinstance(value, dict)
-        }
+        fields = self._fields()
         ManifestFields.check(fields)
         ManifestFields.homepage(fields)
         ManifestFields.check_parts(fields)
         ManifestFields.string(self._data, "category")
         ManifestFields.strings(self._data, "tags")
         ManifestFields.boolean(self._data, "strict")
+
+    def _fields(self) -> dict[str, Any]:
+        return {
+            name: value
+            for name, value in self._data.items()
+            if name not in self._IGNORED_UNLESS_OBJECT or isinstance(value, dict)
+        }
 
     def _check_source(self, source: Any) -> None:
         if isinstance(source, str):
@@ -208,7 +256,7 @@ class EntryReader:
         ManifestFields.is_object(source, "source")
         match self._required(source, "source"):
             case "github":
-                self._expect(bool(self._REPOSITORY.fullmatch(self._required(source, "repo"))), "repo")
+                self._expect(bool(self.REPOSITORY.fullmatch(self._required(source, "repo"))), "repo")
             case "url":
                 self._required(source, "url")
             case "git-subdir":
@@ -232,11 +280,31 @@ class EntryReader:
         ManifestFields.string(self._data, "headersHelper")
 
     def _check_path(self, path: str) -> None:
+        if self._escapes(path):
+            return
         if ".." in path or "\\" in path or not path:
             raise PluginRefusedError.invalid_manifest(Code.FIELD_VALUE, field="source")
-        is_bare = "/" not in path and self._has_plugin_root
-        if not (path == "." or path.startswith("./") or is_bare):
+        if not (path == "." or path.startswith("./") or self._is_bare(path)):
             raise PluginRefusedError.invalid_manifest(Code.PATH_PREFIX, field="source", path=SafeText.clean(path, 200))
+
+    def _is_bare(self, path: str) -> bool:
+        """Whether ``path`` is a name in the marketplace's plugin folder."""
+        return bool(self._plugin_root) and "/" not in path and path not in ("", ".")
+
+    def _escapes(self, path: str) -> bool:
+        """Whether ``path`` leads outside the marketplace's repository."""
+        resolved = self._resolved(path)
+        return f"{resolved}/".startswith("../") or (self._is_bare(path) and resolved.startswith("/"))
+
+    def _resolved(self, path: str) -> str:
+        return posixpath.normpath(posixpath.join(self._plugin_root, path) if self._is_bare(path) else path)
+
+    def _folder(self) -> str | None:
+        path = self._data.get("source")
+        if not isinstance(path, str):
+            return None
+        folder = self._resolved(path)
+        return "" if folder == "." else folder
 
     @staticmethod
     def _required(source: Mapping[str, Any], field: str) -> str:
@@ -343,17 +411,22 @@ class Listing:
     @cached_property
     def entries(self) -> list[Entry]:
         """Every entry, by name whatever its case and the nameless last. Claude Code installs the first of a name."""
-        has_plugin_root = bool((self.document.get("metadata") or {}).get("pluginRoot"))
+        plugin_root = (self.document.get("metadata") or {}).get("pluginRoot") or ""
         entries = []
         names = set()
         for position, data in enumerate(self.document["plugins"], start=1):
-            entry = EntryReader(data, position, has_plugin_root=has_plugin_root).read()
+            entry = EntryReader(data, position, plugin_root=plugin_root).read()
             if entry.name in names and entry.problem is None:
                 entry = replace(entry, problem=Reason.of(Code.ENTRY_NAME_TAKEN))
             if entry.name:
                 names.add(entry.name)
             entries.append(entry)
         return sorted(entries, key=lambda entry: (not entry.name, entry.name.casefold(), entry.position))
+
+    @cached_property
+    def by_name(self) -> dict[str, Entry]:
+        """The entry each name stands for: the first that has it."""
+        return {entry.name: entry for entry in reversed(self.entries) if entry.name}
 
     @property
     def unusable_count(self) -> int:

@@ -686,6 +686,20 @@ The skills and commands on a plugin's page (`plugins/_plugin_parts.html`): the n
 the row by `.plugin-part__open`, with a model tag beside it, the 30-day count at the right and a chevron at the end. The
 row takes `surface-3` on hover and the focus outline. Coming back shows the row's tab, with the row in view and focused.
 
+### Marketplace entry
+
+One plugin of a marketplace's listing (`plugins/_marketplace_entry.html`; `.marketplace-entry` in a `.panel-list`): the
+name in the 14px mono, two lines of description in `text-muted` and a `text-faint` meta line. `.marketplace-entry__why`, in
+`status-found`, says why it can't be installed. At the row's end sits one of three things, under the text on phones:
+
+- **Review**, a small secondary button.
+- While DAIV fetches the plugin, `.marketplace-entry__busy`: the seconds so far and **Cancel**. The other **Review**
+  buttons, the filter bar, the pagination and **Refresh** are off until it ends.
+- **Installed** with a `check` icon, a `text-muted` link to the plugin's page.
+
+A refusal is `.marketplace-entry__refusal` under the row's text, in `status-fail`, and takes the focus. When the refused
+plugin has no row on the page, a `.notice--fail` above the listing says it instead.
+
 ### Filter bar
 
 The bar above a list. Every control is 42px (`h-10.5`), the height of `segmented-nav`, and rows

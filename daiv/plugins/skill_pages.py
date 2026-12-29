@@ -27,7 +27,7 @@ from core.mixins import Breadcrumb
 from core.model_choice import EMPTY_CHOICE
 from core.models import LoadStatus
 from core.utils import short_model_name
-from plugins.manifest import ManifestReader, PartKind
+from plugins.manifest import MANIFEST_PATH, ManifestReader, PartKind
 from plugins.models import Plugin, PluginSkillModel
 from plugins.storage import PluginArchive
 
@@ -69,21 +69,22 @@ class PluginSkillAddress:
 class PluginSkillFiles(FileSet):
     """The files under a skill's folder, or a command's one file, from the archive ``digest`` names, read once.
 
-    A command whose text is in ``plugin.json`` has that text alone, and reads no archive.
+    A command whose text is in a manifest has that text alone, and reads no archive.
     """
 
     max_shown_size = 1024 * 1024
     max_open_count = 50
-    INLINE_FILE: ClassVar[str] = "plugin.json"
 
     def __init__(self, address: PluginSkillAddress, digest: str) -> None:
         self._address = address
         self._part = address.part
         self._digest = digest
         self.is_single = self._part.kind == PartKind.COMMAND
-        path = PurePosixPath(self._part.path)
+        path = PurePosixPath(self._part.file)
         self._folder = "" if self.is_single or path.parent == PurePosixPath() else f"{path.parent}/"
-        self.main_file = self._part.path.removeprefix(self._folder) or self.INLINE_FILE
+        self.main_file = (
+            self._part.file.removeprefix(self._folder) or PurePosixPath(self._part.path or MANIFEST_PATH).name
+        )
 
     @cached_property
     def sizes(self) -> Mapping[str, int]:
@@ -93,7 +94,7 @@ class PluginSkillFiles(FileSet):
         return self._contents[path]
 
     def content_type(self, path: str) -> str:
-        return super().content_type(path) if self._part.path else "text/markdown"
+        return super().content_type(path) if self._part.file else "text/markdown"
 
     def markdown_body(self, text: str) -> str:
         """What a run reads as the text, so the page hides nothing that the agent gets."""
@@ -108,8 +109,8 @@ class PluginSkillFiles(FileSet):
 
     @cached_property
     def _contents(self) -> dict[str, bytes]:
-        if not self._part.path:
-            return {self.INLINE_FILE: self._part.content.encode()}
+        if not self._part.file:
+            return {self.main_file: self._part.content.encode()}
         try:
             files = PluginArchive.load(self._digest).files(self._part.path if self.is_single else self._folder)
         except (OSError, ValueError, tarfile.TarError) as err:

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import json
+import subprocess  # noqa: S404
 import uuid
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from django.contrib.messages import get_messages
 from django.core.files.storage import default_storage
+from django.db import connection
 from django.utils import timezone
 
 import pytest
@@ -23,7 +26,7 @@ from skills.models import SkillInvocation
 from core.models import LoadStatus
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping
+    from collections.abc import Callable, Collection, Generator, Mapping
 
     from plugins.user_config import OptionValues
 
@@ -126,6 +129,12 @@ def run_plugin(files: Mapping[str, str | bytes], *, executable: Collection[str] 
     return RunPlugin(manifest.name, archive.digest, manifest)
 
 
+def install_listed(admin, marketplace: Marketplace, listed: str, **fields: Any) -> Plugin:
+    """The global plugin ``admin`` installed from ``marketplace``'s entry ``listed``, stored without a fetch."""
+    files = plugin_json(name=listed) | {"skills/hello/SKILL.md": skill("Says hello")}
+    return install_for_everyone(admin, files, **marketplace.recorded_for(listed) | fields)
+
+
 def install(user, files: Mapping[str, str | bytes] = FULL_PLUGIN, **fields: Any) -> Plugin:
     """``user``'s personal plugin of ``files``, stored without a fetch."""
     return _store(files, user=user, **fields)
@@ -140,6 +149,43 @@ def use(plugin_id: int | None, name: str, **fields: Any) -> SkillInvocation:
     """One use of a plugin's skill ``name``, recorded as of plugin ``plugin_id``."""
     defaults = {"source": "plugin", "repo_slug": "a/b", "thread_id": uuid.uuid4()}
     return SkillInvocation.objects.create(name=name, plugin_id=plugin_id, **defaults | fields)
+
+
+def stored_archives() -> list[str]:
+    return default_storage.listdir("plugins")[1] if default_storage.exists("plugins") else []
+
+
+def assert_nothing_stored() -> None:
+    assert not Plugin.objects.exists()
+    assert not PluginVersion.objects.exists()
+    assert stored_archives() == []
+
+
+@contextmanager
+def before_the_lock(act: Callable[[], object]) -> Generator[None]:
+    """Runs ``act`` once, just before the accounts are locked to store what was fetched."""
+    acted = False
+
+    def act_once(execute, sql, params, many, context):
+        nonlocal acted
+        if not acted and 'FROM "accounts_user"' in sql and "ORDER BY" in sql:
+            acted = True
+            act()
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(act_once):
+        yield
+    assert acted
+
+
+def recorded_popen(commands: list):
+    popen = subprocess.Popen
+
+    def record(command, **kwargs):
+        commands.append(command)
+        return popen(command, **kwargs)
+
+    return record
 
 
 def lose_files(plugin: Plugin) -> None:

@@ -1,5 +1,26 @@
 {% load i18n icon_tags %}
 <ul class="schedule-about__list">
+    {% if origin %}
+    <li class="schedule-about__item">
+        <span class="schedule-about__icon" aria-hidden="true">{% icon "squares-2x2" "h-4 w-4" %}</span>
+        <span class="schedule-about__text break-words" data-testid="plugin-origin">
+            {% if not origin.marketplace_id %}
+            {% blocktranslate with marketplace=origin.name %}From the marketplace {{ marketplace }}, since removed{% endblocktranslate %}
+            {% elif origin.is_linked %}
+            {% url "plugins:marketplace" origin.marketplace_id as marketplace_url %}
+            {% blocktranslate with marketplace=origin.name %}From the marketplace <a href="{{ marketplace_url }}" class="link">{{ marketplace }}</a>{% endblocktranslate %}
+            {% else %}
+            {% blocktranslate with marketplace=origin.name %}From the marketplace {{ marketplace }}{% endblocktranslate %}
+            {% endif %}
+        </span>
+    </li>
+    {% if is_review %}
+    <li class="schedule-about__item">
+        <span class="schedule-about__icon" aria-hidden="true">{% icon "users" "h-4 w-4" %}</span>
+        <span class="schedule-about__text">{% translate "Installs for everyone." %}</span>
+    </li>
+    {% endif %}
+    {% endif %}
     <li class="schedule-about__item">
         <span class="schedule-about__icon" aria-hidden="true">{% icon "link" "h-4 w-4" %}</span>
         <span class="schedule-about__text"><span class="sr-only">{% if page.source.sha256 %}{% translate "Archive URL" %}{% else %}{% translate "Repository URL" %}{% endif %}</span>
@@ -36,7 +57,9 @@
     <li class="schedule-about__item">
         <span class="schedule-about__icon" aria-hidden="true">{% icon "clock" "h-4 w-4" %}</span>
         <span class="schedule-about__text" data-testid="plugin-checks">
-            {% if page.source.is_pinned %}
+            {% if origin %}
+            {% translate "Doesn’t update yet" %}
+            {% elif page.source.is_pinned %}
             {% translate "Pinned · doesn’t update" %}
             {% else %}
             {% blocktranslate with ago=plugin.last_check|timesince %}Checked {{ ago }} ago{% endblocktranslate %}{% if plugin.is_followed %} · {% blocktranslate with interval=schedule.interval %}Checks every {{ interval }}{% endblocktranslate %}{% endif %}

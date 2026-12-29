@@ -1,0 +1,32 @@
+{% load i18n icon_tags l10n %}
+{% comment %}One entry of the listing. Its state while DAIV fetches it is `marketplacePage`’s, in marketplace-page.js, which
+moves the focus into what it shows: hence `:hidden`, as `x-show` shows an element only on the next frame.{% endcomment %}
+<li class="marketplace-entry"{% if row.is_named %} data-entry="{{ entry.name }}" x-data="{ name: $el.dataset.entry }"{% endif %}>
+    <div class="marketplace-entry__text">
+        <p class="marketplace-entry__name">{% if entry.name %}{{ entry.name }}{% else %}{% blocktranslate with position=entry.position %}Entry {{ position }}{% endblocktranslate %}{% endif %}</p>
+        {% if entry.description %}<p class="marketplace-entry__desc">{{ entry.description|slice:":1536" }}</p>{% endif %}
+        {% if entry.category or entry.version or entry.author %}
+        <p class="marketplace-entry__meta">{% if entry.category %}<span>{{ entry.category }}</span>{% endif %}{% if entry.version %}<span>{{ entry.version }}</span>{% endif %}{% if entry.author %}<span>{{ entry.author }}</span>{% endif %}</p>
+        {% endif %}
+        {% if row.problem %}
+        <p class="marketplace-entry__why">{% icon "exclamation-triangle" "mt-0.5 h-4 w-4 shrink-0" %}<span class="min-w-0">{% blocktranslate with reason=row.problem %}Can’t install: {{ reason }}{% endblocktranslate %}</span></p>
+        {% endif %}
+        {% if row.is_named %}
+        <p class="marketplace-entry__refusal" tabindex="-1" data-refusal :hidden="refusedEntry !== name"{% if not row.refusal %} x-cloak{% endif %}>{% icon "exclamation-triangle" "mt-0.5 h-4 w-4 shrink-0" %}<span class="min-w-0" x-text="refusal">{{ row.refusal }}</span></p>
+        {% endif %}
+    </div>
+    {% if row.plugin_id %}
+    <a href="{% url 'plugins:detail' row.plugin_id %}" class="marketplace-entry__installed"
+       aria-label="{% blocktranslate with name=entry.name %}{{ name }}, installed{% endblocktranslate %}">{% icon "check" "h-4 w-4 shrink-0" %}{% translate "Installed" context "plugin" %}</a>
+    {% elif not entry.problem %}
+    <div class="marketplace-entry__action">
+        <button type="button" class="btn-secondary btn-sm marketplace-entry__review" data-review
+                :hidden="fetching && fetchingEntry === name" :disabled="fetching" @click="review(name)"
+                aria-label="{% blocktranslate with name=entry.name %}Review {{ name }}{% endblocktranslate %}">{% translate "Review" context "verb" %}</button>
+        <span class="marketplace-entry__busy" :hidden="!(fetching && fetchingEntry === name)" x-cloak>
+            <span x-text="progress"></span>
+            <button type="button" class="link" data-cancel @click="cancel()">{% translate "Cancel" %}</button>
+        </span>
+    </div>
+    {% endif %}
+</li>

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from dataclasses import dataclass, fields
+from typing import TYPE_CHECKING, Any, Self, cast
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.exceptions import PermissionDenied
 from django.http import HttpRequest, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
@@ -22,11 +24,12 @@ from core.utils import safe_next
 from plugins.filters import PluginFilter
 from plugins.forms import HeldOptionsForm, PluginOptionsForm, PluginSourceForm
 from plugins.manifest import Manifest
+from plugins.marketplace_entries import EntryOrigin
 from plugins.models import Plugin
-from plugins.pages import HeldBanner, UpdateNews, VersionPage
+from plugins.pages import HeldBanner, SourceOrigin, UpdateNews, VersionPage
 from plugins.platform import RecordedRepository
 from plugins.reasons import Code, PluginRefusedError, Reason
-from plugins.services import Fetch, FetchStatus, PluginService
+from plugins.services import Fetch, FetchStatus, PluginService, ReviewToken
 from plugins.skill_pages import PluginSkillPage, PluginSkillRows
 from plugins.updates import HeldUpdate, RefreshRequest, RefreshSchedule
 from plugins.user_config import UserConfig
@@ -35,6 +38,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from django.forms import Form
+    from django.http import QueryDict
 
     from accounts.models import User
     from core.file_viewer import FileSet
@@ -52,14 +56,56 @@ class PersonMixin(LoginRequiredMixin):
         return cast("User", self.request.user)
 
 
+@dataclass(frozen=True)
+class EntryPlace:
+    """Where in a marketplace's page a review started. It travels in the addresses of the review and the install, so
+    that they lead back once DAIV has forgotten the fetch, and it only ever chooses where to go.
+
+    Args:
+        marketplace: The marketplace's id.
+        entry: The entry's name.
+        q: The search the page had.
+        category: Its category.
+        page: Its page of results.
+    """
+
+    marketplace: str
+    entry: str
+    q: str = ""
+    category: str = ""
+    page: str = ""
+
+    @classmethod
+    def of(cls, query: QueryDict, origin: EntryOrigin | None = None) -> Self | None:
+        """The place ``query`` holds, or else the row of ``origin``; ``None`` outside a marketplace."""
+        marketplace = query.get("marketplace", "")
+        if marketplace.isascii() and marketplace.isdecimal() and query.get("entry"):
+            return cls(**{field.name: query.get(field.name, "") for field in fields(cls)})
+        return cls(str(origin.marketplace_id), origin.entry) if origin else None
+
+    @property
+    def query(self) -> dict[str, str]:
+        return {field.name: value for field in fields(self) if (value := getattr(self, field.name))}
+
+    @property
+    def page_url(self) -> str:
+        """The marketplace's page as it was."""
+        search = {name: value for name, value in self.query.items() if name not in ("marketplace", "entry")}
+        return reverse("plugins:marketplace", args=[self.marketplace], query=search)
+
+    def refused_url(self, fetch_id: str) -> str:
+        """Where the refusal of the fetch ``fetch_id`` leads."""
+        return reverse("plugins:marketplace_refused", args=[fetch_id], query=self.query)
+
+
 class FetchResponses:
     """What the views answer about a fetch."""
 
     @staticmethod
-    def started(fetch: Fetch, status_view: str = "plugins:fetch") -> JsonResponse:
+    def started(fetch: Fetch, status_view: str = "plugins:fetch", place: EntryPlace | None = None) -> JsonResponse:
         return JsonResponse({
             "source": fetch.source.label,
-            "status_url": reverse(status_view, args=[fetch.id]),
+            "status_url": reverse(status_view, args=[fetch.id], query=place.query if place else None),
             "cancel_url": reverse("plugins:fetch_cancel", args=[fetch.id]),
         })
 
@@ -76,13 +122,20 @@ class FetchResponses:
     @staticmethod
     def refusal(state: Mapping[str, Any] | None, expired: Code = Code.REVIEW_EXPIRED) -> str:
         """Why the fetch leads back to the source form, in the reader's language: one without a refusal expired."""
-        if state is None or "reason" not in state:
-            return str(Reason.of(expired))
-        return str(Reason.from_dict(state["reason"]))
+        return str(FetchResponses.reason(state, expired))
 
     @staticmethod
-    def refused_url(fetch: Fetch) -> str:
-        """The source form, filled in with the fetch's source and refusal."""
+    def reason(state: Mapping[str, Any] | None, expired: Code = Code.REVIEW_EXPIRED) -> Reason:
+        if state is None or "reason" not in state:
+            return Reason.of(expired)
+        return Reason.from_dict(state["reason"])
+
+    @staticmethod
+    def refused_url(fetch: Fetch, place: EntryPlace | None = None) -> str:
+        """The source form, filled in with the fetch's source and refusal; for a plugin from a marketplace, where that
+        refusal shows."""
+        if place is not None:
+            return place.refused_url(fetch.id)
         return reverse("plugins:install", query={"fetch": fetch.id})
 
     @staticmethod
@@ -164,18 +217,33 @@ class PluginReviewView(BreadcrumbMixin, PersonMixin, TemplateView):
     template_name = "plugins/review.html"
     FORM_ID = "plugin-review-form"
 
+    # The marketplace entry the shown review is of, and the page it started from.
+    origin: EntryOrigin | None = None
+    place: EntryPlace | None = None
+
     def get_breadcrumbs(self) -> list[Breadcrumb]:
+        if self.origin is not None and self.place is not None:
+            path = [
+                Breadcrumb(label=gettext("Marketplaces"), url=reverse("plugins:marketplaces")),
+                Breadcrumb(label=self.origin.marketplace, url=self.place.page_url),
+            ]
+        else:
+            path = [Breadcrumb(label=gettext("Install plugin"), url=reverse("plugins:install"))]
         return [
             Breadcrumb(label=gettext("Plugins"), url=reverse("plugins:list")),
-            Breadcrumb(label=gettext("Install plugin"), url=reverse("plugins:install")),
+            *path,
             Breadcrumb(label=gettext("Review"), url=None),
         ]
 
     def get(self, request: HttpRequest, fetch_id: str) -> HttpResponse:
         fetch = Fetch(self.person.pk, fetch_id)
         state = fetch.read()
+        self.origin = EntryOrigin.of(state)
+        self.place = EntryPlace.of(request.GET, self.origin)
+        if self.place is not None and not self.person.is_admin:
+            raise PermissionDenied("Only admins can install plugins from marketplaces")
         if state is None or state["status"] != FetchStatus.REVIEWED:
-            return redirect(FetchResponses.refused_url(fetch))
+            return redirect(FetchResponses.refused_url(fetch, self.place))
         source, scope = Fetch.asked(state)
         repository = RecordedRepository(**state["repository"]) if state.get("repository") else None
         manifest = Manifest.from_dict(state["manifest"])
@@ -190,7 +258,9 @@ class PluginReviewView(BreadcrumbMixin, PersonMixin, TemplateView):
                 status=LoadStatus.ACTIVE,
                 statuses=LoadStatus,
                 token=state["token"],
-                fetch_id=fetch_id,
+                action=reverse("plugins:review", args=[fetch_id], query=self.place.query if self.place else None),
+                cancel_url=self.place.page_url if self.place else reverse("plugins:list"),
+                origin=SourceOrigin(self.origin.marketplace, self.origin.marketplace_id) if self.origin else None,
             )
         )
 
@@ -198,6 +268,12 @@ class PluginReviewView(BreadcrumbMixin, PersonMixin, TemplateView):
         status = request.POST.get("status")
         if status not in LoadStatus.values:
             return HttpResponseBadRequest("invalid status")
+        token = request.POST.get("token", "")
+        origin = ReviewToken.origin(self.person.pk, token)
+        place = EntryPlace.of(request.GET, origin)
+        if place is not None and not self.person.is_admin:
+            reason = Reason.of(Code.INSTALL_NOT_ADMIN)
+            return JsonResponse({"refusal": str(reason), "url": place.refused_url(fetch_id)}, status=403)
         try:
             state = Fetch(self.person.pk, fetch_id).read()
             if state is None or state["status"] != FetchStatus.REVIEWED:
@@ -205,13 +281,11 @@ class PluginReviewView(BreadcrumbMixin, PersonMixin, TemplateView):
             options = self._options_form(Manifest.from_dict(state["manifest"]), request.POST)
             if not options.is_valid():
                 return JsonResponse({"errors": options.field_errors()}, status=400)
-            fetch = PluginService(self.person).start_install(
-                request.POST.get("token", ""), LoadStatus(status), options.values()
-            )
+            fetch = PluginService(self.person).start_install(token, LoadStatus(status), options.values())
         except PluginRefusedError as refused:
             source, scope = self._posted(request)
-            fetch = Fetch.refuse(self.person.pk, source, refused.reason, scope)
-        return FetchResponses.started(fetch)
+            fetch = Fetch.refuse(self.person.pk, source, refused.reason, scope, origin)
+        return FetchResponses.started(fetch, place=place)
 
     def _options_form(self, manifest: Manifest, data: Mapping[str, Any] | None = None) -> PluginOptionsForm:
         return PluginOptionsForm(data, config=UserConfig(manifest.options), form_id=self.FORM_ID, needs_values=True)
@@ -234,18 +308,19 @@ class PluginFetchView(PersonMixin, View):
     def get(self, request: HttpRequest, fetch_id: str) -> JsonResponse:
         fetch = Fetch(self.person.pk, fetch_id)
         state = fetch.read()
+        place = EntryPlace.of(request.GET, EntryOrigin.of(state))
         match state:
             case {"status": FetchStatus.RUNNING}:
                 return JsonResponse({"status": "running"})
             case {"status": FetchStatus.REVIEWED, "manifest": {"name": name}}:
-                url = reverse("plugins:review", args=[fetch.id])
+                url = reverse("plugins:review", args=[fetch.id], query=place.query if place else None)
                 return JsonResponse({"status": "done", "name": name, "url": url})
             case {"status": FetchStatus.INSTALLED}:
                 return JsonResponse({"status": "done", "url": reverse("plugins:installed", args=[fetch.id])})
         return JsonResponse({
             "status": "refused",
-            "refusal": FetchResponses.refusal(state),
-            "url": FetchResponses.refused_url(fetch),
+            "refusal": FetchResponses.reason(state).refusal if place else FetchResponses.refusal(state),
+            "url": FetchResponses.refused_url(fetch, place),
         })
 
 
@@ -312,6 +387,7 @@ class PluginDetailView(BreadcrumbMixin, PersonMixin, TemplateView):
         return super().get_context_data(
             plugin=self.plugin,
             page=page,
+            origin=SourceOrigin.of(self.plugin, self.person),
             owned=owned,
             form_id=self.FORM_ID,
             held_form_id=self.HELD_FORM_ID,
@@ -405,8 +481,8 @@ class PluginRefreshView(PersonMixin, View):
 
     def post(self, request: HttpRequest, pk: int) -> HttpResponse:
         plugin = Plugin.objects.owned_get(self.person, pk)
-        if plugin.source.is_pinned:
-            return HttpResponseBadRequest("a pinned source has no updates")
+        if not plugin.has_refresh:
+            return HttpResponseBadRequest("this plugin has no updates to look for")
         RefreshRequest(plugin).start(self.person)
         return redirect("plugins:refreshed", pk=pk)
 

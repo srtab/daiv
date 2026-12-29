@@ -16,6 +16,8 @@ from django.utils.formats import date_format
 
 import pytest
 from bs4 import BeautifulSoup
+from plugins.manifest import ListedManifest
+from plugins.models import PluginVersion
 from plugins.services import PluginService
 from plugins.skill_pages import PluginSkillLinks, PluginSkillPage
 from plugins.storage import PluginArchive
@@ -26,7 +28,7 @@ from core.model_choice import ModelChoice
 from core.models import LoadStatus
 from core.untrusted_files import INERT_FILE_HEADERS
 from tests.unit_tests.plugins import helpers
-from tests.unit_tests.plugins.helpers import install, install_for_everyone, lose_files, plugin_json, skill, text
+from tests.unit_tests.plugins.helpers import install, install_for_everyone, lose_files, plugin_json, read, skill, text
 
 pytestmark = pytest.mark.django_db
 
@@ -128,6 +130,16 @@ class TestFiles:
 
         assert (opened.path, opened.text) == ("plugin.json", "# About\n${CLAUDE_PLUGIN_ROOT}")
         assert "About</h" in opened.markdown.opening
+
+    def test_of_a_command_in_a_marketplace_entry_name_the_marketplace_file(self, admin_user):
+        plugin = install_for_everyone(admin_user, plugin_json(name="kit"))
+        listed = ListedManifest({"name": "kit", "commands": {"about": {"content": "# About"}}}, False)  # noqa: FBT003
+        manifest = read(plugin_json(name="kit"), listed=listed)
+        PluginVersion.objects.filter(pk=plugin.active_version_id).update(manifest_data=manifest.as_dict())
+
+        opened = FileViewer(page_of(admin_user, plugin, "about").files).open
+
+        assert (opened.path, opened.text) == ("marketplace.json", "# About")
 
     @pytest.mark.parametrize("path", ["../cutter/SKILL.md", "scripts/check.sh", "/etc/passwd", "skills/cut/SKILL.md"])
     def test_open_none_outside_the_folder(self, marta, path):

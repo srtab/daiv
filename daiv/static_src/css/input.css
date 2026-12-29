@@ -7655,7 +7655,10 @@ html {
     > span { @apply min-w-0 break-all; }
   }
   .marketplace-search { @apply relative min-w-60 flex-1 max-sm:basis-full; }
-  .marketplace-entry { @apply border-t border-border px-5 py-3.5 first:border-t-0; }
+  .marketplace-entry {
+    @apply flex items-start gap-x-5 border-t border-border px-5 py-3.5 first:border-t-0 max-sm:flex-col;
+  }
+  .marketplace-entry__text { @apply min-w-0 flex-1; }
   .marketplace-entry__name { @apply font-mono text-[14px] break-all text-text-strong; }
   .marketplace-entry__desc { @apply mt-0.5 line-clamp-2 text-[13px] break-words text-text-muted; }
   .marketplace-entry__meta {
@@ -7663,6 +7666,19 @@ html {
     > span + span::before { content: " · "; }
   }
   .marketplace-entry__why { @apply mt-1.5 flex items-start gap-2 text-[13px] break-words text-status-found; }
+  .marketplace-entry__refusal {
+    @apply mt-1.5 flex scroll-my-24 items-start gap-2 text-[13px] break-words text-status-fail;
+  }
+  .marketplace-entry__action { @apply flex shrink-0 justify-end max-sm:mt-2; }
+  .marketplace-entry__review { @apply max-sm:min-h-11; }
+  .marketplace-entry__installed {
+    @apply flex shrink-0 items-center gap-1.5 py-1 text-[13px] font-medium text-text-muted transition-colors
+      duration-(--motion-fast) hover:text-text-strong max-sm:mt-2 max-sm:min-h-11;
+  }
+  .marketplace-entry__busy {
+    @apply flex items-center gap-3 py-1 text-[13px] tabular-nums text-text-muted max-sm:min-h-11;
+    > button { @apply max-sm:min-h-11 max-sm:px-2; }
+  }
 }
 
 /* -- Accounts and sign-in ------------------------------------------------ */

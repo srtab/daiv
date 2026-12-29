@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.db import models
-from django.db.models import Count, Exists, OuterRef, Q
+from django.db.models import Count, Exists, OuterRef, Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.functional import cached_property
@@ -168,10 +168,11 @@ class PluginQuerySet(models.QuerySet["Plugin"]):
 
     def refreshable(self) -> Self:
         """The plugins whose source a refresh follows: not one that always gives the same files, nor one that stopped
-        for good because its source leads to another repository."""
+        for good because its source leads to another repository, nor one from a marketplace, whose entry says where
+        its next version is."""
         return (
             self
-            .filter(sha256="", active_version__isnull=False)
+            .filter(sha256="", active_version__isnull=False, marketplace_name="")
             .exclude(ref__regex=f"^{GitSource.COMMIT.pattern}$")
             .exclude(refresh_state=RefreshState.REPOSITORY_CHANGED)
         )
@@ -184,11 +185,13 @@ class PluginQuerySet(models.QuerySet["Plugin"]):
         source: GitSource | ArchiveSource,
         repository: RecordedRepository | None,
         status: LoadStatus = LoadStatus.ACTIVE,
+        **origin: Any,
     ) -> Plugin:
-        """The new plugin ``user`` installs, still without a version. It keeps no query of an archive's URL."""
+        """The new plugin ``user`` installs, still without a version. It keeps no query of an archive's URL, and
+        ``origin`` holds what :meth:`Marketplace.recorded_for` gave for one installed from a marketplace."""
         recorded = Plugin.recorded(repository)
         who = {"installed_by": user} if scope == PluginScope.GLOBAL else {"user": user}
-        return self.create(scope=scope, name=name, status=status, **who, **source.as_record(), **recorded)
+        return self.create(scope=scope, name=name, status=status, **who, **source.as_record(), **recorded, **origin)
 
 
 class PluginManager(models.Manager.from_queryset(PluginQuerySet)):  # ty: ignore[unsupported-base]
@@ -227,6 +230,23 @@ class Plugin(FollowedSource):
     held_is_approved = models.BooleanField(_("held update approved"), default=False)
     _held_option_values_encrypted = models.TextField(blank=True, null=True, editable=False)  # noqa: DJ001
     held_option_values = EncryptedJSONFieldDescriptor("held_option_values")
+
+    marketplace = models.ForeignKey(
+        "plugins.Marketplace", on_delete=models.SET_NULL, null=True, blank=True, related_name="plugins"
+    )
+    marketplace_name = models.CharField(
+        _("marketplace name"), max_length=PLUGIN_NAME_MAX_LENGTH, blank=True, default="", db_default=""
+    )
+    marketplace_url = models.TextField(_("marketplace repository URL"), blank=True, default="", db_default="")
+    marketplace_platform = models.CharField(
+        _("marketplace platform"), max_length=10, choices=PlatformType.choices, blank=True, default="", db_default=""
+    )
+    marketplace_repository_id = models.CharField(
+        _("marketplace platform repository id"), max_length=64, blank=True, default="", db_default=""
+    )
+    marketplace_entry = models.CharField(
+        _("name in the marketplace"), max_length=PLUGIN_NAME_MAX_LENGTH, blank=True, default="", db_default=""
+    )
 
     checked_commit = models.CharField(_("commit of the last check"), max_length=64, blank=True, default="")
 
@@ -365,7 +385,17 @@ class Plugin(FollowedSource):
     @property
     def is_followed(self) -> bool:
         """Whether a refresh may still bring it an update."""
-        return not self.source.is_pinned and self.refresh_state != RefreshState.REPOSITORY_CHANGED
+        return self.has_refresh and self.refresh_state != RefreshState.REPOSITORY_CHANGED
+
+    @property
+    def has_refresh(self) -> bool:
+        """Whether its owner may ask for a refresh."""
+        return not self.source.is_pinned and not self.is_from_marketplace
+
+    @property
+    def is_from_marketplace(self) -> bool:
+        """Whether it was installed from a marketplace, which may have been removed since."""
+        return bool(self.marketplace_name)
 
     @property
     def last_check(self) -> datetime:
@@ -493,6 +523,11 @@ class MarketplaceQuerySet(models.QuerySet["Marketplace"]):
         """Leaves out each ``marketplace.json``, which can be megabytes long."""
         return self.defer("document")
 
+    def with_plugins(self) -> Self:
+        """Loads the plugins installed from each, as far as :class:`plugins.pages.InstalledPlugins` reads them."""
+        plugins = Plugin.objects.only("name", "marketplace_id", "marketplace_entry").order_by("name")
+        return self.prefetch_related(Prefetch("plugins", queryset=plugins))
+
 
 class MarketplaceManager(models.Manager.from_queryset(MarketplaceQuerySet)):  # ty: ignore[unsupported-base]
     pass
@@ -528,6 +563,17 @@ class Marketplace(FollowedSource):
     @property
     def source(self) -> GitSource:
         return GitSource(url=self.url, ref=self.ref)
+
+    def recorded_for(self, entry: str) -> dict[str, Any]:
+        """The fields a plugin installed from the entry named ``entry`` keeps of this marketplace."""
+        return {
+            "marketplace": self,
+            "marketplace_name": self.name,
+            "marketplace_url": self.url,
+            "marketplace_platform": self.repository_platform,
+            "marketplace_repository_id": self.repository_id,
+            "marketplace_entry": entry,
+        }
 
     @property
     def needs_attention(self) -> bool:

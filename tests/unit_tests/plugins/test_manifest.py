@@ -4,7 +4,16 @@ import json
 from unittest.mock import Mock, patch
 
 import pytest
-from plugins.manifest import MANIFEST_PATH, Manifest, ManifestReader, Part, PartKind, _Files
+from plugins.manifest import (
+    MANIFEST_PATH,
+    MARKETPLACE_PATH,
+    ListedManifest,
+    Manifest,
+    ManifestReader,
+    Part,
+    PartKind,
+    _Files,
+)
 from plugins.reasons import Code, PluginRefusedError
 
 from tests.unit_tests.plugins.helpers import FULL_PLUGIN, plugin_json, read, skill
@@ -362,3 +371,222 @@ class TestManifest:
 
     def test_leaves_out_a_homepage_too_long_to_store_whole(self):
         assert read(plugin_json(homepage=f"https://example.com/{'a' * 3000}")).homepage == ""
+
+
+COMPONENTS = {
+    "commands": "./extra/go.md",
+    "agents": "./extra/helper.md",
+    "skills": ["./more/deploy"],
+    "hooks": {"Stop": []},
+    "outputStyles": "./styles",
+    "themes": "./colors",
+}
+BESIDE = {
+    "skills/own/SKILL.md": skill("Own"),
+    "commands/list.md": skill("Lists"),
+    "agents/checker.md": skill("Checks"),
+    "extra/go.md": skill("Goes"),
+    "extra/helper.md": skill("Helps"),
+    "more/deploy/SKILL.md": skill("Deploys"),
+    "styles/a.md": "x",
+    "colors/a.json": "{}",
+}
+DEFAULTS = ["own", "list", "checker"]
+ADDED = ["deploy", "go", "helper"]
+
+
+def listed(is_repository_root: bool = False, **fields) -> ListedManifest:
+    return ListedManifest({"name": "tools", "source": "./plugins/tools"} | fields, is_repository_root)
+
+
+def short_names(manifest: Manifest) -> set[str]:
+    return {part.short_name for part in manifest.parts}
+
+
+class TestMarketplaceEntry:
+    """The rules are Claude Code's, checked against real installs of the same plugins."""
+
+    @pytest.mark.parametrize("strict", [{}, {"strict": True}, {"strict": False}])
+    @pytest.mark.parametrize("fields", [{}, COMPONENTS])
+    def test_without_a_plugin_json_the_entry_is_the_manifest(self, strict, fields):
+        manifest = read(BESIDE, listed=listed(**strict, **fields))
+        assert manifest.name == "tools"
+        assert short_names(manifest) == {*DEFAULTS, *(ADDED if fields else [])}
+        assert all(name.startswith("tools:") for name in names(manifest))
+
+    @pytest.mark.parametrize("strict", [{}, {"strict": True}])
+    def test_beside_a_plugin_json_the_parts_of_both_load(self, strict):
+        manifest = read(plugin_json() | BESIDE, listed=listed(**strict, **COMPONENTS))
+        assert manifest.name == "hookify"
+        assert short_names(manifest) == {*DEFAULTS, *ADDED}
+        assert [(kind, path) for kind, _name, path, _reason in skipped(manifest)] == [
+            ("hooks", MARKETPLACE_PATH),
+            ("output_styles", "styles/"),
+            ("themes", "colors/"),
+        ]
+
+    @pytest.mark.parametrize(
+        "field",
+        [
+            *({name: value} for name, value in COMPONENTS.items()),
+            {"experimental": {"themes": "./colors"}},
+            {"commands": []},
+            {"hooks": {}},
+        ],
+    )
+    def test_an_entry_that_is_not_strict_conflicts_by_any_part_it_names(self, field):
+        reason = refusal(plugin_json() | BESIDE, listed=listed(strict=False, **field))
+        assert str(reason) == (
+            "Its plugin.json and its marketplace entry both list parts, and the entry doesn’t allow that."
+        )
+
+    @pytest.mark.parametrize("fields", [{}, {"commands": None}, {"mcpServers": {"a": {"command": "x"}}}])
+    def test_one_that_names_none_leaves_the_plugin_json_alone(self, fields):
+        manifest = read(plugin_json() | BESIDE, listed=listed(strict=False, **fields))
+        assert manifest == read(plugin_json() | BESIDE)
+
+    def test_its_workflows_and_monitors_are_skipped_and_never_conflict(self):
+        monitor = {"name": "m", "command": "x", "description": "d"}
+        manifest = read(
+            plugin_json() | {"flows/a.js": "x"},
+            listed=listed(strict=False, workflows="./flows", experimental={"monitors": [monitor]}),
+        )
+        assert [(part.kind, part.path) for part in manifest.skipped] == [
+            (PartKind.MONITORS, MARKETPLACE_PATH),
+            (PartKind.WORKFLOWS, "flows/"),
+        ]
+
+    def test_its_servers_options_and_channels_count_only_without_a_plugin_json(self):
+        entry = listed(
+            mcpServers={
+                "docs": {
+                    "type": "http",
+                    "url": "https://mcp.example.com",
+                    "headers": {"Authorization": "Bearer ${user_config.key}"},
+                },
+                "local": {"command": "x"},
+            },
+            lspServers={"py": {"command": "pyright", "extensionToLanguage": {".py": "python"}}},
+            userConfig={"key": OPTION},
+            channels=[{"server": "docs"}],
+        )
+        beside = read(plugin_json(), listed=entry)
+        assert (beside.parts, beside.skipped, beside.options) == ((), (), {})
+
+        alone = read({"README.md": "x"}, listed=entry)
+        [docs] = alone.parts
+        assert (docs.name, docs.path) == ("docs", MARKETPLACE_PATH)
+        assert docs.server.headers == {"Authorization": "Bearer ${user_config.key}"}
+        assert list(alone.options) == ["key"]
+        assert [(part.kind, part.name, part.path) for part in alone.skipped] == [
+            (PartKind.MCP_SERVER, "local", MARKETPLACE_PATH),
+            (PartKind.LSP_SERVER, "py", MARKETPLACE_PATH),
+            (PartKind.CHANNEL, "docs", MARKETPLACE_PATH),
+        ]
+
+    @pytest.mark.parametrize(
+        ("servers", "parts", "left_out"),
+        [
+            ("./servers.json", [("docs", "servers.json")], []),
+            ("./local.mcpb", [], [("local.mcpb", Code.MCP_TRANSPORT)]),
+            ("https://example.com/a.mcpb", [], [("https://example.com/a.mcpb", Code.MCP_TRANSPORT)]),
+            ("https://example.com/servers.json", [], [("https://example.com/servers.json", Code.ENTRY_PATH)]),
+        ],
+    )
+    def test_its_servers_may_be_in_a_file_or_a_bundle(self, servers, parts, left_out):
+        files = {
+            "servers.json": json.dumps({"docs": {"type": "http", "url": "https://mcp.example.com"}}),
+            "local.mcpb": "x",
+        }
+        manifest = read(files, listed=listed(mcpServers=servers))
+        assert [(part.name, part.path) for part in manifest.parts] == parts
+        assert [(part.path, part.reason.code) for part in manifest.skipped] == left_out
+
+    @pytest.mark.parametrize(
+        "own", [{}, plugin_json(), plugin_json(commands={"list": {"source": "./commands/list.md"}})]
+    )
+    def test_a_command_it_describes_that_the_plugin_has_too_is_one_part(self, own):
+        said = listed(commands={"list": {"source": "./commands/list.md", "description": "Said"}})
+        manifest = read(own | {"commands/list.md": skill("Own")}, listed=said)
+        assert [(part.short_name, part.description) for part in manifest.parts] == [("list", "Said")]
+        assert manifest.skipped == ()
+
+    @pytest.mark.parametrize("own", [{}, plugin_json()])
+    @pytest.mark.parametrize(
+        "commands",
+        ["./commands/ops/list.md", "./commands/ops", {"other": {"source": "./commands/ops/list.md"}}],
+        ids=["file", "folder", "renamed"],
+    )
+    def test_a_nested_file_the_plugin_has_too_keeps_its_name(self, own, commands):
+        files = {"commands/ops/list.md": skill(), "agents/review/security.md": skill()}
+        manifest = read(own | files, listed=listed(commands=commands, agents="./agents/review/security.md"))
+        assert short_names(manifest) == {"ops:list", "review:security"}
+        assert manifest.skipped == ()
+
+    @pytest.mark.parametrize(
+        ("own", "path"),
+        [({}, "monitors/"), (plugin_json(experimental={"monitors": "./monitors/all.json"}), "monitors/all.json")],
+    )
+    def test_monitors_the_plugin_has_too_are_skipped_once(self, own, path):
+        said = listed(experimental={"monitors": f"./{path}"})
+        manifest = read(own | {"monitors/all.json": "[]"}, listed=said)
+        assert [(part.kind, part.path) for part in manifest.skipped] == [(PartKind.MONITORS, path)]
+
+    def test_only_a_path_of_the_plugin_json_replaces_a_default_folder(self):
+        files = plugin_json(commands="./extra/go.md") | BESIDE
+        assert "list" not in short_names(read(files, listed=listed(agents="./extra/helper.md")))
+        assert {"list", "go"} <= short_names(read(plugin_json() | BESIDE, listed=listed(commands="./extra/go.md")))
+
+    @pytest.mark.parametrize("manifest", [{}, plugin_json(skills="./declared")])
+    def test_at_the_repositorys_root_its_skills_replace_the_others(self, manifest):
+        files = manifest | BESIDE | {"declared/d/SKILL.md": skill()}
+        only = read(files, listed=listed(is_repository_root=True, skills=["./more/deploy"]))
+        assert {part.short_name for part in only.of_kind(PartKind.SKILL)} == {"deploy"}
+
+        for skills in ([], ["./gone"]):
+            manifest = read(files, listed=listed(is_repository_root=True, skills=skills))
+            assert "own" in short_names(manifest)
+
+    @pytest.mark.parametrize(
+        ("field", "path"),
+        [
+            ({"commands": "./gone.md"}, "gone.md"),
+            ({"commands": {"go": {"source": "./styles"}}}, "styles"),
+            ({"agents": "./agents"}, "agents"),
+            ({"skills": ["./extra/go.md"]}, "extra/go.md"),
+            ({"hooks": "./extra/go.md"}, "extra/go.md"),
+            ({"outputStyles": "./gone"}, "gone"),
+            ({"experimental": {"monitors": "./gone.json"}}, "gone.json"),
+        ],
+    )
+    @pytest.mark.parametrize("manifest", [{}, plugin_json()])
+    def test_a_path_that_leads_to_no_such_part_is_skipped(self, manifest, field, path):
+        found = read(manifest | BESIDE, listed=listed(**field))
+        reason = "Its marketplace entry names this path, which is missing or of the wrong kind"
+        assert [(shown, text) for _kind, _name, shown, text in skipped(found)] == [(path, reason)]
+        assert short_names(found) == set(DEFAULTS)
+
+    @pytest.mark.parametrize("path", ["../x.md", "/etc/x.md"])
+    def test_a_path_that_leads_out_refuses_the_plugin(self, path):
+        assert refusal(BESIDE, listed=listed(commands={"go": {"source": path}})).code == Code.UNSAFE_FILES
+
+    def test_a_command_it_holds_keeps_its_text(self):
+        commands = {"db:run": {"content": "Runs $ARGUMENTS", "description": "Runs it"}}
+        [part] = read(plugin_json(), listed=listed(commands=commands)).parts
+        assert (part.name, part.path, part.file) == ("hookify:db:run", MARKETPLACE_PATH, "")
+        assert (part.content, part.description) == ("Runs $ARGUMENTS", "Runs it")
+
+    def test_its_text_wins_and_its_version_fills_a_gap(self):
+        own = {"description": "Own", "author": {"name": "Ana"}, "homepage": "https://example.com/own"}
+        said = {"description": "Said", "author": {"name": "Rui"}, "homepage": "https://example.com/said"}
+        for strict in (True, False):
+            shown = read(plugin_json(version="1.0", **own), listed=listed(strict=strict, version="2.0", **said))
+            assert (shown.description, shown.author, shown.homepage) == ("Said", "Rui", "https://example.com/said")
+            assert shown.version == "1.0"
+        kept = read(plugin_json(**own), listed=listed(version="2.0"))
+        assert (kept.description, kept.author, kept.homepage) == ("Own", "Ana", "https://example.com/own")
+        assert kept.version == "2.0"
+        assert read(plugin_json(), listed=listed()).label("0123456789abcdef") == "0123456789ab"
+
+    def test_a_folder_without_parts_is_still_its_plugin(self):
+        assert read({"README.md": "x"}, listed=listed()).parts == ()

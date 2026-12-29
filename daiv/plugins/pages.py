@@ -19,8 +19,10 @@ from plugins.user_config import VARIABLE, UserConfig
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable
 
+    from accounts.models import User
     from plugins.forms import OptionRow
     from plugins.holds import UpdateHolds
+    from plugins.marketplace_listing import Entry
     from plugins.mcp_servers import PluginMcpServer
     from plugins.models import Marketplace, Plugin
     from plugins.platform import RecordedRepository
@@ -89,6 +91,86 @@ class ServerHost:
             return urlsplit(value if "://" in value else f"//{value}").hostname or ""
         except ValueError:
             return ""
+
+
+@dataclass(frozen=True)
+class SourceOrigin:
+    """The marketplace a plugin comes from, as its **Source** names it.
+
+    Args:
+        name: Its name.
+        marketplace_id: Its id, to link to; ``None`` once it was removed.
+        is_linked: Whether who reads it may open the marketplace.
+    """
+
+    name: str
+    marketplace_id: int | None
+    is_linked: bool = True
+
+    @classmethod
+    def of(cls, plugin: Plugin, reader: User) -> Self | None:
+        """``plugin``'s; ``None`` when it wasn't installed from a marketplace."""
+        if not plugin.is_from_marketplace:
+            return None
+        return cls(plugin.marketplace_name, plugin.marketplace_id, reader.is_admin)
+
+
+class InstalledPlugins:
+    """The plugins installed from a marketplace, as its page, its row and its removal tell them.
+
+    Args:
+        marketplace: A marketplace that ``MarketplaceQuerySet.with_plugins`` loaded.
+    """
+
+    MAX_NAMES = 5
+
+    def __init__(self, marketplace: Marketplace) -> None:
+        self._plugins = list(marketplace.plugins.all())  # ty: ignore[missing-attribute]
+        self.count = len(self._plugins)
+        self.by_entry = {plugin.marketplace_entry: plugin.pk for plugin in self._plugins}
+
+    @property
+    def removal(self) -> str:
+        """What removing the marketplace does, for the question before it."""
+        if not self._plugins:
+            return gettext("You can’t browse it until you add it again. No installed plugin comes from it.")
+        text = ngettext(
+            "You can’t browse it until you add it again. The plugin installed from it stays installed: %(names)s.",
+            "You can’t browse it until you add it again. The %(count)d plugins installed from it stay installed: "
+            "%(names)s.",
+            self.count,
+        )
+        return text % {"count": self.count, "names": self._names}
+
+    @property
+    def _names(self) -> str:
+        names = ", ".join(plugin.name for plugin in self._plugins[: self.MAX_NAMES])
+        others = self.count - self.MAX_NAMES
+        return gettext("%(names)s and %(count)d more") % {"names": names, "count": others} if others > 0 else names
+
+
+@dataclass(frozen=True)
+class EntryRow:
+    """One entry in a marketplace's listing.
+
+    Args:
+        entry: The entry.
+        plugin_id: The plugin installed from it, if one is.
+        is_named: Whether the entry is the one its name stands for: a later one of the same name isn't, nor is
+            one without a name.
+        refusal: Why DAIV refused the install an admin has just asked for.
+    """
+
+    entry: Entry
+    plugin_id: int | None = None
+    is_named: bool = True
+    refusal: str = ""
+
+    @property
+    def problem(self) -> str:
+        """Why DAIV can't install it, unless :attr:`refusal` says so already."""
+        problem = self.entry.problem
+        return "" if problem is None or problem.refusal == self.refusal else str(problem)
 
 
 class VersionPage:

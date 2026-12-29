@@ -29,6 +29,18 @@ def test_reads_as_the_approved_copy(reason, text):
     assert str(reason) == text
 
 
+@pytest.mark.parametrize(
+    ("reason", "text"),
+    [
+        (Reason.of(Code.REVIEW_EXPIRED), "This review expired. Select Review again."),
+        (Reason.of(Code.ENTRY_NPM), "It’s an npm package, which DAIV doesn’t install."),
+        (Reason.of(Code.ENTRY_GONE, marketplace="team", plugin="x"), "team no longer lists x."),
+    ],
+)
+def test_reads_as_a_refusal_on_a_marketplaces_page(reason, text):
+    assert reason.refusal == text
+
+
 def test_every_code_has_a_text():
     assert set(_TEXTS) == set(Code)
 
