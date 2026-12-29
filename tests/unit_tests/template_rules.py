@@ -17,10 +17,14 @@ from bs4 import BeautifulSoup
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from django.template.base import Token
+
     from bs4 import Tag
 
 UNLOCALIZING = {"unlocalize", "stringformat", "escapejs", "urlencode"}
 UNLOCALIZED_NAME = re.compile(r"\b(\w+)=[\w.]+(?:\|\w+(?::[^\s|]+)?)*\|(?:unlocalize|stringformat)\b")
+SCRIPT_ATTRIBUTE = re.compile(r"x-|@|:|on|hx-on")
+SCRIPT_STRING = re.compile(r"'[^']*'|\"[^\"]*\"|`[^`]*`")
 TRIGGER = re.compile(
     r"\s*(?:every\s+\S+|[\w:.-]+)(?:\[.*\])?"
     r"(?:\s+(?:once|changed|consume|(?:delay|throttle|queue|threshold|from|target|root):\S+))*\s*"
@@ -41,9 +45,9 @@ class TemplateRule:
     reviewed: dict[str, str] = field(default_factory=dict)
 
 
-def markup(source: str) -> BeautifulSoup:
-    """The template's own markup: each output becomes ``x`` and each tag nothing, so attributes stay whole."""
-    parts = {TokenType.TEXT: lambda token: token.contents, TokenType.VAR: lambda token: "x"}
+def markup(source: str, output: Callable[[Token], str] = lambda token: "x") -> BeautifulSoup:
+    """The template's own markup: each output becomes ``output`` and each tag nothing, so attributes stay whole."""
+    parts = {TokenType.TEXT: lambda token: token.contents, TokenType.VAR: output}
     text = "".join(parts.get(token.token_type, lambda token: "")(token) for token in Lexer(source).tokenize())
     return BeautifulSoup(text, "html.parser")
 
@@ -74,6 +78,23 @@ def searches_with_history(source: str) -> Iterator[str]:
     for tag in markup(source).find_all("input", type="search"):
         if tag.get("autocomplete") != "off":
             yield f"<input type=search {attributes(tag)}>"
+
+
+def unescaped_script_strings(source: str) -> Iterator[str]:
+    """Only dotted lookups: a bare name may be a parameter that the including template escaped."""
+    outputs: list[str] = []
+
+    def numbered(token: Token) -> str:
+        outputs.append(token.contents)
+        return f"\ue000{len(outputs) - 1}\ue001"
+
+    for tag in markup(source, output=numbered).find_all(True):
+        scripts = [str(value) for name, value in tag.attrs.items() if SCRIPT_ATTRIBUTE.match(name)]
+        for string in (string for script in scripts for string in SCRIPT_STRING.findall(script)):
+            for index in re.findall("\ue000(\\d+)\ue001", string):
+                value, *filters = (part.strip() for part in outputs[int(index)].split("|"))
+                if "." in value and not {part.split(":")[0] for part in filters} & UNLOCALIZING:
+                    yield outputs[int(index)]
 
 
 def escaped_plain_text(source: str) -> Iterator[str]:
@@ -124,6 +145,20 @@ RULES = (
         find=searches_with_history,
         flags=('<input type="search" name="q">',),
         allows=('<input type="search" name="q" autocomplete="off">', '<input type="text" name="q">'),
+    ),
+    TemplateRule(
+        name="script-strings-are-escaped",
+        remedy="Add `|escapejs`: the browser turns `&#x27;` back into a quote, which ends the script's string.",
+        find=unescaped_script_strings,
+        flags=(
+            """<div x-data="skillModel('{{ fact.save_url }}')">""",
+            """<a @click.prevent="open('{{ row.name|default:'' }}')">""",
+        ),
+        allows=(
+            """<div x-data="skillModel('{{ fact.save_url|escapejs }}')">""",
+            """<div x-show="matches('{{ name }}')" data-name="{{ row.name }}">""",
+            """<div x-data="{ rows: {{ rows.count }}, id: '{{ row.pk|unlocalize }}' }">""",
+        ),
     ),
     TemplateRule(
         name="plain-text-is-not-escaped",
