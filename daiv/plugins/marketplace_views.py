@@ -169,6 +169,7 @@ class MarketplaceView(BreadcrumbMixin, AdminMixin, TemplateView):
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         self.object = get_object_or_404(Marketplace.objects.with_plugins(), pk=self.kwargs["pk"])
         listing = Listing(self.object.document)
+        no_category = gettext("No category")
         query = self.request.GET.get("q", "").strip()
         category = self.request.GET.get("category", "")
         if category not in {key for key, _label, _count in listing.categories}:
@@ -187,9 +188,7 @@ class MarketplaceView(BreadcrumbMixin, AdminMixin, TemplateView):
             refusal_data={"entry": refusal.entry if is_refused_in_row else "", "text": refusal.text}
             if refusal
             else None,
-            categories=[
-                (key, f"{label or gettext('No category')} ({count})") for key, label, count in listing.categories
-            ],
+            categories=[(key, f"{label or no_category} ({count})") for key, label, count in listing.categories],
             current_q=query,
             current_category=category,
             page_obj=page,

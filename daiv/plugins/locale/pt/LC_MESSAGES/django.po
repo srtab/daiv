@@ -177,6 +177,9 @@ msgstr "Marketplaces"
 msgid "Add marketplace"
 msgstr "Adicionar marketplace"
 
+msgid "No category"
+msgstr "Sem categoria"
+
 msgid "Global"
 msgstr "Global"
 
