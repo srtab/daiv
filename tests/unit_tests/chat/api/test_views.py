@@ -26,10 +26,11 @@ from sessions.multi_repo import ais_multi_repo, aload_extra_repos
 
 from accounts.models import APIKey, User
 from codebase.authorization import assert_can_run
+from codebase.base import GitPlatform, Scope
 from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from daiv.api import api
-from tests.unit_tests.conftest import no_site_model
+from tests.unit_tests.conftest import no_site_model, stub_sandbox_spec
 from tests.unit_tests.plugins.helpers import install, plugin_json
 from tests.unit_tests.sessions.conftest import active_holder, grant_access, subscribe
 from tests.unit_tests.sessions.executor.conftest import disk_ctx
@@ -63,7 +64,8 @@ def _mock_stream(*_args, **_kwargs):
     open_checkpointer() and set_runtime_ctx() during tests so we exercise the ownership
     path without hitting Redis or cloning a repo.
     """
-    inner = disk_ctx()
+    inner = disk_ctx(scope=Scope.GLOBAL, git_platform=GitPlatform.GITLAB)
+    inner.repository.slug = "a/b"
     inner.repo.clone_seconds = 0.0
     # Mirror the requested ref so the executor's fallback-ref guard (sessions.executor.run._agent_run) doesn't fire.
     if "ref" in _kwargs:
@@ -76,7 +78,9 @@ def _mock_stream(*_args, **_kwargs):
 
 def _graph() -> MagicMock:
     """The compiled agent; its finished-turn checkpoint read comes back empty."""
-    return MagicMock(aget_state=AsyncMock(return_value=None))
+    graph = MagicMock(aget_state=AsyncMock(return_value=None))
+    graph.get_name.return_value = "DAIV Agent"
+    return graph
 
 
 @pytest.fixture
@@ -188,6 +192,7 @@ async def test_cross_user_thread_id_is_rejected(client: TestAsyncClient, authed)
 async def test_unknown_thread_id_implicit_creates_thread(client: TestAsyncClient, authed, fake_redis, captured_runs):
     _, raw, user = authed
     with (
+        stub_sandbox_spec(),
         patch("core.checkpointer.open_checkpointer", _mock_stream),
         patch("automation.agent.context.set_runtime_ctx", _mock_stream),
         patch("automation.agent.graph.create_daiv_agent", new=AsyncMock(return_value=_graph())),
@@ -217,6 +222,7 @@ async def test_unknown_thread_id_implicit_creates_thread(client: TestAsyncClient
     assert created.ref == "main"
     # The finally block in ChatRunStreamer.events() clears the run slot after the stream completes.
     assert created.active_run_id is None
+    assert await Run.objects.filter(session=created, status=RunStatus.SUCCESSFUL).aexists()
     await user.adelete()
 
 
@@ -542,6 +548,7 @@ async def test_exception_in_stream_clears_active_run_id_and_emits_run_error(
     await Session.objects.acreate(origin=SessionOrigin.CHAT, thread_id="t-boom", user=user, repo_id="a/b", ref="main")
 
     with (
+        stub_sandbox_spec(),
         patch("core.checkpointer.open_checkpointer", _mock_stream),
         patch("automation.agent.context.set_runtime_ctx", _mock_stream),
         patch("automation.agent.graph.create_daiv_agent", new=AsyncMock(return_value=_graph())),
@@ -554,7 +561,7 @@ async def test_exception_in_stream_clears_active_run_id_and_emits_run_error(
                 yield
             raise RuntimeError("kaboom")
 
-        m_instance.run = _boom
+        m_instance.run = MagicMock(side_effect=_boom)
         m_agent_cls.return_value = m_instance
 
         response = await client.post(
@@ -566,6 +573,7 @@ async def test_exception_in_stream_clears_active_run_id_and_emits_run_error(
         assert response.json()["run_id"] == "r-1"
         await asyncio.gather(*captured_runs)
 
+    m_instance.run.assert_called_once()
     refreshed = await Session.objects.aget(thread_id="t-boom")
     assert refreshed.active_run_id is None
 

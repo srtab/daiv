@@ -6,7 +6,6 @@ A page is found in the URLconf, so a new one is covered from its first commit (s
 from __future__ import annotations
 
 import re
-from itertools import product
 from typing import TYPE_CHECKING
 
 from django.apps import apps
@@ -103,7 +102,12 @@ def test_the_api_answers_nobody_it_does_not_know(platform):
 
 
 def test_every_page_opens_and_holds_together(page_visitors, page_objects):
+    """One crawl for each thing a page must hold, as opening them all is the slow part.
+
+    A field that a model form saves and its page leaves out reads as blank or unticked, so saving the page resets it.
+    """
     problems, opened, started = [], set(), set()
+    reset, reached = {}, set()
     for page in pages(page_objects):
         for visitor, client in page_visitors.items():
             response, fragment = visit(client, page.url)
@@ -116,11 +120,18 @@ def test_every_page_opens_and_holds_together(page_visitors, page_objects):
             if visitor == "anonymous" and settings.SESSION_COOKIE_NAME in response.cookies:
                 started.add(page.route)
                 client.cookies.clear()
+            for form, left_out in [*_model_forms(response), *_model_forms(fragment)]:
+                reached.add(form)
+                if left_out:
+                    reset[page.url, form] = left_out
 
     assert not problems, "\n".join(problems)
     assert not opened - PUBLIC, "These open without signing in; if they should, add them to PUBLIC"
     assert not PUBLIC - opened, "These no longer open without signing in"
     assert not (started & opened) - STARTS_A_SESSION, "Each visit to one of these stores a session"
+    assert not reset, "Saving one of these pages resets the fields it leaves out"
+    unreached = {form.__name__ for form in classes() if issubclass(form, ModelForm)} - reached
+    assert unreached == NOT_IN_A_CONTEXT, "Give the crawl a page that shows the form"
 
 
 def test_every_page_opens_after_the_encryption_key_is_lost(page_visitors, page_objects):
@@ -149,24 +160,6 @@ def _encrypted_columns() -> dict[type[Model], list[str]]:
     return {model: names for model, names in columns.items() if names}
 
 
-def test_every_field_a_model_form_saves_is_on_its_page(page_visitors, page_objects):
-    """A field the page leaves out reads as blank or unticked, so saving the page resets it."""
-    reset, reached = {}, set()
-    for page, visitor in product(pages(page_objects), ("member", "admin")):
-        for response in visit(page_visitors[visitor], page.url):
-            if response.status_code != 200 or response.streaming or response.context is None:
-                continue
-            sent = set(re.findall(r'\bname="([^"]+)"', response.content.decode()))
-            for form in _model_forms(response.context):
-                reached.add(type(form).__name__)
-                if left_out := _left_out(form, sent):
-                    reset[page.url, type(form).__name__] = left_out
-
-    assert not reset
-    unreached = {form.__name__ for form in classes() if issubclass(form, ModelForm)} - reached
-    assert unreached == NOT_IN_A_CONTEXT, "Give the crawl a page that shows the form"
-
-
 def _left_out(form: ModelForm, sent: set[str]) -> set[str]:
     may_be_blank = LEFT_OUT_WHEN_BLANK.get(type(form).__name__, ())
     return {
@@ -179,9 +172,14 @@ def _left_out(form: ModelForm, sent: set[str]) -> set[str]:
     }
 
 
-def _model_forms(context) -> set[ModelForm]:
-    layers = [layer for rendered in context for layer in getattr(rendered, "dicts", [rendered])]
-    return {value for layer in layers for value in layer.values() if isinstance(value, ModelForm)}
+def _model_forms(response) -> Iterator[tuple[str, set[str]]]:
+    """Each model form of the page, by name, with the fields it saves that the page leaves out."""
+    if response.status_code != 200 or response.streaming or response.context is None:
+        return
+    sent = set(re.findall(r'\bname="([^"]+)"', response.content.decode()))
+    layers = [layer for rendered in response.context for layer in getattr(rendered, "dicts", [rendered])]
+    for form in {value for layer in layers for value in layer.values() if issubclass(type(value), ModelForm)}:
+        yield type(form).__name__, _left_out(form, sent)
 
 
 def _asks_to_sign_in(response) -> bool:

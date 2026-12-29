@@ -9,6 +9,8 @@ import pytest
 from chat.api.streaming import ChatRunStreamer
 from tests.unit_tests.conftest import stub_sandbox_spec
 
+pytestmark = pytest.mark.usefixtures("chat_inbox")
+
 
 def test_chat_run_streamer_dataclass_accepts_sandbox_env_id():
     streamer = ChatRunStreamer(
