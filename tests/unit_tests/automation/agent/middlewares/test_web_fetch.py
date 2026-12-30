@@ -262,13 +262,15 @@ class _StubModels:
         self.answers: dict[str, str | list | Exception] = {FIRST_MODEL: "FIRST ANSWER", SECOND_MODEL: "SECOND ANSWER"}
         self.unbuildable: dict[str, Exception] = {}
         self.asked: list[tuple[str, list]] = []
+        self.short_slot_waits: list[bool] = []
 
     @property
     def names_asked(self) -> list[str]:
         return [name for name, _messages in self.asked]
 
-    def get_model(self, *, model: str, timeout: int, max_retries: int) -> _StubModel:
+    def get_model(self, *, model: str, timeout: int, max_retries: int, short_slot_wait: bool = False) -> _StubModel:
         assert (timeout, max_retries) == (web_fetch_module.WEB_FETCH_MODEL_TIMEOUT_SECONDS, 0)
+        self.short_slot_waits.append(short_slot_wait)
         if error := self.unbuildable.get(model):
             raise error
         return _StubModel(model, self)
@@ -352,6 +354,16 @@ async def test_the_second_model_answers_the_same_prompt_when_the_first_fails(pag
     assert "PAGE" in asked_second[-1].content and "What is it?" in asked_second[-1].content
     [error] = _errors(caplog)
     assert FIRST_MODEL in error
+
+
+async def test_both_models_wait_only_briefly_for_a_busy_provider(page_models, serve_page):
+    serve_page("PAGE")
+    page_models.answers[FIRST_MODEL] = TIMED_OUT
+
+    await _ask_about_page()
+
+    assert page_models.names_asked == [FIRST_MODEL, SECOND_MODEL]
+    assert page_models.short_slot_waits == [True, True]
 
 
 async def test_the_second_model_answers_when_the_first_cannot_be_built(page_models, serve_page, caplog):
