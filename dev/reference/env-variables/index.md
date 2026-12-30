@@ -344,6 +344,22 @@ A listed network is open to everyone who uses DAIV. Anyone who can put text in f
 
 To use SearXNG, see [Set up SearXNG](https://docs.daivagent.com/dev/reference/site-configuration/#set-up-searxng).
 
+With `duckduckgo`, DAIV asks Wikipedia, Grokipedia and then Brave, DuckDuckGo, Mojeek, Startpage and Yahoo, two at a time in random order, until it has the maximum number of results. These search engines refuse requests from many servers. A search fails when none of the five answers and the two reference works have no entry; it finds nothing when at least one of the five says it has no match. When only a reference work answers, the agent gets its entry marked as a partial result, and DAIV logs an `ERROR` line that names the engines that failed. If your searches often fail, choose `tavily` or `searxng`: DAIV never switches to another service by itself.
+
+Whichever service you choose, DAIV leaves out a result whose link is not a complete `http` or `https` address. With `duckduckgo` it also leaves out ads, and Brave's redirect links, which do not say where they lead.
+
+DAIV logs one line for each search, at level `INFO`, in the `daiv.tools` logger:
+
+```
+[web_search] Tool result (outcome=results, results=5, service=duckduckgo)
+```
+
+| Outcome         | Meaning                                                                                                              |
+| --------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `results`       | The agent got results. `results=` counts those with a link, so it is `0` when Tavily gives only its suggested answer |
+| `nothing_found` | The service answered and has no match                                                                                |
+| `failed`        | The service gave no answer the agent can use. An `ERROR` line before it holds the reason                             |
+
 ### Web fetch
 
 The native `web_fetch` tool fetches a URL, converts HTML to markdown, and has a small model answer a prompt about the page. A `#fragment` on an HTML page's URL limits it to the section that anchor names. A page over the maximum content size is rejected with a list of its section anchors. A response over 10 MiB, counted after decompression, or compressed with anything but gzip or deflate is refused.

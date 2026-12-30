@@ -3700,6 +3700,33 @@
 </tbody>
 </table>
 <p>To use SearXNG, see <a href="../site-configuration/#set-up-searxng">Set up SearXNG</a>.</p>
+<p>With <code>duckduckgo</code>, DAIV asks Wikipedia, Grokipedia and then Brave, DuckDuckGo, Mojeek, Startpage and Yahoo, two at a time in random order, until it has the maximum number of results. These search engines refuse requests from many servers. A search fails when none of the five answers and the two reference works have no entry; it finds nothing when at least one of the five says it has no match. When only a reference work answers, the agent gets its entry marked as a partial result, and DAIV logs an <code>ERROR</code> line that names the engines that failed. If your searches often fail, choose <code>tavily</code> or <code>searxng</code>: DAIV never switches to another service by itself.</p>
+<p>Whichever service you choose, DAIV leaves out a result whose link is not a complete <code>http</code> or <code>https</code> address. With <code>duckduckgo</code> it also leaves out ads, and Brave's redirect links, which do not say where they lead.</p>
+<p>DAIV logs one line for each search, at level <code>INFO</code>, in the <code>daiv.tools</code> logger:</p>
+<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Text Only</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1">1</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1"></a>[web_search] Tool result (outcome=results, results=5, service=duckduckgo)
+</code></pre></div></td></tr></table></div>
+<table>
+<thead>
+<tr>
+<th>Outcome</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>results</code></td>
+<td>The agent got results. <code>results=</code> counts those with a link, so it is <code>0</code> when Tavily gives only its suggested answer</td>
+</tr>
+<tr>
+<td><code>nothing_found</code></td>
+<td>The service answered and has no match</td>
+</tr>
+<tr>
+<td><code>failed</code></td>
+<td>The service gave no answer the agent can use. An <code>ERROR</code> line before it holds the reason</td>
+</tr>
+</tbody>
+</table>
 <h3 id="web-fetch">Web fetch</h3>
 <p>The native <code>web_fetch</code> tool fetches a URL, converts HTML to markdown, and has a small model answer a prompt about the page. A <code>#fragment</code> on an HTML page's URL limits it to the section that anchor names. A page over the maximum content size is rejected with a list of its section anchors. A response over 10 MiB, counted after decompression, or compressed with anything but gzip or deflate is refused.</p>
 <p><code>web_fetch</code> runs on the worker, outside the sandbox, so it refuses any host that does not resolve or that is or resolves to a private, loopback, link-local or otherwise non-public address, and names reserved for local use, such as <code>localhost</code>, <code>.local</code> or <code>.internal</code>. Only the <a href="#internal-networks">internal networks</a> an admin allows let it reach an internal host. Without a proxy it resolves the host itself and connects to the address it checked, on every redirect hop. Through a proxy, <code>AUTOMATION_WEB_FETCH_PROXY_URL</code> or the <code>HTTP_PROXY</code>, <code>HTTPS_PROXY</code> and <code>ALL_PROXY</code> environment variables, the proxy resolves the host: DAIV resolves it first and refuses it on the same terms, even when only the proxy could resolve it, but only the proxy's own rules can stop a DNS answer that changes between that check and the request. When only the environment variables set a proxy, a host listed in <code>NO_PROXY</code> is fetched directly, as without one.</p>
@@ -4295,7 +4322,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 29, 2026 04:00:42 UTC">December 29, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 01:44:36 UTC">December 30, 2026</span>
   </span>
 
     
