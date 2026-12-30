@@ -155,10 +155,10 @@ def on_default_model_refused(sender, account, model, **kwargs) -> None:
 
 
 @receiver(plugin_hooks_changed, dispatch_uid="notifications.on_plugin_hooks_changed")
-def on_plugin_hooks_changed(sender, plugin, hooks, **kwargs) -> None:
-    """Tell a plugin's owner which hooks an update brought; swallow errors, since the update is already in place."""
+def on_plugin_hooks_changed(sender, plugin, hooks, change, **kwargs) -> None:
+    """Tell a plugin's owner which hooks changed; swallow errors, since the new version is already in place."""
     try:
-        emit_plugin_hooks_changed(plugin, hooks)
+        emit_plugin_hooks_changed(plugin, hooks, change)
     except Exception:
         logger.exception("on_plugin_hooks_changed: unexpected error for plugin=%s", plugin.pk)
 

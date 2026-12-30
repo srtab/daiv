@@ -330,7 +330,7 @@ An update waits for the plugin's owner when it would send data to another place 
 - It no longer marks as `sensitive` an option that was, so the agent could read its value.
 - It has a required option with no default, and you have not entered a value for it.
 
-An update that adds or changes a [hook](#use-a-plugins-hooks) does not wait for that. DAIV installs it and [sends the owner a notice](../features/notifications.md#what-produces-a-notification) with the new commands. The notice covers only the hooks the plugin declares: an update that changes only a script a hook starts sends none.
+An update that adds or changes a [hook](#use-a-plugins-hooks) does not wait for that. DAIV installs it and [sends the owner a notice](../features/notifications.md#what-produces-a-notification) with the new commands. When an update to a plugin with hooks changes only other files, such as a script that a hook starts, the notice lists all of the plugin's hooks.
 
 Until you let an update in, runs keep the version you have. To let it in:
 

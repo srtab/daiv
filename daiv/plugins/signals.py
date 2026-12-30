@@ -18,8 +18,9 @@ plugin_changed = Signal()
 # undoes the rename. Arguments: plugin (Plugin, under its new name), old_name (str).
 plugin_renamed = Signal()
 
-# Sent with ``send_robust`` once an update nobody acted on is committed, when it adds or changes hooks. Arguments:
-# plugin (Plugin, on the new version), hooks (list[PluginHook], the new and the changed ones).
+# Sent with ``send_robust`` once a version nobody approved is committed, when its hooks may do something new. Arguments:
+# plugin (Plugin, on that version), hooks (list[PluginHook], the new and the changed ones, or all of them for
+# ``HookChange.FILES``), change (HookChange).
 plugin_hooks_changed = Signal()
 
 

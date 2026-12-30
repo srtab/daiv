@@ -6,6 +6,7 @@ from django.db import ProgrammingError
 
 import pytest
 from mcp_connectors.models import MCPServer
+from notifications.models import Notification
 from plugins.manifest import MARKETPLACE_PATH, ListedManifest, Manifest, PartKind
 from plugins.models import Marketplace, Plugin, PluginVersion
 from plugins.reasons import Code
@@ -238,6 +239,25 @@ def test_an_earlier_plugins_hooks_become_parts_once(member_user):
     SkippedPartsUpgrade().run()
     assert PluginVersion.objects.count() == versions
     assert Plugin.objects.get(pk=plugin.pk).modified == plugin.modified
+
+
+def test_tells_the_owner_once_of_the_hooks_that_start_to_run(member_user, django_capture_on_commit_callbacks):
+    plugin = before_hooks(install(member_user, FILES | HOOKS, has_files=True))
+
+    for _ in range(2):
+        with django_capture_on_commit_callbacks(execute=True):
+            SkippedPartsUpgrade().run()
+
+    notice = Notification.objects.get()
+    assert (notice.recipient, notice.subject) == (member_user, f"DAIV now supports hooks of {plugin.name}")
+    assert notice.context["hooks"] == [{"event": "SessionStart", "command": "own"}]
+
+
+def test_tells_no_one_of_an_upgrade_that_brings_no_hook(held_plugin, django_capture_on_commit_callbacks):
+    with django_capture_on_commit_callbacks(execute=True):
+        SkippedPartsUpgrade().run()
+
+    assert not Notification.objects.exists()
 
 
 PROMPT_HOOKS = {

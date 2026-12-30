@@ -409,10 +409,33 @@ msgid "An update changed the hooks of %(plugin)s"
 msgstr "Uma atualização alterou os hooks de %(plugin)s"
 
 #, python-format
-msgid "DAIV updated %(plugin)s, and the update adds or changes %(count)d hook. A hook is a command that DAIV runs in the sandbox of each run that has the plugin on:"
-msgid_plural "DAIV updated %(plugin)s, and the update adds or changes %(count)d hooks. A hook is a command that DAIV runs in the sandbox of each run that has the plugin on:"
-msgstr[0] "O DAIV atualizou %(plugin)s, e a atualização adiciona ou altera %(count)d hook. Um hook é um comando que o DAIV executa na sandbox de cada execução que tenha o plugin ligado:"
-msgstr[1] "O DAIV atualizou %(plugin)s, e a atualização adiciona ou altera %(count)d hooks. Um hook é um comando que o DAIV executa na sandbox de cada execução que tenha o plugin ligado:"
+msgid "DAIV updated %(plugin)s, and the update adds or changes %(count)d hook. It may also change a script that another hook starts. A hook is a command that DAIV runs in the sandbox of each run that has the plugin on:"
+msgid_plural "DAIV updated %(plugin)s, and the update adds or changes %(count)d hooks. It may also change a script that another hook starts. A hook is a command that DAIV runs in the sandbox of each run that has the plugin on:"
+msgstr[0] "O DAIV atualizou %(plugin)s, e a atualização adiciona ou altera %(count)d hook. Também pode alterar um script iniciado por outro hook. Um hook é um comando que o DAIV executa na sandbox de cada execução que tenha o plugin ligado:"
+msgstr[1] "O DAIV atualizou %(plugin)s, e a atualização adiciona ou altera %(count)d hooks. Também pode alterar um script iniciado por outro hook. Um hook é um comando que o DAIV executa na sandbox de cada execução que tenha o plugin ligado:"
+
+#, python-format
+msgid "An update changed the files of %(plugin)s, which has hooks"
+msgstr "Uma atualização alterou os ficheiros de %(plugin)s, que tem hooks"
+
+#, python-format
+msgid "DAIV updated %(plugin)s. The update adds and changes no hook, but it changes the plugin's files, so a script that a hook starts may do something else. DAIV runs %(count)d hook in the sandbox of each run that has the plugin on:"
+msgid_plural "DAIV updated %(plugin)s. The update adds and changes no hook, but it changes the plugin's files, so a script that a hook starts may do something else. DAIV runs %(count)d hooks in the sandbox of each run that has the plugin on:"
+msgstr[0] "O DAIV atualizou %(plugin)s. A atualização não adiciona nem altera nenhum hook, mas altera os ficheiros do plugin, por isso um script iniciado por um hook pode fazer outra coisa. O DAIV executa %(count)d hook na sandbox de cada execução que tenha o plugin ligado:"
+msgstr[1] "O DAIV atualizou %(plugin)s. A atualização não adiciona nem altera nenhum hook, mas altera os ficheiros do plugin, por isso um script iniciado por um hook pode fazer outra coisa. O DAIV executa %(count)d hooks na sandbox de cada execução que tenha o plugin ligado:"
+
+#, python-format
+msgid "DAIV now supports hooks of %(plugin)s"
+msgstr "O DAIV passou a suportar hooks de %(plugin)s"
+
+#, python-format
+msgid "This release of DAIV supports %(count)d hook of %(plugin)s that earlier releases skipped. If you don't want it to run, turn the plugin off or remove it. A hook is a command that DAIV runs in the sandbox of each run that has the plugin on:"
+msgid_plural "This release of DAIV supports %(count)d hooks of %(plugin)s that earlier releases skipped. If you don't want them to run, turn the plugin off or remove it. A hook is a command that DAIV runs in the sandbox of each run that has the plugin on:"
+msgstr[0] "Esta versão do DAIV suporta %(count)d hook de %(plugin)s que as versões anteriores ignoravam. Se não quiser que seja executado, desligue ou remova o plugin. Um hook é um comando que o DAIV executa na sandbox de cada execução que tenha o plugin ligado:"
+msgstr[1] "Esta versão do DAIV suporta %(count)d hooks de %(plugin)s que as versões anteriores ignoravam. Se não quiser que sejam executados, desligue ou remova o plugin. Um hook é um comando que o DAIV executa na sandbox de cada execução que tenha o plugin ligado:"
+
+msgid "Hooks are turned off on this site, so DAIV runs none of them now."
+msgstr "Os hooks estão desligados neste site, por isso o DAIV não executa nenhum deles por agora."
 
 #, python-format
 msgid "%(plugin)s blocked a message"

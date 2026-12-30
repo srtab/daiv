@@ -10,6 +10,7 @@ import math
 import re
 from collections.abc import Mapping  # noqa: TC003
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any, NamedTuple, Self
 
 import regex
@@ -27,6 +28,14 @@ PRE_TOOL_USE = "PreToolUse"
 POST_TOOL_USE = "PostToolUse"
 TOOL_EVENTS = frozenset({PRE_TOOL_USE, POST_TOOL_USE})
 SUPPORTED_EVENTS = TOOL_EVENTS | {SESSION_START, USER_PROMPT_SUBMIT}
+
+
+class HookChange(StrEnum):
+    """Why the hooks that runs start may do something their plugin's owner has not seen."""
+
+    DECLARED = "declared"  # An update adds or changes hooks.
+    FILES = "files"  # An update changes the plugin's files, which its hooks may start, and no hook.
+    RELEASE = "release"  # A DAIV release runs hooks that an earlier one skipped.
 
 
 class HookMatcher:
