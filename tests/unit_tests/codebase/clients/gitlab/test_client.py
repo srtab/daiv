@@ -704,6 +704,13 @@ class TestGitLabClient:
         mock_mr.work_in_progress = False
         return mock_mr
 
+    def test_get_merge_request_reads_a_null_description_as_empty(self, gitlab_client):
+        mock_mr = self._merge_request_mock()
+        mock_mr.description = None
+        gitlab_client.client.projects.get.return_value.mergerequests.get.return_value = mock_mr
+
+        assert gitlab_client.get_merge_request("group/repo", 42).description == ""
+
     @staticmethod
     def _branch_missing_error():
         """The 400 GitLab raises when a just-pushed branch isn't visible to MR-create yet."""
