@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Ask sites for Markdown in `web_fetch`, read only the main content of an HTML page, and reuse a fetched page for later questions about it until the cache time ends
+- Ask sites for Markdown in `web_fetch`, read only the main content of an HTML page, and reuse a fetched page for later questions about it until the cache time ends ([#2079](https://github.com/srtab/daiv/pull/2079))
 - Say in one sentence what DAIV is about to do, then report findings, changes of approach and blockers while it works, in runs where it can ask you a question ([#2048](https://github.com/srtab/daiv/pull/2048))
 - Keep a session's system prompt and tool descriptions as its first run sent them, and tell the agent in a message what changed since, such as the date, the branch, the memory or an MCP tool it loaded, so a later run can reuse the provider's prompt cache and Claude keeps its earlier reasoning ([#2027](https://github.com/srtab/daiv/pull/2027), [#2028](https://github.com/srtab/daiv/pull/2028))
 - Let members open the **Skills** pages, under **Agent setup** in **Settings**, to read what each skill does, whose runs load it, how to run it and why one doesn't load, and to open each of its files in place ([#2052](https://github.com/srtab/daiv/pull/2052), [#2055](https://github.com/srtab/daiv/pull/2055))
@@ -93,8 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** Fix members reaching DAIV's internal network through personal MCP servers: a server whose host does not resolve, or resolves to a non-public address, is refused when it is saved, tested or loaded into a run ([#1914](https://github.com/srtab/daiv/pull/1914))
 - **Breaking:** Fix `web_fetch` reaching internal services through names, numeric addresses or redirects that lead to them: it now refuses every internal host, a host the worker can't resolve and a response over 10 MiB ([#1914](https://github.com/srtab/daiv/pull/1914))
 - Fix `web_fetch` failing silently when no model can answer: the agent gets at most 10,000 characters of the page instead of all of it, without the provider's error text, and Sentry records an error for each model that failed ([#2072](https://github.com/srtab/daiv/pull/2072))
-- Fix `web_fetch` refusing long pages: the agent reads any page or text file in parts, and asks again for the part it needs
-- Fix `web_fetch` changing the text files it fetches, such as source code and JSON: the agent gets their text unchanged, and learns the type of a PDF, an archive or an image instead of getting unreadable text
+- Fix `web_fetch` refusing long pages: the agent reads any page or text file in parts, and asks again for the part it needs ([#2079](https://github.com/srtab/daiv/pull/2079))
+- Fix `web_fetch` changing the text files it fetches, such as source code and JSON: the agent gets their text unchanged, and learns the type of a PDF, an archive or an image instead of getting unreadable text ([#2079](https://github.com/srtab/daiv/pull/2079))
 - Fix the agent's `web_search` returning links that don't open, and leaving out pages older than a year with DuckDuckGo ([#2073](https://github.com/srtab/daiv/pull/2073))
 - Fix a failed DuckDuckGo search telling the agent that nothing was found; the log now says whether each search got results, found nothing or failed ([#2073](https://github.com/srtab/daiv/pull/2073))
 - Fix a DuckDuckGo search holding up every other request and run of the same process until it ended ([#2073](https://github.com/srtab/daiv/pull/2073))
