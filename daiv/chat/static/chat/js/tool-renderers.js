@@ -1258,6 +1258,21 @@
   // of several lines there instead.
   const PAGE_DUMP_RE = /^(?:(?:.*\n)?.*Contents of \S+:\n|Model processing failed \()/;
 
+  const PAGE_LANGUAGES = new Set(["html", "htm", "xhtml", "php", "md", "markdown", "mkd", "mkdown"]);
+
+  const isFetchedFile = (path, body) => {
+    const language = languageOf(path);
+    if (basename(path).includes(".") && window.hljs?.getLanguage?.(language)) return !PAGE_LANGUAGES.has(language);
+    return /^\s*(?:\{|\[\s*[{["])/.test(body);
+  };
+
+  const webFetchHTML = (url) => (text) => {
+    const head = text.match(PAGE_DUMP_RE)?.[0] ?? "";
+    const path = String(url).replace(/^[a-z]+:\/\/[^/?#]*/i, "").replace(/[?#].*$/s, "");
+    const body = text.slice(head.length);
+    return head && isFetchedFile(path, body) ? textHTML(head.trimEnd()) + codeHTML(path)(body) : markdownHTML(text);
+  };
+
   const webFetchSize = (text) => {
     const summary = text.trim() && !PAGE_DUMP_RE.test(text) && !parseOffload(text);
     return summary ? escapeHtml(`${t("web_summary")} · ${contextSize(text)}`) : null;
@@ -1996,7 +2011,7 @@
       const input = section("body_input", items.length ? definitionsHTML(items) : "");
       const text = String(result ?? "");
       const redirect = text.match(REDIRECT_TAG_RE)?.[1].trim();
-      if (!redirect) return input + contextSection(text, markdownHTML, webFetchSize(text));
+      if (!redirect) return input + contextSection(text, webFetchHTML(url), webFetchSize(text));
       return input + contextSection(text, () => definitionsHTML([[t("redirected_to"), webLink(redirect)]]));
     },
     web_search: ({ result }) => contextSection(result, webSearchHTML),

@@ -790,6 +790,25 @@ def test_web_fetch_page_contents_are_not_called_a_summary(result):
     assert "summary" not in html and "Loaded into context" in html
 
 
+@pytest.mark.parametrize(
+    ("url", "text"),
+    [
+        pytest.param("https://x.example/a.py?raw=1#top", "# setup\nx = '**b**'\n", id="known-extension"),
+        pytest.param("https://api.example/items", '{"a": "**b**"}\n', id="json-without-extension"),
+    ],
+)
+def test_web_fetch_draws_a_file_as_code(url, text):
+    seg = tool_call("c1", "web_fetch", {"url": url, "prompt": "p"}, result=f"Contents of {url}:\n{text}")
+    html = _body_with(seg, f"{FAKE_HLJS}, window.renderMarkdown = () => 'MARKDOWN'")
+    context = html.split("Loaded into context")[1]
+    assert "MARKDOWN" not in context and "**b**" in context and "body-code" in context
+
+
+@pytest.mark.parametrize("url", ["https://x.example/guide", "https://x.example/README.md", "https://py.example"])
+def test_web_fetch_draws_a_page_as_markdown(url):
+    assert "<strong>b</strong>" in _body("web_fetch", {"url": url}, result=f"Contents of {url}:\n# Hi **b**")
+
+
 def test_web_fetch_redirect_says_where_it_went():
     result = "<redirect_url>https://new.example/path</redirect_url>"
     context = _body("web_fetch", {"url": "https://old.example/path", "prompt": "p"}, result=result).split(

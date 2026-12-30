@@ -20,6 +20,7 @@ from pydantic import SecretStr
 from pytest_httpx import IteratorStream
 
 from automation.agent.middlewares import web_fetch as web_fetch_module
+from core.models import WebFetchAuthHeader
 
 HTML = {"content-type": "text/html; charset=utf-8"}
 MARKDOWN = {"content-type": "text/markdown; charset=utf-8"}
@@ -651,6 +652,21 @@ async def test_text_in_an_undeclared_encoding_is_still_text(httpx_mock):
     assert "mundo" in await _web_fetch("https://old.test/")
 
 
+@pytest.mark.parametrize(
+    ("content_type", "text", "expected"),
+    [
+        pytest.param(
+            "", "<html><body><p>ol\u00e1 mundo</p></body></html>", ":\nol\ufffd mundo", id="page-without-a-type"
+        ),
+        pytest.param("application/x-sh", "echo ol\u00e1\n", ":\necho ol\ufffd\n", id="script"),
+    ],
+)
+async def test_text_in_an_undeclared_encoding_needs_no_text_type(httpx_mock, content_type, text, expected):
+    httpx_mock.add_response(headers={"content-type": content_type}, content=text.encode("latin-1"))
+
+    assert (await _web_fetch("https://old.test/")).endswith(expected)
+
+
 async def test_any_part_of_a_file_in_one_line_is_read(page_models, httpx_mock):
     httpx_mock.add_response(url="https://api.test/all.json", text=ONE_LINE_JSON, headers=JSON)
     size = len(ONE_LINE_JSON)
@@ -806,6 +822,32 @@ async def test_a_named_section_of_a_markdown_text(httpx_mock, url, fragment, sta
     assert text in MARKDOWN_TEXT
 
 
+@pytest.mark.parametrize(
+    "opening", ["- ```sh\n  # setup\n  ```", "1. ~~~\n   # setup\n   ~~~", "- 2) ```\n     # setup\n     ```"]
+)
+async def test_a_code_block_opened_on_a_list_line_hides_no_heading(httpx_mock, opening):
+    httpx_mock.add_response(
+        url="https://raw.test/a.md", headers=MARKDOWN, text=f"# A\n\n{opening}\n\n## B\n\nB text\n", is_reusable=True
+    )
+
+    assert (await _web_fetch("https://raw.test/a.md#b")).endswith("#b:\n## B\n\nB text\n")
+    assert "has no #setup section" in await _web_fetch("https://raw.test/a.md#setup")
+
+
+@pytest.mark.parametrize(
+    ("fragment", "start"),
+    [
+        pytest.param("install", "## Install\n", id="linked-from-an-earlier-heading"),
+        pytest.param("v120", "## [1.2.0](#v120)\n", id="link-that-is-the-whole-title"),
+    ],
+)
+async def test_a_link_in_a_heading_does_not_name_it(httpx_mock, fragment, start):
+    text = "## See [Install](#install) first\n\nx\n\n## Install\n\nbody\n\n## [1.2.0](#v120)\n\nnews\n"
+    httpx_mock.add_response(url="https://raw.test/a.md", headers=MARKDOWN, text=text)
+
+    assert f"#{fragment}:\n{start}" in await _web_fetch(f"https://raw.test/a.md#{fragment}")
+
+
 @pytest.mark.parametrize("fragment", ["not-a-heading", "title-not-a-heading", "intro"])
 async def test_a_markdown_file_without_the_section_is_given_whole(httpx_mock, fragment):
     httpx_mock.add_response(url="https://raw.test/guide.md", headers=MARKDOWN, text=MARKDOWN_TEXT)
@@ -868,6 +910,8 @@ async def test_a_section_the_markdown_lacks_is_read_from_the_html(page_models, h
         pytest.param({"status_code": 500}, id="no-html"),
         pytest.param({"headers": MARKDOWN, "text": "# Releases"}, id="markdown-again"),
         pytest.param({"status_code": 302, "headers": {"location": "https://other.test/"}}, id="html-elsewhere"),
+        pytest.param({"status_code": 302, "headers": {"location": "https://[bad"}}, id="html-at-a-malformed-address"),
+        pytest.param({"headers": HTML, "text": "<html><body>" + "<div>" * 3_000}, id="html-too-deep-to-convert"),
     ],
 )
 async def test_a_section_in_neither_form_gives_the_whole_markdown_page(httpx_mock, html):
@@ -1018,6 +1062,20 @@ async def test_a_page_of_an_internal_network_is_not_served_once_the_network_is_r
 
     for prompt in ("", "P"):
         assert BLOCKED_BUT_ALLOWED in await _web_fetch(url, prompt)
+
+
+async def test_a_page_is_fetched_again_once_its_auth_headers_change(httpx_mock, page_models, monkeypatch):
+    httpx_mock.add_response(url=PAGE_URL, headers=MARKDOWN, text="PROTECTED", match_headers={"X-API-Key": "sk-abc"})
+    headers = {"example.com": {"X-API-Key": SecretStr("sk-abc")}}
+    monkeypatch.setattr(WebFetchAuthHeader, "get_cached", lambda: headers)
+    assert "PROTECTED" in await _ask_about_page("")
+    assert await _ask_about_page("P") == "FIRST ANSWER"
+
+    headers.clear()
+    httpx_mock.add_response(url=PAGE_URL, status_code=401, is_reusable=True)
+
+    for prompt in ("", "P"):
+        assert "status code 401" in await _ask_about_page(prompt)
 
 
 async def test_a_prompt_cannot_name_the_networks_an_answer_was_cached_under(

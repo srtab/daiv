@@ -247,7 +247,7 @@ class _PageFetcher:
         if kind := filetype.guess(body):
             return kind.mime
         is_declared_text = _TEXT_TYPE.match(declared) is not None
-        if is_declared_text and (is_decodable or not has_nul):
+        if not has_nul or (is_declared_text and is_decodable):
             return None
         return declared if declared and not is_declared_text else "application/octet-stream"
 
@@ -384,8 +384,9 @@ class _PageFetcher:
 class _FetchCache:
     """What ``web_fetch`` keeps for the site's cache time: each page as its site served it, and each answer about one.
 
-    The allowed internal networks are part of every key, so that narrowing them stops serving what came from them. The
-    models are left out on purpose: after a change of model, answers go stale until the cache time ends.
+    The allowed internal networks and the URL's auth headers are part of every key, so that a change to them stops
+    serving what was fetched under the old ones. The models are left out on purpose: after a change of model, answers
+    go stale until the cache time ends.
     """
 
     def __init__(self) -> None:
@@ -404,9 +405,10 @@ class _FetchCache:
     async def keep_answer(self, url: str, prompt: str, start: int, answer: str) -> None:
         await self._set(self._key("answer", url, str(start), prompt), answer)
 
-    def _key(self, kind: str, *parts: str) -> str:
+    def _key(self, kind: str, url: str, *parts: str) -> str:
         # As JSON, so that no prompt can read as another prompt plus the networks allowed.
-        return f"web_fetch:{kind}:{hashlib.sha256(json.dumps([*parts, self._networks]).encode()).hexdigest()}"
+        scope = json.dumps([url, *parts, self._networks, sorted(_get_auth_headers_for_url(url).items())])
+        return f"web_fetch:{kind}:{hashlib.sha256(scope.encode()).hexdigest()}"
 
     @staticmethod
     async def _get(key: str) -> Any:
@@ -582,12 +584,16 @@ class _PageReader:
         """The section in the page's HTML: the Markdown that a site makes of a page often lacks its anchors."""
         try:
             document = await self._document(url, _ACCEPT_HTML)
+            if not document.is_html:
+                return None
+            page = await asyncio.to_thread(document.page, fragment, limit)
         except _FetchError, _CrossHostRedirectError:
             logger.warning("web_fetch could not look for #%s in the HTML of %s", fragment, url, exc_info=True)
             return None
-        if not document.is_html:
+        except Exception:
+            # Safe to continue: the caller has the Markdown page.
+            logger.exception("web_fetch could not read #%s from the HTML of %s", fragment, url)
             return None
-        page = await asyncio.to_thread(document.page, fragment, limit)
         return page if page.section else None
 
     async def _document(self, url: str, accept: str) -> _Document:
@@ -617,12 +623,13 @@ class _MarkdownText:
     # A page can hold a line of megabytes, on which the patterns below would take hours.
     _MAX_HEADING_CHARS = 500
     _FRONT_MATTER = re.compile(r"\A---\r?\n.*?\n---\r?\n", re.DOTALL)
-    _FENCE = re.compile(r" {0,3}(`{3,}(?=[^`]*$)|~{3,})")
+    _FENCE = re.compile(r" {0,3}(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(`{3,}(?=[^`]*$)|~{3,})")
     _HEADING = re.compile(r" {0,3}(#{1,6})(?:[ \t]|$)")
     _UNDERLINE = re.compile(r" {0,3}(?:(=+)|-+)$")
     _NOT_A_TITLE = re.compile(r"\s*(?:$|[>|<]|[-*+] )")
     _ANCHOR_LINE = re.compile(r"\s*(?:<a\b[^>]*>\s*(?:</a>\s*)?)+$")
-    _ANCHOR = re.compile(r"""\{#([^\s}]+)\}|\]\(#([^)\s]+)|<[^>]*\b(?:id|name)=["']([^"']+)["']""")
+    _ANCHOR = re.compile(r"""\{#([^\s}]+)\}|<[^>]*\b(?:id|name)=["']([^"']+)["']""")
+    _HEADING_LINK = re.compile(r"\[([^\]]*)\]\(#([^)\s]+)[^)]*\)")
     _MARKUP = re.compile(r"\{#[^}]*\}|!\[[^\]]*\]\([^)]*\)|<[^>]+>")
     _LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 
@@ -701,12 +708,22 @@ class _MarkdownText:
 
     def _heading(self, start: int, level: int, source: str, anchors_above: list[str]) -> _MarkdownHeading:
         source = source[: self._MAX_HEADING_CHARS]
-        title = " ".join(self._LINK.sub(r"\1", self._MARKUP.sub("", source)).split())
+        title = self._plain(source)
         slug = re.sub(r"[^\w\- ]", "", title.lower()).strip().replace(" ", "-")
         repeated = self._slugs[slug]
         self._slugs[slug] += 1
         slugs = [f"{slug}-{repeated}" if repeated else slug] if slug else []
-        return _MarkdownHeading(start, level, title, [*self._anchors_in(source), *anchors_above, *slugs])
+        # Any other link in a heading leads to another section, as in "See [Install](#install)".
+        links = [
+            anchor
+            for text, anchor in self._HEADING_LINK.findall(source)
+            if self._plain(text) == title or not any(char.isalnum() for char in text)
+        ]
+        return _MarkdownHeading(start, level, title, [*self._anchors_in(source), *links, *anchors_above, *slugs])
+
+    @classmethod
+    def _plain(cls, source: str) -> str:
+        return " ".join(cls._LINK.sub(r"\1", cls._MARKUP.sub("", source)).split())
 
     @classmethod
     def _anchors_in(cls, source: str) -> list[str]:
