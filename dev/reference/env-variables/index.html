@@ -3728,7 +3728,60 @@
 </tbody>
 </table>
 <h3 id="web-fetch">Web fetch</h3>
-<p>The native <code>web_fetch</code> tool fetches a URL, converts HTML to markdown, and has a small model answer a prompt about the page. Each model gets one try, with a 60-second timeout. When the first model fails or gives no answer, the fallback model answers. When both fail, the agent gets the first 10,000 characters of the page, marked as not answered. DAIV logs an error for each model that fails. A <code>#fragment</code> on an HTML page's URL limits it to the section that anchor names. A page over the maximum content size is rejected with a list of its section anchors. A response over 10 MiB, counted after decompression, or compressed with anything but gzip or deflate is refused.</p>
+<p>The native <code>web_fetch</code> tool fetches a URL. What the agent gets depends on what the URL serves:</p>
+<ul>
+<li><strong>A web page</strong>: a small model answers the agent's prompt about it. DAIV asks the site for Markdown and converts HTML when the site has none. Of an HTML page it reads the main content, without the menus and footer, when the page marks it with <code>&lt;main&gt;</code> or a single <code>&lt;article&gt;</code>. When it reads only a single <code>&lt;article&gt;</code>, it tells the agent how much other text it left out.</li>
+<li><strong>A text file</strong>, such as source code, JSON or a Markdown file: the agent gets the text unchanged, without a model.</li>
+<li><strong>A binary file</strong>, such as a PDF, an archive or an image: the agent is told the file's type and that <code>web_fetch</code> can't read it.</li>
+</ul>
+<p>Each model gets one try, with a 60-second timeout. When the first model fails or gives no answer, the fallback model answers. When both fail, the agent gets at most 10,000 characters of the page's text, marked as not answered. DAIV logs an error for each model that fails.</p>
+<p>A page or file over the maximum content size is read in parts. The agent gets the first part, or an answer from it, with both lengths and how to read the rest. A long page also comes with a list of its section anchors, and a <code>#fragment</code> on the URL of an HTML page or a Markdown text limits it to that section. DAIV keeps every page and file it fetches, and every answer, for the cache time, so another part or another question makes no new request to the site.</p>
+<p>A response over 10 MiB, counted after decompression, or compressed with anything but gzip or deflate is refused.</p>
+<p>DAIV logs one line for each fetch, at level <code>INFO</code>, in the <code>daiv.tools</code> logger. When a fetch gives no text, the line ends with the reason, and the HTTP status if the site answered:</p>
+<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Text Only</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-1-1">1</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1"></a>[web_fetch] Tool result (outcome=fetch_error, chars=86, url=https://example.com/gone, reason=http_status, status=404)
+</code></pre></div></td></tr></table></div>
+<table>
+<thead>
+<tr>
+<th>Outcome</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>summarised</code>, <code>summarised_by_fallback</code></td>
+<td>The first model, or the fallback model, answered</td>
+</tr>
+<tr>
+<td><code>cached</code></td>
+<td>The agent got an answer DAIV had kept</td>
+</tr>
+<tr>
+<td><code>raw</code></td>
+<td>The agent got the text itself, because it is a file or the prompt was empty</td>
+</tr>
+<tr>
+<td><code>unanswered</code></td>
+<td>No model answered, so the agent got at most 10,000 characters of the page's text</td>
+</tr>
+<tr>
+<td><code>unreadable</code></td>
+<td>A binary file. <code>reason=</code> holds its type</td>
+</tr>
+<tr>
+<td><code>fetch_error</code></td>
+<td>The site gave no page. <code>reason=</code> says why, such as <code>http_status</code>, <code>timeout</code>, <code>connection_failed</code>, <code>blocked_address</code> or <code>response_too_large</code></td>
+</tr>
+<tr>
+<td><code>redirect</code></td>
+<td>The URL leads to another host, which the agent has to fetch itself</td>
+</tr>
+<tr>
+<td><code>past_end</code>, <code>invalid_url</code></td>
+<td>The agent asked for a part after the end of the text, or gave no complete <code>http</code> or <code>https</code> URL</td>
+</tr>
+</tbody>
+</table>
 <p><code>web_fetch</code> runs on the worker, outside the sandbox, so it refuses any host that does not resolve or that is or resolves to a private, loopback, link-local or otherwise non-public address, and names reserved for local use, such as <code>localhost</code>, <code>.local</code> or <code>.internal</code>. Only the <a href="#internal-networks">internal networks</a> an admin allows let it reach an internal host. Without a proxy it resolves the host itself and connects to the address it checked, on every redirect hop. Through a proxy, <code>AUTOMATION_WEB_FETCH_PROXY_URL</code> or the <code>HTTP_PROXY</code>, <code>HTTPS_PROXY</code> and <code>ALL_PROXY</code> environment variables, the proxy resolves the host: DAIV resolves it first and refuses it on the same terms, even when only the proxy could resolve it, but only the proxy's own rules can stop a DNS answer that changes between that check and the request. When only the environment variables set a proxy, a host listed in <code>NO_PROXY</code> is fetched directly, as without one.</p>
 <table>
 <thead>
@@ -3760,7 +3813,7 @@
 </tr>
 <tr>
 <td><code>DAIV_WEB_FETCH_CACHE_TTL_SECONDS</code></td>
-<td>Cache TTL (seconds) for repeated fetches</td>
+<td>How long (seconds) DAIV keeps the pages and files it fetches, and the answers about them. <code>0</code> keeps none</td>
 <td style="text-align: center;"><code>900</code></td>
 <td><code>1800</code></td>
 </tr>
@@ -3778,7 +3831,7 @@
 </tr>
 <tr>
 <td><code>DAIV_WEB_FETCH_MAX_CONTENT_CHARS</code></td>
-<td>Max page content size (characters) to analyze in one pass</td>
+<td>Most characters of a page or file read at once. The agent reads a longer one in parts. When the agent gets the text itself instead of an answer, a part has at most 70,000 characters, even if you set more</td>
 <td style="text-align: center;"><code>50000</code></td>
 <td><code>80000</code></td>
 </tr>
@@ -4328,7 +4381,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 10:15:47 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 18:53:51 UTC">December 30, 2026</span>
   </span>
 
     
