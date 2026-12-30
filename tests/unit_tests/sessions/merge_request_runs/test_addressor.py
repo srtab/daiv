@@ -31,7 +31,7 @@ from tests.unit_tests.conftest import (
     site_snapshot,
 )
 from tests.unit_tests.sessions.conftest import active_holder
-from tests.unit_tests.sessions.executor.conftest import cancelling_invoke
+from tests.unit_tests.sessions.executor.conftest import GUARD_REPLIES, cancelling_invoke, guarded_agent
 from tests.unit_tests.sessions.merge_request_runs.conftest import (
     addressor_agent,
     addressor_ctx,
@@ -162,6 +162,19 @@ class TestReviewAfterRunMatrix:
             await _address(merge_request=_merge_request(source_branch="feature", from_fork=True))
 
         assert run.context_kwargs["ref"] == "main"
+
+    @pytest.mark.parametrize(("command", "reply"), GUARD_REPLIES.items(), ids=["blocked", "ended"])
+    async def test_a_message_a_prompt_hook_stops_is_answered_with_the_hooks_reply(
+        self, mention, tmp_path, command, reply
+    ):
+        ctx = SimpleNamespace(**vars(addressor_ctx()), run_id=None, message_ids=frozenset(), has_public_reply=True)
+
+        with addressor_run(guarded_agent(tmp_path, command), ctx=ctx) as run:
+            run.langsmith.return_value = {"configurable": {"thread_id": "t"}}
+            result = await _address()
+
+        [comment] = mention.create_merge_request_comment.call_args_list
+        assert (comment.args[2], result["response"]) == (reply, reply)
 
     async def test_the_reply_carries_the_protected_branch_footer(self, mention):
         agent = addressor_agent(

@@ -243,6 +243,8 @@ class RuntimeCtx:
     requests: tuple[str, ...] | None = None
     """What each of the run's requests says, blank for one of DAIV's own, when its latest message holds more than one
     request's own words: several events, or where on the diff a mention was left; else ``None``."""
+    message_ids: frozenset[str] = frozenset()
+    """The ids of the messages the run brings, those that have one. A message sent again keeps the id it had."""
 
     def __post_init__(self) -> None:
         if not isinstance(self.repos, tuple):
@@ -600,6 +602,7 @@ async def set_runtime_ctx(
     defer_clone: bool = False,
     replies_on_platform: bool = False,
     requests: tuple[str, ...] | None = None,
+    message_ids: frozenset[str] = frozenset(),
 ) -> AsyncGenerator[RuntimeCtx]:
     """Set the runtime context and load repository files to a temporary directory.
 
@@ -629,6 +632,7 @@ async def set_runtime_ctx(
             run seeds one, so the check would only add to its clone.
         replies_on_platform: DAIV posts the run's reply on GitLab or GitHub (:attr:`RuntimeCtx.replies_on_platform`).
         requests: What each of the run's requests says (:attr:`RuntimeCtx.requests`).
+        message_ids: The ids of the messages the run brings (:attr:`RuntimeCtx.message_ids`).
 
     Yields:
         RuntimeCtx: The runtime context
@@ -699,6 +703,7 @@ async def set_runtime_ctx(
                 run_id=run_id,
                 replies_on_platform=replies_on_platform,
                 requests=requests,
+                message_ids=message_ids,
             )
             token = runtime_ctx.set(ctx)
             try:

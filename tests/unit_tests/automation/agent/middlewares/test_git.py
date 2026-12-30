@@ -5,12 +5,13 @@ from unittest.mock import AsyncMock, MagicMock, Mock, patch
 import httpx
 import pytest
 from git import GitCommandError
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.prompts import SystemMessagePromptTemplate
 
 from automation.agent.context import RuntimeCtx
 from automation.agent.events import ASSISTANT_MESSAGE_EVENT, PUBLISH_RESULT_EVENT, publish_result_payload
 from automation.agent.git_state import RepoPublish
+from automation.agent.hooks.replies import mark_reply
 from automation.agent.middlewares.git import GIT_SYSTEM_PROMPT, GitMiddleware
 from automation.agent.publishers import PublishOutcome, UnresolvedMergeConflictsError
 from automation.agent.synthetic import is_synthetic
@@ -134,6 +135,25 @@ class TestPublishResult:
         await GitMiddleware(settings=SETTINGS, **kwargs).aafter_agent({}, _make_runtime(scope=Scope.GLOBAL))
 
         dispatched.assert_not_awaited()
+
+    async def test_a_turn_a_plugins_hook_ended_publishes_nothing(self, dispatched):
+        reply = AIMessage("`demo` blocked this message.")
+        mark_reply(reply, plugin_id=1)
+        middleware = GitMiddleware(settings=SETTINGS, auto_commit_changes=True, workspace=FakeWorkspace())
+
+        with patch("automation.agent.middlewares.git.GitChangePublisher") as publisher:
+            update = await middleware.aafter_agent(
+                {"merge_request": _mr(), "messages": [HumanMessage("hi"), reply]}, _make_runtime(scope=Scope.GLOBAL)
+            )
+
+        publisher.assert_not_called()
+        dispatched.assert_not_awaited()
+        assert update == {
+            "published": False,
+            "repo_publishes": [],
+            "main_publish_error": None,
+            "protected_branch_fallback_source": None,
+        }
 
     async def test_conflicts_are_not_published(self, dispatched):
         await self._after_agent(raises=UnresolvedMergeConflictsError(["a.py", "b.py"]))

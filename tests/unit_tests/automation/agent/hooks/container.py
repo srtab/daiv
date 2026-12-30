@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import signal
 import subprocess  # noqa: S404
@@ -10,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 from deepagents.backends.protocol import FileUploadResponse
-from plugins.hooks import SESSION_START
+from plugins.hooks import SESSION_START, USER_PROMPT_SUBMIT
 from plugins.runs import RunPlugin
 from plugins.user_config import UserConfig
 
@@ -22,17 +23,25 @@ if TYPE_CHECKING:
 
 
 def hook_plugin(name: str = "demo", *hooks: dict[str, Any] | str, plugin_id: int = 1, **config: Any) -> RunPlugin:
-    """A run's plugin with a ``SessionStart`` hook for each of ``hooks``: a shell command, or a handler's fields with an
-    optional ``matcher``. ``config`` is its ``options`` and their ``values``."""
-    handlers = [{"command": hook} if isinstance(hook, str) else dict(hook) for hook in hooks]
-    groups = [{"matcher": hook.pop("matcher", ""), "hooks": [{"type": "command", **hook}]} for hook in handlers]
+    """A run's plugin with a hook for each of ``hooks``: a shell command, or a handler's fields with an optional
+    ``matcher`` and ``event``, ``SessionStart`` when it has none. ``config`` is its ``options`` and their ``values``."""
+    declared: dict[str, list[dict[str, Any]]] = {}
+    for hook in hooks:
+        handler = {"command": hook} if isinstance(hook, str) else dict(hook)
+        event, matcher = handler.pop("event", SESSION_START), handler.pop("matcher", "")
+        declared.setdefault(event, []).append({"matcher": matcher, "hooks": [{"type": "command", **handler}]})
     options = config.get("options", {})
-    manifest = read(plugin_json(name=name, userConfig=options, hooks={SESSION_START: groups}))
+    manifest = read(plugin_json(name=name, userConfig=options, hooks=declared))
     return replace(
         RunPlugin(manifest.name, "a" * 96, manifest),
         plugin_id=plugin_id,
         config=UserConfig(manifest.options, config.get("values", {})),
     )
+
+
+def prompt_hook(command: str, **fields: Any) -> dict[str, Any]:
+    """A ``UserPromptSubmit`` hook for :func:`hook_plugin`."""
+    return {"command": command, "event": USER_PROMPT_SUBMIT, **fields}
 
 
 def status_error(status: int) -> httpx.HTTPStatusError:
@@ -54,6 +63,11 @@ class HookContainer:
         self.error: Exception | None = None
         self.timeout: float | None = None
         (workspace / "repo").mkdir(parents=True, exist_ok=True)
+
+    @property
+    def events(self) -> list[dict[str, Any]]:
+        """What the hooks of each command were given on stdin, oldest first."""
+        return [json.loads(content) for path, content in self.uploads if path.endswith(".json")]
 
     def _refuse_when_busy(self) -> None:
         if self.busy > 0:

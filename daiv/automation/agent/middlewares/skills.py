@@ -27,6 +27,7 @@ from skills.services import record_invocation
 from automation.agent.configured_models import ConfiguredModels
 from automation.agent.constants import SKILLS_TOOL_NAME
 from automation.agent.context import RuntimeCtx, message_language  # noqa: TC001
+from automation.agent.hooks.replies import is_kept_from_agent
 from automation.agent.memory_marks import leave_out_of_memory
 from automation.agent.middlewares.file_system import WRITE_TOOL_NAMES
 from automation.agent.middlewares.summarization import COMPACTION_WINDOW_FRACTION
@@ -420,7 +421,11 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         1. The latest message is a HumanMessage (user follow-up)
         2. Before it, past any synthetic messages, there's an AIMessage (agent's plan/response) rather than
            another message a person wrote
+
+        A message a hook kept from the agent and DAIV's reply to it don't count: the message can be sent again in its
+        old place, before that reply.
         """
+        messages = [message for message in messages if not is_kept_from_agent(message)]
         if len(messages) < 2:
             return False
 

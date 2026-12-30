@@ -186,10 +186,16 @@ HOOKS = {"hooks/hooks.json": json.dumps({"hooks": session_hooks("own") | {"Stop"
 GONE = "Its marketplace entry declares it, and DAIV can’t use that entry now"
 
 
+def _stored_as(plugin: Plugin, data: dict) -> Plugin:
+    """``plugin`` with ``data`` as its active version's manifest."""
+    digest = Manifest.from_dict(data).digest
+    PluginVersion.objects.filter(pk=plugin.active_version_id).update(manifest_data=data, manifest_digest=digest)
+    return Plugin.objects.get(pk=plugin.pk)
+
+
 def before_hooks(plugin: Plugin, *entry_paths: str) -> Plugin:
     """``plugin`` as the release before hooks stored it, with those ``entry_paths`` of its entry skipped."""
-    version = plugin.active_version
-    data = version.manifest_data
+    data = plugin.active_version.manifest_data
     kept = [part for part in data["skipped"] if part["kind"] != PartKind.HOOKS]
     paths = {part["path"] for part in data["skipped"] if part["kind"] == PartKind.HOOKS} | {
         part["path"] for part in data["parts"] if part["kind"] == PartKind.HOOKS
@@ -200,9 +206,7 @@ def before_hooks(plugin: Plugin, *entry_paths: str) -> Plugin:
         *kept,
     ]
     data["parts"] = [part for part in data["parts"] if part["kind"] != PartKind.HOOKS]
-    digest = Manifest.from_dict(data).digest
-    PluginVersion.objects.filter(pk=version.pk).update(manifest_data=data, manifest_digest=digest)
-    return Plugin.objects.get(pk=plugin.pk)
+    return _stored_as(plugin, data)
 
 
 def hooks_of(plugin: Plugin) -> tuple[list[str], list[tuple[str, str, str]]]:
@@ -234,6 +238,40 @@ def test_an_earlier_plugins_hooks_become_parts_once(member_user):
     SkippedPartsUpgrade().run()
     assert PluginVersion.objects.count() == versions
     assert Plugin.objects.get(pk=plugin.pk).modified == plugin.modified
+
+
+PROMPT_HOOKS = {
+    "hooks/hooks.json": json.dumps({
+        "hooks": session_hooks("own") | {"UserPromptSubmit": [{"matcher": "Bash", "hooks": [COMMAND]}]}
+    })
+}
+
+
+def _before_prompt_hooks(plugin: Plugin) -> Plugin:
+    """``plugin`` as the release that ran only ``SessionStart`` hooks stored it."""
+    data = plugin.active_version.manifest_data
+    prompt = [part for part in data["parts"] if part["name"] == "UserPromptSubmit"]
+    data["parts"] = [part for part in data["parts"] if part not in prompt]
+    reason = {"code": Code.HOOK_EVENT.value, "params": {"event": "UserPromptSubmit"}}
+    data["skipped"] = [
+        {"kind": "hooks", "path": part["path"], "name": part["name"], "reason": reason} for part in prompt
+    ]
+    return _stored_as(plugin, data)
+
+
+@pytest.mark.parametrize("earlier", [before_hooks, _before_prompt_hooks], ids=["no-hooks", "session-hooks-only"])
+def test_the_prompt_hooks_of_an_earlier_plugin_run_from_the_next_run(member_user, earlier):
+    plugin = earlier(install(member_user, PROMPT_HOOKS, has_files=True))
+    assert "UserPromptSubmit" not in [hook.event for hook in plugin.active_version.manifest.hooks]
+
+    SkippedPartsUpgrade().run()
+
+    [run_plugin] = RunPlugin.for_user(member_user.pk)
+    assert [(hook.event, hook.matcher) for hook in run_plugin.manifest.hooks] == [
+        ("SessionStart", ""),
+        ("UserPromptSubmit", ""),
+    ]
+    assert run_plugin.manifest.skipped == ()
 
 
 def test_a_plugin_whose_files_are_lost_keeps_its_version(member_user, caplog):

@@ -25,7 +25,7 @@ from automation.agent.deferred.conf import settings as deferred_settings
 from automation.agent.graph import create_daiv_agent
 from automation.agent.mcp.schemas import PERSONAL_SERVER_KEY
 from automation.agent.session_links import SessionLinks
-from automation.agent.synthetic import CHANGED_FACTS_KIND, synthetic_kind
+from automation.agent.synthetic import CHANGED_FACTS_KIND, request_message, synthetic_kind
 from codebase.base import GitPlatform, Scope
 from tests.unit_tests.automation.agent.conftest import make_repo_handle
 from tests.unit_tests.conftest import FakeArtifactStore, FakeWorkspace, agent_settings, site_snapshot
@@ -157,13 +157,17 @@ class AgentSession:
         claude: str = "",
         scope: Scope = Scope.GLOBAL,
         requests: tuple[str, ...] | None = None,
+        unsigned: str | None = None,
+        message_id: str | None = None,
+        ahead: Sequence[HumanMessage] = (),
         before: Callable[[Pregel], Any] | None = None,
     ) -> list[ModelCall]:
         """Run one turn, on the direct Anthropic model ``claude`` if given, and return its model calls.
 
         ``skills`` are the ones in its workspace. ``person`` is whom it acts for, with the tools of their own MCP
         servers in ``own_mcp``, by description, and ``plugins``, whose hooks the runner ``hooks`` runs. More than
-        ``compact_over`` messages make it compact all but the last.
+        ``compact_over`` messages make it compact all but the last. ``unsigned`` is ``prompt`` without its senders,
+        and ``ahead`` what the run brings before it.
         """
         skills = skills or SkillCatalog()
         bundle = SkillBundle(skills)
@@ -183,6 +187,7 @@ class AgentSession:
             run_id=run_id,
             skills=skills,
             requests=requests,
+            message_ids=frozenset([message_id] if message_id else ()),
             plugins=(*plugins, *unplaced_plugins),
         )
         workspace = FakeWorkspace(
@@ -245,6 +250,9 @@ class AgentSession:
             )
             if before is not None:
                 await before(agent)
-            await agent.ainvoke({"messages": [HumanMessage(content=prompt)]}, self.config, context=ctx)
-            self.state = (await agent.aget_state(self.config)).values
+            message = request_message(prompt, unsigned=prompt if unsigned is None else unsigned, message_id=message_id)
+            try:
+                await agent.ainvoke({"messages": [*ahead, message]}, self.config, context=ctx)
+            finally:
+                self.state = (await agent.aget_state(self.config)).values
         return calls

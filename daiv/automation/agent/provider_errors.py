@@ -91,7 +91,7 @@ def _classify_one(exc: BaseException) -> ProviderFailureKind | None:
     return None
 
 
-def _chain(exc: BaseException | None):
+def error_chain(exc: BaseException | None):
     seen: set[int] = set()
     current = exc
     while current is not None and id(current) not in seen:
@@ -106,7 +106,7 @@ def _chain(exc: BaseException | None):
 
 
 def classify_provider_error(exc: BaseException) -> ProviderFailureKind | None:
-    for candidate in _chain(exc):
+    for candidate in error_chain(exc):
         if (kind := _classify_one(candidate)) is not None:
             return kind
     return None
@@ -121,7 +121,7 @@ def is_model_call_error(exc: BaseException) -> bool:
     return any(
         isinstance(candidate, openai.OpenAIError | anthropic.AnthropicError | StreamChunkTimeoutError)
         or type(candidate).__module__.startswith(_GOOGLE_MODULES)
-        for candidate in _chain(exc)
+        for candidate in error_chain(exc)
     )
 
 
@@ -131,7 +131,7 @@ def tag_provider_failure(exc: BaseException, failure: ProviderFailure) -> None:
 
 
 def provider_failure_of(exc: BaseException | None) -> ProviderFailure | None:
-    for candidate in _chain(exc):
+    for candidate in error_chain(exc):
         failure = getattr(candidate, TAG_ATTR, None)
         if failure is not None:
             return failure

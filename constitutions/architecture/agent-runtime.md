@@ -67,6 +67,8 @@ code belongs to, and the `Workspace`, are [layering](layering.md)'s.
 8. **A plugin's hook text sits beside a message, never in it.** What a hook gives the agent is
    kept in the `additional_kwargs` of the message it belongs to, with the plugin's id. The
    hooks middleware adds it to the copy each model request sends, for the plugins of that run
-   only. Nothing else shows or sends it. _Prevents_: one person's plugin steering the next
-   person in the session, hook text in repository memory or on a page, a prompt written again
-   for each message.
+   only. Nothing else shows or sends it, except the reply that says why a hook ended a run.
+   `automation/agent/hooks/replies.py` writes that reply, and marks it and a blocked message so
+   that no later agent, summary or memory reads them. _Prevents_: one person's plugin steering
+   the next person in the session, hook text in repository memory or on a page, a prompt
+   written again for each message, a blocked secret that the next run reads.

@@ -28,7 +28,7 @@ from mcp_connectors.selection import build_selection_pool, overrides_from_switch
 
 from automation.agent.references import merge_stored_refs, refs_from_stored
 from codebase.base import GitPlatform
-from core.constants import BOT_NAME
+from core.constants import BOT_NAME, PROMPT_HOOKS_NEVER_STARTED_MESSAGE
 from core.site_settings import site_settings
 from sessions.inbox.own_runs import MERGE_REQUEST_STOPS, OwnRunEvents
 from sessions.legs import NOT_RUN_ARCHIVED, NOT_RUN_LABELS
@@ -214,14 +214,15 @@ class MergeRequestJobs(OwnRunEvents):
 
     @classmethod
     def caller_failure_message(cls, run: Run) -> str | None:
-        """Why the FAILED ``run`` failed, when it is safe to tell the job's caller: the provider's failure, or why a job
-        never started."""
-        not_started = run.error_message in (
+        """Why the FAILED ``run`` failed, when it is safe to tell the job's caller: the provider's failure, why a job
+        never started, or that no plugin hook could check its message."""
+        is_fixed = run.error_message in (
             *cls.not_run.values(),
+            PROMPT_HOOKS_NEVER_STARTED_MESSAGE,
             NOT_STARTED_BRANCH_GONE,
             NOT_STARTED_TARGET_BRANCH_GONE,
         )
-        return run.provider_failure_message() or (run.error_message if not_started else None)
+        return run.provider_failure_message() or (run.error_message if is_fixed else None)
 
     @staticmethod
     def _state(repo_id: str, merge_request_iid: int) -> MergeRequestState:
@@ -271,7 +272,10 @@ class MergeRequestJobs(OwnRunEvents):
     @staticmethod
     def _failure_note(run: Run) -> str | None:
         """Why the job's ``run`` failed, said on its merge request in place of the generic first line, in the active
-        language: the provider's failure, or the restart that interrupted it; ``None`` for any other failure."""
+        language: the provider's failure, the restart that interrupted it, or that no plugin hook could check its
+        message; ``None`` for any other failure."""
+        if run.error_message == PROMPT_HOOKS_NEVER_STARTED_MESSAGE:
+            return gettext(PROMPT_HOOKS_NEVER_STARTED_MESSAGE)
         return run.provider_failure_message() or (restarted_note("job") if run.is_interrupted else None)
 
     @staticmethod

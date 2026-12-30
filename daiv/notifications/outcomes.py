@@ -47,6 +47,7 @@ CANT_RUN = Outcome("cant-run", _("Can't run"), "pause", "fail")
 PAUSED = Outcome("paused", _("Paused"), "pause", "fail")
 KEY_EXPIRING = Outcome("key-expiring", _("Key expiring"), "key", "found")
 HOOKS_CHANGED = Outcome("hooks-changed", _("Hooks changed"), "cube", "attn")
+MESSAGE_BLOCKED = Outcome("message-blocked", _("Message blocked"), "cube", "attn")
 KEY_EXPIRED = Outcome("key-expired", _("Key expired"), "key", "fail")
 
 _BATCH_COUNT_KEYS = {
@@ -83,6 +84,8 @@ def outcome_for(notification: Notification, envelope_status: str | None = None) 
         return KEY_EXPIRED
     if notification.event_type == EventType.PLUGIN_HOOKS_CHANGED:
         return HOOKS_CHANGED
+    if notification.event_type == EventType.PLUGIN_MESSAGE_BLOCKED:
+        return MESSAGE_BLOCKED
 
     context = notification.context or {}
     status = envelope_status

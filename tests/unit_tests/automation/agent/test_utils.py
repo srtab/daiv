@@ -3,6 +3,7 @@ from unittest.mock import Mock
 from langchain_core.messages import AIMessage, HumanMessage
 
 from automation.agent.events import ASSISTANT_MESSAGE_EVENT
+from automation.agent.hooks.replies import mark_reply
 from automation.agent.synthetic import PUBLISH_FAILURES_KIND, synthetic_ai_message
 from automation.agent.utils import (
     FINAL_ASSISTANT_TEXT_MAX_CHARS,
@@ -166,6 +167,14 @@ class TestFinalAssistantText:
         messages = [AIMessage("Refactored the client."), AIMessage("ERROR: exceeded the step budget")]
 
         assert final_assistant_text(messages) == "Refactored the client."
+
+    def test_skips_what_a_plugins_hook_said(self):
+        reply = AIMessage("`demo` blocked this message.")
+        mark_reply(reply, plugin_id=1)
+
+        assert final_assistant_text([AIMessage("Refactored the client."), HumanMessage("go"), reply]) == (
+            "Refactored the client."
+        )
 
     def test_returns_none_when_the_agent_wrote_no_prose(self):
         messages = [HumanMessage("go"), AIMessage("", tool_calls=[{"name": "bash", "args": {}, "id": "c1"}])]

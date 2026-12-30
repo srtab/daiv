@@ -19,7 +19,15 @@ from core.constants import INTERRUPTED_MESSAGE
 from tests.unit_tests.conftest import stub_sandbox_spec
 from tests.unit_tests.mcp_connectors.helpers import only_servers
 from tests.unit_tests.sessions.conftest import active_holder, amake_job_session, claim_recorder, make_task_result
-from tests.unit_tests.sessions.executor.conftest import cancelling_invoke, disk_ctx, resolved_to
+from tests.unit_tests.sessions.executor.conftest import (
+    GUARD_REPLIES,
+    agent_stack,
+    cancelling_invoke,
+    disk_ctx,
+    guarded_agent,
+    resolved_to,
+    stub_repo,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -163,6 +171,25 @@ async def test_run_job_task_forwards_overrides():
     assert captured_kwargs["run"].agent_model == "openrouter:anthropic/claude-haiku-4.5"
     assert captured_kwargs["run"].agent_thinking_level == "low"
     assert captured_kwargs["run"].use_max is False
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("origin", [SessionOrigin.SCHEDULE, SessionOrigin.API_JOB])
+@pytest.mark.parametrize(("command", "reply"), GUARD_REPLIES.items(), ids=["blocked", "ended"])
+async def test_a_message_a_prompt_hook_stops_ends_the_job_done_with_the_reply(tmp_path, origin, command, reply):
+    thread_id = await amake_job_session(origin=origin)
+    ctx = disk_ctx(repo=stub_repo(), run_id=None, has_public_reply=False)
+
+    with agent_stack(guarded_agent(tmp_path, command), ctx=ctx) as stack:
+        stack.langsmith.return_value = {"configurable": {"thread_id": thread_id}}
+        result = await run_job_task.func(repo_id="owner/repo", prompt="hi", thread_id=thread_id)
+
+    task_result = await sync_to_async(make_task_result)(return_value=result)
+    run = await Run.objects.acreate(
+        session_id=thread_id, trigger_type=origin, repo_id="owner/repo", task_result=task_result
+    )
+    await sync_to_async(run.sync_and_save)()
+    assert (run.status, run.response_text) == (RunStatus.SUCCESSFUL, reply)
 
 
 @pytest.mark.django_db(transaction=True)

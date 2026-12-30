@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-30 01:30+0000\n"
+"POT-Creation-Date: 2026-12-30 04:18+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -235,6 +235,9 @@ msgstr "Chave da conta de serviço expirada"
 msgid "Plugin hooks changed"
 msgstr "Hooks de um plugin alterados"
 
+msgid "Message blocked"
+msgstr "Mensagem bloqueada"
+
 msgid "All clear"
 msgstr "Tudo em ordem"
 
@@ -410,6 +413,14 @@ msgid "DAIV updated %(plugin)s, and the update adds or changes %(count)d hook. A
 msgid_plural "DAIV updated %(plugin)s, and the update adds or changes %(count)d hooks. A hook is a command that DAIV runs in the sandbox of each run that has the plugin on:"
 msgstr[0] "O DAIV atualizou %(plugin)s, e a atualização adiciona ou altera %(count)d hook. Um hook é um comando que o DAIV executa na sandbox de cada execução que tenha o plugin ligado:"
 msgstr[1] "O DAIV atualizou %(plugin)s, e a atualização adiciona ou altera %(count)d hooks. Um hook é um comando que o DAIV executa na sandbox de cada execução que tenha o plugin ligado:"
+
+#, python-format
+msgid "%(plugin)s blocked a message"
+msgstr "%(plugin)s bloqueou uma mensagem"
+
+#, python-format
+msgid "A hook of %(plugin)s blocked a message to DAIV on %(repo)s (%(trigger)s), so the agent never read it. The session shows the reason. DAIV tells you about this plugin at most once a day."
+msgstr "Um hook de %(plugin)s bloqueou uma mensagem para o DAIV em %(repo)s (%(trigger)s), por isso o agente não a leu. A sessão mostra o motivo. O DAIV avisa sobre este plugin no máximo uma vez por dia."
 
 #, python-format
 msgid "%(repos)s and %(remaining)d more"

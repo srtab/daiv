@@ -71,7 +71,7 @@ from asgiref.sync import sync_to_async
 
 from codebase.base import GitPlatform
 from core import ui_events
-from core.constants import BOT_NAME
+from core.constants import BOT_NAME, PROMPT_HOOKS_NEVER_STARTED_MESSAGE
 from core.site_settings import site_settings
 from sessions.executor.lock import SessionLock, stale_cutoff
 from sessions.inbox.drain import OWN_RUNS, Drain
@@ -359,14 +359,21 @@ class FailedAttempt:
                 Inbox.post_no_push(session, event)
 
     def _tell_mentions_they_failed(self, mentions: list[InboxEvent], sessions: dict[str, Session]) -> None:
-        """Post the note that DAIV could not address them in the threads of mentions no run could answer."""
+        """Post the note that DAIV could not address them in the threads of mentions no run could answer. One that no
+        plugin hook could check asks for the mention again."""
         from codebase.clients import RepoClient
 
+        unchecked = set(
+            Run.objects.filter(
+                pk__in=[event.run_id for event in mentions], error_message=PROMPT_HOOKS_NEVER_STARTED_MESSAGE
+            ).values_list("pk", flat=True)
+        )
         for event in mentions:
             try:
                 replies = MergeRequestReplies(RepoClient.create_instance())
                 with site_settings.in_instance_default():
-                    note = replies.unable_note()
+                    reason = _(PROMPT_HOOKS_NEVER_STARTED_MESSAGE) if event.run_id in unchecked else None
+                    note = replies.unable_note(failure_message=reason)
                 replies.reply_in_thread(event.effective_repo_id(sessions[event.session_id].repo_id), event, note)
             except Exception:
                 logger.exception("inbox: could not tell mention event=%s that it failed", event.pk)
