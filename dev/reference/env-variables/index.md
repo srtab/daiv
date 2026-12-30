@@ -433,17 +433,26 @@ MCP (Model Context Protocol) tools give the agent access to external services. D
 
 These variables limit the Claude Code plugins that people install, and set how often DAIV updates them. See [Plugins](https://docs.daivagent.com/dev/customization/plugins/index.md).
 
-| Variable                        | Description                                                                                              | Default               | Example     |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------- | --------------------- | ----------- |
-| `PLUGINS_MAX_BYTES`             | Maximum size, in bytes, of one plugin's unpacked files (at most 40 MiB, to fit the sandbox upload limit) | `20971520` (20 MiB)   | `41943040`  |
-| `PLUGINS_MAX_FILES`             | Maximum number of files one plugin may hold, and of parts it may declare                                 | `2000`                | `5000`      |
-| `PLUGINS_FETCH_TIMEOUT_SECONDS` | Maximum time, in seconds, that fetching one plugin or marketplace may take                               | `120`                 | `300`       |
-| `PLUGINS_MAX_PER_PERSON`        | Maximum number of personal plugins one person may hold, and of global plugins on the site                | `50`                  | `10`        |
-| `PLUGINS_REVIEW_TTL`            | Time, in seconds, that an install review stays valid after its fetch                                     | `3600` (1 hour)       | `7200`      |
-| `PLUGINS_REFRESH_CRON`          | Cron expression for the periodic refresh of installed plugins and of marketplaces                        | `*/30 * * * *`        | `0 * * * *` |
-| `PLUGINS_MARKETPLACE_MAX_BYTES` | Maximum size, in bytes, of what fetching one marketplace receives                                        | `104857600` (100 MiB) | `209715200` |
-| `PLUGINS_MARKETPLACE_MAX_FILES` | Maximum number of files one marketplace's repository may hold                                            | `10000`               | `20000`     |
-| `PLUGINS_MAX_MARKETPLACES`      | Maximum number of marketplaces on the site                                                               | `10`                  | `20`        |
+| Variable                                     | Description                                                                                                                                                               | Default               | Example     |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ----------- |
+| `PLUGINS_MAX_BYTES`                          | Maximum size, in bytes, of one plugin's unpacked files (at most 40 MiB, to fit the sandbox upload limit)                                                                  | `20971520` (20 MiB)   | `41943040`  |
+| `PLUGINS_MAX_FILES`                          | Maximum number of files one plugin may hold, and of parts it may declare                                                                                                  | `2000`                | `5000`      |
+| `PLUGINS_FETCH_TIMEOUT_SECONDS`              | Maximum time, in seconds, that fetching one plugin or marketplace may take                                                                                                | `120`                 | `300`       |
+| `PLUGINS_MAX_PER_PERSON`                     | Maximum number of personal plugins one person may hold, and of global plugins on the site                                                                                 | `50`                  | `10`        |
+| `PLUGINS_REVIEW_TTL`                         | Time, in seconds, that an install review stays valid after its fetch                                                                                                      | `3600` (1 hour)       | `7200`      |
+| `PLUGINS_REFRESH_CRON`                       | Cron expression for the periodic refresh of installed plugins and of marketplaces                                                                                         | `*/30 * * * *`        | `0 * * * *` |
+| `PLUGINS_MARKETPLACE_MAX_BYTES`              | Maximum size, in bytes, of what fetching one marketplace receives                                                                                                         | `104857600` (100 MiB) | `209715200` |
+| `PLUGINS_MARKETPLACE_MAX_FILES`              | Maximum number of files one marketplace's repository may hold                                                                                                             | `10000`               | `20000`     |
+| `PLUGINS_MAX_MARKETPLACES`                   | Maximum number of marketplaces on the site                                                                                                                                | `10`                  | `20`        |
+| `PLUGINS_HOOKS_ENABLED`                      | Whether runs start the [hooks of plugins](https://docs.daivagent.com/dev/customization/plugins/#use-a-plugins-hooks) and give the agent the text of hooks that ran before | `true`                | `false`     |
+| `PLUGINS_MAX_HOOKS`                          | Maximum number of hooks one plugin may run                                                                                                                                | `50`                  | `10`        |
+| `PLUGINS_SESSION_START_HOOK_TIMEOUT_SECONDS` | Time, in seconds, that a `SessionStart` hook without a `timeout` of its own may take                                                                                      | `60`                  | `30`        |
+| `PLUGINS_SESSION_START_HOOK_MAX_SECONDS`     | Longest time, in seconds, that any `SessionStart` hook may take, at most 180                                                                                              | `180`                 | `90`        |
+| `PLUGINS_PROMPT_HOOK_MAX_SECONDS`            | Longest time, in seconds, that any `UserPromptSubmit` hook may take, at most 30                                                                                           | `30`                  | `10`        |
+| `PLUGINS_TOOL_HOOK_MAX_SECONDS`              | Longest time, in seconds, that any hook around a tool call may take, at most 25                                                                                           | `25`                  | `10`        |
+| `PLUGINS_HOOK_TEXT_MAX_CHARACTERS`           | Maximum number of characters one hook may give the agent                                                                                                                  | `10000`               | `5000`      |
+| `PLUGINS_HOOK_EVENT_TEXT_MAX_CHARACTERS`     | Maximum number of characters that all hooks together may give the agent for one event                                                                                     | `30000`               | `15000`     |
+| `PLUGINS_HOOK_RESPONSE_MAX_CHARACTERS`       | Maximum number of characters of each text in a tool call's result that a `PostToolUse` hook gets                                                                          | `100000`              | `50000`     |
 
 ### Deferred tools
 

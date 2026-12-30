@@ -3986,6 +3986,60 @@
 <td style="text-align: center;"><code>10</code></td>
 <td><code>20</code></td>
 </tr>
+<tr>
+<td><code>PLUGINS_HOOKS_ENABLED</code></td>
+<td>Whether runs start the <a href="../../customization/plugins/#use-a-plugins-hooks">hooks of plugins</a> and give the agent the text of hooks that ran before</td>
+<td style="text-align: center;"><code>true</code></td>
+<td><code>false</code></td>
+</tr>
+<tr>
+<td><code>PLUGINS_MAX_HOOKS</code></td>
+<td>Maximum number of hooks one plugin may run</td>
+<td style="text-align: center;"><code>50</code></td>
+<td><code>10</code></td>
+</tr>
+<tr>
+<td><code>PLUGINS_SESSION_START_HOOK_TIMEOUT_SECONDS</code></td>
+<td>Time, in seconds, that a <code>SessionStart</code> hook without a <code>timeout</code> of its own may take</td>
+<td style="text-align: center;"><code>60</code></td>
+<td><code>30</code></td>
+</tr>
+<tr>
+<td><code>PLUGINS_SESSION_START_HOOK_MAX_SECONDS</code></td>
+<td>Longest time, in seconds, that any <code>SessionStart</code> hook may take, at most 180</td>
+<td style="text-align: center;"><code>180</code></td>
+<td><code>90</code></td>
+</tr>
+<tr>
+<td><code>PLUGINS_PROMPT_HOOK_MAX_SECONDS</code></td>
+<td>Longest time, in seconds, that any <code>UserPromptSubmit</code> hook may take, at most 30</td>
+<td style="text-align: center;"><code>30</code></td>
+<td><code>10</code></td>
+</tr>
+<tr>
+<td><code>PLUGINS_TOOL_HOOK_MAX_SECONDS</code></td>
+<td>Longest time, in seconds, that any hook around a tool call may take, at most 25</td>
+<td style="text-align: center;"><code>25</code></td>
+<td><code>10</code></td>
+</tr>
+<tr>
+<td><code>PLUGINS_HOOK_TEXT_MAX_CHARACTERS</code></td>
+<td>Maximum number of characters one hook may give the agent</td>
+<td style="text-align: center;"><code>10000</code></td>
+<td><code>5000</code></td>
+</tr>
+<tr>
+<td><code>PLUGINS_HOOK_EVENT_TEXT_MAX_CHARACTERS</code></td>
+<td>Maximum number of characters that all hooks together may give the agent for one event</td>
+<td style="text-align: center;"><code>30000</code></td>
+<td><code>15000</code></td>
+</tr>
+<tr>
+<td><code>PLUGINS_HOOK_RESPONSE_MAX_CHARACTERS</code></td>
+<td>Maximum number of characters of each text in a tool call's result that a <code>PostToolUse</code> hook gets</td>
+<td style="text-align: center;"><code>100000</code></td>
+<td><code>50000</code></td>
+</tr>
 </tbody>
 </table>
 <h3 id="deferred-tools">Deferred tools</h3>
@@ -4381,7 +4435,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 18:53:51 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 06:47:12 UTC">December 30, 2026</span>
   </span>
 
     

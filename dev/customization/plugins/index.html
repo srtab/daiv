@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Install a Claude Code plugin from a private or public git repository or an https archive, for yourself or, as an admin, for everyone, review what it adds first, use its skills, commands, agents and MCP servers in runs, set a model for each skill, keep it up to date, and browse marketplaces and install from them as an admin.">
+        <meta name="description" content="Install a Claude Code plugin from a private or public git repository or an https archive, for yourself or, as an admin, for everyone, review what it adds first, use its skills, commands, agents, MCP servers and hooks in runs, set a model for each skill, keep it up to date, and browse marketplaces and install from them as an admin.">
       
       
         <meta name="author" content="Sandro Rodrigues">
@@ -1722,6 +1722,122 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#use-a-plugins-hooks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use a plugin's hooks
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Use a plugin&#39;s hooks">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-a-sessions-hooks-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a session's hooks run
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-a-messages-hooks-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a message's hooks run
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-a-hook-blocks-a-message" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a hook blocks a message
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-hooks-check-a-tool-call" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When hooks check a tool call
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-hooks-read-a-tools-result" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When hooks read a tool's result
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-a-hook-gets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a hook gets
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-a-hook-may-take-and-print" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a hook may take and print
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-hooks-dont-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When hooks don't run
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-hooks-differ-from-claude-code" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How hooks differ from Claude Code
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#parts-daiv-does-not-load" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2500,6 +2616,122 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#use-a-plugins-hooks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use a plugin's hooks
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Use a plugin&#39;s hooks">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-a-sessions-hooks-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a session's hooks run
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-a-messages-hooks-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a message's hooks run
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-a-hook-blocks-a-message" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a hook blocks a message
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-hooks-check-a-tool-call" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When hooks check a tool call
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-hooks-read-a-tools-result" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When hooks read a tool's result
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-a-hook-gets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a hook gets
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-a-hook-may-take-and-print" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a hook may take and print
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-hooks-dont-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When hooks don't run
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-hooks-differ-from-claude-code" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How hooks differ from Claude Code
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#parts-daiv-does-not-load" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2617,7 +2849,7 @@
 
 
 <h1 id="plugins">Plugins</h1>
-<p>A Claude Code plugin packages skills, commands, agents, MCP servers and other parts in one directory of a git repository or an archive. DAIV reads the same format as Claude Code, so a plugin needs no file written for DAIV. Before a plugin installs, DAIV shows you what it adds, what DAIV skips, and about how many tokens its skills add to a request.</p>
+<p>A Claude Code plugin packages skills, commands, agents, MCP servers, hooks and other parts in one directory of a git repository or an archive. DAIV reads the same format as Claude Code, so a plugin needs no file written for DAIV. Before a plugin installs, DAIV shows you what it adds, what DAIV skips, and about how many tokens its skills add to a request.</p>
 <p>A plugin is personal or global:</p>
 <table>
 <thead>
@@ -2884,6 +3116,7 @@
 <li><strong>Source</strong> holds the marketplace the plugin comes from, if any, the repository URL, the branch, tag or commit you entered, the commit it named, the subdirectory, and the platform repository when DAIV used its own access. For an archive, it holds the URL without its query, and the SHA-256.</li>
 <li><strong>What it adds</strong> lists each skill, command and agent with its full name, such as <code>/hookify:list</code>. <strong>Hidden from the model</strong> marks one that sets <code>disable-model-invocation: true</code>, and <strong>Not in the / list</strong> marks one that sets <code>user-invocable: false</code>.</li>
 <li><strong>MCP servers</strong> names each server, and the host it connects to or the option that holds the host. When the option has a default, it also names the host that default leads to, which is where DAIV connects if you leave the option empty. It warns about a host that resolves to an address DAIV can't connect to now. You can install the plugin anyway, and the server loads once that changes.</li>
+<li><strong>Hooks</strong> lists each <a href="#use-a-plugins-hooks">hook</a> DAIV runs: its event, its matcher and its <code>if</code> when it has them, and its command.</li>
 <li><strong>Options</strong> has a field for each value the plugin asks for.</li>
 <li>The token line estimates what the names and descriptions of its skills and commands add to a request, at four characters per token. Parts hidden from the model do not count, and neither do its agents or the tools of its MCP servers.</li>
 <li><strong>Skipped</strong> lists each part DAIV does not load, with its path and the reason.</li>
@@ -2991,7 +3224,8 @@
 <li>It no longer marks as <code>sensitive</code> an option that was, so the agent could read its value.</li>
 <li>It has a required option with no default, and you have not entered a value for it.</li>
 </ul>
-<p>Until then, runs keep the version you have. To let the update in:</p>
+<p>An update that adds or changes a <a href="#use-a-plugins-hooks">hook</a> does not wait for that. DAIV installs it and <a href="../../features/notifications/#what-produces-a-notification">sends the owner a notice</a> with the new commands. When an update to a plugin with hooks changes only other files, such as a script that a hook starts, the notice lists all of the plugin's hooks.</p>
+<p>Until you let an update in, runs keep the version you have. To let it in:</p>
 <ol>
 <li>In <strong>Settings → Plugins</strong>, open the plugin that reads <strong>Update waiting</strong> or <strong>Needs a value</strong>.</li>
 <li>In the banner at the top, check each change the update makes.</li>
@@ -3120,6 +3354,11 @@
 <tr>
 <td>In a request to the plugin's MCP servers</td>
 <td>The value</td>
+<td>The value</td>
+</tr>
+<tr>
+<td>In the plugin's hooks</td>
+<td>Nothing</td>
 <td>The value</td>
 </tr>
 <tr>
@@ -3298,10 +3537,249 @@
 <p>The server's host must resolve, and only to public addresses or to the <a href="../../reference/env-variables/#internal-networks">internal networks</a> an admin allows, for a global plugin too. DAIV checks it again each time it connects.</p>
 <p>A server reads <strong>Can’t load</strong> in the <strong>Tools</strong> menu and on the plugin's page when it uses an option without a value, when the options don't make a valid URL or header, or lead to another host than the one the plugin names, or when DAIV can't connect to its host's address. The plugin's page and the server's own page tell the plugin's owner which. A run goes on without that server, with the rest of the plugin. The run's <a href="../../features/sessions/#chat-workspace"><strong>Setup</strong> list</a> names the server, and DAIV logs the reason at WARNING.</p>
 <p>The servers also appear on the <a href="../mcp-tools/#plugin-servers"><strong>MCP servers</strong> page</a>, read-only.</p>
+<h2 id="use-a-plugins-hooks">Use a plugin's hooks</h2>
+<p>A hook is a command that a plugin runs when something happens in a session. DAIV runs the hooks for four events, in the runs that load the plugin:</p>
+<ul>
+<li><strong><code>SessionStart</code></strong> hooks give the agent what they print when a session starts. This is how a plugin such as <code>superpowers</code> tells the agent how to work before it starts.</li>
+<li><strong><code>UserPromptSubmit</code></strong> hooks run for each message, before the agent reads it. They add context to the message, or <a href="#when-a-hook-blocks-a-message">block it</a>.</li>
+<li><strong><code>PreToolUse</code></strong> hooks run before the agent, or one of its subagents, uses a tool. They <a href="#when-hooks-check-a-tool-call">block the call, change its input or add context to its result</a>.</li>
+<li><strong><code>PostToolUse</code></strong> hooks run after a tool call that succeeded. They <a href="#when-hooks-read-a-tools-result">comment on the result, replace it or end the turn</a>.</li>
+</ul>
+<p>All four work in every kind of session, also where nobody watches the run: chats, issues, merge requests, schedules and the jobs API.</p>
+<p>There is nothing to switch on. To see a plugin's hooks and their commands, open its page, then the <strong>Hooks</strong> tab.</p>
+<h3 id="when-a-sessions-hooks-run">When a session's hooks run</h3>
+<p>DAIV compares a hook's <code>matcher</code> with the reason the session starts:</p>
+<table>
+<thead>
+<tr>
+<th>Reason</th>
+<th>When the hook runs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>startup</code></td>
+<td>In the first run of the session that has the plugin on</td>
+</tr>
+<tr>
+<td><code>clear</code></td>
+<td>In the first run after <a href="../../features/slash-commands/"><code>/clear</code></a></td>
+</tr>
+<tr>
+<td><code>compact</code></td>
+<td>After DAIV has summarized a long conversation, before the agent goes on</td>
+</tr>
+</tbody>
+</table>
+<p>A hook runs once for each. A run that a built-in slash command answers starts no hook. When you <a href="../../features/sessions/#chat-workspace">stop a chat run</a> before DAIV answers, DAIV takes the hooks' text back with your message, and those hooks run again with your next one. They also run again after a hook <a href="#when-a-hook-blocks-a-message">blocks the message</a> they ran with. When the sandbox stays busy for a minute or refuses to start these hooks, the run goes on, DAIV logs it at ERROR, and the session's next run tries again.</p>
+<p>The text goes to the agent with the message it belongs to, under the plugin's name, and stays in every later request of the session. The session page, the APIs and the repository's memory don't show it. A run without the plugin, such as another person's, does not get it. The text is there again when a run has the plugin again.</p>
+<h3 id="when-a-messages-hooks-run">When a message's hooks run</h3>
+<p>The <code>UserPromptSubmit</code> hooks run once per run, after the <code>SessionStart</code> hooks that are due. They have no matcher: DAIV ignores one the plugin sets. A run that a built-in slash command answers starts none.</p>
+<p>A hook reads the message without the lines in which DAIV says who sent it. When one run takes several messages, or an earlier run stopped before its message was checked, it reads them all, with a blank line between. When DAIV words the request itself, such as to fix a failed pipeline, it reads DAIV's words. It doesn't read the title and description of an issue, or DAIV's own summary of what happened since the session's last run, which quotes comments that aren't addressed to DAIV. Those go to the agent unchecked.</p>
+<p>What a hook prints goes to the agent as the text of a <code>SessionStart</code> hook does.</p>
+<h3 id="when-a-hook-blocks-a-message">When a hook blocks a message</h3>
+<p>A hook blocks a message when it ends with exit code 2, or prints JSON with <code>"decision": "block"</code>. The run then ends before the agent starts, and it counts as <strong>Done</strong>. DAIV replies where the run answers, with the plugin's name and up to 500 characters of the hook's reason in a code block:</p>
+<ul>
+<li>With <code>"decision": "block"</code>, the reason is the <code>reason</code> in the hook's JSON.</li>
+<li>With exit code 2 and no such reason, it is what the hook printed to standard error, or else any <code>reason</code> in its JSON.</li>
+</ul>
+<p>When the hook read several messages, it blocks them all. No later run gives the agent a blocked message or the reply, and the repository's memory leaves both out. They stay in these places:</p>
+<ul>
+<li>The session page shows both.</li>
+<li>On GitLab or GitHub, the message stays where someone wrote it. The agent can still find it there with its platform tools.</li>
+<li>DAIV writes the session's title from the message and reads the message to <a href="../../features/notifications/#what-produces-a-notification">classify the finished run</a>. Both use a model.</li>
+</ul>
+<p>If the message holds a secret, revoke the secret and delete the message from the platform.</p>
+<p>When a hook blocks a message anywhere but in a chat, DAIV <a href="../../features/notifications/#what-produces-a-notification">sends the plugin's owner a notice</a>, at most one a day for each plugin.</p>
+<p>A hook ends the turn instead when it prints <code>"continue": false</code>. DAIV replies with the plugin's name and the <code>stopReason</code>, and the agent doesn't start. The message isn't blocked: later runs read it. A run without the plugin reads only that a plugin's hook ended the turn, not the reason. When one hook blocks the message and another ends the turn, the message is blocked.</p>
+<p>When the sandbox stays busy for a minute or refuses to start these hooks, nothing could check the message. The run ends as <strong>Failed</strong>, DAIV asks for the message again, and the agent never reads the unchecked one.</p>
+<h3 id="when-hooks-check-a-tool-call">When hooks check a tool call</h3>
+<p>DAIV compares the <code>matcher</code> of a <code>PreToolUse</code> or <code>PostToolUse</code> hook with the name Claude Code gives the tool:</p>
+<table>
+<thead>
+<tr>
+<th>DAIV's tool</th>
+<th>Name for the matcher</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bash</code></td>
+<td><code>Bash</code></td>
+</tr>
+<tr>
+<td><code>read_file</code>, <code>write_file</code>, <code>edit_file</code></td>
+<td><code>Read</code>, <code>Write</code>, <code>Edit</code></td>
+</tr>
+<tr>
+<td><code>ls</code>, <code>glob</code>, <code>grep</code></td>
+<td><code>LS</code>, <code>Glob</code>, <code>Grep</code></td>
+</tr>
+<tr>
+<td><code>web_search</code>, <code>web_fetch</code></td>
+<td><code>WebSearch</code>, <code>WebFetch</code></td>
+</tr>
+<tr>
+<td><code>write_todos</code></td>
+<td><code>TodoWrite</code></td>
+</tr>
+<tr>
+<td><code>skill</code></td>
+<td><code>Skill</code></td>
+</tr>
+<tr>
+<td><code>task</code></td>
+<td><code>Agent</code> or <code>Task</code></td>
+</tr>
+<tr>
+<td><code>ask_user_question</code></td>
+<td><code>AskUserQuestion</code></td>
+</tr>
+<tr>
+<td>Any other, such as <code>gitlab</code> or an MCP server's tool</td>
+<td>The same as in DAIV</td>
+</tr>
+</tbody>
+</table>
+<p>A hook's <code>if</code> narrows this with one permission rule, such as <code>Bash(git push *)</code> or <code>Edit(src/**)</code>. When DAIV can't tell whether the rule fits a call, the hook runs. The rule goes by what the call says: <code>Bash(rm *)</code> doesn't fit <code>/bin/rm x</code> or <code>bash -c 'rm x'</code>, as in Claude Code, and a path rule doesn't fit a symbolic link to the path. In a <a href="../../features/jobs-api/#multi-repository-sessions">multi-repository session</a>, a relative path rule fits at any depth in the repositories other than the main one. A skill or command you start with <code>/&lt;skill&gt;</code> is a call to the <code>skill</code> tool, so it runs the hooks for <code>Skill</code>.</p>
+<p>A hook answers with an exit code or with JSON, as in Claude Code:</p>
+<ul>
+<li><strong>Block the call</strong>: exit code 2, <code>"permissionDecision": "deny"</code> or <code>"decision": "block"</code>. The tool doesn't run, and the agent reads the reason.</li>
+<li><strong>Ask a person</strong>: <code>"ask"</code> and <code>"defer"</code> block the call too, because DAIV can't collect an approval.</li>
+<li><strong>Change the input</strong>: <code>updatedInput</code> replaces the whole input of a call to <code>bash</code>, <code>read_file</code>, <code>ls</code>, <code>write_file</code>, <code>edit_file</code>, <code>glob</code> or <code>grep</code>. The agent reads that the plugin changed it, and the session's page keeps showing the call as the agent wrote it. For any other tool, or when any hook gives an input the tool can't take, the call is blocked. When several hooks change the input, the last one counts. The hooks have all checked the agent's own input, so none checks the new one.</li>
+<li><strong>Add context</strong>: the agent reads <code>additionalContext</code> beside the tool's result. Other text the hook prints isn't passed on.</li>
+<li><strong>End the turn</strong>: <code>"continue": false</code> lets the call finish, unless a hook blocks it. DAIV then replies with the plugin's name and the <code>stopReason</code>, and publishes the work as after any turn. In a subagent, only the subagent ends, and the main agent reads why.</li>
+</ul>
+<p>When hooks disagree, a block wins, then <code>"defer"</code>, then <code>"ask"</code>, then <code>"allow"</code>.</p>
+<p>Only runs with the plugin give the agent the plugin's name, the reason and the added context. Another person's run reads that a plugin's hook blocked the call, not which one or why.</p>
+<p>When the sandbox stays busy for a minute or refuses to start these hooks, the call doesn't run, and the agent is told to try again.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>A hook is not a security boundary. The agent's commands run in the same sandbox and can change the hook's files. A hook that answers <code>"allow"</code> or changes an input doesn't lift DAIV's own limits, such as the <a href="../../features/sandbox/#command-policy">command policy</a>.</p>
+</div>
+<h3 id="when-hooks-read-a-tools-result">When hooks read a tool's result</h3>
+<p>A <code>PostToolUse</code> hook runs once after each call that succeeded, of the agent or of a subagent. Its <code>matcher</code> and <code>if</code> work as for <a href="#when-hooks-check-a-tool-call"><code>PreToolUse</code></a>, by the input the tool ran with. It doesn't run after a call that failed, that a hook blocked or that DAIV refused. A <code>bash</code> command that ends with an exit code other than 0 is a failed call.</p>
+<p>A hook answers with an exit code or with JSON, as in Claude Code:</p>
+<ul>
+<li><strong>Comment on the result</strong>: the agent reads the <code>reason</code> of <code>"decision": "block"</code>, the <code>additionalContext</code>, or what a hook that ends with exit code 2 printed to standard error. It reads them beside the result, with the plugin's name. Other text the hook prints isn't passed on.</li>
+<li><strong>Replace the result</strong>: <code>updatedToolOutput</code> takes the place of the result. For an MCP server's tool, <code>updatedMCPToolOutput</code> does the same when <code>updatedToolOutput</code> isn't set. When several hooks replace the result, the last one counts.</li>
+<li><strong>End the turn</strong>: <code>"continue": false</code> works as for <code>PreToolUse</code>. The call's result stays.</li>
+</ul>
+<p>DAIV uses a replacement whatever its shape: text stays text, and what doesn't have the shape of the tool's own result becomes JSON. The agent, the session page, the repository's memory and later runs get the replacement only, without the images or files of the tool's own result. The session page shows a call's result once its hooks are done.</p>
+<p>Know these limits before you use a hook to hide something:</p>
+<ul>
+<li>The call has already happened. A replaced result doesn't undo a command, a request or a file the tool wrote. Output that the agent asked <code>gitlab</code> or <code>gh</code> to write to a file, and files DAIV saved from an MCP server's result, also stay in the sandbox, where the agent can still read them.</li>
+<li>The replacement stays for everyone in the session, also in runs without the plugin. Every run's agent reads that a plugin's hook replaced the result, but not which one.</li>
+<li>A <a href="../../reference/monitoring/#trace-runs-with-langsmith">trace</a> keeps the tool's own result.</li>
+<li>When the hook fails or can't start, the agent and the session page get the tool's own result. A hook whose JSON passes 64 KB has failed.</li>
+<li>The result of a question the agent asked with <code>ask_user_question</code> isn't replaced. The hook's comments on it still count.</li>
+</ul>
+<p>Only runs with the plugin give the agent the plugin's name and comments. The repository's memory leaves out a result that a hook of your own plugin replaced, and reads one that a global plugin replaced.</p>
+<h3 id="what-a-hook-gets">What a hook gets</h3>
+<p>Every hook runs in the run's <a href="../../features/sandbox/">sandbox</a>, in <code>/workspace/repo</code>, with the network access of its environment. A hook without <code>args</code> runs as a shell command, with <code>sh</code>. A hook with <code>args</code> starts the program directly, after DAIV has filled <code>${CLAUDE_PLUGIN_ROOT}</code>, <code>${CLAUDE_PLUGIN_DATA}</code>, <code>${CLAUDE_PROJECT_DIR}</code> and <code>${user_config.&lt;option&gt;}</code> in its command and arguments.</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>CLAUDE_PLUGIN_ROOT</code></td>
+<td>The plugin's directory in the run, <code>/workspace/plugins/&lt;plugin&gt;</code></td>
+</tr>
+<tr>
+<td><code>CLAUDE_PROJECT_DIR</code></td>
+<td><code>/workspace/repo</code></td>
+</tr>
+<tr>
+<td><code>CLAUDE_PLUGIN_DATA</code></td>
+<td>A folder where the plugin's hooks can keep files. It lasts as long as the session's sandbox, and is emptied when a run acts for another person than the last one</td>
+</tr>
+<tr>
+<td><code>CLAUDE_PLUGIN_OPTION_&lt;OPTION&gt;</code></td>
+<td>The value of <a href="#enter-a-plugins-options">an option</a>, its name in capitals. Not set for a <code>sensitive</code> option, or for one without a value</td>
+</tr>
+<tr>
+<td><code>CLAUDE_CODE_REMOTE</code></td>
+<td><code>true</code></td>
+</tr>
+</tbody>
+</table>
+<p>On its standard input, a hook gets a JSON object with <code>session_id</code>, <code>cwd</code>, <code>hook_event_name</code>, <code>permission_mode</code>, which is always <code>default</code>, and <code>transcript_path</code>, which is always empty. A <code>SessionStart</code> hook also gets the <code>source</code>, a <code>UserPromptSubmit</code> hook the <code>prompt</code>, and a <code>PreToolUse</code> or <code>PostToolUse</code> hook the <code>tool_name</code>, <code>tool_input</code> and <code>tool_use_id</code>, with <code>agent_id</code> and <code>agent_type</code> when a subagent makes the call. The <code>tool_input</code> has the fields of Claude Code's tool, such as a <code>timeout</code> in milliseconds, and an MCP tool's own. No field names the person.</p>
+<p>A <code>PostToolUse</code> hook also gets the <code>tool_response</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th><code>tool_response</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Bash</code></td>
+<td>An object with <code>stdout</code>, <code>stderr</code>, <code>interrupted</code> and <code>isImage</code>. <code>stdout</code> holds all the output, and <code>stderr</code> is empty</td>
+</tr>
+<tr>
+<td><code>Write</code></td>
+<td>An object with <code>filePath</code> and <code>type</code>, which is always <code>create</code></td>
+</tr>
+<tr>
+<td><code>Edit</code></td>
+<td>An object with <code>filePath</code>, <code>oldString</code>, <code>newString</code> and <code>replaceAll</code></td>
+</tr>
+<tr>
+<td>Any other</td>
+<td>The result's text, without its images or files</td>
+</tr>
+</tbody>
+</table>
+<p>DAIV cuts each text in it at 100,000 characters.</p>
+<p>A hook can change its sandbox, so DAIV keeps a session's sandbox only while the runs have every plugin whose hooks may have run in it. A run without one of them, because it acts for someone else or the plugin was switched off or removed, starts a new sandbox. The new sandbox starts from the repository, so anything installed in the old one, and anything a stopped turn left uncommitted, is lost.</p>
+<p>The sandbox image needs <code>setsid</code>, <code>mkfifo</code> and <code>base64</code>, which the common base images have.</p>
+<h3 id="what-a-hook-may-take-and-print">What a hook may take and print</h3>
+<p>DAIV runs the hooks of all plugins for one event at the same time, and the agent waits for them. Hooks for tool calls the agent makes at the same time run one call after the other.</p>
+<ul>
+<li>A <code>SessionStart</code> hook has 60 seconds, or the <code>timeout</code> it sets, up to 180 seconds.</li>
+<li>A <code>UserPromptSubmit</code> hook has 30 seconds, or the shorter <code>timeout</code> it sets.</li>
+<li>A <code>PreToolUse</code> or <code>PostToolUse</code> hook has 25 seconds, or the shorter <code>timeout</code> it sets.</li>
+<li>The agent gets at most 10,000 characters from one hook, and 30,000 from all hooks of one event together. A text that was cut says so.</li>
+<li>DAIV reads the first 64 KB a hook prints. A <code>UserPromptSubmit</code>, <code>PreToolUse</code> or <code>PostToolUse</code> hook whose JSON is longer has failed.</li>
+<li>A plugin can have 50 hooks. DAIV skips the rest.</li>
+</ul>
+<p>An operator lowers these limits, or turns every hook off, with the <a href="../../reference/env-variables/#plugins"><code>PLUGINS_</code> variables</a>.</p>
+<p>A hook that takes too long, prints JSON that isn't valid, or ends with an exit code other than 0 or 2 has failed. So has a <code>UserPromptSubmit</code> hook that ends with exit code 2 because its script is missing. The run or the call goes on without the hook's answer, and DAIV logs the plugin's id and the reason at WARNING, never what the hook printed.</p>
+<p>A <code>UserPromptSubmit</code> hook that sets <code>"onFailure": "block"</code> blocks the message when it fails, and DAIV's reply says that the hook failed. A <code>PreToolUse</code> hook that sets it blocks the call, and the agent reads that the hook failed. After a <code>PostToolUse</code> hook that sets it, the call's result stays, and the agent reads beside it that the hook failed.</p>
+<p>When a hook takes too long three times in a row, the rest of the run doesn't ask it again, unless it sets <code>"onFailure": "block"</code>. The calls a <code>PreToolUse</code> hook checks then run unchecked by it, and the results a <code>PostToolUse</code> hook replaces stay as they are.</p>
+<h3 id="when-hooks-dont-run">When hooks don't run</h3>
+<p>The run's <a href="../../features/sessions/#chat-workspace"><strong>Setup</strong> list</a> names the plugins with hooks that did not run, for one of these reasons:</p>
+<ul>
+<li>The run has no sandbox.</li>
+<li>DAIV could not put the plugin in the sandbox.</li>
+<li>An operator turned hooks off with <code>PLUGINS_HOOKS_ENABLED</code>. The agent then doesn't get the text of earlier hooks either.</li>
+<li>A hook <a href="#what-a-hook-may-take-and-print">took too long three times in a row</a>. The list then gains the plugin during the run, and the plugin's other hooks still run.</li>
+</ul>
+<h3 id="how-hooks-differ-from-claude-code">How hooks differ from Claude Code</h3>
+<ul>
+<li>DAIV runs hooks for <code>SessionStart</code>, <code>UserPromptSubmit</code>, <code>PreToolUse</code> and <code>PostToolUse</code> only. A session never starts for the reason <code>resume</code> or <code>fork</code>.</li>
+<li>The <a href="#what-a-hook-may-take-and-print">time limits</a> are DAIV's own.</li>
+<li><code>UserPromptSubmit</code> hooks run once per run, also when the run takes several messages, and not for built-in slash commands.</li>
+<li><code>PreToolUse</code> hooks can change the input of the sandbox's tools only, and <code>"ask"</code> and <code>"defer"</code> block the call.</li>
+<li><code>PostToolUse</code> hooks don't get <code>duration_ms</code> or <code>mcp_server</code>. A replacement in another shape than the tool's own result is used too.</li>
+<li><code>CLAUDE_PLUGIN_DATA</code> goes with the session's sandbox.</li>
+<li><code>CLAUDE_ENV_FILE</code> is not set, so a hook can't set variables for later commands.</li>
+<li>DAIV ignores the messages a hook has for people, such as <code>systemMessage</code>. From a <code>SessionStart</code> hook's JSON it reads only <code>additionalContext</code>.</li>
+<li>The hooks an entry of a marketplace lists run besides the plugin's own, also for the same event.</li>
+</ul>
 <h2 id="parts-daiv-does-not-load">Parts DAIV does not load</h2>
 <p>DAIV lists these parts under <strong>Skipped</strong> and installs the rest of the plugin:</p>
 <ul>
-<li>Hooks</li>
+<li>Hooks for any event but <code>SessionStart</code>, <code>UserPromptSubmit</code>, <code>PreToolUse</code> and <code>PostToolUse</code>, and hooks of any type but <code>command</code></li>
+<li>A <code>SessionStart</code> or <code>UserPromptSubmit</code> hook that sets <code>if</code></li>
+<li>A hook that sets <code>async</code> or a <code>shell</code> other than Bash, whose shell command names an option as <code>${user_config.&lt;option&gt;}</code>, or whose arguments use a <code>sensitive</code> option</li>
+<li>A <code>SessionStart</code>, <code>PreToolUse</code> or <code>PostToolUse</code> hook whose <code>matcher</code> is not a valid pattern, is longer than 1,000 characters, repeats a part a set number of times, such as <code>a{3}</code>, or puts a <code>+</code> after more than four groups, such as <code>(a|b)+</code>. A pattern in verbose mode, <code>(?x)</code>, can hold no <code>{</code> and at most four <code>+</code></li>
+<li>Hooks in the frontmatter of a skill, a command or an agent</li>
 <li>MCP servers of any type but <code>http</code>, <code>streamable-http</code> and <code>sse</code>, such as the ones that run a command</li>
 <li>An MCP server that sets <code>headersHelper</code>, that uses a variable other than <code>${CLAUDE_PLUGIN_ROOT}</code> and the plugin's own options, or whose URL names <code>localhost</code> or an address that is neither public nor in an allowed internal network</li>
 <li>LSP servers</li>
@@ -3422,7 +3900,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 29, 2026 04:00:42 UTC">December 29, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 06:47:12 UTC">December 30, 2026</span>
   </span>
 
     

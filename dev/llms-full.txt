@@ -2827,7 +2827,7 @@ When the repository's own model can't be used, for example because an admin swit
 
 As the agent works, the workspace shows:
 
-- **Setup**: before the agent starts, a list shows the steps that prepare the run, such as cloning the repository, connecting the MCP servers and starting the sandbox, each checked as it finishes. The list then folds to one line, such as **Ready in 9s**, which you can open again. When the run goes on without something, the line says so: **without sentry** when that MCP server didn't connect, or **main not updated** when the sandbox kept its own copy of the branch. If a step fails, the list stays open at it. The line stays with the run: when a run that took steps ends, it is the first row under **Worked for**. Otherwise it stays above the answer.
+- **Setup**: before the agent starts, a list shows the steps that prepare the run, such as cloning the repository, connecting the MCP servers and starting the sandbox, each checked as it finishes. The list then folds to one line, such as **Ready in 9s**, which you can open again. When the run goes on without something, the line says so: **without sentry** when that MCP server didn't connect, **main not updated** when the sandbox kept its own copy of the branch, or **without superpowers’s hooks** when the run couldn't run [that plugin's hooks](https://docs.daivagent.com/dev/customization/plugins/#when-hooks-dont-run). That last one can also appear while the agent works, when a hook keeps taking too long. If a step fails, the list stays open at it. The line stays with the run: when a run that took steps ends, it is the first row under **Worked for**. Otherwise it stays above the answer.
 - **Assistant text**: replies render as Markdown.
 - **Progress updates**: the agent is told to say in one sentence what it is about to do before its first step, then to write a sentence or two when it finds something that changes its next step, changes approach or hits a blocker. Routine steps get no update. It can skip an update, most often the first one when your request is long. It is told to write them only in runs that can [ask you a question](#answer-a-question), so not in scheduled runs, CI fixes, delegated jobs or submodule updates. An issue or merge request gets only the closing reply, or the question the run ends on.
 - **Steps**: consecutive steps (thinking and tool calls) collapse into one line that summarizes what they did, such as `read 3 files · ran 2 commands`, with any failures. Open it to list the steps, and open a step for its details.
@@ -4151,17 +4151,19 @@ A run is **needs-input** when the agent stopped to ask you a question instead of
 
 Runs that webhooks start, such as [issue addressing](https://docs.daivagent.com/dev/features/issue-addressing/index.md) and the [pull request assistant](https://docs.daivagent.com/dev/features/pull-request-assistant/index.md), report back in the issue or request thread. Like runs you start from the dashboard, the [jobs API](https://docs.daivagent.com/dev/features/jobs-api/index.md) or the [MCP endpoint](https://docs.daivagent.com/dev/features/mcp-endpoint/index.md), they also notify their initiator when the outcome notifies. To silence a run you start through the API or MCP, pass the `muted` flag.
 
-These events cover runs and schedules:
+These events cover runs, schedules, service accounts and plugins:
 
-| Event                                                             | When it fires                                                                                                                                                                                                                         | Recipients                                                                                                                                                                                                                                          |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Job finished** (`job.finished`)                                 | A single agent run finishes with an outcome that notifies.                                                                                                                                                                            | The user who started the run. For a [service account](https://docs.daivagent.com/dev/getting-started/accounts/#service-accounts)'s run, the people who hear it: the eligible subscribers of its repository, or every active admin when it has none. |
-| **Job batch finished** (`job_batch.finished`)                     | Every run in a multi-run batch has finished. DAIV sends one rollup, not one message per run.                                                                                                                                          | The batch owner and, for a [scheduled](https://docs.daivagent.com/dev/features/scheduled-jobs/index.md) batch, its subscribers. For a service account's batch, everyone who hears one of its runs that notifies.                                    |
-| **Schedule finished** (`schedule.finished`)                       | A run of a [scheduled job](https://docs.daivagent.com/dev/features/scheduled-jobs/index.md) finishes with an outcome that notifies.                                                                                                   | The schedule's owner and subscribers. For a schedule a service account owns, the people who hear the run, as for **Job finished**.                                                                                                                  |
-| **Schedule can't run** (`schedule_dispatch.failed`)               | A [scheduled job](https://docs.daivagent.com/dev/features/scheduled-jobs/#when-a-schedule-cant-run) fails to start a run. DAIV sends it once per failing streak, even when the schedule is muted.                                     | The schedule's owner, or every active admin for a schedule a service account owns.                                                                                                                                                                  |
-| **Service account can't run** (`service_account_model.refused`)   | DAIV refuses a [service account](https://docs.daivagent.com/dev/getting-started/accounts/#a-service-account-that-cant-run)'s job because its default model can't be used. DAIV sends it once until the service account can run again. | Every active admin.                                                                                                                                                                                                                                 |
-| **Service account key expiring** (`service_account_key.expiring`) | An active [service account](https://docs.daivagent.com/dev/getting-started/accounts/#when-a-service-accounts-key-is-about-to-expire)'s API key enters its last 14 days. DAIV sends it once per key.                                   | Every active admin.                                                                                                                                                                                                                                 |
-| **Service account key expired** (`service_account_key.expired`)   | An active service account's API key expires. DAIV sends it once per key, also for a key that had already expired when DAIV first found it.                                                                                            | Every active admin.                                                                                                                                                                                                                                 |
+| Event                                                             | When it fires                                                                                                                                                                                                                                                                                                                                                                 | Recipients                                                                                                                                                                                                                                          |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Job finished** (`job.finished`)                                 | A single agent run finishes with an outcome that notifies.                                                                                                                                                                                                                                                                                                                    | The user who started the run. For a [service account](https://docs.daivagent.com/dev/getting-started/accounts/#service-accounts)'s run, the people who hear it: the eligible subscribers of its repository, or every active admin when it has none. |
+| **Job batch finished** (`job_batch.finished`)                     | Every run in a multi-run batch has finished. DAIV sends one rollup, not one message per run.                                                                                                                                                                                                                                                                                  | The batch owner and, for a [scheduled](https://docs.daivagent.com/dev/features/scheduled-jobs/index.md) batch, its subscribers. For a service account's batch, everyone who hears one of its runs that notifies.                                    |
+| **Schedule finished** (`schedule.finished`)                       | A run of a [scheduled job](https://docs.daivagent.com/dev/features/scheduled-jobs/index.md) finishes with an outcome that notifies.                                                                                                                                                                                                                                           | The schedule's owner and subscribers. For a schedule a service account owns, the people who hear the run, as for **Job finished**.                                                                                                                  |
+| **Schedule can't run** (`schedule_dispatch.failed`)               | A [scheduled job](https://docs.daivagent.com/dev/features/scheduled-jobs/#when-a-schedule-cant-run) fails to start a run. DAIV sends it once per failing streak, even when the schedule is muted.                                                                                                                                                                             | The schedule's owner, or every active admin for a schedule a service account owns.                                                                                                                                                                  |
+| **Service account can't run** (`service_account_model.refused`)   | DAIV refuses a [service account](https://docs.daivagent.com/dev/getting-started/accounts/#a-service-account-that-cant-run)'s job because its default model can't be used. DAIV sends it once until the service account can run again.                                                                                                                                         | Every active admin.                                                                                                                                                                                                                                 |
+| **Service account key expiring** (`service_account_key.expiring`) | An active [service account](https://docs.daivagent.com/dev/getting-started/accounts/#when-a-service-accounts-key-is-about-to-expire)'s API key enters its last 14 days. DAIV sends it once per key.                                                                                                                                                                           | Every active admin.                                                                                                                                                                                                                                 |
+| **Service account key expired** (`service_account_key.expired`)   | An active service account's API key expires. DAIV sends it once per key, also for a key that had already expired when DAIV first found it.                                                                                                                                                                                                                                    | Every active admin.                                                                                                                                                                                                                                 |
+| **Plugin hooks changed** (`plugin_hooks.changed`)                 | An update that DAIV installed by itself adds or changes [hooks of a plugin](https://docs.daivagent.com/dev/customization/plugins/#use-a-plugins-hooks), or changes any file of a plugin with hooks, or a new DAIV release supports hooks that earlier releases skipped. The notification lists each hook's event and command. DAIV sends none for an update someone approved. | The plugin's owner, or every active admin for a global plugin.                                                                                                                                                                                      |
+| **Message blocked** (`plugin_message.blocked`)                    | A [hook of a plugin blocked a message](https://docs.daivagent.com/dev/customization/plugins/#when-a-hook-blocks-a-message) in a run that is not a chat. The notification names the plugin and the repository and links the session. It never holds the message or the reason. DAIV sends at most one a day for each plugin.                                                   | The plugin's owner, or every active admin for a global plugin.                                                                                                                                                                                      |
 
 A batch is a group of runs that share a batch ID, for example a scheduled job that fans out across several repositories. For a multi-run batch, DAIV suppresses the per-run notifications and sends one **Job batch finished** rollup once the last run has finished. The rollup says how many runs notified and how many were all-clear. A run waiting for an answer counts as notifying, and the rollup lists it right after the failures.
 
@@ -4791,7 +4793,7 @@ The agent runs commands only when it has a sandbox, and installs only when the s
 
 A sandbox session works on the repository's code and keeps its state between commands, so the agent can install a dependency in one step and use it in the next.
 
-When a run ends, whether it finished, failed or stopped, DAIV stops the sandbox session. The next turn of the same session restarts it, so what the agent installed is still there. When that turn acts for someone else, DAIV first clears the scratchpad (`/workspace/tmp`) and all the long tool results it saved in the sandbox, since they can hold text of a [skill](https://docs.daivagent.com/dev/customization/agent-skills/index.md) or a [plugin](https://docs.daivagent.com/dev/customization/plugins/index.md) that only the last person has. The turn starts from a fresh sandbox instead when the session's [environment changed](https://docs.daivagent.com/dev/features/sandbox-environments/#change-an-environment) or the sandbox service no longer has the old one.
+When a run ends, whether it finished, failed or stopped, DAIV stops the sandbox session. The next turn of the same session restarts it, so what the agent installed is still there. When that turn acts for someone else, DAIV first clears the scratchpad (`/workspace/tmp`) and all the long tool results it saved in the sandbox, since they can hold text of a [skill](https://docs.daivagent.com/dev/customization/agent-skills/index.md) or a [plugin](https://docs.daivagent.com/dev/customization/plugins/index.md) that only the last person has. The turn starts from a fresh sandbox instead when the session's [environment changed](https://docs.daivagent.com/dev/features/sandbox-environments/#change-an-environment), when the turn doesn't have a plugin whose [hooks](https://docs.daivagent.com/dev/customization/plugins/#use-a-plugins-hooks) may have run in the old one, or when the sandbox service no longer has it.
 
 ## Command timeouts
 
@@ -6374,7 +6376,7 @@ DAIV removes the server and its stored headers permanently, and the form never s
 
 # Plugins
 
-A Claude Code plugin packages skills, commands, agents, MCP servers and other parts in one directory of a git repository or an archive. DAIV reads the same format as Claude Code, so a plugin needs no file written for DAIV. Before a plugin installs, DAIV shows you what it adds, what DAIV skips, and about how many tokens its skills add to a request.
+A Claude Code plugin packages skills, commands, agents, MCP servers, hooks and other parts in one directory of a git repository or an archive. DAIV reads the same format as Claude Code, so a plugin needs no file written for DAIV. Before a plugin installs, DAIV shows you what it adds, what DAIV skips, and about how many tokens its skills add to a request.
 
 A plugin is personal or global:
 
@@ -6576,6 +6578,7 @@ The review reads the plugin at one commit, or one archive, and stores nothing un
 - **Source** holds the marketplace the plugin comes from, if any, the repository URL, the branch, tag or commit you entered, the commit it named, the subdirectory, and the platform repository when DAIV used its own access. For an archive, it holds the URL without its query, and the SHA-256.
 - **What it adds** lists each skill, command and agent with its full name, such as `/hookify:list`. **Hidden from the model** marks one that sets `disable-model-invocation: true`, and **Not in the / list** marks one that sets `user-invocable: false`.
 - **MCP servers** names each server, and the host it connects to or the option that holds the host. When the option has a default, it also names the host that default leads to, which is where DAIV connects if you leave the option empty. It warns about a host that resolves to an address DAIV can't connect to now. You can install the plugin anyway, and the server loads once that changes.
+- **Hooks** lists each [hook](#use-a-plugins-hooks) DAIV runs: its event, its matcher and its `if` when it has them, and its command.
 - **Options** has a field for each value the plugin asks for.
 - The token line estimates what the names and descriptions of its skills and commands add to a request, at four characters per token. Parts hidden from the model do not count, and neither do its agents or the tools of its MCP servers.
 - **Skipped** lists each part DAIV does not load, with its path and the reason.
@@ -6701,7 +6704,9 @@ An update waits for the plugin's owner when it would send data to another place 
 - It no longer marks as `sensitive` an option that was, so the agent could read its value.
 - It has a required option with no default, and you have not entered a value for it.
 
-Until then, runs keep the version you have. To let the update in:
+An update that adds or changes a [hook](#use-a-plugins-hooks) does not wait for that. DAIV installs it and [sends the owner a notice](https://docs.daivagent.com/dev/features/notifications/#what-produces-a-notification) with the new commands. When an update to a plugin with hooks changes only other files, such as a script that a hook starts, the notice lists all of the plugin's hooks.
+
+Until you let an update in, runs keep the version you have. To let it in:
 
 1. In **Settings → Plugins**, open the plugin that reads **Update waiting** or **Needs a value**.
 1. In the banner at the top, check each change the update makes.
@@ -6762,6 +6767,7 @@ How DAIV treats a value depends on whether the plugin marks the option `sensitiv
 | ------------------------------------------- | ----------------------------------- | -------------------------------------- |
 | In the plugin's skills, commands and agents | A placeholder that names the option | The value                              |
 | In a request to the plugin's MCP servers    | The value                           | The value                              |
+| In the plugin's hooks                       | Nothing                             | The value                              |
 | On the plugin's page                        | **keep existing**, never the value  | The value, for the plugin's owner only |
 
 DAIV encrypts every value at rest, and in what the plugin's MCP servers return, it replaces a sensitive value of six characters or more with `${user_config.<option>}`. To replace a stored sensitive value, enter another one. An empty field keeps the one you have.
@@ -6898,11 +6904,198 @@ A server reads **Can’t load** in the **Tools** menu and on the plugin's page w
 
 The servers also appear on the [**MCP servers** page](https://docs.daivagent.com/dev/customization/mcp-tools/#plugin-servers), read-only.
 
+## Use a plugin's hooks
+
+A hook is a command that a plugin runs when something happens in a session. DAIV runs the hooks for four events, in the runs that load the plugin:
+
+- **`SessionStart`** hooks give the agent what they print when a session starts. This is how a plugin such as `superpowers` tells the agent how to work before it starts.
+- **`UserPromptSubmit`** hooks run for each message, before the agent reads it. They add context to the message, or [block it](#when-a-hook-blocks-a-message).
+- **`PreToolUse`** hooks run before the agent, or one of its subagents, uses a tool. They [block the call, change its input or add context to its result](#when-hooks-check-a-tool-call).
+- **`PostToolUse`** hooks run after a tool call that succeeded. They [comment on the result, replace it or end the turn](#when-hooks-read-a-tools-result).
+
+All four work in every kind of session, also where nobody watches the run: chats, issues, merge requests, schedules and the jobs API.
+
+There is nothing to switch on. To see a plugin's hooks and their commands, open its page, then the **Hooks** tab.
+
+### When a session's hooks run
+
+DAIV compares a hook's `matcher` with the reason the session starts:
+
+| Reason    | When the hook runs                                                                                 |
+| --------- | -------------------------------------------------------------------------------------------------- |
+| `startup` | In the first run of the session that has the plugin on                                             |
+| `clear`   | In the first run after [`/clear`](https://docs.daivagent.com/dev/features/slash-commands/index.md) |
+| `compact` | After DAIV has summarized a long conversation, before the agent goes on                            |
+
+A hook runs once for each. A run that a built-in slash command answers starts no hook. When you [stop a chat run](https://docs.daivagent.com/dev/features/sessions/#chat-workspace) before DAIV answers, DAIV takes the hooks' text back with your message, and those hooks run again with your next one. They also run again after a hook [blocks the message](#when-a-hook-blocks-a-message) they ran with. When the sandbox stays busy for a minute or refuses to start these hooks, the run goes on, DAIV logs it at ERROR, and the session's next run tries again.
+
+The text goes to the agent with the message it belongs to, under the plugin's name, and stays in every later request of the session. The session page, the APIs and the repository's memory don't show it. A run without the plugin, such as another person's, does not get it. The text is there again when a run has the plugin again.
+
+### When a message's hooks run
+
+The `UserPromptSubmit` hooks run once per run, after the `SessionStart` hooks that are due. They have no matcher: DAIV ignores one the plugin sets. A run that a built-in slash command answers starts none.
+
+A hook reads the message without the lines in which DAIV says who sent it. When one run takes several messages, or an earlier run stopped before its message was checked, it reads them all, with a blank line between. When DAIV words the request itself, such as to fix a failed pipeline, it reads DAIV's words. It doesn't read the title and description of an issue, or DAIV's own summary of what happened since the session's last run, which quotes comments that aren't addressed to DAIV. Those go to the agent unchecked.
+
+What a hook prints goes to the agent as the text of a `SessionStart` hook does.
+
+### When a hook blocks a message
+
+A hook blocks a message when it ends with exit code 2, or prints JSON with `"decision": "block"`. The run then ends before the agent starts, and it counts as **Done**. DAIV replies where the run answers, with the plugin's name and up to 500 characters of the hook's reason in a code block:
+
+- With `"decision": "block"`, the reason is the `reason` in the hook's JSON.
+- With exit code 2 and no such reason, it is what the hook printed to standard error, or else any `reason` in its JSON.
+
+When the hook read several messages, it blocks them all. No later run gives the agent a blocked message or the reply, and the repository's memory leaves both out. They stay in these places:
+
+- The session page shows both.
+- On GitLab or GitHub, the message stays where someone wrote it. The agent can still find it there with its platform tools.
+- DAIV writes the session's title from the message and reads the message to [classify the finished run](https://docs.daivagent.com/dev/features/notifications/#what-produces-a-notification). Both use a model.
+
+If the message holds a secret, revoke the secret and delete the message from the platform.
+
+When a hook blocks a message anywhere but in a chat, DAIV [sends the plugin's owner a notice](https://docs.daivagent.com/dev/features/notifications/#what-produces-a-notification), at most one a day for each plugin.
+
+A hook ends the turn instead when it prints `"continue": false`. DAIV replies with the plugin's name and the `stopReason`, and the agent doesn't start. The message isn't blocked: later runs read it. A run without the plugin reads only that a plugin's hook ended the turn, not the reason. When one hook blocks the message and another ends the turn, the message is blocked.
+
+When the sandbox stays busy for a minute or refuses to start these hooks, nothing could check the message. The run ends as **Failed**, DAIV asks for the message again, and the agent never reads the unchecked one.
+
+### When hooks check a tool call
+
+DAIV compares the `matcher` of a `PreToolUse` or `PostToolUse` hook with the name Claude Code gives the tool:
+
+| DAIV's tool                                         | Name for the matcher    |
+| --------------------------------------------------- | ----------------------- |
+| `bash`                                              | `Bash`                  |
+| `read_file`, `write_file`, `edit_file`              | `Read`, `Write`, `Edit` |
+| `ls`, `glob`, `grep`                                | `LS`, `Glob`, `Grep`    |
+| `web_search`, `web_fetch`                           | `WebSearch`, `WebFetch` |
+| `write_todos`                                       | `TodoWrite`             |
+| `skill`                                             | `Skill`                 |
+| `task`                                              | `Agent` or `Task`       |
+| `ask_user_question`                                 | `AskUserQuestion`       |
+| Any other, such as `gitlab` or an MCP server's tool | The same as in DAIV     |
+
+A hook's `if` narrows this with one permission rule, such as `Bash(git push *)` or `Edit(src/**)`. When DAIV can't tell whether the rule fits a call, the hook runs. The rule goes by what the call says: `Bash(rm *)` doesn't fit `/bin/rm x` or `bash -c 'rm x'`, as in Claude Code, and a path rule doesn't fit a symbolic link to the path. In a [multi-repository session](https://docs.daivagent.com/dev/features/jobs-api/#multi-repository-sessions), a relative path rule fits at any depth in the repositories other than the main one. A skill or command you start with `/<skill>` is a call to the `skill` tool, so it runs the hooks for `Skill`.
+
+A hook answers with an exit code or with JSON, as in Claude Code:
+
+- **Block the call**: exit code 2, `"permissionDecision": "deny"` or `"decision": "block"`. The tool doesn't run, and the agent reads the reason.
+- **Ask a person**: `"ask"` and `"defer"` block the call too, because DAIV can't collect an approval.
+- **Change the input**: `updatedInput` replaces the whole input of a call to `bash`, `read_file`, `ls`, `write_file`, `edit_file`, `glob` or `grep`. The agent reads that the plugin changed it, and the session's page keeps showing the call as the agent wrote it. For any other tool, or when any hook gives an input the tool can't take, the call is blocked. When several hooks change the input, the last one counts. The hooks have all checked the agent's own input, so none checks the new one.
+- **Add context**: the agent reads `additionalContext` beside the tool's result. Other text the hook prints isn't passed on.
+- **End the turn**: `"continue": false` lets the call finish, unless a hook blocks it. DAIV then replies with the plugin's name and the `stopReason`, and publishes the work as after any turn. In a subagent, only the subagent ends, and the main agent reads why.
+
+When hooks disagree, a block wins, then `"defer"`, then `"ask"`, then `"allow"`.
+
+Only runs with the plugin give the agent the plugin's name, the reason and the added context. Another person's run reads that a plugin's hook blocked the call, not which one or why.
+
+When the sandbox stays busy for a minute or refuses to start these hooks, the call doesn't run, and the agent is told to try again.
+
+Warning
+
+A hook is not a security boundary. The agent's commands run in the same sandbox and can change the hook's files. A hook that answers `"allow"` or changes an input doesn't lift DAIV's own limits, such as the [command policy](https://docs.daivagent.com/dev/features/sandbox/#command-policy).
+
+### When hooks read a tool's result
+
+A `PostToolUse` hook runs once after each call that succeeded, of the agent or of a subagent. Its `matcher` and `if` work as for [`PreToolUse`](#when-hooks-check-a-tool-call), by the input the tool ran with. It doesn't run after a call that failed, that a hook blocked or that DAIV refused. A `bash` command that ends with an exit code other than 0 is a failed call.
+
+A hook answers with an exit code or with JSON, as in Claude Code:
+
+- **Comment on the result**: the agent reads the `reason` of `"decision": "block"`, the `additionalContext`, or what a hook that ends with exit code 2 printed to standard error. It reads them beside the result, with the plugin's name. Other text the hook prints isn't passed on.
+- **Replace the result**: `updatedToolOutput` takes the place of the result. For an MCP server's tool, `updatedMCPToolOutput` does the same when `updatedToolOutput` isn't set. When several hooks replace the result, the last one counts.
+- **End the turn**: `"continue": false` works as for `PreToolUse`. The call's result stays.
+
+DAIV uses a replacement whatever its shape: text stays text, and what doesn't have the shape of the tool's own result becomes JSON. The agent, the session page, the repository's memory and later runs get the replacement only, without the images or files of the tool's own result. The session page shows a call's result once its hooks are done.
+
+Know these limits before you use a hook to hide something:
+
+- The call has already happened. A replaced result doesn't undo a command, a request or a file the tool wrote. Output that the agent asked `gitlab` or `gh` to write to a file, and files DAIV saved from an MCP server's result, also stay in the sandbox, where the agent can still read them.
+- The replacement stays for everyone in the session, also in runs without the plugin. Every run's agent reads that a plugin's hook replaced the result, but not which one.
+- A [trace](https://docs.daivagent.com/dev/reference/monitoring/#trace-runs-with-langsmith) keeps the tool's own result.
+- When the hook fails or can't start, the agent and the session page get the tool's own result. A hook whose JSON passes 64 KB has failed.
+- The result of a question the agent asked with `ask_user_question` isn't replaced. The hook's comments on it still count.
+
+Only runs with the plugin give the agent the plugin's name and comments. The repository's memory leaves out a result that a hook of your own plugin replaced, and reads one that a global plugin replaced.
+
+### What a hook gets
+
+Every hook runs in the run's [sandbox](https://docs.daivagent.com/dev/features/sandbox/index.md), in `/workspace/repo`, with the network access of its environment. A hook without `args` runs as a shell command, with `sh`. A hook with `args` starts the program directly, after DAIV has filled `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}`, `${CLAUDE_PROJECT_DIR}` and `${user_config.<option>}` in its command and arguments.
+
+| Variable                        | Value                                                                                                                                                            |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CLAUDE_PLUGIN_ROOT`            | The plugin's directory in the run, `/workspace/plugins/<plugin>`                                                                                                 |
+| `CLAUDE_PROJECT_DIR`            | `/workspace/repo`                                                                                                                                                |
+| `CLAUDE_PLUGIN_DATA`            | A folder where the plugin's hooks can keep files. It lasts as long as the session's sandbox, and is emptied when a run acts for another person than the last one |
+| `CLAUDE_PLUGIN_OPTION_<OPTION>` | The value of [an option](#enter-a-plugins-options), its name in capitals. Not set for a `sensitive` option, or for one without a value                           |
+| `CLAUDE_CODE_REMOTE`            | `true`                                                                                                                                                           |
+
+On its standard input, a hook gets a JSON object with `session_id`, `cwd`, `hook_event_name`, `permission_mode`, which is always `default`, and `transcript_path`, which is always empty. A `SessionStart` hook also gets the `source`, a `UserPromptSubmit` hook the `prompt`, and a `PreToolUse` or `PostToolUse` hook the `tool_name`, `tool_input` and `tool_use_id`, with `agent_id` and `agent_type` when a subagent makes the call. The `tool_input` has the fields of Claude Code's tool, such as a `timeout` in milliseconds, and an MCP tool's own. No field names the person.
+
+A `PostToolUse` hook also gets the `tool_response`:
+
+| Tool      | `tool_response`                                                                                                      |
+| --------- | -------------------------------------------------------------------------------------------------------------------- |
+| `Bash`    | An object with `stdout`, `stderr`, `interrupted` and `isImage`. `stdout` holds all the output, and `stderr` is empty |
+| `Write`   | An object with `filePath` and `type`, which is always `create`                                                       |
+| `Edit`    | An object with `filePath`, `oldString`, `newString` and `replaceAll`                                                 |
+| Any other | The result's text, without its images or files                                                                       |
+
+DAIV cuts each text in it at 100,000 characters.
+
+A hook can change its sandbox, so DAIV keeps a session's sandbox only while the runs have every plugin whose hooks may have run in it. A run without one of them, because it acts for someone else or the plugin was switched off or removed, starts a new sandbox. The new sandbox starts from the repository, so anything installed in the old one, and anything a stopped turn left uncommitted, is lost.
+
+The sandbox image needs `setsid`, `mkfifo` and `base64`, which the common base images have.
+
+### What a hook may take and print
+
+DAIV runs the hooks of all plugins for one event at the same time, and the agent waits for them. Hooks for tool calls the agent makes at the same time run one call after the other.
+
+- A `SessionStart` hook has 60 seconds, or the `timeout` it sets, up to 180 seconds.
+- A `UserPromptSubmit` hook has 30 seconds, or the shorter `timeout` it sets.
+- A `PreToolUse` or `PostToolUse` hook has 25 seconds, or the shorter `timeout` it sets.
+- The agent gets at most 10,000 characters from one hook, and 30,000 from all hooks of one event together. A text that was cut says so.
+- DAIV reads the first 64 KB a hook prints. A `UserPromptSubmit`, `PreToolUse` or `PostToolUse` hook whose JSON is longer has failed.
+- A plugin can have 50 hooks. DAIV skips the rest.
+
+An operator lowers these limits, or turns every hook off, with the [`PLUGINS_` variables](https://docs.daivagent.com/dev/reference/env-variables/#plugins).
+
+A hook that takes too long, prints JSON that isn't valid, or ends with an exit code other than 0 or 2 has failed. So has a `UserPromptSubmit` hook that ends with exit code 2 because its script is missing. The run or the call goes on without the hook's answer, and DAIV logs the plugin's id and the reason at WARNING, never what the hook printed.
+
+A `UserPromptSubmit` hook that sets `"onFailure": "block"` blocks the message when it fails, and DAIV's reply says that the hook failed. A `PreToolUse` hook that sets it blocks the call, and the agent reads that the hook failed. After a `PostToolUse` hook that sets it, the call's result stays, and the agent reads beside it that the hook failed.
+
+When a hook takes too long three times in a row, the rest of the run doesn't ask it again, unless it sets `"onFailure": "block"`. The calls a `PreToolUse` hook checks then run unchecked by it, and the results a `PostToolUse` hook replaces stay as they are.
+
+### When hooks don't run
+
+The run's [**Setup** list](https://docs.daivagent.com/dev/features/sessions/#chat-workspace) names the plugins with hooks that did not run, for one of these reasons:
+
+- The run has no sandbox.
+- DAIV could not put the plugin in the sandbox.
+- An operator turned hooks off with `PLUGINS_HOOKS_ENABLED`. The agent then doesn't get the text of earlier hooks either.
+- A hook [took too long three times in a row](#what-a-hook-may-take-and-print). The list then gains the plugin during the run, and the plugin's other hooks still run.
+
+### How hooks differ from Claude Code
+
+- DAIV runs hooks for `SessionStart`, `UserPromptSubmit`, `PreToolUse` and `PostToolUse` only. A session never starts for the reason `resume` or `fork`.
+- The [time limits](#what-a-hook-may-take-and-print) are DAIV's own.
+- `UserPromptSubmit` hooks run once per run, also when the run takes several messages, and not for built-in slash commands.
+- `PreToolUse` hooks can change the input of the sandbox's tools only, and `"ask"` and `"defer"` block the call.
+- `PostToolUse` hooks don't get `duration_ms` or `mcp_server`. A replacement in another shape than the tool's own result is used too.
+- `CLAUDE_PLUGIN_DATA` goes with the session's sandbox.
+- `CLAUDE_ENV_FILE` is not set, so a hook can't set variables for later commands.
+- DAIV ignores the messages a hook has for people, such as `systemMessage`. From a `SessionStart` hook's JSON it reads only `additionalContext`.
+- The hooks an entry of a marketplace lists run besides the plugin's own, also for the same event.
+
 ## Parts DAIV does not load
 
 DAIV lists these parts under **Skipped** and installs the rest of the plugin:
 
-- Hooks
+- Hooks for any event but `SessionStart`, `UserPromptSubmit`, `PreToolUse` and `PostToolUse`, and hooks of any type but `command`
+- A `SessionStart` or `UserPromptSubmit` hook that sets `if`
+- A hook that sets `async` or a `shell` other than Bash, whose shell command names an option as `${user_config.<option>}`, or whose arguments use a `sensitive` option
+- A `SessionStart`, `PreToolUse` or `PostToolUse` hook whose `matcher` is not a valid pattern, is longer than 1,000 characters, repeats a part a set number of times, such as `a{3}`, or puts a `+` after more than four groups, such as `(a|b)+`. A pattern in verbose mode, `(?x)`, can hold no `{` and at most four `+`
+- Hooks in the frontmatter of a skill, a command or an agent
 - MCP servers of any type but `http`, `streamable-http` and `sse`, such as the ones that run a command
 - An MCP server that sets `headersHelper`, that uses a variable other than `${CLAUDE_PLUGIN_ROOT}` and the plugin's own options, or whose URL names `localhost` or an address that is neither public nor in an allowed internal network
 - LSP servers
@@ -7389,17 +7582,26 @@ MCP (Model Context Protocol) tools give the agent access to external services. D
 
 These variables limit the Claude Code plugins that people install, and set how often DAIV updates them. See [Plugins](https://docs.daivagent.com/dev/customization/plugins/index.md).
 
-| Variable                        | Description                                                                                              | Default               | Example     |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------- | --------------------- | ----------- |
-| `PLUGINS_MAX_BYTES`             | Maximum size, in bytes, of one plugin's unpacked files (at most 40 MiB, to fit the sandbox upload limit) | `20971520` (20 MiB)   | `41943040`  |
-| `PLUGINS_MAX_FILES`             | Maximum number of files one plugin may hold, and of parts it may declare                                 | `2000`                | `5000`      |
-| `PLUGINS_FETCH_TIMEOUT_SECONDS` | Maximum time, in seconds, that fetching one plugin or marketplace may take                               | `120`                 | `300`       |
-| `PLUGINS_MAX_PER_PERSON`        | Maximum number of personal plugins one person may hold, and of global plugins on the site                | `50`                  | `10`        |
-| `PLUGINS_REVIEW_TTL`            | Time, in seconds, that an install review stays valid after its fetch                                     | `3600` (1 hour)       | `7200`      |
-| `PLUGINS_REFRESH_CRON`          | Cron expression for the periodic refresh of installed plugins and of marketplaces                        | `*/30 * * * *`        | `0 * * * *` |
-| `PLUGINS_MARKETPLACE_MAX_BYTES` | Maximum size, in bytes, of what fetching one marketplace receives                                        | `104857600` (100 MiB) | `209715200` |
-| `PLUGINS_MARKETPLACE_MAX_FILES` | Maximum number of files one marketplace's repository may hold                                            | `10000`               | `20000`     |
-| `PLUGINS_MAX_MARKETPLACES`      | Maximum number of marketplaces on the site                                                               | `10`                  | `20`        |
+| Variable                                     | Description                                                                                                                                                               | Default               | Example     |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ----------- |
+| `PLUGINS_MAX_BYTES`                          | Maximum size, in bytes, of one plugin's unpacked files (at most 40 MiB, to fit the sandbox upload limit)                                                                  | `20971520` (20 MiB)   | `41943040`  |
+| `PLUGINS_MAX_FILES`                          | Maximum number of files one plugin may hold, and of parts it may declare                                                                                                  | `2000`                | `5000`      |
+| `PLUGINS_FETCH_TIMEOUT_SECONDS`              | Maximum time, in seconds, that fetching one plugin or marketplace may take                                                                                                | `120`                 | `300`       |
+| `PLUGINS_MAX_PER_PERSON`                     | Maximum number of personal plugins one person may hold, and of global plugins on the site                                                                                 | `50`                  | `10`        |
+| `PLUGINS_REVIEW_TTL`                         | Time, in seconds, that an install review stays valid after its fetch                                                                                                      | `3600` (1 hour)       | `7200`      |
+| `PLUGINS_REFRESH_CRON`                       | Cron expression for the periodic refresh of installed plugins and of marketplaces                                                                                         | `*/30 * * * *`        | `0 * * * *` |
+| `PLUGINS_MARKETPLACE_MAX_BYTES`              | Maximum size, in bytes, of what fetching one marketplace receives                                                                                                         | `104857600` (100 MiB) | `209715200` |
+| `PLUGINS_MARKETPLACE_MAX_FILES`              | Maximum number of files one marketplace's repository may hold                                                                                                             | `10000`               | `20000`     |
+| `PLUGINS_MAX_MARKETPLACES`                   | Maximum number of marketplaces on the site                                                                                                                                | `10`                  | `20`        |
+| `PLUGINS_HOOKS_ENABLED`                      | Whether runs start the [hooks of plugins](https://docs.daivagent.com/dev/customization/plugins/#use-a-plugins-hooks) and give the agent the text of hooks that ran before | `true`                | `false`     |
+| `PLUGINS_MAX_HOOKS`                          | Maximum number of hooks one plugin may run                                                                                                                                | `50`                  | `10`        |
+| `PLUGINS_SESSION_START_HOOK_TIMEOUT_SECONDS` | Time, in seconds, that a `SessionStart` hook without a `timeout` of its own may take                                                                                      | `60`                  | `30`        |
+| `PLUGINS_SESSION_START_HOOK_MAX_SECONDS`     | Longest time, in seconds, that any `SessionStart` hook may take, at most 180                                                                                              | `180`                 | `90`        |
+| `PLUGINS_PROMPT_HOOK_MAX_SECONDS`            | Longest time, in seconds, that any `UserPromptSubmit` hook may take, at most 30                                                                                           | `30`                  | `10`        |
+| `PLUGINS_TOOL_HOOK_MAX_SECONDS`              | Longest time, in seconds, that any hook around a tool call may take, at most 25                                                                                           | `25`                  | `10`        |
+| `PLUGINS_HOOK_TEXT_MAX_CHARACTERS`           | Maximum number of characters one hook may give the agent                                                                                                                  | `10000`               | `5000`      |
+| `PLUGINS_HOOK_EVENT_TEXT_MAX_CHARACTERS`     | Maximum number of characters that all hooks together may give the agent for one event                                                                                     | `30000`               | `15000`     |
+| `PLUGINS_HOOK_RESPONSE_MAX_CHARACTERS`       | Maximum number of characters of each text in a tool call's result that a `PostToolUse` hook gets                                                                          | `100000`              | `50000`     |
 
 ### Deferred tools
 
