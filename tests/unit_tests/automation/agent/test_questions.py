@@ -121,6 +121,13 @@ class TestDerivation:
         messages = [*ask_user_question_messages(), HumanMessage(content="**Database** — SQLite")]
         assert pending_question(messages) is None
 
+    def test_a_plugins_reply_to_the_turn_is_no_question(self):
+        call, delivered, _close = ask_user_question_messages()
+        reply = AIMessage(content="`demo` ended this turn.")
+        mark_reply(reply, plugin_id=1, after_work=True)
+        messages = [call, delivered, reply]
+        assert (pending_question(messages), is_question_close(messages, 2)) == (None, False)
+
     def test_a_failed_delivery_is_not_pending(self):
         call, _delivered, close = ask_user_question_messages()
         failed = ToolMessage(content="boom", tool_call_id="ask-1", name=ASK_USER_QUESTION_TOOL_NAME, status="error")

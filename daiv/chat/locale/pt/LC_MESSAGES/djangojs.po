@@ -658,8 +658,8 @@ msgstr "%(branch)s não atualizado"
 msgid "Run the plugins' hooks"
 msgstr "Executar os hooks dos plugins"
 
-msgid "no hooks ran for %(names)s"
-msgstr "nenhum hook executado de %(names)s"
+msgid "hooks are off for %(names)s"
+msgstr "hooks desligados de %(names)s"
 
 msgid "without %(name)s’s hooks"
 msgstr "sem os hooks de %(name)s"

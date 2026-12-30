@@ -118,7 +118,7 @@ class RunSetup:
         if plugins_settings.HOOKS_ENABLED and workspace.hooks is not None:
             plugins = workspace.plugins.unplaced
         if missing := [plugin.name for plugin in plugins if plugin.manifest.hooks]:
-            await self.progress.add_gap(SetupStep.HOOKS, missing=missing)
+            await self.progress.add_missing(SetupStep.HOOKS, missing)
 
     async def _save(self, listing: dict[str, Any]) -> None:
         if self._run_id is None:

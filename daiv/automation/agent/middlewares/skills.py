@@ -378,10 +378,7 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
         skill activation and skill exit. Filtering at request-time invalidates the
         Anthropic prompt cache and forces a full prefix re-create on the next call.
         """
-        if request.tool_call["name"] in WRITE_TOOL_NAMES and (
-            request.state.get("active_skill_mode") == SKILL_MODE_READ_ONLY
-            or self._calls_read_only_skill_this_turn(request.state)
-        ):
+        if self.refuses(request):
             return ToolMessage(
                 content=(
                     f"Refused: tool '{request.tool_call['name']}' is unavailable while a read-only skill is active. "
@@ -391,6 +388,13 @@ class SkillsMiddleware(DeepAgentsSkillsMiddleware):
                 status="error",
             )
         return await handler(request)
+
+    def refuses(self, request: ToolCallRequest) -> bool:
+        """Whether the call writes while the active skill, or one called beside it, is read-only."""
+        return request.tool_call["name"] in WRITE_TOOL_NAMES and (
+            request.state.get("active_skill_mode") == SKILL_MODE_READ_ONLY
+            or self._calls_read_only_skill_this_turn(request.state)
+        )
 
     def _calls_read_only_skill_this_turn(self, state: dict) -> bool:
         """Whether the turn being executed also calls a read-only skill.

@@ -120,7 +120,7 @@
     setup_without: (n) => ngettext("without %(count)s MCP server", "without %(count)s MCP servers", n),
     setup_not_updated: gettext("%(branch)s not updated"),
     setup_hooks: gettext("Run the plugins' hooks"),
-    setup_hooks_missing: gettext("no hooks ran for %(names)s"),
+    setup_hooks_missing: gettext("hooks are off for %(names)s"),
     setup_without_hooks_one: gettext("without %(name)s’s hooks"),
     setup_without_hooks: (n) =>
       ngettext("without the hooks of %(count)s plugin", "without the hooks of %(count)s plugins", n),

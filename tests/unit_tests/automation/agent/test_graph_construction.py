@@ -57,7 +57,7 @@ def test_middleware_order_slash_then_sandbox_then_skills():
     # discovery reads it).
     slash = src.index("SlashCommandMiddleware(")
     sandbox = src.index("SandboxMiddleware(workspace=workspace)")
-    skills = src.index("SkillsMiddleware(")
+    skills = src.index("        skills_middleware,\n")
     assert slash < sandbox < skills, "order must be SlashCommandMiddleware -> SandboxMiddleware -> SkillsMiddleware"
 
 

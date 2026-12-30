@@ -46,3 +46,7 @@ def test_finds_what_ended_a_run_through_the_errors_it_caused():
 
     assert PromptHooksNeverStartedError.ended(wrapped)
     assert not PromptHooksNeverStartedError.ended(RuntimeError("other"))
+
+
+def test_a_turn_ended_at_a_tool_call_names_the_plugin_the_same_way():
+    assert ReplyText.ended("de`mo", "Enough") == "`de'mo` ended this turn:\n\n```text\nEnough\n```"

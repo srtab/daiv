@@ -1314,6 +1314,9 @@ msgstr "Opções"
 msgid "Matcher"
 msgstr "Matcher"
 
+msgid "Condition"
+msgstr "Condição"
+
 msgid "Model"
 msgstr "Modelo"
 

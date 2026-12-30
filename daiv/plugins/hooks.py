@@ -23,7 +23,9 @@ if TYPE_CHECKING:
 
 SESSION_START = "SessionStart"
 USER_PROMPT_SUBMIT = "UserPromptSubmit"
-SUPPORTED_EVENTS = frozenset({SESSION_START, USER_PROMPT_SUBMIT})
+PRE_TOOL_USE = "PreToolUse"
+SUPPORTED_EVENTS = frozenset({SESSION_START, USER_PROMPT_SUBMIT, PRE_TOOL_USE})
+TOOL_EVENTS = frozenset({PRE_TOOL_USE})
 
 
 class HookMatcher:
@@ -95,7 +97,7 @@ class PluginHook:
         event: The event, as Claude Code names it.
         command: The shell command, or the program to start when ``args`` is set.
         matcher: Which of the event's names it runs for (:class:`HookMatcher`); empty for ``UserPromptSubmit``.
-        condition: Its ``if``, a permission rule that narrows the matcher.
+        condition: Its ``if``, a permission rule that narrows the matcher; only a hook around tool calls has one.
         args: The program's arguments; ``None`` when a shell runs ``command``.
         timeout: How many seconds it may take; ``None`` for DAIV's own limit.
         on_failure: ``block`` when its failure stops what started it.
@@ -124,7 +126,8 @@ class PluginHook:
             raise PartSkippedError(Code.HOOK_ASYNC)
         if handler.get("shell") not in (None, "bash"):
             raise PartSkippedError(Code.HOOK_SHELL)
-        if handler.get("if"):
+        condition = handler.get("if") or ""
+        if condition and event not in TOOL_EVENTS:
             raise PartSkippedError(Code.HOOK_CONDITION, event=event)
         if event == USER_PROMPT_SUBMIT:
             # Claude Code runs these hooks whatever their matcher says, an invalid one included.
@@ -134,6 +137,7 @@ class PluginHook:
             event=event,
             command=safe(handler["command"]),
             matcher=safe(matcher).strip(),
+            condition=safe(condition).strip(),
             args=None if args is None else tuple(safe(arg) for arg in args),
             timeout=handler.get("timeout"),
             on_failure=safe(handler.get("onFailure") or ""),

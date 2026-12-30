@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from langchain.agents.middleware import ModelRequest, ModelResponse
     from langchain.agents.middleware.types import ExtendedModelResponse
     from langchain.tools import ToolRuntime
+    from langchain_core.messages import ToolCall
     from langgraph.prebuilt.tool_node import ToolCallRequest
     from langgraph.types import Command
     from pydantic import BaseModel
@@ -168,6 +169,8 @@ _GREP_MODE_REMEDIES = {"files_with_matches": 'Re-run with output_mode="content" 
 # flip label a content result "files_with_matches", telling the model to re-run a correct search.
 _GREP_DEFAULT_OUTPUT_MODE = GrepSchema.model_fields["output_mode"].default
 
+GREP_MODE_KWARG = "daiv_grep_mode"
+
 # Import-time parity guard: an unlabelled default would make every bare grep result mis-describe
 # itself, which is worse than not labelling at all.
 assert _GREP_DEFAULT_OUTPUT_MODE in _GREP_MODE_LABELS, (
@@ -176,11 +179,18 @@ assert _GREP_DEFAULT_OUTPUT_MODE in _GREP_MODE_LABELS, (
 )
 
 
+def note_grep_mode(tool_call: ToolCall, result: ToolMessage | Command) -> None:
+    """Tell :func:`_label_grep_result` the output mode of a ``grep`` that ran with other arguments than the agent's."""
+    if tool_call["name"] == "grep" and isinstance(result, ToolMessage) and result.status != "error":
+        result.additional_kwargs[GREP_MODE_KWARG] = tool_call["args"].get("output_mode") or _GREP_DEFAULT_OUTPUT_MODE
+
+
 def _label_grep_result(request: ToolCallRequest, result: ToolMessage | Command) -> ToolMessage | Command:
     """Prefix a grep result with the output mode that produced it."""
     if not isinstance(result, ToolMessage) or result.status == "error" or not isinstance(result.content, str):
         return result
-    mode = request.tool_call["args"].get("output_mode") or _GREP_DEFAULT_OUTPUT_MODE
+    ran_mode = result.additional_kwargs.pop(GREP_MODE_KWARG, None)
+    mode = ran_mode or request.tool_call["args"].get("output_mode") or _GREP_DEFAULT_OUTPUT_MODE
     if (label := _GREP_MODE_LABELS.get(mode)) is None:
         return result
     if (remedy := _GREP_MODE_REMEDIES.get(mode)) and not result.content.startswith(_NO_MATCHES_PREFIX):

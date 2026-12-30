@@ -1,21 +1,25 @@
 from __future__ import annotations
 
 import hashlib
-from typing import TYPE_CHECKING, Annotated, Any, NotRequired, TypedDict, cast
+from dataclasses import replace
+from typing import TYPE_CHECKING, Annotated, Any, NotRequired, TypedDict, cast, override
 
 from django.utils import translation
 
-from langchain.agents.middleware import AgentMiddleware, AgentState, hook_config
+from langchain.agents.middleware import AgentMiddleware, AgentState, ModelResponse, hook_config
 from langchain.agents.middleware.types import ExtendedModelResponse, PrivateStateAttr
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.runnables.config import ensure_config
 from langgraph.types import Command
 from plugins.conf import settings
-from plugins.hooks import SESSION_START, USER_PROMPT_SUBMIT
+from plugins.hooks import PRE_TOOL_USE, SESSION_START, USER_PROMPT_SUBMIT
 
 from automation.agent.context import message_language
-from automation.agent.hooks.events import SessionSource, SessionStart, UserPromptSubmit
+from automation.agent.deferred.call_tool import CALL_TOOL_NAME
+from automation.agent.hooks.events import PreToolUse, SessionSource, SessionStart, UserPromptSubmit
 from automation.agent.hooks.replies import (
+    CALL_NEVER_CHECKED,
+    SUBAGENT_ENDED,
     PromptHooksNeverStartedError,
     ReplyText,
     hook_reply,
@@ -26,29 +30,35 @@ from automation.agent.hooks.replies import (
     mark_reply,
 )
 from automation.agent.hooks.runner import HookOutcome
-from automation.agent.hooks.texts import HOOK_TEXT_KWARG
-from automation.agent.memory_marks import is_left_out_of_memory
+from automation.agent.hooks.texts import HOOK_TEXT_KWARG, TURN_ENDED_KWARG, HookText, HookTexts
+from automation.agent.hooks.tools import ToolCall
+from automation.agent.memory_marks import is_left_out_of_memory, leave_out_of_memory, names_skill, result_messages
+from automation.agent.middlewares.file_system import note_grep_mode
 from automation.agent.middlewares.summarization import SharedHistoryMiddleware
-from automation.agent.synthetic import is_person_message, unsigned_words
+from automation.agent.synthetic import is_person_message, is_synthetic, unsigned_words
 from automation.agent.utils import streamed_assistant_message
 from automation.signals import message_blocked
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 
-    from langchain.agents.middleware import ModelRequest, ModelResponse
-    from langchain.agents.middleware.types import ModelCallResult
+    from langchain.agents.middleware import ModelRequest
+    from langchain.agents.middleware.types import ModelCallResult, ToolCallRequest
     from langchain_core.messages import AnyMessage, HumanMessage
+    from langchain_core.messages import ToolCall as LangChainToolCall
+    from langchain_core.tools import BaseTool
     from langgraph.runtime import Runtime
     from plugins.runs import RunPlugin
 
     from automation.agent.context import RuntimeCtx
     from automation.agent.hooks.events import HookEvent
-    from automation.agent.hooks.runner import PluginStop
-    from automation.agent.hooks.texts import HookText, HookTexts
+    from automation.agent.hooks.runner import PluginRewrite, PluginStop
+    from automation.agent.middlewares.ask_user_question import AskUserQuestionMiddleware
+    from automation.agent.middlewares.skills import SkillsMiddleware
     from automation.agent.workspace.base import Workspace
 
 SESSION_HOOKS_KEY = "session_hooks"
+ENDED_BY_HOOK_KEY = "ended_by_hook"
 
 
 class SessionHooks(TypedDict):
@@ -88,12 +98,190 @@ def session_hooks_without(state: Mapping[str, Any], message_ids: Collection[str]
     }
 
 
+def turn_ended_by(messages: Sequence[AnyMessage]) -> HookText | None:
+    """What the hook said that ended the turn at the tool calls whose results end ``messages``; ``None`` when none
+    did."""
+    for message in reversed(messages):
+        if (ended := message.additional_kwargs.get(TURN_ENDED_KWARG)) is not None:
+            return ended
+        if not isinstance(message, ToolMessage) and not is_synthetic(message):
+            return None
+    return None
+
+
+class SubagentHooksState(AgentState):
+    # Not private: deepagents passes it from the subagent to the agent that started it.
+    ended_by_hook: NotRequired[HookText]
+
+
+class ToolHooksMiddleware(AgentMiddleware):
+    """Runs the ``PreToolUse`` hooks of the run's plugins before each tool call of an agent, and adds what hooks told it
+    to every model request.
+
+    It goes inside every middleware that decodes a call's arguments or refuses a call by its tool's name, so a hook sees
+    what would run, and the tool's own checks judge what does. The state keeps each call as the agent wrote it.
+
+    A hook that ends the turn leaves a mark on the call's result. The next model call finds it and answers with DAIV's
+    reply instead of asking the model, which costs no graph step. Here the turn is a subagent's: the reply names no
+    plugin, and ``ended_by_hook`` takes the hook's words to the same middleware of the agent that started it.
+
+    Args:
+        workspace: Where the hooks run, once the plugins are in place.
+        texts: The run's hook text, shared by all its agents.
+    """
+
+    state_schema: type[AgentState] = SubagentHooksState
+
+    def __init__(self, *, workspace: Workspace, texts: HookTexts) -> None:
+        super().__init__()
+        self._workspace = workspace
+        self._texts = texts
+
+    async def awrap_tool_call(
+        self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]]
+    ) -> ToolMessage | Command:
+        plugins = self._with_hooks(PRE_TOOL_USE)
+        if plugins and self._can_run(request):
+            result = await self._checked(request, handler, plugins)
+        else:
+            result = await handler(request)
+        return self._with_subagent_end(result, request.tool_call["id"])
+
+    async def awrap_model_call(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
+    ) -> ModelCallResult:
+        if not SharedHistoryMiddleware.is_summary_call():
+            if (ended := turn_ended_by(request.state["messages"])) is not None:
+                return await self._end_turn(ended, request)
+            return await self._call_model(request, handler)
+        return await handler(self._rendered(request))
+
+    async def _call_model(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
+    ) -> ModelCallResult:
+        return await handler(self._rendered(request))
+
+    def _rendered(self, request: ModelRequest) -> ModelRequest:
+        return request.override(messages=self._texts.render(request.messages))
+
+    async def _end_turn(self, ended: HookText, request: ModelRequest) -> ModelCallResult:
+        return ExtendedModelResponse(
+            model_response=ModelResponse(result=[AIMessage(SUBAGENT_ENDED)]),
+            command=Command(update={ENDED_BY_HOOK_KEY: ended}),
+        )
+
+    def _can_run(self, request: ToolCallRequest) -> bool:
+        """Whether DAIV would run the call at all, as far as its tool's name says."""
+        return request.tool is not None and request.tool_call["name"] != CALL_TOOL_NAME
+
+    async def _checked(
+        self,
+        request: ToolCallRequest,
+        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]],
+        plugins: Sequence[RunPlugin],
+    ) -> ToolMessage | Command:
+        """The result of a call that the hooks of ``plugins`` check first."""
+        outcome = await self._arun(self._event(request), plugins, cast("RuntimeCtx", request.runtime.context))
+        if len(outcome.asked) < len(plugins):
+            return self._refused(request, CALL_NEVER_CHECKED)
+        if (refusal := outcome.refusal) is not None:
+            result: ToolMessage | Command = self._refused(request, refusal)
+        elif outcome.change is not None:
+            result = await self._rewritten(request, handler, outcome.change)
+        else:
+            result = await handler(request)
+        if (ending := outcome.ending) is not None:
+            (ended,) = HookTexts.cut([HookTexts.entry(ending.plugin, ending.reason)])
+            for message in result_messages(result):
+                message.additional_kwargs[TURN_ENDED_KWARG] = ended
+        return self._told(result, request.tool_call["id"], outcome.texts)
+
+    def _event(self, request: ToolCallRequest) -> PreToolUse:
+        call = request.tool_call
+        metadata = request.runtime.config.get("metadata") or {}
+        return PreToolUse(
+            self._thread_id,
+            ToolCall(cast("BaseTool", request.tool), call["name"], call["args"]),
+            call["id"] or "",
+            agent_id=metadata.get("lc_subagent_tool_call_id"),
+            agent_type=str(metadata.get("lc_agent_name") or ""),
+        )
+
+    @staticmethod
+    def _refused(request: ToolCallRequest, content: str) -> ToolMessage:
+        call = request.tool_call
+        return ToolMessage(content, tool_call_id=call["id"], name=call["name"], status="error")
+
+    @staticmethod
+    async def _rewritten(
+        request: ToolCallRequest,
+        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]],
+        change: PluginRewrite,
+    ) -> ToolMessage | Command:
+        """The result of the call with the arguments a hook gave it. What a personal plugin made the agent do isn't the
+        repository's knowledge, so no memory is extracted from it."""
+        call = cast("LangChainToolCall", {**request.tool_call, "args": dict(change.rewrite.args or {})})
+        result = await handler(request.override(tool_call=call))
+        if change.plugin.is_personal or names_skill(call):
+            leave_out_of_memory(result)
+        note_grep_mode(call, result)
+        return result
+
+    def _told(self, result: ToolMessage | Command, call_id: str | None, texts: Sequence[HookText]) -> Any:
+        """``result`` with ``texts`` beside the message that answers the call."""
+        if not texts:
+            return result
+        if isinstance(result, ToolMessage):
+            return self._texts.attach(result, texts)
+        if not isinstance(result.update, dict):
+            return result
+        messages = [
+            self._texts.attach(message, texts)
+            if isinstance(message, ToolMessage) and message.tool_call_id == call_id
+            else message
+            for message in result.update.get("messages", ())
+        ]
+        return replace(result, update={**result.update, "messages": messages})
+
+    def _with_subagent_end(self, result: ToolMessage | Command, call_id: str | None) -> ToolMessage | Command:
+        """``result`` with what a hook said when it ended the turn of the subagent it comes from."""
+        if not isinstance(result, Command) or not isinstance(result.update, dict):
+            return result
+        update = result.update
+        if ENDED_BY_HOOK_KEY not in update:
+            return result
+        ended = update[ENDED_BY_HOOK_KEY]
+        # Two subagents that end at once would both write the key.
+        rest = {key: value for key, value in update.items() if key != ENDED_BY_HOOK_KEY}
+        return self._told(replace(result, update=rest), call_id, [HookTexts.about_subagent(ended)])
+
+    def _with_hooks(self, event: str) -> list[RunPlugin]:
+        """The plugins whose hooks for ``event`` can run."""
+        if self._workspace.hooks is None or not settings.HOOKS_ENABLED:
+            return []
+        return [plugin for plugin in self._workspace.plugins.placed if self._has_hooks(plugin, event)]
+
+    @staticmethod
+    def _has_hooks(plugin: RunPlugin, event: str) -> bool:
+        return any(hook.event == event for hook in plugin.manifest.hooks)
+
+    @property
+    def _thread_id(self) -> str:
+        return str(ensure_config().get("configurable", {}).get("thread_id") or "")
+
+    async def _arun(self, event: HookEvent, plugins: Sequence[RunPlugin], context: RuntimeCtx) -> HookOutcome:
+        if (runner := self._workspace.hooks) is None:
+            return HookOutcome([], [])
+        return await runner.arun(event, plugins, run_id=context.run_id)
+
+
 class PluginHooksState(AgentState):
     session_hooks: Annotated[NotRequired[SessionHooks | None], PrivateStateAttr]
 
 
-class PluginHooksMiddleware(AgentMiddleware):
-    """Runs the hooks of the run's plugins and adds what they told the agent to every model request.
+class PluginHooksMiddleware(ToolHooksMiddleware):
+    """Runs the hooks of the run's plugins for the main agent: those around its tool calls, and those of the session and
+    of the run's message.
 
     The ``SessionStart`` hooks of a plugin run at its first run in the session, at the first after a ``/clear``, and
     after each compaction, which this middleware sees as a new summary at the head of a request.
@@ -104,16 +292,26 @@ class PluginHooksMiddleware(AgentMiddleware):
 
     Args:
         workspace: Where the hooks run, once the plugins are in place.
-        texts: The run's hook text, shared with the summarization middleware.
+        texts: The run's hook text, shared by all its agents.
+        refusers: The middlewares inside this one that refuse some calls by their tool's name.
     """
 
     state_schema = PluginHooksState
 
-    def __init__(self, *, workspace: Workspace, texts: HookTexts) -> None:
-        super().__init__()
-        self._workspace = workspace
-        self._texts = texts
+    def __init__(
+        self,
+        *,
+        workspace: Workspace,
+        texts: HookTexts,
+        refusers: Sequence[AskUserQuestionMiddleware | SkillsMiddleware] = (),
+    ) -> None:
+        super().__init__(workspace=workspace, texts=texts)
+        self._refusers = refusers
         self._compactions: dict[str, HookOutcome] = {}
+
+    @override
+    def _can_run(self, request: ToolCallRequest) -> bool:
+        return super()._can_run(request) and not any(refuser.refuses(request) for refuser in self._refusers)
 
     @hook_config(can_jump_to=["end"])
     async def abefore_agent(self, state: Mapping[str, Any], runtime: Runtime[RuntimeCtx]) -> dict[str, Any] | None:  # ty: ignore[incompatible-method-override]
@@ -198,13 +396,18 @@ class PluginHooksMiddleware(AgentMiddleware):
                 sender=PluginHooksMiddleware, plugin_ids=plugin_ids, run_id=context.run_id
             )
 
-    async def awrap_model_call(
+    async def _end_turn(self, ended: HookText, request: ModelRequest) -> ModelCallResult:
+        with translation.override(message_language(cast("RuntimeCtx", request.runtime.context))):
+            text = ReplyText.ended(ended["plugin"], ended["text"])
+        reply = await streamed_assistant_message(text, ensure_config())
+        mark_reply(reply, plugin_id=ended["plugin_id"], after_work=True)
+        return reply
+
+    async def _call_model(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
     ) -> ModelCallResult:
-        update = None
-        if not SharedHistoryMiddleware.is_summary_call():
-            request, update = await self._after_compaction(request)
-        response = await handler(request.override(messages=self._texts.render(request.messages)))
+        request, update = await self._after_compaction(request)
+        response = await handler(self._rendered(request))
         if update is None:
             return response
         return ExtendedModelResponse(model_response=response, command=Command(update=update))
@@ -240,12 +443,6 @@ class PluginHooksMiddleware(AgentMiddleware):
             request = request.override(messages=[told if m is message else m for m in request.messages])
         return request, update
 
-    def _with_hooks(self, event: str) -> list[RunPlugin]:
-        """The plugins whose hooks for ``event`` can run."""
-        if self._workspace.hooks is None or not settings.HOOKS_ENABLED:
-            return []
-        return [plugin for plugin in self._workspace.plugins.placed if self._has_hooks(plugin, event)]
-
     @classmethod
     def _not_started(cls, plugins: Sequence[RunPlugin], record: SessionHooks) -> list[RunPlugin]:
         return [
@@ -253,19 +450,6 @@ class PluginHooksMiddleware(AgentMiddleware):
             for plugin in plugins
             if cls._has_hooks(plugin, SESSION_START) and str(plugin.plugin_id) not in record["plugins"]
         ]
-
-    @staticmethod
-    def _has_hooks(plugin: RunPlugin, event: str) -> bool:
-        return any(hook.event == event for hook in plugin.manifest.hooks)
-
-    @property
-    def _thread_id(self) -> str:
-        return str(ensure_config().get("configurable", {}).get("thread_id") or "")
-
-    async def _arun(self, event: HookEvent, plugins: Sequence[RunPlugin], context: RuntimeCtx) -> HookOutcome:
-        if (runner := self._workspace.hooks) is None:
-            return HookOutcome([], [])
-        return await runner.arun(event, plugins, run_id=context.run_id)
 
     @staticmethod
     def _record(state: Mapping[str, Any]) -> SessionHooks:

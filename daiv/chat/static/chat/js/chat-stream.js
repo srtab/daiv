@@ -2126,11 +2126,14 @@
       this.scrollToBottom();
     },
 
-    // A replay sends every list that led to the ended one; the page may already have that from the server.
+    // A replay sends every list that led to the ended one; the page may already have that from the server. An ended
+    // list only changes when the hooks of another plugin go off.
     _applySetup(turn, listing) {
-      if (turn.setup?.outcome || this.runBlocks[this.runBlocks.length - 1]?.setup?.outcome) return;
+      const shown = turn.setup?.outcome ? window.setupView(turn.setup) : this.runBlocks[this.runBlocks.length - 1]?.setup;
+      const view = window.setupView(listing);
+      if (shown?.outcome && !(view.outcome && view.hooksOff > shown.hooksOff)) return;
       turn.setup = listing;
-      this.setupSpoken = window.setupView(turn.setup).spoken;
+      this.setupSpoken = view.spoken;
     },
 
     _applyRepoState(value) {
