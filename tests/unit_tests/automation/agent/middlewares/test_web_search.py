@@ -1,36 +1,123 @@
-import inspect
+import asyncio
 import json
+import threading
 from datetime import UTC, date, datetime
+from types import SimpleNamespace
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
+from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo
 
 from django.utils import timezone
 
 import httpx
 import pytest
-from ddgs import ddgs as ddgs_module
-from ddgs.exceptions import DDGSException
+from ddgs.engines import ENGINES
+from ddgs.exceptions import DDGSException, TimeoutException
+from ddgs.http_client import HttpClient
 from pydantic import SecretStr
 
 from automation.agent.middlewares.web_search import (
     WEB_SEARCH_SYSTEM_PROMPT,
+    DuckDuckGoSearch,
     WebSearchConfigurationError,
     WebSearchMiddleware,
     web_search_tool,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+
+Page = tuple[int, str]
+
+
+class FakeEngines:
+    """The engines' sites: each gives the page a test sets, and refuses the request until then."""
+
+    HOSTS = {
+        "search.brave.com": "brave",
+        "html.duckduckgo.com": "duckduckgo",
+        "www.mojeek.com": "mojeek",
+        "www.startpage.com": "startpage",
+        "search.yahoo.com": "yahoo",
+        "en.wikipedia.org": "wikipedia",
+        "grokipedia.com": "grokipedia",
+    }
+    WEB = ("brave", "duckduckgo", "mojeek", "startpage", "yahoo")
+    NO_MATCH_TEXTS = {
+        "brave": "Not many great matches came back for your search",
+        "duckduckgo": "No results found for <strong>zzqx</strong>",
+        "mojeek": "No pages found matching: <b>zzqx</b>",
+        "startpage": "Uh-oh, there are no results for this search.",
+        "yahoo": "We did not find results for: <b>zzqx</b>. Check spelling or type a new query.",
+    }
+    ROBOT_CHECK = (200, "<html><body><p>Please complete the challenge to continue.</p></body></html>")
+
+    def __init__(self) -> None:
+        self.requests: list[tuple[str, str, dict]] = []
+        self.pages: dict[str, Page | Exception | Callable[[], Page]] = {name: self.refusal() for name in self.WEB}
+        self.pages["wikipedia"] = (200, '["zzqx",[],[],[]]')
+        self.pages["grokipedia"] = (200, '{"results":[],"searchTimeMs":60}')
+
+    def request(self, method: str, url: str, **kwargs: dict) -> SimpleNamespace:
+        name = self.HOSTS[urlsplit(url).hostname]
+        self.requests.append((name, url, kwargs))
+        page = self.pages[name]
+        if isinstance(page, Exception):
+            raise page
+        status, text = page() if callable(page) else page
+        return SimpleNamespace(status_code=status, text=text)
+
+    def asked(self) -> set[str]:
+        return {name for name, _, _ in self.requests}
+
+    @staticmethod
+    def refusal(status: int = 403) -> Page:
+        return status, "<html><body>Forbidden</body></html>"
+
+    @staticmethod
+    def results(*links: str) -> Page:
+        """A page with each row in the markup of all five engines; a reader sees only its own."""
+        rows = "".join(
+            f"""
+            <div data-type="web"><a href="{link}"><div class="title">Title {number}</div></a>
+              <div class="snippet"><div class="content">Body {number}</div></div></div>
+            <div class="result__body"><h2>Title {number}</h2><a href="{link}">Body {number}</a></div>
+            <ul class="results"><li><h2><a href="{link}">Title {number}</a></h2><p class="s">Body {number}</p></li></ul>
+            <div class="result css-1"><a href="{link}"><h2>Title {number}</h2></a><p>Body {number}</p></div>
+            <div class="dd algo algo-sr relsrch">
+              <div class="compTitle"><a href="{link}"><h3>Title {number}</h3></a></div>
+              <div class="compText"><p>Body {number}</p></div></div>
+            """
+            for number, link in enumerate(links, start=1)
+        )
+        return 200, f"<html><body>{rows}</body></html>"
+
+    @classmethod
+    def no_match(cls, name: str) -> Page:
+        return 200, f"<html><body><div><h1>{cls.NO_MATCH_TEXTS[name]}</h1></div></body></html>"
+
 
 @pytest.fixture
-def duckduckgo():
-    """Patched DuckDuckGo backend; yields the wrapper so a test only states its own behaviour."""
-    with (
-        patch("automation.agent.middlewares.web_search.site_settings") as settings,
-        patch("automation.agent.middlewares.web_search.DuckDuckGoSearchAPIWrapper") as wrapper_class,
-    ):
+def engines(monkeypatch):
+    """The DuckDuckGo service, with ddgs's own readers on faked sites."""
+    fake = FakeEngines()
+    monkeypatch.setattr(HttpClient, "request", fake.request)
+    with patch("automation.agent.middlewares.web_search.site_settings") as settings:
         settings.web_search_engine = "duckduckgo"
         settings.web_search_max_results = 5
-        wrapper_class.return_value = wrapper = MagicMock()
-        yield wrapper
+        settings.web_search_api_key = SecretStr("key")
+        yield fake
+
+
+NO_ANSWER = "error: Web search failed. The search service gave no answer."
+
+
+@pytest.fixture
+def outcome_lines(caplog):
+    caplog.set_level("INFO", logger="daiv.tools")
+    return lambda: [message for message in caplog.messages if message.startswith("[web_search]")]
 
 
 @pytest.fixture
@@ -295,7 +382,7 @@ class TestSearXNGSearch:
         result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
 
         assert [row["content"] for row in result] == ["first snippet", "second snippet"]
-        assert not caplog.records
+        assert not any(record.levelname in {"WARNING", "ERROR"} for record in caplog.records)
 
     async def test_unusable_rows_are_skipped_before_limiting(self, searxng, httpx_mock):
         httpx_mock.add_response(
@@ -335,212 +422,368 @@ class TestSearXNGSearch:
         assert "no usable result entries" in result
 
 
-class TestWebSearchTool:
-    @patch("automation.agent.middlewares.web_search.site_settings")
-    @patch("automation.agent.middlewares.web_search.DuckDuckGoSearchAPIWrapper")
-    async def test_successful_search_duckduckgo(self, mock_wrapper_class, mock_settings):
-        # Configure settings
-        mock_settings.web_search_engine = "duckduckgo"
-        mock_settings.web_search_max_results = 5
-
-        mock_results = [{"snippet": "Test content", "title": "Test title", "link": "https://example.com"}]
-        mock_wrapper = MagicMock()
-        mock_wrapper.results.return_value = mock_results
-        mock_wrapper_class.return_value = mock_wrapper
-
-        result = await web_search_tool.ainvoke({"query": "test query"})
-
-        parsed = json.loads(result)
-        assert parsed == [{"title": "Test title", "link": "https://example.com", "content": "Test content"}]
-        mock_wrapper.results.assert_called_once_with("test query", max_results=5)
-
-    @patch("automation.agent.middlewares.web_search.site_settings")
-    @patch("automation.agent.middlewares.web_search.TavilySearchAPIWrapper")
-    async def test_successful_search_tavily(self, mock_wrapper_class, mock_settings):
-        mock_settings.web_search_engine = "tavily"
-        mock_settings.web_search_max_results = 5
-
-        mock_results = {
-            "answer": "Test tavily answer",
-            "results": [{"content": "Test tavily content", "title": "Test tavily title", "url": "https://example.com"}],
-        }
-        mock_wrapper = MagicMock()
-        mock_wrapper.raw_results_async = AsyncMock(return_value=mock_results)
-        mock_wrapper_class.return_value = mock_wrapper
-
-        result = await web_search_tool.ainvoke({"query": "test query"})
-
-        parsed = json.loads(result)
-        # Tavily's synthesized answer is prepended with link="" so the model can tell it apart from citable hits.
-        assert parsed[0] == {"title": "Suggested answer", "link": "", "content": "Test tavily answer"}
-        assert parsed[1] == {
-            "title": "Test tavily title",
-            "link": "https://example.com",
-            "content": "Test tavily content",
-        }
-        mock_wrapper.raw_results_async.assert_called_once_with("test query", max_results=5, include_answer=True)
-
-    @patch("automation.agent.middlewares.web_search.site_settings")
-    @patch("automation.agent.middlewares.web_search.DuckDuckGoSearchAPIWrapper")
-    async def test_no_results_duckduckgo(self, mock_wrapper_class, mock_settings):
-        # Defensive twin of test_duckduckgo_no_results_is_not_a_backend_failure: the real ddgs
-        # backend raises rather than returning [], so only that test covers a reachable route.
-        mock_settings.web_search_engine = "duckduckgo"
-        mock_settings.web_search_max_results = 5
-
-        mock_wrapper = MagicMock()
-        mock_wrapper.results.return_value = []
-        mock_wrapper_class.return_value = mock_wrapper
-
-        result = await web_search_tool.ainvoke({"query": "test query"})
-
-        assert json.loads(result) == []
-        mock_wrapper.results.assert_called_once_with("test query", max_results=5)
-
-    @patch("automation.agent.middlewares.web_search.site_settings")
-    @patch("automation.agent.middlewares.web_search.TavilySearchAPIWrapper")
-    async def test_no_results_tavily(self, mock_wrapper_class, mock_settings):
-        mock_settings.web_search_engine = "tavily"
-        mock_settings.web_search_max_results = 5
-
-        mock_wrapper = MagicMock()
-        mock_wrapper.raw_results_async = AsyncMock(return_value={"answer": None, "results": []})
-        mock_wrapper_class.return_value = mock_wrapper
-
-        result = await web_search_tool.ainvoke({"query": "test query"})
-
-        assert json.loads(result) == []
-
-    @patch("automation.agent.middlewares.web_search.site_settings")
-    @patch("automation.agent.middlewares.web_search.DuckDuckGoSearchAPIWrapper")
-    async def test_special_chars_survive_json_roundtrip(self, mock_wrapper_class, mock_settings):
-        # JSON encoding handles `"`, `&`, etc. natively — guard against future regressions
-        # if anyone reintroduces ad-hoc string formatting.
-        mock_settings.web_search_engine = "duckduckgo"
-        mock_settings.web_search_max_results = 5
-
-        mock_wrapper = MagicMock()
-        mock_wrapper.results.return_value = [
-            {"title": 'Why "X" beats Y & Z', "link": "https://example.com/q?a=1&b=2", "snippet": "body with <tag>"}
-        ]
-        mock_wrapper_class.return_value = mock_wrapper
+class TestDuckDuckGoSearch:
+    @pytest.mark.parametrize("link", ["/go/v1/abc", "/go/v1#abc", "https://search.brave.com/go/v1/abc"])
+    async def test_engine_with_only_dead_links_has_failed(self, engines, outcome_lines, link):
+        engines.pages["brave"] = engines.results(link, link + "d")
 
         result = await web_search_tool.ainvoke({"query": "q"})
 
-        parsed = json.loads(result)
-        assert parsed[0]["title"] == 'Why "X" beats Y & Z'
-        assert parsed[0]["link"] == "https://example.com/q?a=1&b=2"
-        assert parsed[0]["content"] == "body with <tag>"
+        assert result == NO_ANSWER
+        assert outcome_lines() == ["[web_search] Tool result (outcome=failed, results=0, service=duckduckgo)"]
 
-    # DDGSException derives straight from Exception: an `except OSError` narrowing of the tool's
-    # catch-all passes every other test in this file while reintroducing the run-killing abort.
     @pytest.mark.parametrize(
-        "raised", [DDGSException("ConnectError: dns error"), ConnectionError("DNS error: no records found")]
+        "name, redirect, redirect_without_address",
+        [
+            ("duckduckgo", "//duckduckgo.com/l/?uddg={}&amp;rut=abc", "//duckduckgo.com/l/?rut=abc"),
+            (
+                "yahoo",
+                "https://r.search.yahoo.com/_ylt=x/RV=2/RU={}/RK=0/RS=y",
+                "https://r.search.yahoo.com/_ylt=x/RV=2/RK=0/RS=y",
+            ),
+        ],
     )
-    async def test_backend_failure_returns_error_string(self, duckduckgo, raised):
-        duckduckgo.results.side_effect = raised
+    async def test_redirect_gives_the_address_it_holds(self, engines, name, redirect, redirect_without_address):
+        target = "https://example.com/my%20file.pdf?a=1&b=2"
+        engines.pages[name] = engines.results(redirect.format(quote(target, safe="")), redirect_without_address)
 
-        result = await web_search_tool.ainvoke({"query": "test query"})
+        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
 
-        # The repo-wide tool convention: `error:` instead of JSON means the tool itself failed.
-        assert result.startswith("error: Web search failed.")
-        assert f"{type(raised).__name__}: {raised}" in result
+        assert [row["link"] for row in result] == [target]
 
-    @patch("automation.agent.middlewares.web_search.site_settings")
-    @patch("automation.agent.middlewares.web_search.TavilySearchAPIWrapper")
-    async def test_backend_failure_returns_error_string_tavily(self, mock_wrapper_class, mock_settings):
-        mock_settings.web_search_engine = "tavily"
-        mock_settings.web_search_max_results = 5
-        mock_settings.web_search_api_key = SecretStr("key")
+    @pytest.mark.parametrize(
+        "name, link",
+        [
+            ("brave", "/go/v1/abc"),
+            ("duckduckgo", "//duckduckgo.com/y.js?ad_domain=shop.example"),
+            ("duckduckgo", f"//duckduckgo.com/l/?uddg={quote('https://duckduckgo.com/y.js?ad_domain=x', safe='')}"),
+            ("yahoo", f"https://r.search.yahoo.com/RU={quote('https://www.bing.com/aclick?ld=x', safe='')}/RK=0"),
+        ],
+    )
+    async def test_ad_or_incomplete_link_is_left_out(self, engines, name, link):
+        engines.pages[name] = engines.results(link, "https://example.com")
 
-        mock_wrapper = MagicMock()
-        # TavilySearchAPIWrapper flattens every non-200 into a bare Exception.
-        mock_wrapper.raw_results_async = AsyncMock(side_effect=Exception("Error 503: Service Unavailable"))
-        mock_wrapper_class.return_value = mock_wrapper
+        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
 
-        result = await web_search_tool.ainvoke({"query": "test query"})
+        assert [row["link"] for row in result] == ["https://example.com"]
 
-        assert result == "error: Web search failed. Details: Exception: Error 503: Service Unavailable"
+    async def test_emoji_domain_is_a_link(self, engines):
+        engines.pages["mojeek"] = engines.results("https://xn--ls8h.la/x", "https://example.com")
 
-    async def test_backend_error_detail_is_truncated(self, duckduckgo):
-        duckduckgo.results.side_effect = DDGSException("x" * 5000)
+        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
 
-        result = await web_search_tool.ainvoke({"query": "test query"})
+        assert [row["link"] for row in result] == ["https://xn--ls8h.la/x", "https://example.com"]
 
-        assert result.endswith("…[truncated]")
-        assert len(result) < 600
+    async def test_link_to_a_wikipedia_entry_stays_encoded(self, engines):
+        link = "https://en.wikipedia.org/wiki/Who%27s_Afraid%3F"
+        entry = json.dumps(["q", ["Who's Afraid?"], [""], [link]])
+        extract = json.dumps({"query": {"pages": {"1": {"extract": "A play"}}}})
+        pages = iter([entry, extract])
+        engines.pages["wikipedia"] = lambda: (200, next(pages))
 
-    async def test_backend_failure_is_logged_at_error(self, duckduckgo, caplog):
-        # Sentry's default LoggingIntegration only turns ERROR into an event, so a warning here
-        # would leave a permanently dead backend degrading every run with no operator signal.
-        duckduckgo.results.side_effect = DDGSException("ConnectError: dns error")
+        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
 
-        with caplog.at_level("WARNING", logger="daiv.tools"):
-            await web_search_tool.ainvoke({"query": "test query"})
+        assert [(row["title"], row["link"]) for row in result] == [("Who's Afraid?", link)]
+        assert result[0]["content"].endswith("A play")
 
-        record = next(rec for rec in caplog.records if "Web search failed" in rec.getMessage())
-        assert record.levelname == "ERROR"
-        assert record.exc_info is not None
+    @pytest.mark.parametrize(
+        "slug, path", [("AC/DC", "AC%2FDC"), ("100%_(song)", "100%25_%28song%29"), ("Quo_Vadis?", "Quo_Vadis%3F")]
+    )
+    async def test_name_of_a_grokipedia_entry_is_encoded_in_its_link(self, engines, slug, path):
+        entry = {"title": "Zzqx", "slug": slug, "snippet": "An entry"}
+        engines.pages["grokipedia"] = (200, json.dumps({"results": [entry]}))
 
-    async def test_duckduckgo_no_results_is_not_a_backend_failure(self, duckduckgo):
-        # ddgs raises instead of returning [] when every engine matched nothing; the model must not
-        # be told the backend failed.
-        duckduckgo.results.side_effect = DDGSException("No results found.")
+        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
 
-        result = await web_search_tool.ainvoke({"query": "test query"})
+        assert [row["link"] for row in result] == [f"https://grokipedia.com/page/{path}"]
+
+    async def test_yahoo_phone_page_is_read(self, engines):
+        engines.pages["yahoo"] = (
+            200,
+            """<html><body><section class="dd algo s-algo algo-sr Sr"><div class="compTitle"><h3>
+            <a href="https://example.com/1" aria-label="First"><span>example.com</span>First</a></h3></div>
+            <div class="compText"><p>One</p></div><section class="dd algo s-algo algo-sr Sr"><div class="compTitle">
+            <h3><a href="https://example.com/2" aria-label="Second"><span>example.com</span>Second</a></h3></div>
+            <div class="compText"><p>Two</p></div></section></section></body></html>""",
+        )
+
+        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
+
+        assert result == [
+            {"title": "First", "link": "https://example.com/1", "content": "One"},
+            {"title": "Second", "link": "https://example.com/2", "content": "Two"},
+        ]
+
+    @pytest.mark.parametrize("name", FakeEngines.WEB)
+    async def test_one_engine_without_a_match_means_nothing_found(self, engines, outcome_lines, name):
+        engines.pages[name] = engines.no_match(name)
+
+        result = await web_search_tool.ainvoke({"query": "q"})
 
         assert json.loads(result) == []
+        assert outcome_lines() == ["[web_search] Tool result (outcome=nothing_found, results=0, service=duckduckgo)"]
 
-    def test_ddgs_no_results_sentinel_is_unchanged(self):
-        """Pin the upstream string the no-results mapping keys on, so a ddgs bump fails here
-        instead of silently turning an empty search back into a backend failure."""
-        source = inspect.getsource(ddgs_module.DDGS._search_sync)
+    async def test_duckduckgo_page_without_a_match_is_nothing_found(self, engines):
+        # Its message sits where a result does, so ddgs reads a result without a link.
+        engines.pages["duckduckgo"] = (
+            200,
+            """<html><body><div class="result result--no-result"><div class="links_main links_deep result__body">
+            <div class="no-results__message"><h1>No results found for <strong>zzqx</strong></h1></div></div></div>
+            </body></html>""",
+        )
 
-        assert 'raise DDGSException(err or "No results found.")' in source
+        assert json.loads(await web_search_tool.ainvoke({"query": "q"})) == []
+
+    async def test_reference_works_without_an_entry_do_not_count_as_an_answer(self, engines, outcome_lines):
+        result = await web_search_tool.ainvoke({"query": "q"})
+
+        assert {"wikipedia", "grokipedia"} <= engines.asked()
+        assert result == NO_ANSWER
+        assert outcome_lines() == ["[web_search] Tool result (outcome=failed, results=0, service=duckduckgo)"]
+
+    async def test_entry_of_a_reference_work_alone_is_flagged_as_partial(self, engines, caplog):
+        engines.pages["grokipedia"] = (200, '{"results":[{"title":"Zzqx","slug":"zzqx","snippet":"An entry"}]}')
+
+        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
+
+        assert [row["link"] for row in result] == ["https://grokipedia.com/page/zzqx"]
+        assert result[0]["content"].startswith("[Partial search results:")
+        assert result[0]["content"].endswith("An entry")
+        record = next(record for record in caplog.records if record.levelname == "ERROR")
+        assert "yahoo: HTTP 403" in record.getMessage()
+
+    async def test_entry_of_a_reference_work_is_not_partial_when_a_web_engine_answered(self, engines, caplog):
+        engines.pages["grokipedia"] = (200, '{"results":[{"title":"Zzqx","slug":"zzqx","snippet":"An entry"}]}')
+        engines.pages["mojeek"] = engines.no_match("mojeek")
+
+        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
+
+        assert [row["content"] for row in result] == ["An entry"]
+        assert not any(record.levelname == "ERROR" for record in caplog.records)
+
+    async def test_entry_of_a_reference_work_is_not_partial_when_no_web_engine_was_needed(self, engines):
+        engines.pages["grokipedia"] = (200, '{"results":[{"title":"Zzqx","slug":"zzqx","snippet":"An entry"}]}')
+
+        result = await DuckDuckGoSearch(max_results=1).search("q")
+
+        assert [row["content"] for row in result] == ["An entry"]
+        assert engines.asked() == {"wikipedia", "grokipedia"}
+
+    @pytest.mark.parametrize("page", [FakeEngines.refusal(202), FakeEngines.refusal(429), FakeEngines.ROBOT_CHECK])
+    async def test_refusal_or_robot_check_is_a_failure(self, engines, page):
+        engines.pages |= dict.fromkeys(engines.WEB, page)
+
+        assert await web_search_tool.ainvoke({"query": "q"}) == NO_ANSWER
+
+    async def test_no_match_text_in_a_script_is_not_an_answer(self, engines):
+        script = "<script>messages = {none: 'there are no results for this search'}</script>"
+        engines.pages["startpage"] = (200, f"<html><body>{script}<p>Verifying your request</p></body></html>")
+
+        assert await web_search_tool.ainvoke({"query": "q"}) == NO_ANSWER
+
+    async def test_results_survive_an_engine_that_times_out(self, engines, caplog, outcome_lines):
+        links = [f"https://example.com/{number}" for number in range(5)]
+        engines.pages |= dict.fromkeys(engines.WEB, TimeoutException("operation timed out"))
+        engines.pages["brave"] = engines.results(*links)
+
+        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
+
+        assert [row["link"] for row in result] == links
+        assert outcome_lines() == ["[web_search] Tool result (outcome=results, results=5, service=duckduckgo)"]
+        assert not any(record.levelname == "ERROR" for record in caplog.records)
+
+    async def test_no_more_engines_are_asked_than_the_results_need(self, engines):
+        links = [f"https://example.com/{number}" for number in range(7)]
+        engines.pages |= dict.fromkeys(engines.WEB, engines.results(*links))
+
+        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
+
+        assert [row["link"] for row in result] == links[:5]
+        assert len(engines.asked() & set(engines.WEB)) == 2
+
+    @pytest.mark.parametrize("name", FakeEngines.WEB)
+    async def test_each_engine_gives_its_results(self, engines, name):
+        engines.pages[name] = engines.results("https://example.com/1", "https://example.com/2")
+
+        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
+
+        assert result == [
+            {"title": "Title 1", "link": "https://example.com/1", "content": "Body 1"},
+            {"title": "Title 2", "link": "https://example.com/2", "content": "Body 2"},
+        ]
+
+    async def test_pages_of_any_age_are_searched(self, engines):
+        await web_search_tool.ainvoke({"query": "q"})
+
+        assert engines.asked() == set(ENGINES["text"])
+        age_limits = {"tf", "df", "with_date", "btf"}
+        for _, _, sent in engines.requests:
+            assert not age_limits & ((sent.get("params") or {}) | (sent.get("data") or {})).keys()
+
+    async def test_other_work_goes_on_while_a_search_waits(self, engines):
+        waiting, answered = threading.Event(), threading.Event()
+        answered_in_time = []
+
+        def slow_page() -> Page:
+            waiting.set()
+            answered_in_time.append(answered.wait(timeout=2))
+            return engines.results("https://example.com")
+
+        async def second_request() -> None:
+            while not waiting.is_set():
+                await asyncio.sleep(0.01)
+            answered.set()
+
+        engines.pages["brave"] = slow_page
+        await asyncio.gather(web_search_tool.ainvoke({"query": "q"}), second_request())
+
+        assert answered_in_time == [True]
+
+    async def test_error_text_of_an_engine_stays_out_of_the_result(self, engines, caplog):
+        address = "https://search.example.com/search?q=private"
+        engines.pages |= dict.fromkeys(engines.pages, DDGSException(f"ConnectError: dns error for {address}"))
+
+        result = await web_search_tool.ainvoke({"query": "q"})
+
+        assert result == NO_ANSWER
+        assert address in caplog.text
+
+    async def test_failed_search_is_logged_with_its_evidence(self, engines, caplog):
+        engines.pages["mojeek"] = engines.ROBOT_CHECK
+
+        await web_search_tool.ainvoke({"query": "test query"})
+
+        record = next(record for record in caplog.records if "Web search failed" in record.getMessage())
+        assert record.levelname == "ERROR"
+        assert "'test query'" in record.getMessage()
+        assert "brave: HTTP 403" in caplog.text
+        assert "mojeek: a page with neither results nor" in caplog.text
+
+    async def test_engines_that_failed_are_named_when_others_answered(self, engines, caplog):
+        engines.pages["brave"] = engines.no_match("brave")
+
+        await web_search_tool.ainvoke({"query": "q"})
+
+        record = next(record for record in caplog.records if record.levelname == "WARNING")
+        assert "yahoo: HTTP 403" in record.getMessage()
+        assert "brave" not in record.getMessage()
+
+    async def test_failed_search_sends_nothing_to_a_configured_tavily(self, engines):
+        with patch("automation.agent.middlewares.web_search.TavilySearchAPIWrapper") as tavily:
+            result = await web_search_tool.ainvoke({"query": "q"})
+
+        assert result == NO_ANSWER
+        tavily.assert_not_called()
+
+    async def test_special_characters_survive(self, engines):
+        engines.pages["brave"] = (
+            200,
+            """<html><body><div data-type="web"><a href="https://example.com/q?a=1&amp;b=2">
+            <div class="title">Why &quot;X&quot; beats Y &amp; Ü</div></a></div></body></html>""",
+        )
+
+        result = await web_search_tool.ainvoke({"query": "q"})
+
+        assert json.loads(result)[0]["title"] == 'Why "X" beats Y & Ü'
+        assert json.loads(result)[0]["link"] == "https://example.com/q?a=1&b=2"
+        assert "Ü" in result
+
+
+@pytest.fixture
+def tavily():
+    with (
+        patch("automation.agent.middlewares.web_search.site_settings") as settings,
+        patch("automation.agent.middlewares.web_search.TavilySearchAPIWrapper") as wrapper_class,
+    ):
+        settings.web_search_engine = "tavily"
+        settings.web_search_max_results = 5
+        settings.web_search_api_key = SecretStr("key")
+        wrapper_class.return_value.raw_results_async = AsyncMock(return_value={"answer": None, "results": []})
+        yield wrapper_class.return_value.raw_results_async
+
+
+class TestTavilySearch:
+    async def test_suggested_answer_comes_first(self, tavily):
+        tavily.return_value = {
+            "answer": "Test tavily answer",
+            "results": [{"content": "Test tavily content", "title": "Test tavily title", "url": "https://example.com"}],
+        }
+
+        result = json.loads(await web_search_tool.ainvoke({"query": "test query"}))
+
+        # link="" lets the model tell Tavily's own answer from the results it can cite.
+        assert result == [
+            {"title": "Suggested answer", "link": "", "content": "Test tavily answer"},
+            {"title": "Test tavily title", "link": "https://example.com", "content": "Test tavily content"},
+        ]
+        tavily.assert_called_once_with("test query", max_results=5, include_answer=True)
+
+    async def test_no_results(self, tavily):
+        assert json.loads(await web_search_tool.ainvoke({"query": "test query"})) == []
+
+    async def test_link_that_is_no_web_address_is_left_out(self, tavily):
+        tavily.return_value["results"] = [
+            {"content": "", "title": "Relative", "url": "/page"},
+            {"content": "", "title": "Whole", "url": "https://example.com"},
+        ]
+
+        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
+
+        assert [row["title"] for row in result] == ["Whole"]
+
+    async def test_only_links_that_are_no_web_address_are_a_failure(self, tavily):
+        tavily.return_value["results"] = [{"content": "", "title": "Relative", "url": "/page"}]
+
+        assert await web_search_tool.ainvoke({"query": "q"}) == NO_ANSWER
+
+    async def test_failure_stays_out_of_the_result(self, tavily, caplog):
+        # TavilySearchAPIWrapper flattens every non-200 into a bare Exception.
+        tavily.side_effect = Exception("Error 503: Service Unavailable")
+
+        result = await web_search_tool.ainvoke({"query": "test query"})
+
+        assert result == NO_ANSWER
+        assert "Error 503: Service Unavailable" in caplog.text
 
     @pytest.mark.parametrize("api_key", [None, SecretStr("")])
     @patch("automation.agent.middlewares.web_search.site_settings")
-    async def test_unusable_tavily_api_key_propagates(self, mock_settings, api_key):
+    async def test_unusable_api_key_propagates(self, mock_settings, api_key):
         mock_settings.web_search_engine = "tavily"
         mock_settings.web_search_api_key = api_key
 
         with pytest.raises(WebSearchConfigurationError, match="Web search API key is not configured"):
             await web_search_tool.ainvoke({"query": "test query"})
 
+
+class TestWebSearchOutcome:
     @patch("automation.agent.middlewares.web_search.site_settings")
-    async def test_invalid_search_engine(self, mock_settings):
+    async def test_invalid_search_service_fails_the_run(self, mock_settings):
         mock_settings.web_search_engine = "invalid_engine"
 
         with pytest.raises(WebSearchConfigurationError, match="Invalid web search engine: invalid_engine"):
             await web_search_tool.ainvoke({"query": "test query"})
 
-    @patch("automation.agent.middlewares.web_search.site_settings")
-    @patch("automation.agent.middlewares.web_search.DuckDuckGoSearchAPIWrapper")
-    async def test_multiple_results_formatting(self, mock_wrapper_class, mock_settings):
-        mock_settings.web_search_engine = "duckduckgo"
-        mock_settings.web_search_max_results = 5
+    async def test_results_are_counted(self, engines, outcome_lines):
+        engines.pages["brave"] = engines.results("https://example.com/1", "/go/v1/abc", "https://example.com/2")
 
-        mock_results = [
-            {"snippet": "First result", "title": "First title", "link": "https://example.com/first"},
-            {"snippet": "Second result", "title": "Second title", "link": "https://example.com/second"},
-            {"snippet": "Third result", "title": "Third title", "link": "https://example.com/third"},
-        ]
-        mock_wrapper = MagicMock()
-        mock_wrapper.results.return_value = mock_results
-        mock_wrapper_class.return_value = mock_wrapper
+        await web_search_tool.ainvoke({"query": "q"})
 
-        result = await web_search_tool.ainvoke({"query": "test query"})
+        assert outcome_lines() == ["[web_search] Tool result (outcome=results, results=2, service=duckduckgo)"]
 
-        parsed = json.loads(result)
-        assert len(parsed) == 3
-        assert [r["title"] for r in parsed] == ["First title", "Second title", "Third title"]
-        assert [r["link"] for r in parsed] == [
-            "https://example.com/first",
-            "https://example.com/second",
-            "https://example.com/third",
-        ]
-        assert [r["content"] for r in parsed] == ["First result", "Second result", "Third result"]
-        mock_wrapper.results.assert_called_once_with("test query", max_results=5)
+    async def test_suggested_answer_alone_counts_no_result(self, tavily, outcome_lines):
+        tavily.return_value["answer"] = "Test tavily answer"
+
+        await web_search_tool.ainvoke({"query": "q"})
+
+        assert outcome_lines() == ["[web_search] Tool result (outcome=results, results=0, service=tavily)"]
+
+    @pytest.mark.parametrize("failed_engines, outcome", [([["google", "CAPTCHA"]], "failed"), ([], "nothing_found")])
+    async def test_searxng_outcome(self, searxng, httpx_mock, outcome_lines, failed_engines, outcome):
+        httpx_mock.add_response(json={"results": [], "unresponsive_engines": failed_engines})
+
+        await web_search_tool.ainvoke({"query": "q"})
+
+        assert outcome_lines() == [f"[web_search] Tool result (outcome={outcome}, results=0, service=searxng)"]
 
 
 class TestWebSearchMiddleware:
