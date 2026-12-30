@@ -30,7 +30,7 @@ The agent loads these tools through `tool_search`, a tool that finds a tool by w
 | `gitlab` | Inspect and update issues, merge requests, pipelines, job logs and releases | On a GitLab repository |
 | `gh` | The same, through the `gh` command line | On a GitHub repository |
 | `web_search` | Search the web through DuckDuckGo, Tavily or SearXNG | When web search is on, which is the default. [Web search](env-variables.md#web-search) describes the settings. |
-| `web_fetch` | Fetch a URL, convert it to Markdown and answer a prompt about its content | When web fetch is on, which is the default. [Web fetch](env-variables.md#web-fetch) describes the settings. |
+| `web_fetch` | Fetch a URL and answer a prompt about the page, or return a text file, such as source code or JSON, unchanged. It reads long ones in parts | When web fetch is on, which is the default. [Web fetch](env-variables.md#web-fetch) describes the settings. |
 | `publish_artifact` | Copy a workspace file, such as an HTML report, a CSV or a chart, into DAIV as an [artifact](../features/sessions.md#artifacts) and return its viewer URL. With `artifact_id`, it replaces the file of an artifact the session already published. | Always |
 | `fetch_artifact` | Copy an artifact the session already published back into `/workspace/tmp`, so the agent can revise it | Always |
 | `check_delegated_jobs`, `cancel_delegated_jobs` | Check, or cancel, the jobs the agent delegated | When `delegate_jobs` is available |

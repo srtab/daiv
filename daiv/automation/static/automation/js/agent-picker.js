@@ -194,9 +194,18 @@
         };
       },
 
+      get isOff() {
+        return this.spec === config.off?.spec;
+      },
+
+      get fixedRows() {
+        return [this.defaultRow, config.off && this._option(config.off)].filter(Boolean);
+      },
+
       // ---------- The trigger ----------
 
       get name() {
+        if (this.isOff) return config.off.name;
         if (this.spec) return shortName(this.spec);
         const { source, model, name, label } = this.default;
         if (label || name) return label || name;
@@ -313,18 +322,18 @@
       },
 
       get shortRows() {
-        const picked = this.spec && !this.stale && !this.recent.includes(this.spec) ? [this.spec] : [];
+        const picked = this.spec && !this.isOff && !this.stale && !this.recent.includes(this.spec) ? [this.spec] : [];
         return [...picked, ...this.recent].map((spec) => this._row(spec));
       },
 
       get groups() {
         if (this.typed) return this._number(this._searchGroups());
-        const { defaultRow } = this;
+        const { fixedRows } = this;
         if (!this.showsAll) {
           const rows = this.shortRows.map((row) => this._option(row, { aside: row.provider }));
-          return this._number([{ key: ":short", rows: [...(defaultRow ? [defaultRow] : []), ...rows] }]);
+          return this._number([{ key: ":short", rows: [...fixedRows, ...rows] }]);
         }
-        const groups = defaultRow ? [{ key: ":default", rows: [defaultRow] }] : [];
+        const groups = fixedRows.length ? [{ key: ":default", rows: fixedRows }] : [];
         if (!this.catalog) return this._number([...groups, this._catalogGroup()]);
         return this._number([
           ...groups,

@@ -61,7 +61,10 @@ def format_tokens(value):
     if value >= 1_000_000:
         return f"{formats.number_format(round(value / 1_000_000, 1), 1)}M"
     if value >= 1_000:
-        return f"{formats.number_format(round(value / 1_000, 1), 1)}k"
+        thousands = round(value / 1_000, 1)
+        if thousands >= 1_000:
+            return f"{formats.number_format(round(thousands / 1_000, 1), 1)}M"
+        return f"{formats.number_format(thousands, 1)}k"
     return formats.number_format(value)
 
 

@@ -15,6 +15,8 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, Mock, call, patch
 
+from django.core.cache import cache
+
 import openai
 import pytest
 from deepagents import create_deep_agent
@@ -1866,6 +1868,44 @@ class TestPluginSubagents:
         kinds = {type(middleware) for middleware in built["middleware"]}
         assert not kinds & {GitPlatformMiddleware, SandboxMiddleware, WebFetchMiddleware, WebSearchMiddleware}
         assert {DAIVFilesystemMiddleware, LoopBreakerMiddleware} <= kinds
+
+    @pytest.mark.parametrize("max_content", ["50000", "200000"])
+    async def test_reads_the_end_of_a_long_page_with_web_fetch_alone(self, httpx_mock, monkeypatch, max_content):
+        monkeypatch.setenv("DAIV_WEB_FETCH_MAX_CONTENT_CHARS", max_content)
+        cache.clear()
+        text = "".join(f"{position:09d}." for position in range(0, 120_000, 10))
+        httpx_mock.add_response(headers={"content-type": "text/html"}, text=f"<main>{text}</main>")
+        calls = [
+            {
+                "name": "web_fetch",
+                "args": {"url": "https://docs.test/", "prompt": "", "start_index": start},
+                "id": call_id,
+            }
+            for call_id, start in (("first", 0), ("last", 119_900))
+        ]
+        replies = [*(AIMessage("", tool_calls=[call]) for call in calls), AIMessage("Done")]
+        model = _Orchestrator(messages=iter(replies))
+        agent_file = b"---\nname: a\ndescription: Reads\ntools: WebFetch\n---\nYou read.\n"
+        files = plugin_json(name="fixture") | {"agents/a.md": agent_file.decode()}
+        plugin = RunPlugin("fixture", "a" * 96, read(files))
+        download = AsyncMock(return_value=[Mock(error=None, content=agent_file)])
+        backend = Mock(spec=BackendProtocol, adownload_files=download)
+
+        [subagent] = await load_plugin_subagents(
+            PluginSubagents([plugin]),
+            model,
+            _workspace(backend, sandbox=False),
+            Mock(git_platform=GitPlatform.GITLAB),
+            "/workspace/repo/",
+            configured_models=_configured({}),
+            models=AgentModels(),
+        )
+        result = await subagent["runnable"].ainvoke({"messages": [HumanMessage("Read it")]})
+
+        first, last = [message.content for message in result["messages"] if isinstance(message, ToolMessage)]
+        assert first.startswith("Note: This is only a part of the page: the first ") and text[:50_000] in first
+        assert last.endswith(f"\nContents of https://docs.test/:\n{text[-100:]}")
+        backend.awrite.assert_not_called()
 
     async def test_runs_on_the_model_its_alias_stands_for_else_on_the_runs(self):
         models = FakeModels("fake:default")

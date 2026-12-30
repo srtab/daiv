@@ -842,7 +842,8 @@ class TestToolHooks:
     async def test_a_changed_call_to_another_service_sends_nothing(
         self, session, run, monkeypatch, name, args, new_input, sender, changes
     ):
-        send = AsyncMock(return_value=("ok", "sent") if name == "web_fetch" else "sent")
+        fetched = SimpleNamespace(text="sent", log=lambda url: None)
+        send = AsyncMock(return_value=fetched if name == "web_fetch" else "sent")
         monkeypatch.setattr(f"automation.agent.middlewares.{sender}", send)
         hook = tool_hook(tool_answer(updatedInput=new_input if changes else args))
 

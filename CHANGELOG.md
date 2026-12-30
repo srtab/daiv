@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Ask sites for Markdown in `web_fetch`, read only the main content of an HTML page, and reuse a fetched page for later questions about it until the cache time ends ([#2079](https://github.com/srtab/daiv/pull/2079))
 - Say in one sentence what DAIV is about to do, then report findings, changes of approach and blockers while it works, in runs where it can ask you a question ([#2048](https://github.com/srtab/daiv/pull/2048))
 - Keep a session's system prompt and tool descriptions as its first run sent them, and tell the agent in a message what changed since, such as the date, the branch, the memory or an MCP tool it loaded, so a later run can reuse the provider's prompt cache and Claude keeps its earlier reasoning ([#2027](https://github.com/srtab/daiv/pull/2027), [#2028](https://github.com/srtab/daiv/pull/2028))
 - Let members open the **Skills** pages, under **Agent setup** in **Settings**, to read what each skill does, whose runs load it, how to run it and why one doesn't load, and to open each of its files in place ([#2052](https://github.com/srtab/daiv/pull/2052), [#2055](https://github.com/srtab/daiv/pull/2055))
@@ -59,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Let admins choose a fallback model for `web_fetch`, which answers when the first model fails or gives no answer, or turn it off, in **Configuration** → **Web Fetch** or with `DAIV_WEB_FETCH_FALLBACK_MODEL_NAME` (default `openrouter:openai/gpt-6-luna`) ([#2072](https://github.com/srtab/daiv/pull/2072))
 - Let members upload skills of their own on **Settings → Skills**, which load only in the runs that act for them, on a model of their own when the owner or an admin picks one on the skill's page ([#2053](https://github.com/srtab/daiv/pull/2053), [#2055](https://github.com/srtab/daiv/pull/2055))
 - Disable a skill so that no run loads it: admins any skill for everyone but the built-in `/plan`, members their own; the **Skills** page also gets a search and filters by status and owner ([#2054](https://github.com/srtab/daiv/pull/2054))
 - Show the steps that prepare a run while they happen, such as cloning the repository and starting the sandbox, and name an MCP server that didn't connect or a branch that couldn't be updated ([#2037](https://github.com/srtab/daiv/pull/2037))
@@ -91,6 +93,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** Fix members reaching DAIV's internal network through personal MCP servers: a server whose host does not resolve, or resolves to a non-public address, is refused when it is saved, tested or loaded into a run ([#1914](https://github.com/srtab/daiv/pull/1914))
 - **Breaking:** Fix `web_fetch` reaching internal services through names, numeric addresses or redirects that lead to them: it now refuses every internal host, a host the worker can't resolve and a response over 10 MiB ([#1914](https://github.com/srtab/daiv/pull/1914))
+- Fix `web_fetch` failing silently when no model can answer: the agent gets at most 10,000 characters of the page instead of all of it, without the provider's error text, and Sentry records an error for each model that failed ([#2072](https://github.com/srtab/daiv/pull/2072))
+- Fix `web_fetch` refusing long pages: the agent reads any page or text file in parts, and asks again for the part it needs ([#2079](https://github.com/srtab/daiv/pull/2079))
+- Fix a malformed address, such as `https://[docs`, ending the run when the agent gives it to `web_fetch` ([#2079](https://github.com/srtab/daiv/pull/2079))
+- Fix `web_fetch` changing the text files it fetches, such as source code and JSON: the agent gets their text unchanged, and learns the type of a PDF, an archive or an image instead of getting unreadable text ([#2079](https://github.com/srtab/daiv/pull/2079))
+- Fix the agent's `web_search` returning links that don't open, and leaving out pages older than a year with DuckDuckGo ([#2073](https://github.com/srtab/daiv/pull/2073))
+- Fix a failed DuckDuckGo search telling the agent that nothing was found; the log now says whether each search got results, found nothing or failed ([#2073](https://github.com/srtab/daiv/pull/2073))
+- Fix a DuckDuckGo search holding up every other request and run of the same process until it ended ([#2073](https://github.com/srtab/daiv/pull/2073))
+- Fix every run failing on a GitLab merge request created through the API without a description ([#2076](https://github.com/srtab/daiv/pull/2076))
 - Fix commit messages and merge request titles and descriptions being written from a diff whose quotes, `<`, `>` and `&` were HTML-escaped ([#2050](https://github.com/srtab/daiv/pull/2050))
 - Fix **Configuration** accepting 0 for the web search results and for the web fetch timeout and size limit, which left those tools unable to work; each is now at least 1 ([#2050](https://github.com/srtab/daiv/pull/2050))
 - Fix the **More actions** menu and the **Artifacts** filters opening off the screen, and a schedule's next run being cut off, on a phone ([#2050](https://github.com/srtab/daiv/pull/2050))
@@ -152,6 +162,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix anyone who could open a merge or pull request from a fork and mention DAIV being able to change your repository's branch of the same name: DAIV no longer pushes for a fork ([#1915](https://github.com/srtab/daiv/pull/1915))
 - Fix DAIV pushing to a merge request's branch when it could not check whether the branch is protected: it now opens a new merge request instead ([#1915](https://github.com/srtab/daiv/pull/1915))
 - Fix a session staying on its branch after the merge request merged, where its next changes could be pushed, whether the session stayed listed or you unarchive it: it now continues from the default branch and opens a new merge request ([#1972](https://github.com/srtab/daiv/pull/1972), [#1975](https://github.com/srtab/daiv/pull/1975))
+- Fix token counts just under a million showing as `1,000.0k` instead of `1.0M` on the **Spend** and **Insights** pages ([#2070](https://github.com/srtab/daiv/pull/2070))
 
 ## [3.0.0] - 2026-11-24
 

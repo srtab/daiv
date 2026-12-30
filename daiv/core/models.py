@@ -68,8 +68,8 @@ class ThinkingLevelChoices(models.TextChoices):
     XHIGH = "xhigh", _("Extra high")
 
 
-THINKING_OFF = "off"
-THINKING_OFF_LABEL = pgettext_lazy("switch", "Off")
+OFF = "off"
+OFF_LABEL = pgettext_lazy("switch", "Off")
 
 
 class LoadStatus(models.TextChoices):
@@ -510,6 +510,13 @@ class SiteConfiguration(models.Model):
         null=True,
         help_text=_("Model used to process fetched page content."),
     )
+    web_fetch_fallback_model_name = models.CharField(
+        _("web fetch fallback model"),
+        max_length=255,
+        blank=True,
+        null=True,
+        help_text=_("Fallback model when the web fetch model fails or gives no answer."),
+    )
     web_fetch_cache_ttl_seconds = models.PositiveIntegerField(
         _("web fetch cache TTL"),
         blank=True,
@@ -529,7 +536,7 @@ class SiteConfiguration(models.Model):
         blank=True,
         null=True,
         validators=[MinValueValidator(1)],
-        help_text=_("Maximum page content size (in characters) to analyze in one pass."),
+        help_text=_("Most characters of a page or file read at once. The agent reads a longer one in parts."),
     )
 
     # -- Internal networks --
@@ -720,6 +727,7 @@ class SiteConfiguration(models.Model):
         "run_classifier_model_name",
         "run_classifier_fallback_model_name",
         "web_fetch_model_name",
+        "web_fetch_fallback_model_name",
     )
 
     ENCRYPTED_FIELDS: ClassVar[tuple[str, ...]] = (
@@ -733,6 +741,7 @@ class SiteConfiguration(models.Model):
 
     THINKING_OFF_FIELDS: ClassVar[frozenset[str]] = frozenset({"agent_thinking_level", "agent_max_thinking_level"})
     THINKING_LEVEL_FIELDS: ClassVar[frozenset[str]] = THINKING_OFF_FIELDS | {"agent_fallback_thinking_level"}
+    OFF_FIELDS: ClassVar[frozenset[str]] = THINKING_OFF_FIELDS | {"web_fetch_fallback_model_name"}
 
     FIELD_GROUPS: ClassVar[tuple[FieldGroup, ...]] = (
         FieldGroup(

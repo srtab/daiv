@@ -1458,10 +1458,11 @@ resolves to (`Auto · <env>`).
 and always names what will run, the default included. It opens `.model-menu` on the `.composer-sheet` container:
 a 380px popover from 1100px, at most 500px tall, and a bottom sheet below, with 48px rows.
 
-- **Short list first.** The default, the picked model when the list lacks it, and up to four models the person
-  used last, then **All models** with the count. The full list groups by provider under sticky headings, with a
-  row of buttons that jump to each. Search looks through every provider at once, whatever the punctuation, and
-  ranks recent models first. Typed text becomes a model only through its own last row, never with `Enter` alone.
+- **Short list first.** The default, **Off** where a setting can go without a model, the picked model when the
+  list lacks it, and up to four models the person used last, then **All models** with the count. The full list
+  opens with the same first rows and groups by provider under sticky headings, with a row of buttons that jump to
+  each. Search looks through every provider at once, whatever the punctuation, and ranks recent models first.
+  Typed text becomes a model only through its own last row, never with `Enter` alone.
 - **Rows.** The name in 14px `text`, its organisation before it in `text-faint` (hidden on phones), the provider
   at the right in 12px `text-muted`, and a check on the picked one. The highlight is a `surface-3` fill, and
   focus stays in the search field.

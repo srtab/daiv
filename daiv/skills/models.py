@@ -16,7 +16,7 @@ from django.utils.translation import pgettext_lazy
 from django_extensions.db.models import TimeStampedModel
 
 from core.model_choice import ModelChoice
-from core.models import THINKING_OFF, THINKING_OFF_LABEL, LoadStatus, ThinkingLevelChoices
+from core.models import OFF, OFF_LABEL, LoadStatus, ThinkingLevelChoices
 from skills.constants import INVOKED_SKILL_NAME_RE, PLAN_SKILL, SKILL_NAME_RE
 
 if TYPE_CHECKING:
@@ -111,7 +111,7 @@ class Skill(TimeStampedModel):
         blank=True,
         default="",
         db_default="",
-        choices=[*ThinkingLevelChoices.choices, (THINKING_OFF, THINKING_OFF_LABEL)],
+        choices=[*ThinkingLevelChoices.choices, (OFF, OFF_LABEL)],
     )
 
     objects: ClassVar[SkillManager] = SkillManager()

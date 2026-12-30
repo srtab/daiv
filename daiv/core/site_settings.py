@@ -199,6 +199,7 @@ def _build_field_defaults() -> dict[str, Any]:
         # Web Fetch
         "web_fetch_enabled": True,
         "web_fetch_model_name": ModelName.CLAUDE_HAIKU_5_5,
+        "web_fetch_fallback_model_name": ModelName.GPT_6_LUNA,
         "web_fetch_cache_ttl_seconds": 900,
         "web_fetch_timeout_seconds": 15,
         "web_fetch_max_content_chars": 50_000,
@@ -287,6 +288,7 @@ class SiteSnapshot:
     web_search_searxng_timeout_seconds: int
     web_fetch_enabled: bool
     web_fetch_model_name: str
+    web_fetch_fallback_model_name: str
     web_fetch_cache_ttl_seconds: int
     web_fetch_timeout_seconds: int
     web_fetch_max_content_chars: int
@@ -328,7 +330,7 @@ class SiteSettings:
 
     Priority chain (highest to lowest):
         1. Docker secret or environment variable (hard override — UI shows field as locked)
-        2. Database value (non-null and non-empty, except that ``""`` is Off for a thinking level)
+        2. Database value (non-null and non-empty, except that ``""`` is Off in ``OFF_FIELDS``)
         3. Field defaults (hardcoded fallback)
     """
 
@@ -438,7 +440,7 @@ class SiteSettings:
 
     def _resolve_value(self, name: str, get_config: Callable[[], SiteConfiguration | None]) -> Any:
         from core.model_choice import parse_model_choices
-        from core.models import THINKING_OFF, SiteConfiguration
+        from core.models import OFF, SiteConfiguration
 
         # 1. Docker secret / environment variable wins
         env_value = _get_docker_secret_cached(self.get_env_var_name(name))
@@ -447,7 +449,9 @@ class SiteSettings:
                 return SecretStr(env_value)
             if name in SiteConfiguration.THINKING_LEVEL_FIELDS:
                 level = env_value.strip().lower()
-                return "" if level == THINKING_OFF else level
+                return "" if level == OFF else level
+            if name in SiteConfiguration.OFF_FIELDS and env_value.strip().lower() == OFF:
+                return ""
             if name in MODEL_MAP_FIELDS:
                 return _parse_model_map_json(env_value, self.get_env_var_name(name))
             if name in NETWORK_LIST_FIELDS:
@@ -459,7 +463,7 @@ class SiteSettings:
         config = get_config()
         if config is not None:
             db_value = getattr(config, name, None)
-            if db_value is not None and (db_value != "" or name in SiteConfiguration.THINKING_OFF_FIELDS):
+            if db_value is not None and (db_value != "" or name in SiteConfiguration.OFF_FIELDS):
                 if name in SiteConfiguration.ENCRYPTED_FIELDS:
                     return SecretStr(db_value)
                 if name in MODEL_MAP_FIELDS:
