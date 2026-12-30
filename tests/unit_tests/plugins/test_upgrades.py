@@ -1,19 +1,39 @@
 from __future__ import annotations
 
+import json
+
 from django.db import ProgrammingError
 
 import pytest
 from mcp_connectors.models import MCPServer
-from plugins.manifest import Manifest, PartKind
-from plugins.models import Plugin, PluginVersion
+from plugins.manifest import MARKETPLACE_PATH, ListedManifest, Manifest, PartKind
+from plugins.models import Marketplace, Plugin, PluginVersion
 from plugins.reasons import Code
 from plugins.runs import RunPlugin
 from plugins.updates import HeldUpdate
 from plugins.upgrades import SkippedPartsUpgrade
 
-from tests.unit_tests.plugins.helpers import COMMIT, archive_of, plugin_json, read, skill
+from tests.unit_tests.plugins.helpers import (
+    COMMIT,
+    archive_of,
+    entry,
+    install,
+    install_for_everyone,
+    lose_files,
+    plugin_json,
+    read,
+    skill,
+    store_marketplace,
+)
 
 pytestmark = pytest.mark.django_db
+
+COMMAND = {"type": "command", "command": "x"}
+
+
+def session_hooks(command: str) -> dict:
+    return {"SessionStart": [{"hooks": [COMMAND | {"command": command}]}]}
+
 
 FILES = plugin_json(
     mcpServers={
@@ -160,6 +180,148 @@ def test_a_plugin_whose_archive_is_gone_stays_as_it_is(member_user, caplog):
     plugin.refresh_from_db()
     assert plugin.active_version_id == version
     assert "Could not read the active_version of the installed plugin 'hookify'" in caplog.text
+
+
+HOOKS = {"hooks/hooks.json": json.dumps({"hooks": session_hooks("own") | {"Stop": [{"hooks": [COMMAND]}]}})}
+GONE = "Its marketplace entry declares it, and DAIV can’t use that entry now"
+
+
+def before_hooks(plugin: Plugin, *entry_paths: str) -> Plugin:
+    """``plugin`` as the release before hooks stored it, with those ``entry_paths`` of its entry skipped."""
+    version = plugin.active_version
+    data = version.manifest_data
+    kept = [part for part in data["skipped"] if part["kind"] != PartKind.HOOKS]
+    paths = {part["path"] for part in data["skipped"] if part["kind"] == PartKind.HOOKS} | {
+        part["path"] for part in data["parts"] if part["kind"] == PartKind.HOOKS
+    }
+    reason = {"code": Code.HOOKS.value, "params": {}}
+    data["skipped"] = [
+        *({"kind": "hooks", "path": path, "name": "", "reason": reason} for path in sorted(paths | {*entry_paths})),
+        *kept,
+    ]
+    data["parts"] = [part for part in data["parts"] if part["kind"] != PartKind.HOOKS]
+    digest = Manifest.from_dict(data).digest
+    PluginVersion.objects.filter(pk=version.pk).update(manifest_data=data, manifest_digest=digest)
+    return Plugin.objects.get(pk=plugin.pk)
+
+
+def hooks_of(plugin: Plugin) -> tuple[list[str], list[tuple[str, str, str]]]:
+    plugin.refresh_from_db()
+    manifest = plugin.active_version.manifest
+    skipped = [(part.name, part.path, str(part.reason)) for part in manifest.skipped if part.kind == PartKind.HOOKS]
+    return [hook.command for hook in manifest.hooks], skipped
+
+
+STOP = ("Stop", "hooks/hooks.json", "DAIV doesn’t run Stop hooks")
+
+
+def test_an_earlier_plugins_hooks_become_parts_once(member_user):
+    plugin = before_hooks(install(member_user, FILES | HOOKS, has_files=True, option_values={"a": "b"}))
+    Plugin.objects.filter(pk=plugin.pk).update(status="disabled")
+    MCPServer.objects.filter(plugin=plugin).update(status="disabled")
+    before = plugin.active_version.manifest
+    assert (before.hooks, len(before.of_kind(PartKind.MCP_SERVER))) == ([], 1)
+
+    SkippedPartsUpgrade().run()
+
+    assert hooks_of(plugin) == (["own"], [STOP])
+    after = plugin.active_version.manifest
+    assert [part for part in after.parts if part.hook is None] == list(before.parts)
+    assert (plugin.status, plugin.option_values) == ("disabled", {"a": "b"})
+    assert MCPServer.objects.get(plugin=plugin).status == "disabled"
+
+    versions = PluginVersion.objects.count()
+    SkippedPartsUpgrade().run()
+    assert PluginVersion.objects.count() == versions
+    assert Plugin.objects.get(pk=plugin.pk).modified == plugin.modified
+
+
+def test_a_plugin_whose_files_are_lost_keeps_its_version(member_user, caplog):
+    plugin = before_hooks(install(member_user, HOOKS, has_files=True))
+    lose_files(plugin)
+
+    SkippedPartsUpgrade().run()
+
+    assert hooks_of(plugin) == ([], [("", "hooks/hooks.json", "DAIV doesn’t run hooks")])
+    assert [record.levelname for record in caplog.records if record.name == "daiv.plugins"] == ["ERROR"]
+
+
+class TestListed:
+    LISTED = entry("hookify", hooks=session_hooks("listed"), skills=["./extra/greet"])
+    FILES = {"extra/greet/SKILL.md": skill("Greets")} | HOOKS
+
+    @pytest.fixture
+    def installed(self, admin_user):
+        """Installs the plugin of ``LISTED`` as the release before hooks did, and gives its marketplace."""
+
+        def install_listed(files) -> tuple[Plugin, Marketplace]:
+            marketplace = store_marketplace(self.LISTED)
+            plugin = install_for_everyone(
+                admin_user, files, has_files=True, name="hookify", **marketplace.recorded_for("hookify")
+            )
+            manifest = read(files, listed=ListedManifest(self.LISTED))
+            plugin.active_version.manifest_data = manifest.as_dict()
+            return before_hooks(plugin), marketplace
+
+        return install_listed
+
+    @pytest.mark.parametrize("manifest", [{}, plugin_json()])
+    def test_takes_its_entrys_hooks_from_the_stored_listing(self, installed, manifest):
+        plugin, _marketplace = installed(self.FILES | manifest)
+        parts = plugin.active_version.manifest.parts
+
+        SkippedPartsUpgrade().run()
+
+        assert hooks_of(plugin) == (["own", "listed"], [STOP])
+        assert tuple(part for part in plugin.active_version.manifest.parts if part.hook is None) == parts
+        assert [part.path for part in parts] == ["extra/greet/SKILL.md"]
+
+    def test_an_entry_that_moved_on_gives_only_its_hooks(self, installed):
+        plugin, marketplace = installed(self.FILES)
+        parts = plugin.active_version.manifest.parts
+        listed = entry("hookify", hooks=session_hooks("newer"), description="Newer", version="9")
+        marketplace.document |= {"plugins": [listed]}
+        marketplace.save()
+
+        SkippedPartsUpgrade().run()
+
+        assert hooks_of(plugin) == (["own", "newer"], [STOP])
+        manifest = plugin.active_version.manifest
+        assert tuple(part for part in manifest.parts if part.hook is None) == parts
+        assert (manifest.version, manifest.description) == ("", "")
+
+    def test_an_entry_a_refresh_found_under_a_new_name_gives_its_hooks(self, installed):
+        plugin, marketplace = installed(self.FILES)
+        marketplace.document |= {"plugins": [self.LISTED | {"name": "renamed"}]}
+        marketplace.save()
+        Plugin.objects.filter(pk=plugin.pk).update(found_entry="renamed")
+
+        SkippedPartsUpgrade().run()
+
+        assert hooks_of(plugin) == (["own", "listed"], [STOP])
+
+    @pytest.mark.parametrize("manifest", [{}, plugin_json()])
+    @pytest.mark.parametrize("change", ["removed", "delisted", "conflicting"])
+    def test_one_whose_entry_can_not_be_used_loads_its_own_hooks(self, installed, manifest, change):
+        plugin, marketplace = installed(self.FILES | manifest)
+        if change == "removed":
+            marketplace.delete()
+        else:
+            # Without a plugin.json nothing can conflict, so that entry has a source DAIV can't use instead.
+            unusable = {"strict": False} if manifest else {"source": {"source": "npm", "package": "x"}}
+            marketplace.document |= {"plugins": [] if change == "delisted" else [self.LISTED | unusable]}
+            marketplace.save()
+
+        SkippedPartsUpgrade().run()
+
+        expected = (["own"], [("", MARKETPLACE_PATH, GONE), STOP])
+        assert hooks_of(plugin) == expected
+        version = plugin.active_version_id
+        assert [part.path for part in plugin.active_version.manifest.prompts] == ["extra/greet/SKILL.md"]
+
+        SkippedPartsUpgrade().run()
+        assert hooks_of(plugin) == expected
+        assert plugin.active_version_id == version
 
 
 def test_a_migration_to_before_the_plugin_tables_leaves_them(monkeypatch, caplog):

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from enum import Enum
-from typing import TYPE_CHECKING, Annotated, NotRequired, cast
+from typing import TYPE_CHECKING, Annotated, Any, NotRequired, cast
 
 import httpx
 from langchain.agents.middleware import AgentMiddleware, AgentState, ModelRequest, ModelResponse
@@ -11,6 +11,7 @@ from langchain.agents.middleware.types import OmitFromOutput
 from langchain.tools import ToolRuntime  # noqa: TC002
 from langchain_core.tools import BaseTool, tool
 from langgraph.typing import StateT  # noqa: TC002
+from plugins.conf import settings as plugins_settings
 
 from automation.agent.context import RuntimeCtx  # noqa: TC001
 from automation.agent.sent_prompt import Fact
@@ -344,6 +345,8 @@ class SandboxState(AgentState):
     the environment-change check."""
     sandbox_person: NotRequired[Annotated[str | None, OmitFromOutput]]
     """``SandboxSession.person`` of that run; ``None`` (an older checkpoint) counts as another person."""
+    sandbox_hook_plugins: NotRequired[Annotated[list[int] | None, OmitFromOutput]]
+    """The ids of the plugins whose hooks may have run in ``session_id``; ``None`` (an older checkpoint) is none."""
 
 
 class SandboxMiddleware(AgentMiddleware):
@@ -382,6 +385,7 @@ class SandboxMiddleware(AgentMiddleware):
             raise ValueError("SandboxMiddleware needs a workspace with a shell and a sandbox session")
         self._bash: SandboxFileBackend = bash
         self._session: SandboxSession = session
+        self._workspace = workspace
         self.tools = [self._build_bash_tool()]
 
     def _build_bash_tool(self) -> BaseTool:
@@ -415,7 +419,14 @@ class SandboxMiddleware(AgentMiddleware):
 
         return bash_tool
 
-    async def abefore_agent(self, state: StateT, runtime: Runtime[RuntimeCtx]) -> dict[str, str | None] | None:  # ty: ignore[incompatible-method-override]
+    def _hook_plugins(self) -> set[int]:
+        """The run's plugins whose hooks may run in its container."""
+        if not plugins_settings.HOOKS_ENABLED:
+            return set()
+        placed = self._workspace.plugins.placed
+        return {plugin.plugin_id for plugin in placed if plugin.plugin_id is not None and plugin.manifest.hooks}
+
+    async def abefore_agent(self, state: StateT, runtime: Runtime[RuntimeCtx]) -> dict[str, Any] | None:  # ty: ignore[incompatible-method-override]
         """Record the container the executor acquired in the checkpoint, for the next turn to reuse."""
         session = self._session
         session_id = session.session_id
@@ -426,8 +437,9 @@ class SandboxMiddleware(AgentMiddleware):
             "session_id": session_id,
             "sandbox_fingerprint": session.fingerprint,
             "sandbox_person": session.person,
+            "sandbox_hook_plugins": sorted(session.hook_plugins | self._hook_plugins()),
         }
-        if all(state.get(key) == value for key, value in recorded.items()):  # ty: ignore[missing-attribute]
+        if all((state.get(key) or None) == (value or None) for key, value in recorded.items()):  # ty: ignore[missing-attribute]
             return None
         return recorded
 

@@ -8,6 +8,8 @@ import logging
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
+from plugins.conf import settings as plugins_settings
+
 from automation.agent.setup_progress import SetupProgress, SetupStep, StepState, now_ms
 from sessions.models import Run
 
@@ -16,9 +18,11 @@ if TYPE_CHECKING:
 
     from langchain_core.tools import BaseTool
     from mcp_connectors.services import RuntimeServers
+    from plugins.runs import RunPlugin
     from sandbox_envs.spec import SandboxSpec
 
     from automation.agent.context import RuntimeCtx
+    from automation.agent.workspace.base import Workspace
     from automation.agent.workspace.git_manager import FastForward
     from sessions.executor.spec import RunHooks
 
@@ -108,6 +112,13 @@ class RunSetup:
             state = StepState.GAP if result == "unreachable" else StepState.DONE
             await self.progress.finish(SetupStep.UPDATE, state, result=result)
         return result
+
+    async def plugin_hooks(self, workspace: Workspace, plugins: Iterable[RunPlugin]) -> None:
+        """List the hooks step when some of ``plugins``, the run's, have hooks that ``workspace`` won't run."""
+        if plugins_settings.HOOKS_ENABLED and workspace.hooks is not None:
+            plugins = workspace.plugins.unplaced
+        if missing := [plugin.name for plugin in plugins if plugin.manifest.hooks]:
+            await self.progress.add_gap(SetupStep.HOOKS, missing=missing)
 
     async def _save(self, listing: dict[str, Any]) -> None:
         if self._run_id is None:

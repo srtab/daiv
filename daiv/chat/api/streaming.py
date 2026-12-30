@@ -406,15 +406,19 @@ class ChatRunStreamer:
             return False
 
     async def _clear_turn(self, run: AgentRun, message_ids: tuple[str | None, ...]) -> bool:
-        """Take the turn's messages back out of the thread; whether none is left there. Never raises."""
+        """Take the turn's messages back out of the thread; whether none is left there. Plugins' hooks whose text goes
+        with them run again in the next turn. Never raises."""
+        from automation.agent.middlewares.plugin_hooks import session_hooks_without
+
         try:
             state = await run.agent.aget_state(run.config)
             present = {message.id for message in state.values.get("messages", [])}
-            removals = [
-                RemoveMessage(id=message_id) for message_id in message_ids if message_id and message_id in present
-            ]
-            if removals:
-                await run.agent.aupdate_state(run.config, {"messages": removals})
+            removed = [message_id for message_id in message_ids if message_id and message_id in present]
+            if removed:
+                removals = [RemoveMessage(id=message_id) for message_id in removed]
+                await run.agent.aupdate_state(
+                    run.config, {"messages": removals, **session_hooks_without(state.values, removed)}
+                )
         except Exception:
             logger.exception("chat: could not take the stopped turn back out of thread_id=%s", self.thread_id)
             return False

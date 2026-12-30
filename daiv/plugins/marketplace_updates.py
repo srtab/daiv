@@ -176,9 +176,7 @@ class MarketplacePluginRefresh:
         Raises :class:`PluginRefusedError` for an entry that leads out of the marketplace's repository.
         """
         listing = Listing(marketplace.document)
-        entry = listing.entry_of(plugin.marketplace_entry)
-        if entry is NoEntry.UNLISTED and plugin.found_entry:
-            entry = listing.entry_of(plugin.found_entry)
+        entry = listing.entry_for(plugin, plugin.marketplace_entry)
         if isinstance(entry, NoEntry):
             if listing.removes(entry):
                 self._remove(plugin, marketplace, ChangeReason(entry.value))

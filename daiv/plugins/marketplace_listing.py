@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from codebase.clients.addresses import PlatformAddresses
+    from plugins.models import Plugin
 
 
 class ListedName:
@@ -462,6 +463,14 @@ class Listing:
                 return NoEntry.NOWHERE
             name = target
         return self.by_name[name]
+
+    def entry_for(self, plugin: Plugin, name: str) -> Entry | NoEntry:
+        """The entry of ``plugin``, installed from the one named ``name``. Once the listing has nothing of that name,
+        the one a refresh last found it under."""
+        entry = self.entry_of(name)
+        if entry is NoEntry.UNLISTED and plugin.found_entry:
+            return self.entry_of(plugin.found_entry)
+        return entry
 
     @property
     def _renames(self) -> Mapping[str, Any] | None:

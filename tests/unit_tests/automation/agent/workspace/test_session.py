@@ -45,7 +45,8 @@ from tests.unit_tests.conftest import (
 
 def _ctx(**attrs) -> Mock:
     """A run's context stub for ``acquire_sandbox``: ``g/app`` on ``main``, with any ``extra_repos``."""
-    attrs = {"extra_repos": (), "skills": SkillCatalog(), "repo": Mock(repo_id="g/app", ref="main")} | attrs
+    main = Mock(repo_id="g/app", ref="main")
+    attrs = {"extra_repos": (), "skills": SkillCatalog(), "plugins": (), "repo": main} | attrs
     ctx = Mock(repos=(attrs["repo"], *attrs["extra_repos"]), **attrs)
     ctx.adownload_deferred_lfs = attrs.get("adownload_deferred_lfs") or AsyncMock(return_value=ctx)
     return ctx
@@ -756,7 +757,7 @@ async def test_a_warm_container_downloads_no_lfs():
     client = FakeSandboxClient.opened()
     prior_id = await _running(client, None)
     session = _session(client)
-    ctx = Mock(adownload_deferred_lfs=AsyncMock(), skills=SkillCatalog())
+    ctx = Mock(adownload_deferred_lfs=AsyncMock(), skills=SkillCatalog(), plugins=())
 
     checkpointed = {"session_id": prior_id, "sandbox_fingerprint": sandbox_spec().fingerprint}
     assert await acquire_sandbox(session, ctx, checkpointed) is ctx
@@ -768,7 +769,7 @@ async def test_reusing_a_warm_container_never_takes_the_worker_clone():
     client = FakeSandboxClient.opened()
     prior_id = await _running(client, None)
     session = _session(client)
-    ctx = Mock(extra_repos=(), skills=SkillCatalog())
+    ctx = Mock(extra_repos=(), skills=SkillCatalog(), plugins=())
     type(ctx).gitrepo = PropertyMock(side_effect=AssertionError("a warm container needs no clone"))
 
     await acquire_sandbox(session, ctx, {"session_id": prior_id, "sandbox_fingerprint": sandbox_spec().fingerprint})
@@ -798,6 +799,16 @@ class TestSetupSteps:
         checkpointed = {"session_id": await _running(client, None), "sandbox_fingerprint": sandbox_spec().fingerprint}
 
         assert _steps(await self._acquire(client, tmp_path, checkpointed)) == [("wake", "done"), ("update", "pending")]
+
+    async def test_a_sandbox_where_a_missing_plugins_hooks_may_have_run_says_so(self, tmp_path):
+        client = FakeSandboxClient.opened()
+        session_id = await _running(client, None)
+        checkpointed = {"session_id": session_id, "sandbox_hook_plugins": [1]}
+
+        progress = await self._acquire(client, tmp_path, checkpointed)
+
+        assert progress.as_dict()["steps"][0]["reason"] == "plugin_gone"
+        assert session_id not in client.sessions
 
     @pytest.mark.parametrize(
         ("gone", "reason"), [pytest.param(True, "gone", id="gone"), pytest.param(False, "env_changed", id="changed")]
@@ -895,9 +906,10 @@ class TestSkills:
         assert prior_id not in client.sessions
         assert set(client.sessions[session.session_id].skills) == {"plan/SKILL.md"}
 
+    @pytest.mark.parametrize("path", ["/workspace/tmp", "/workspace/.plugins/data"], ids=["tmp", "hook-data"])
     @pytest.mark.parametrize("prior_person", ["1", None], ids=["someone-else", "not-recorded"])
-    async def test_a_kept_container_that_cannot_lose_another_persons_files_is_replaced(self, prior_person):
-        client = FakeSandboxClient.opened({"rm -rf /workspace/tmp": (1, "Permission denied")})
+    async def test_a_kept_container_that_cannot_lose_another_persons_files_is_replaced(self, prior_person, path):
+        client = FakeSandboxClient.opened({f"rm -rf {path};": (1, "Permission denied")})
         prior_id = await _running(client, None)
         session = _session(client)
 

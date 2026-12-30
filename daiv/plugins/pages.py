@@ -39,6 +39,7 @@ class PartGroup:
         PartKind.SKILL: _("Skills"),
         PartKind.COMMAND: _("Commands"),
         PartKind.AGENT: _("Agents"),
+        PartKind.HOOKS: _("Hooks"),
         PartKind.MCP_SERVER: _("MCP servers"),
     }
 
@@ -56,6 +57,8 @@ class PartGroup:
                 label = ngettext("%(count)d command", "%(count)d commands", count)
             case PartKind.AGENT:
                 label = ngettext("%(count)d agent", "%(count)d agents", count)
+            case PartKind.HOOKS:
+                label = ngettext("%(count)d hook", "%(count)d hooks", count)
             case _:
                 label = ngettext("%(count)d MCP server", "%(count)d MCP servers", count)
         return label % {"count": count}

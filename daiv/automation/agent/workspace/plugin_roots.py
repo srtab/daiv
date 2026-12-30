@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from plugins.runs import PLUGINS_PATH
 from plugins.storage import PluginArchive
 
-from automation.agent.constants import WORKSPACE_PATH
+from automation.agent.hooks.command import HOOK_DATA_PATH, HOOK_FILES_PATH
 from automation.agent.workspace.session import SandboxAcquisition, clear_path_command
 
 if TYPE_CHECKING:
@@ -97,10 +97,11 @@ class SandboxPluginRoots(PluginRoots):
 
     The container keeps each plugin's archive beside the roots. A run that reuses the container deletes every root and
     unpacks them again from the archives that still match their digest, so nothing an earlier run's commands did to
-    the files survives, and only new or altered archives are uploaded.
+    the files survives, and only new or altered archives are uploaded. The folders where the plugins' hooks keep data
+    stay, but only those of ``plugins``; the session empties them for another person.
     """
 
-    ARCHIVES = f"{WORKSPACE_PATH}/.plugins"
+    ARCHIVES = HOOK_FILES_PATH
     # Well over what the default limits let a plugin unpack to; a larger one is uploaded again for each run.
     MAX_KEPT_BYTES = 64 * 1024 * 1024
 
@@ -177,14 +178,25 @@ class SandboxPluginRoots(PluginRoots):
 
     @classmethod
     def _clear_command(cls, plugins: Sequence[RunPlugin]) -> str:
-        """Deletes every root, and every archive but those of ``plugins``. A directory a command replaced with a link
-        is unlinked, never followed."""
+        """Deletes every root, every archive but those of ``plugins``, and the hook data this run may not find. A
+        directory a command replaced with a link is unlinked, never followed."""
         kept = " ".join(f"! -name {shlex.quote(f'{plugin.archive_digest}.tar.gz')}" for plugin in plugins)
         return (
             f"{clear_path_command(PLUGINS_PATH)} || exit 1; "
             f"if [ -L {cls.ARCHIVES} ] || [ ! -d {cls.ARCHIVES} ]; then rm -rf {cls.ARCHIVES}; exit; fi; "
             f"chmod -R u+rwX {cls.ARCHIVES}; "
-            f"find {cls.ARCHIVES} -mindepth 1 -maxdepth 1 {kept} -exec rm -rf {{}} +"
+            f"find {cls.ARCHIVES} -mindepth 1 -maxdepth 1 ! -name data {kept} -exec rm -rf {{}} + || exit 1; "
+            f"{cls._clear_data_command(plugins)}"
+        )
+
+    @staticmethod
+    def _clear_data_command(plugins: Sequence[RunPlugin]) -> str:
+        if not plugins:
+            return f"rm -rf {HOOK_DATA_PATH}"
+        others = " ".join(f"! -name {plugin.plugin_id}" for plugin in plugins)
+        return (
+            f"if [ -L {HOOK_DATA_PATH} ] || [ ! -d {HOOK_DATA_PATH} ]; then rm -rf {HOOK_DATA_PATH}; else "
+            f"find {HOOK_DATA_PATH} -mindepth 1 -maxdepth 1 \\( ! -type d -o {others} \\) -exec rm -rf {{}} +; fi"
         )
 
     @classmethod

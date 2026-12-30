@@ -40,6 +40,8 @@ class SetupStep(StrEnum):
     """Seed the new sandbox."""
     UPDATE = "update"
     """Bring a reused sandbox's checkout up to ``ref``; ``result`` is the ``FastForward``."""
+    HOOKS = "hooks"
+    """Only listed when the hooks of some plugins can't run; ``missing`` names those plugins."""
 
 
 class StepState(StrEnum):
@@ -163,6 +165,13 @@ class SetupProgress:
         if self._outcome is not None:
             return
         self._entries = {step: _Entry(StepState.DONE, since, now_ms(), values)} | self._entries
+        await self._send()
+
+    async def add_gap(self, step: SetupStep, **values: Any) -> None:
+        """List ``step``, which can't run, as a gap that took no time."""
+        if self._outcome is not None:
+            return
+        self._entries[step] = _Entry(StepState.GAP, values=values)
         await self._send()
 
     async def drop(self, *steps: SetupStep) -> None:

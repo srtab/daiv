@@ -1,10 +1,10 @@
 ---
-description: Install a Claude Code plugin from a private or public git repository or an https archive, for yourself or, as an admin, for everyone, review what it adds first, use its skills, commands, agents and MCP servers in runs, set a model for each skill, keep it up to date, and browse marketplaces and install from them as an admin.
+description: Install a Claude Code plugin from a private or public git repository or an https archive, for yourself or, as an admin, for everyone, review what it adds first, use its skills, commands, agents, MCP servers and hooks in runs, set a model for each skill, keep it up to date, and browse marketplaces and install from them as an admin.
 ---
 
 # Plugins
 
-A Claude Code plugin packages skills, commands, agents, MCP servers and other parts in one directory of a git repository or an archive. DAIV reads the same format as Claude Code, so a plugin needs no file written for DAIV. Before a plugin installs, DAIV shows you what it adds, what DAIV skips, and about how many tokens its skills add to a request.
+A Claude Code plugin packages skills, commands, agents, MCP servers, hooks and other parts in one directory of a git repository or an archive. DAIV reads the same format as Claude Code, so a plugin needs no file written for DAIV. Before a plugin installs, DAIV shows you what it adds, what DAIV skips, and about how many tokens its skills add to a request.
 
 A plugin is personal or global:
 
@@ -205,6 +205,7 @@ The review reads the plugin at one commit, or one archive, and stores nothing un
 - **Source** holds the marketplace the plugin comes from, if any, the repository URL, the branch, tag or commit you entered, the commit it named, the subdirectory, and the platform repository when DAIV used its own access. For an archive, it holds the URL without its query, and the SHA-256.
 - **What it adds** lists each skill, command and agent with its full name, such as `/hookify:list`. **Hidden from the model** marks one that sets `disable-model-invocation: true`, and **Not in the / list** marks one that sets `user-invocable: false`.
 - **MCP servers** names each server, and the host it connects to or the option that holds the host. When the option has a default, it also names the host that default leads to, which is where DAIV connects if you leave the option empty. It warns about a host that resolves to an address DAIV can't connect to now. You can install the plugin anyway, and the server loads once that changes.
+- **Hooks** lists each [hook](#use-a-plugins-hooks) DAIV runs: its event, its matcher if it has one, and its command.
 - **Options** has a field for each value the plugin asks for.
 - The token line estimates what the names and descriptions of its skills and commands add to a request, at four characters per token. Parts hidden from the model do not count, and neither do its agents or the tools of its MCP servers.
 - **Skipped** lists each part DAIV does not load, with its path and the reason.
@@ -329,7 +330,9 @@ An update waits for the plugin's owner when it would send data to another place 
 - It no longer marks as `sensitive` an option that was, so the agent could read its value.
 - It has a required option with no default, and you have not entered a value for it.
 
-Until then, runs keep the version you have. To let the update in:
+An update that adds or changes a [hook](#use-a-plugins-hooks) does not wait for that. DAIV installs it and [sends the owner a notice](../features/notifications.md#what-produces-a-notification) with the new commands. The notice covers only the hooks the plugin declares: an update that changes only a script a hook starts sends none.
+
+Until you let an update in, runs keep the version you have. To let it in:
 
 1. In **Settings → Plugins**, open the plugin that reads **Update waiting** or **Needs a value**.
 2. In the banner at the top, check each change the update makes.
@@ -390,6 +393,7 @@ How DAIV treats a value depends on whether the plugin marks the option `sensitiv
 |---|---|---|
 | In the plugin's skills, commands and agents | A placeholder that names the option | The value |
 | In a request to the plugin's MCP servers | The value | The value |
+| In the plugin's hooks | Nothing | The value |
 | On the plugin's page | **keep existing**, never the value | The value, for the plugin's owner only |
 
 DAIV encrypts every value at rest, and in what the plugin's MCP servers return, it replaces a sensitive value of six characters or more with `${user_config.<option>}`. To replace a stored sensitive value, enter another one. An empty field keeps the one you have.
@@ -525,11 +529,82 @@ A server reads **Can’t load** in the **Tools** menu and on the plugin's page w
 
 The servers also appear on the [**MCP servers** page](mcp-tools.md#plugin-servers), read-only.
 
+## Use a plugin's hooks
+
+A hook is a command that a plugin runs when something happens in a session. DAIV runs a plugin's `SessionStart` hooks, in the runs that load the plugin, and gives what they print to the agent. This is how a plugin such as `superpowers` tells the agent how to work before it starts. It works in every kind of session: chats, issues, merge requests, schedules and the jobs API.
+
+There is nothing to switch on. To see a plugin's hooks and their commands, open its page, then the **Hooks** tab.
+
+### When a session's hooks run
+
+DAIV compares a hook's `matcher` with the reason the session starts:
+
+| Reason | When the hook runs |
+|--------|--------------------|
+| `startup` | In the first run of the session that has the plugin on |
+| `clear` | In the first run after [`/clear`](../features/slash-commands.md) |
+| `compact` | After DAIV has summarized a long conversation, before the agent goes on |
+
+A hook runs once for each. A run that a built-in slash command answers starts no hook. When you [stop a chat run](../features/sessions.md#chat-workspace) before DAIV answers, DAIV takes the hooks' text back with your message, and those hooks run again with your next one. When the sandbox stays busy for a minute or refuses to start the hooks, the run goes on, DAIV logs it at ERROR, and the session's next run tries again.
+
+The text goes to the agent with the message it belongs to, under the plugin's name, and stays in every later request of the session. The session page, the APIs and the repository's memory don't show it. A run without the plugin, such as another person's, does not get it. The text is there again when a run has the plugin again.
+
+### What a hook gets
+
+Every hook runs in the run's [sandbox](../features/sandbox.md), in `/workspace/repo`, with the network access of its environment. A hook without `args` runs as a shell command, with `sh`. A hook with `args` starts the program directly, after DAIV has filled `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}`, `${CLAUDE_PROJECT_DIR}` and `${user_config.<option>}` in its command and arguments.
+
+| Variable | Value |
+|----------|-------|
+| `CLAUDE_PLUGIN_ROOT` | The plugin's directory in the run, `/workspace/plugins/<plugin>` |
+| `CLAUDE_PROJECT_DIR` | `/workspace/repo` |
+| `CLAUDE_PLUGIN_DATA` | A folder where the plugin's hooks can keep files. It lasts as long as the session's sandbox, and is emptied when a run acts for another person than the last one |
+| `CLAUDE_PLUGIN_OPTION_<OPTION>` | The value of [an option](#enter-a-plugins-options), its name in capitals. Not set for a `sensitive` option, or for one without a value |
+| `CLAUDE_CODE_REMOTE` | `true` |
+
+On its standard input, a hook gets a JSON object with `session_id`, `cwd`, `hook_event_name`, `source`, `permission_mode`, which is always `default`, and `transcript_path`, which is always empty. No field names the person.
+
+A hook can change its sandbox, so DAIV keeps a session's sandbox only while the runs have every plugin whose hooks may have run in it. A run without one of them, because it acts for someone else or the plugin was switched off or removed, starts a new sandbox. The new sandbox starts from the repository, so anything installed in the old one, and anything a stopped turn left uncommitted, is lost.
+
+The sandbox image needs `setsid`, `mkfifo` and `base64`, which the common base images have.
+
+### What a hook may take and print
+
+DAIV runs the hooks of all plugins at the same time, and the agent waits for them:
+
+- A hook has 60 seconds, or the `timeout` it sets, up to 180 seconds.
+- The agent gets at most 10,000 characters from one hook, and 30,000 from all of them together. A text that was cut says so.
+- DAIV reads the first 64 KB a hook prints.
+- A plugin can have 50 hooks. DAIV skips the rest.
+
+An operator lowers these limits, or turns every hook off, with the [`PLUGINS_` variables](../reference/env-variables.md#plugins).
+
+A hook that takes too long, prints JSON that isn't valid, or ends with an exit code other than 0 or 2 has failed. The run goes on without its text, and DAIV logs the plugin's id and the reason at WARNING, never what the hook printed.
+
+### When hooks don't run
+
+The run's [**Setup** list](../features/sessions.md#chat-workspace) names the plugins whose hooks did not run, for one of these reasons:
+
+- The run has no sandbox.
+- DAIV could not put the plugin in the sandbox.
+- An operator turned hooks off with `PLUGINS_HOOKS_ENABLED`. The agent then doesn't get the text of earlier hooks either.
+
+### How hooks differ from Claude Code
+
+- `SessionStart` is the only event DAIV runs hooks for. It never has the reason `resume` or `fork`.
+- A hook without a `timeout` has 60 seconds, and none has more than 180.
+- `CLAUDE_PLUGIN_DATA` goes with the session's sandbox.
+- `CLAUDE_ENV_FILE` is not set, so a hook can't set variables for later commands.
+- DAIV ignores the messages a hook has for people, such as `systemMessage`, and everything else in its JSON but `additionalContext`.
+- The hooks an entry of a marketplace lists run besides the plugin's own, also for the same event.
+
 ## Parts DAIV does not load
 
 DAIV lists these parts under **Skipped** and installs the rest of the plugin:
 
-- Hooks
+- Hooks for any event but `SessionStart`, and hooks of any type but `command`
+- A `SessionStart` hook that sets `if`, `async` or a `shell` other than Bash, whose shell command names an option as `${user_config.<option>}`, or whose arguments use a `sensitive` option
+- A hook whose `matcher` is not a valid pattern, is longer than 1,000 characters, or repeats a part a set number of times, such as `a{3}`
+- Hooks in the frontmatter of a skill, a command or an agent
 - MCP servers of any type but `http`, `streamable-http` and `sse`, such as the ones that run a command
 - An MCP server that sets `headersHelper`, that uses a variable other than `${CLAUDE_PLUGIN_ROOT}` and the plugin's own options, or whose URL names `localhost` or an address that is neither public nor in an allowed internal network
 - LSP servers
