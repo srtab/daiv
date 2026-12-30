@@ -3728,7 +3728,7 @@
 </tbody>
 </table>
 <h3 id="web-fetch">Web fetch</h3>
-<p>The native <code>web_fetch</code> tool fetches a URL, converts HTML to markdown, and has a small model answer a prompt about the page. A <code>#fragment</code> on an HTML page's URL limits it to the section that anchor names. A page over the maximum content size is rejected with a list of its section anchors. A response over 10 MiB, counted after decompression, or compressed with anything but gzip or deflate is refused.</p>
+<p>The native <code>web_fetch</code> tool fetches a URL, converts HTML to markdown, and has a small model answer a prompt about the page. Each model gets one try, with a 60-second timeout. When the first model fails or gives no answer, the fallback model answers. When both fail, the agent gets the first 10,000 characters of the page, marked as not answered. DAIV logs an error for each model that fails. A <code>#fragment</code> on an HTML page's URL limits it to the section that anchor names. A page over the maximum content size is rejected with a list of its section anchors. A response over 10 MiB, counted after decompression, or compressed with anything but gzip or deflate is refused.</p>
 <p><code>web_fetch</code> runs on the worker, outside the sandbox, so it refuses any host that does not resolve or that is or resolves to a private, loopback, link-local or otherwise non-public address, and names reserved for local use, such as <code>localhost</code>, <code>.local</code> or <code>.internal</code>. Only the <a href="#internal-networks">internal networks</a> an admin allows let it reach an internal host. Without a proxy it resolves the host itself and connects to the address it checked, on every redirect hop. Through a proxy, <code>AUTOMATION_WEB_FETCH_PROXY_URL</code> or the <code>HTTP_PROXY</code>, <code>HTTPS_PROXY</code> and <code>ALL_PROXY</code> environment variables, the proxy resolves the host: DAIV resolves it first and refuses it on the same terms, even when only the proxy could resolve it, but only the proxy's own rules can stop a DNS answer that changes between that check and the request. When only the environment variables set a proxy, a host listed in <code>NO_PROXY</code> is fetched directly, as without one.</p>
 <table>
 <thead>
@@ -3751,6 +3751,12 @@
 <td>Model used by <code>web_fetch</code> to process page content with the prompt</td>
 <td style="text-align: center;"><code>openrouter:anthropic/claude-haiku-5.5</code></td>
 <td><code>openrouter:openai/gpt-4.1-mini</code></td>
+</tr>
+<tr>
+<td><code>DAIV_WEB_FETCH_FALLBACK_MODEL_NAME</code></td>
+<td>Fallback model when the web fetch model fails or gives no answer. Pick one from another provider, so that one account's spending limit can't stop both. It receives the page's content, as the first model does. To turn the fallback off, which keeps pages with the first model's provider, set the variable to <code>off</code> or to an empty value, or pick <strong>Off</strong> in <strong>Configuration</strong> → <strong>Web Fetch</strong></td>
+<td style="text-align: center;"><code>openrouter:openai/gpt-6-luna</code></td>
+<td><code>openai:gpt-6-luna</code></td>
 </tr>
 <tr>
 <td><code>DAIV_WEB_FETCH_CACHE_TTL_SECONDS</code></td>
@@ -4057,7 +4063,7 @@
 </tbody>
 </table>
 <h3 id="model-requests">Model requests</h3>
-<p>These bound every LLM API call, whatever the provider: the main agent, subagents, and the model-backed tasks (titling, memory, commit/PR writer, web fetch). Without them a stalled provider can block a run indefinitely.</p>
+<p>These bound every LLM API call, whatever the provider: the main agent, subagents, and the model-backed tasks (titling, memory, commit/PR writer). Without them a stalled provider can block a run indefinitely. <a href="#web-fetch">Web fetch</a> uses neither: it has its own timeout and never retries.</p>
 <table>
 <thead>
 <tr>
@@ -4322,7 +4328,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 01:44:36 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 10:15:47 UTC">December 30, 2026</span>
   </span>
 
     
