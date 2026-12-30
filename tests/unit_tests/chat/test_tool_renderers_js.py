@@ -16,6 +16,9 @@ from tests.unit_tests.jsdriver import requires_node
 
 pytestmark = requires_node
 
+_LONG_PAGE = _Page("# Hi all", "", ["#a  A"])
+_LONG_FILE = _Page('{"a": 1}\n', "", [], is_file=True)
+
 
 def _row_seg(seg: dict, servers: list[str] | None = None) -> dict:
     values = {"seg": seg, "ctx": {"mcpRows": [mcp_server(name) for name in servers or []]}}
@@ -752,6 +755,13 @@ def test_web_fetch_answer_is_called_a_summary_of_the_page():
     assert "<strong>Yes</strong>" in html.split("Loaded into context")[1]
 
 
+def test_web_fetch_answer_about_a_long_page_is_called_a_summary():
+    result = _LONG_PAGE.part(0, 4).answered("**Yes**, it does.")
+    html = _body("web_fetch", {"url": "https://x.example/", "prompt": "p"}, result=result)
+    assert "a summary of the page" in html
+    assert "<strong>Yes</strong>" in html and "only a part of the page" in html
+
+
 @pytest.mark.parametrize(
     "result",
     [
@@ -760,7 +770,12 @@ def test_web_fetch_answer_is_called_a_summary_of_the_page():
             "Note: The page has no #a section. This is the whole page.\nContents of https://x.example/#a:\n# Hi",
             id="no-prompt-without-its-section",
         ),
-        pytest.param(_Page("# Hi", "", []).unanswered_text("https://x.example/"), id="unanswered"),
+        pytest.param(_LONG_PAGE.part(0, 4).contents("https://x.example/"), id="first-part-of-a-page"),
+        pytest.param(_LONG_PAGE.part(4, 4).contents("https://x.example/"), id="last-part-of-a-page"),
+        pytest.param(_LONG_PAGE.part(0, 4).contents("https://x.example/", unanswered=True), id="unanswered-long"),
+        pytest.param(_Page("# Hi", "", []).part(0, 9).contents("https://x.example/", unanswered=True), id="unanswered"),
+        pytest.param(_LONG_FILE.part(0, 9).contents("https://x.example/a.json"), id="file"),
+        pytest.param(_LONG_FILE.part(0, 4).contents("https://x.example/a.json"), id="first-part-of-a-file"),
         pytest.param(
             "Model processing failed (Boom\n\nSee the docs). Contents of https://x.example/:\n# Hi",
             id="stored-failure-of-several-lines",

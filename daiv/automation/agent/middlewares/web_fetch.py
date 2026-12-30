@@ -1,16 +1,21 @@
 from __future__ import annotations
 
 import asyncio
+import codecs
 import copy
 import hashlib
+import json
 import logging
 import re
 import zlib
-from typing import TYPE_CHECKING, Annotated, NamedTuple
+from collections import Counter
+from functools import cached_property
+from typing import TYPE_CHECKING, Annotated, Any, NamedTuple
 from urllib.parse import unquote, urldefrag, urljoin, urlparse, urlunparse
 
 from django.core.cache import cache
 
+import filetype
 import markdownify
 from bs4 import BeautifulSoup, Tag
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
@@ -43,22 +48,37 @@ _HEADING_TAGS = ("h1", "h2", "h3", "h4", "h5", "h6")
 _LISTED_HEADING_TAGS = ("h1", "h2", "h3")
 _MAX_LISTED_ANCHORS = 60
 _MAX_UNANSWERED_CHARS = 10_000
+# Together they stay under the 80,000 characters at which deepagents moves a result to a file, which an agent without
+# file tools can't read.
+_MAX_TEXT_CHARS = 70_000
+_MAX_LISTED_ANCHORS_CHARS = 6_000
 _SELF_LINK = re.compile(r"^#.+")
 
+# HTML isn't named: an API that has both then answers with a web page instead of its data.
+_ACCEPT_MARKDOWN = "text/markdown, */*;q=0.9"
+_ACCEPT_HTML = "text/html, */*;q=0.9"
+_HTML_TYPES = frozenset({"text/html", "application/xhtml+xml"})
+_MARKDOWN_TYPES = frozenset({"text/markdown", "text/x-markdown"})
+_MARKDOWN_SUFFIXES = (".md", ".markdown")
+_TEXT_TYPE = re.compile(r"text/|.+[/+](?:x-)?(?:json|xml|javascript|yaml|toml)$")
+
 WEB_FETCH_TOOL_DESCRIPTION = """\
-Fetch content from a specified URL and process it using an AI model.
+Fetch a web page or a text file from a specified URL.
 
 - Takes a URL and a prompt as input
-- Fetches the URL content, converts HTML to markdown
-- Processes the content with the prompt using a small, fast model
-- Returns the model's response about the content
-- Caches the full tool response (by URL + prompt) using Django's cache backend
+- For a web page: converts its main content to markdown and returns the answer of a small, fast model to the prompt; \
+an empty prompt returns the page's text instead
+- For a text file (source code, JSON, XML, a `.md` file...): returns its text unchanged, whatever the prompt
+- Long text is read one part at a time: the result says which part it covers, and `start_index` reads any other part
+- Cannot read PDFs, archives, images or other binary files
 
 Usage notes:
   - The URL must be a fully-formed valid URL
   - HTTP URLs will be automatically upgraded to HTTPS
-  - A `#fragment` naming a section anchor of an HTML page (e.g. https://docs.example.com/releases/#breaking-changes) \
-processes only that section; a page too large to process lists the section anchors it has
+  - A `#fragment` naming a section of an HTML page or Markdown text \
+(e.g. https://docs.example.com/releases/#breaking-changes) reads only that section; a page read in parts lists the \
+sections it has
+  - Fetching the same URL again within a few minutes reads a cached copy
   - This tool is read-only and does not modify any files
   - When a URL redirects to a different host, the tool will inform you and provide the redirect URL in a special format:
       <redirect_url>https://new-host.example/path</redirect_url>"""
@@ -72,6 +92,8 @@ Use the `{WEB_FETCH_NAME}` tool (load it via `tool_search` if it is not loaded) 
 Usage notes:
  - Provide a fully-formed URL.
  - HTTP URLs will be upgraded to HTTPS.
+ - For a web page, a small model answers the prompt; a text file, such as source code or JSON, comes back unchanged.
+ - When the result covers only a part of the text, call `{WEB_FETCH_NAME}` again with `start_index` to read another.
  - If the URL redirects to a different host, the tool will return a redirect tag:
    `<redirect_url>...</redirect_url>` and you should call `{WEB_FETCH_NAME}` again with that URL.
  - This tool is read-only and does not modify any files.
@@ -124,80 +146,176 @@ class _CrossHostRedirectError(Exception):
         self.url = url
 
 
+class _FetchError(ValueError):
+    """A fetch that gives the agent no page. Its message is for the agent; the rest is for the log."""
+
+    def __init__(self, message: str, *, reason: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.status = status
+
+
+class _BinaryFileError(_FetchError):
+    pass
+
+
+class _Document(NamedTuple):
+    """What an address served, as text."""
+
+    url: str
+    content_type: str
+    text: str
+
+    @property
+    def media_type(self) -> str:
+        return self.content_type.partition(";")[0].strip().lower()
+
+    @property
+    def is_html(self) -> bool:
+        if self.media_type:
+            return self.media_type in _HTML_TYPES
+        start = self.text[:200].lower()
+        return "<html" in start or "<!doctype html" in start
+
+    @property
+    def is_markdown_page(self) -> bool:
+        """Whether the site wrote the page as Markdown, instead of serving a Markdown file."""
+        return self.media_type in _MARKDOWN_TYPES and not self._is_markdown_address
+
+    @property
+    def _is_markdown_address(self) -> bool:
+        return urlparse(self.url).path.lower().endswith(_MARKDOWN_SUFFIXES)
+
+    def page(self, fragment: str, limit: int) -> _Page:
+        """The text to read, narrowed to the section ``fragment`` names when there is one. A page longer than
+        ``limit`` characters lists its sections."""
+        if self.is_html:
+            return _html_page(self.text, fragment, limit)
+        is_file = not self.is_markdown_page
+        if self.media_type in _MARKDOWN_TYPES or self._is_markdown_address:
+            return _MarkdownText(self.text).page(fragment, limit, is_file=is_file)
+        note = f"#{fragment} was ignored: only HTML pages and Markdown can be narrowed to a section."
+        return _Page(content=self.text, fragment_note=note if fragment else "", anchors=[], is_file=True)
+
+
 class _PageFetcher:
     """
     GETs a page over public addresses only (see ``core.ssrf``), following same-host redirects, so neither a redirect
     nor a DNS answer that changes between hops reaches an internal service, and caps the decoded body.
     """
 
-    def __init__(self, *, timeout_seconds: int, proxy_url: str | None, extra_headers: dict[str, str] | None = None):
+    def __init__(
+        self,
+        *,
+        timeout_seconds: int,
+        proxy_url: str | None,
+        accept: str = _ACCEPT_MARKDOWN,
+        extra_headers: dict[str, str] | None = None,
+    ):
         self._timeout_seconds = timeout_seconds
         self._proxy_url = proxy_url
-        self._headers = {"User-Agent": USER_AGENT, **(extra_headers or {}), "Accept-Encoding": _ACCEPT_ENCODING}
+        self._accept = accept
+        self._extra_headers = extra_headers or {}
 
-    async def fetch(self, url: str, *, redirects_left: int = _MAX_REDIRECTS) -> tuple[str, str, str]:
-        """
-        Returns (final_url, content_type, page_raw).
-        """
-        from httpx import HTTPError
+    async def fetch(self, url: str) -> _Document:
+        response, body = await self._follow(url, redirects_left=_MAX_REDIRECTS)
+        encoding = response.encoding or "utf-8"
+        if body.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+            encoding = "utf-16"
+        document = _Document(url, response.headers.get("content-type", ""), body.decode(encoding, errors="replace"))
+        if file_type := self._binary_type(body, encoding, document.media_type):
+            raise _BinaryFileError(
+                f"{url} is a binary file ({file_type}), which {WEB_FETCH_NAME} can't read",
+                reason=file_type,
+                status=response.status_code,
+            )
+        return document
+
+    @staticmethod
+    def _binary_type(body: bytes, encoding: str, declared: str) -> str | None:
+        """The media type of a ``body`` that isn't text, from its bytes first: the ``declared`` one can be wrong."""
+        try:
+            has_nul, is_decodable = "\0" in body.decode(encoding), True
+        except UnicodeError:
+            has_nul, is_decodable = b"\0" in body, False
+        # Clean text comes first: ``filetype`` takes any text that starts with "BM" for a bitmap.
+        if is_decodable and not has_nul and not body.startswith(b"%PDF-"):
+            return None
+        if kind := filetype.guess(body):
+            return kind.mime
+        is_declared_text = _TEXT_TYPE.match(declared) is not None
+        if is_declared_text and (is_decodable or not has_nul):
+            return None
+        return declared if declared and not is_declared_text else "application/octet-stream"
+
+    async def _follow(self, url: str, *, redirects_left: int) -> tuple[Response, bytes]:
+        from httpx import HTTPError, InvalidURL
 
         try:
             response, body = await self._get(url)
         except BlockedAddressError as e:
-            raise ValueError(
+            raise _FetchError(
                 f"Cannot fetch {url}: its host must resolve to {e.reach}. web_fetch runs outside the sandbox: reach "
-                "a service you started in the sandbox with `bash` or the browser tools, if the run has them."
+                "a service you started in the sandbox with `bash` or the browser tools, if the run has them.",
+                reason="blocked_address",
             ) from e
+        except InvalidURL as e:
+            raise _FetchError(f"{url} is not a valid URL", reason="invalid_url") from e
         except (HTTPError, OSError) as e:
             logger.warning("web_fetch could not fetch %s", url, exc_info=True)
-            raise ValueError(f"Failed to fetch {url}: {self._failure_reason(e)}") from e
+            reason, explanation = self._failure(e)
+            raise _FetchError(f"Failed to fetch {url}: {explanation}", reason=reason) from e
 
+        status = response.status_code
         # Handle redirects manually so we can detect cross-host redirects.
         if location := self._redirect_location(response):
             target = urljoin(url, location)
             redirect_url = _upgrade_http_to_https(target)
             if redirect_url == url:
-                reason = "to itself" if target == url else "to plain HTTP, which web_fetch does not follow"
-                raise ValueError(f"{url} redirects {reason}")
+                where = "to itself" if target == url else "to plain HTTP, which web_fetch does not follow"
+                raise _FetchError(f"{url} redirects {where}", reason="redirect_loop", status=status)
             if urlparse(redirect_url).netloc != urlparse(url).netloc:
                 raise _CrossHostRedirectError(redirect_url)
 
             if redirects_left <= 0:
-                raise ValueError(f"Too many redirects while fetching {url}")
+                raise _FetchError(
+                    f"Too many redirects while fetching {url}", reason="too_many_redirects", status=status
+                )
 
             # Same-host redirects are fine to follow automatically (e.g., path normalization).
-            return await self.fetch(redirect_url, redirects_left=redirects_left - 1)
+            return await self._follow(redirect_url, redirects_left=redirects_left - 1)
 
-        if response.status_code >= 400:
-            raise ValueError(f"Failed to fetch {url} - status code {response.status_code}")
-
-        return (
-            str(response.url),
-            response.headers.get("content-type", ""),
-            body.decode(response.encoding or "utf-8", errors="replace"),
-        )
+        if status >= 400:
+            raise _FetchError(f"Failed to fetch {url} - status code {status}", reason="http_status", status=status)
+        return response, body
 
     async def _get(self, url: str) -> tuple[Response, bytes]:
         """
         GET ``url`` without following redirects; the body is read, up to ``_MAX_RESPONSE_BYTES``, only for a page.
         """
-        from httpx import AsyncClient, AsyncHTTPTransport
+        from httpx import AsyncClient, AsyncHTTPTransport, Headers
+
+        headers = Headers({"User-Agent": USER_AGENT, "Accept": self._accept})
+        # An admin's own header for the domain replaces DAIV's, however its name is written.
+        headers.update(self._extra_headers)
+        headers["Accept-Encoding"] = _ACCEPT_ENCODING
 
         client = AsyncClient(**PublicOnlyRouting(AsyncHTTPTransport).client_options(proxy=self._proxy_url))
-        async with client, client.stream("GET", url, headers=self._headers, timeout=self._timeout_seconds) as response:
+        async with client, client.stream("GET", url, headers=headers, timeout=self._timeout_seconds) as response:
             is_page = response.status_code < 400 and not self._redirect_location(response)
             body = await self._read_capped(response, url) if is_page else b""
         return response, body
 
     @staticmethod
-    def _failure_reason(error: Exception) -> str:
+    def _failure(error: Exception) -> tuple[str, str]:
+        """The reason for the log, and its explanation for the agent."""
         from httpx import ConnectError, TimeoutException
 
         if isinstance(error, TimeoutException | TimeoutError):
-            return "the request timed out"
+            return "timeout", "the request timed out"
         if isinstance(error, ConnectError | OSError):
-            return "could not connect to the host"
-        return "the request failed"
+            return "connection_failed", "could not connect to the host"
+        return "request_failed", "the request failed"
 
     @staticmethod
     def _redirect_location(response: Response) -> str | None:
@@ -211,7 +329,12 @@ class _PageFetcher:
         A ``Content-Encoding`` token that names no compression, such as a misconfigured ``UTF-8``, is ignored, as
         httpx ignores it; a compression other than one gzip or deflate layer is refused, as it cannot be capped.
         """
-        too_large = ValueError(f"Response from {url} is larger than {_MAX_RESPONSE_BYTES} bytes")
+        status = response.status_code
+        too_large = _FetchError(
+            f"Response from {url} is larger than {_MAX_RESPONSE_BYTES} bytes",
+            reason="response_too_large",
+            status=status,
+        )
         declared = response.headers.get("content-length", "")
         if declared.isdigit() and int(declared) > _MAX_RESPONSE_BYTES:
             raise too_large
@@ -219,7 +342,11 @@ class _PageFetcher:
         compressions = [coding for coding in codings if coding in _COMPRESSIONS]
         encoding = compressions[0] if compressions else "identity"
         if len(compressions) > 1 or encoding not in {"identity", *_DECODABLE_ENCODINGS}:
-            raise ValueError(f"Response from {url} uses an unsupported content encoding: {', '.join(compressions)}")
+            raise _FetchError(
+                f"Response from {url} uses an unsupported content encoding: {', '.join(compressions)}",
+                reason="unsupported_encoding",
+                status=status,
+            )
         body = bytearray()
         if encoding == "identity":
             async for data in response.aiter_raw():
@@ -245,55 +372,147 @@ class _PageFetcher:
                         raise too_large
         except zlib.error as e:
             logger.warning("web_fetch could not decode the %s response from %s", encoding, url, exc_info=True)
-            raise ValueError(f"Failed to decode the {encoding} response from {url}") from e
+            raise _FetchError(
+                f"Failed to decode the {encoding} response from {url}", reason="undecodable", status=status
+            ) from e
         return bytes(body)
 
 
-def _cache_scope() -> str:
-    """The allowed internal networks, in cache keys, so that narrowing them stops serving pages fetched from them."""
-    networks = ",".join(sorted(str(network) for network in site_settings.allowed_internal_networks))
-    return f"\n{networks}" if networks else ""
+class _FetchCache:
+    """What ``web_fetch`` keeps for the site's cache time: each page as its site served it, and each answer about one.
 
+    The allowed internal networks are part of every key, so that narrowing them stops serving what came from them. The
+    models are left out on purpose: after a change of model, answers go stale until the cache time ends.
+    """
 
-def _cache_key_for_response(*, url: str, prompt: str) -> str:
-    digest = hashlib.sha256(f"{url}\n{prompt}{_cache_scope()}".encode()).hexdigest()
-    return f"web_fetch:response:{digest}"
+    def __init__(self) -> None:
+        self._networks = sorted(str(network) for network in site_settings.allowed_internal_networks)
 
+    async def page(self, url: str, accept: str) -> _Document | None:
+        served = await self._get(self._key("page", url, accept))
+        return _Document(url, *served) if served is not None else None
 
-def _get_cached_response(*, url: str, prompt: str) -> str | None:
-    return cache.get(_cache_key_for_response(url=url, prompt=prompt))
+    async def keep_page(self, document: _Document, accept: str) -> None:
+        await self._set(self._key("page", document.url, accept), (document.content_type, document.text))
 
+    async def answer(self, url: str, prompt: str, start: int) -> str | None:
+        return await self._get(self._key("answer", url, str(start), prompt))
 
-def _set_cached_response(*, url: str, prompt: str, response: str) -> None:
-    cache.set(
-        _cache_key_for_response(url=url, prompt=prompt), response, timeout=site_settings.web_fetch_cache_ttl_seconds
-    )
+    async def keep_answer(self, url: str, prompt: str, start: int, answer: str) -> None:
+        await self._set(self._key("answer", url, str(start), prompt), answer)
 
+    def _key(self, kind: str, *parts: str) -> str:
+        # As JSON, so that no prompt can read as another prompt plus the networks allowed.
+        return f"web_fetch:{kind}:{hashlib.sha256(json.dumps([*parts, self._networks]).encode()).hexdigest()}"
 
-def _cache_key_for_page(url: str) -> str:
-    return f"web_fetch:page:{hashlib.sha256(f'{url}{_cache_scope()}'.encode()).hexdigest()}"
+    @staticmethod
+    async def _get(key: str) -> Any:
+        try:
+            return await cache.aget(key)
+        except Exception:
+            # Safe to continue: the site, or a model, is asked again.
+            logger.exception("web_fetch could not read its cache.")
+            return None
+
+    @staticmethod
+    async def _set(key: str, value: Any) -> None:
+        try:
+            await cache.aset(key, value, timeout=site_settings.web_fetch_cache_ttl_seconds)
+        except Exception:
+            # Safe to continue: the call has its result, and only a later one pays for it again.
+            logger.exception("web_fetch could not write its cache.")
 
 
 class _Page(NamedTuple):
+    """The text of a page or file, or of one of its sections."""
+
     content: str
     fragment_note: str
     anchors: list[str]
-    """Anchors to fetch instead, listed only when ``content`` is over the size limit."""
+    """The sections to read instead, listed only when ``content`` is too long to give at once."""
     section: str = ""
     """The fragment ``content`` was narrowed to."""
+    is_file: bool = False
+    """Whether the agent gets ``content`` as it is, whatever it asks."""
 
-    def unanswered_text(self, url: str) -> str:
-        """The start of the page, marked as not answered. The session page knows page text by its ``Contents of``
-        line: ``PAGE_DUMP_RE`` in ``tool-renderers.js``."""
-        subject = f"#{self.section} section" if self.section else "page"
-        text, size = self.content[:_MAX_UNANSWERED_CHARS], len(self.content)
-        note = f"{self.fragment_note} " if self.fragment_note else ""
+    @property
+    def subject(self) -> str:
+        if self.section:
+            return f"#{self.section} section"
+        return "file" if self.is_file else "page"
+
+    def part(self, start: int, limit: int) -> _Part:
+        return _Part(self, start, self.content[start : start + limit])
+
+
+class _Part(NamedTuple):
+    """The stretch of a page or file that one call reads, and what the agent is told about the rest."""
+
+    page: _Page
+    start: int
+    text: str
+
+    @property
+    def _end(self) -> int:
+        return self.start + len(self.text)
+
+    @property
+    def _is_whole(self) -> bool:
+        return len(self.text) == len(self.page.content)
+
+    def contents(self, url: str, *, unanswered: bool = False) -> str:
+        """The text itself. The session page knows it by its ``Contents of`` line, with at most one line above:
+        ``PAGE_DUMP_RE`` in ``tool-renderers.js``."""
+        lead = "No model answered your prompt. " if unanswered else ""
+        if not self._is_whole:
+            lead += self._note("This is", " and an empty prompt" if unanswered else "")
+        elif unanswered or self.page.fragment_note:
+            lead += f"{self._fragment_note}This is the whole {self.page.subject}."
+        if lead and not unanswered:
+            lead = f"Note: {lead}"
+        return f"{lead}{'\n' if lead else ''}Contents of {url}:\n{self.text}{self._sections}"
+
+    def answered(self, answer: str) -> str:
+        """A model's ``answer`` about the text."""
+        if not self._is_whole:
+            how = "; an empty prompt gives the text itself"
+            return f"Note: {self._note('This answer covers', how)}\n{answer}{self._sections}"
+        notice = f"Note: {self._fragment_note}This is the whole page.\n" if self.page.fragment_note else ""
+        return notice + answer
+
+    def _note(self, opening: str, how: str) -> str:
+        size = f"{len(self.page.content):,}"
         extent = (
-            f"only a part of the {subject}: the first {len(text):,} of its {size:,} characters"
-            if len(text) < size
-            else f"the whole {subject}"
+            f"characters {self.start:,} to {self._end:,} of its {size}"
+            if self.start
+            else f"the first {self._end:,} of its {size} characters"
         )
-        return f"No model answered your prompt. {note}This is {extent}.\nContents of {url}:\n{text}"
+        onward = (
+            f"To read on, call {WEB_FETCH_NAME} again with the same URL and start_index={self._end}"
+            if self._end < len(self.page.content)
+            else f"It ends there; to read what comes before, call {WEB_FETCH_NAME} again with a lower start_index"
+        )
+        return f"{self._fragment_note}{opening} only a part of the {self.page.subject}: {extent}. {onward}{how}."
+
+    @property
+    def _fragment_note(self) -> str:
+        return f"{self.page.fragment_note} " if self.page.fragment_note else ""
+
+    @property
+    def _sections(self) -> str:
+        anchors = self.page.anchors
+        if self._is_whole or not anchors:
+            return ""
+        lines, room = [], _MAX_LISTED_ANCHORS_CHARS
+        for anchor in anchors[:_MAX_LISTED_ANCHORS]:
+            room -= len(anchor)
+            if room < 0:
+                break
+            lines.append(f"- {anchor}")
+        if left := len(anchors) - len(lines):
+            lines.append(f"- ... and {left} more")
+        kind = "Subsections" if self.page.section else "Sections"
+        return f"\n\n---\n{kind} to read alone, by adding the anchor to the URL as a #fragment:\n" + "\n".join(lines)
 
 
 class _PageModels:
@@ -343,45 +562,178 @@ class _PageModels:
         return answer
 
 
-async def _fetch_markdown_for_url(url: str, fragment: str = "") -> _Page:
-    """
-    Fetch the URL and return its markdown content (only the ``fragment`` section when the HTML has one).
-    """
-    page_key = _cache_key_for_page(url)
-    if (cached := cache.get(page_key)) is not None:
-        content_type, page_raw = cached
-    else:
-        auth_headers = _get_auth_headers_for_url(url)
-        fetcher = _PageFetcher(
+class _PageReader:
+    """Reads pages and files, from the cache while it holds them."""
+
+    def __init__(self, fetch_cache: _FetchCache) -> None:
+        self._cache = fetch_cache
+
+    async def read(self, url: str, fragment: str, limit: int) -> _Page:
+        document = await self._document(url, _ACCEPT_MARKDOWN)
+        page = await asyncio.to_thread(document.page, fragment, limit)
+        if fragment and not page.section and document.is_markdown_page:
+            return await self._html_section(url, fragment, limit) or page
+        return page
+
+    async def _html_section(self, url: str, fragment: str, limit: int) -> _Page | None:
+        """The section in the page's HTML: the Markdown that a site makes of a page often lacks its anchors."""
+        try:
+            document = await self._document(url, _ACCEPT_HTML)
+        except _FetchError, _CrossHostRedirectError:
+            logger.warning("web_fetch could not look for #%s in the HTML of %s", fragment, url, exc_info=True)
+            return None
+        if not document.is_html:
+            return None
+        page = await asyncio.to_thread(document.page, fragment, limit)
+        return page if page.section else None
+
+    async def _document(self, url: str, accept: str) -> _Document:
+        if (cached := await self._cache.page(url, accept)) is not None:
+            return cached
+        document = await _PageFetcher(
             timeout_seconds=site_settings.web_fetch_timeout_seconds,
             proxy_url=automation_env_settings.WEB_FETCH_PROXY_URL,
-            extra_headers=auth_headers or None,
-        )
-        _final_url, content_type, page_raw = await fetcher.fetch(url)
-
-    is_html = "<html" in page_raw[:200].lower() or ("text/html" in content_type) or not content_type
-    if not is_html:
-        note = f"#{fragment} was ignored: only HTML pages can be narrowed to a section." if fragment else ""
-        return _Page(content=page_raw, fragment_note=note, anchors=[])
-    page = await asyncio.to_thread(_html_page, page_raw, fragment, site_settings.web_fetch_max_content_chars)
-    if page.anchors:
-        # Listed anchors invite one fetch per section, which then reuse this body.
-        cache.set(page_key, (content_type, page_raw), timeout=site_settings.web_fetch_cache_ttl_seconds)
-    return page
+            accept=accept,
+            extra_headers=_get_auth_headers_for_url(url),
+        ).fetch(url)
+        await self._cache.keep_page(document, accept)
+        return document
 
 
-def _html_page(html: str, fragment: str, max_chars: int) -> _Page:
+class _MarkdownHeading(NamedTuple):
+    start: int
+    level: int
+    title: str
+    anchors: list[str]
+    """The anchors a link can name it by, the ones its author wrote first."""
+
+
+class _MarkdownText:
+    """A Markdown text, by its sections."""
+
+    # A page can hold a line of megabytes, on which the patterns below would take hours.
+    _MAX_HEADING_CHARS = 500
+    _FRONT_MATTER = re.compile(r"\A---\r?\n.*?\n---\r?\n", re.DOTALL)
+    _FENCE = re.compile(r" {0,3}(`{3,}(?=[^`]*$)|~{3,})")
+    _HEADING = re.compile(r" {0,3}(#{1,6})(?:[ \t]|$)")
+    _UNDERLINE = re.compile(r" {0,3}(?:(=+)|-+)$")
+    _NOT_A_TITLE = re.compile(r"\s*(?:$|[>|<]|[-*+] )")
+    _ANCHOR_LINE = re.compile(r"\s*(?:<a\b[^>]*>\s*(?:</a>\s*)?)+$")
+    _ANCHOR = re.compile(r"""\{#([^\s}]+)\}|\]\(#([^)\s]+)|<[^>]*\b(?:id|name)=["']([^"']+)["']""")
+    _MARKUP = re.compile(r"\{#[^}]*\}|!\[[^\]]*\]\([^)]*\)|<[^>]+>")
+    _LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+
+    def __init__(self, text: str) -> None:
+        self._text = text
+        self._slugs: Counter[str] = Counter()
+
+    def page(self, fragment: str, limit: int, *, is_file: bool) -> _Page:
+        if fragment and (found := self._section(unquote(fragment))):
+            content, headings = found
+            anchors = self._listed(headings) if len(content) > limit and not is_file else []
+            return _Page(content, fragment_note="", anchors=anchors, section=fragment, is_file=is_file)
+        anchors = []
+        if len(self._text) > limit and not is_file:
+            anchors = self._listed([h for h in self._headings if h.level <= len(_LISTED_HEADING_TAGS)])
+        note = f"The {'file' if is_file else 'page'} has no #{fragment} section." if fragment else ""
+        return _Page(self._text, fragment_note=note, anchors=anchors, is_file=is_file)
+
+    @cached_property
+    def _headings(self) -> list[_MarkdownHeading]:
+        return list(self._parse())
+
+    def _section(self, anchor: str) -> tuple[str, list[_MarkdownHeading]] | None:
+        """The text from the heading ``anchor`` names to the next one of its level or higher, and the headings in it."""
+        index = next((i for i, heading in enumerate(self._headings) if anchor in heading.anchors), None)
+        if index is None:
+            return None
+        opening, after = self._headings[index], self._headings[index + 1 :]
+        size = next((i for i, heading in enumerate(after) if heading.level <= opening.level), len(after))
+        end = after[size].start if size < len(after) else len(self._text)
+        return self._text[opening.start : end], after[:size]
+
+    @staticmethod
+    def _listed(headings: list[_MarkdownHeading]) -> list[str]:
+        return [f"#{heading.anchors[0]}  {heading.title}" for heading in headings if heading.anchors]
+
+    def _parse(self) -> Iterator[_MarkdownHeading]:
+        front_matter = self._FRONT_MATTER.match(self._text)
+        position = front_matter.end() if front_matter else 0
+        fence, above, above_start = "", "", position
+        anchors_above: list[str] = []
+        for line in self._text[position:].splitlines(keepends=True):
+            start, position, line = position, position + len(line), line.rstrip()
+            if fence:
+                closing = line.strip()
+                if closing.startswith(fence) and not closing.strip(fence[0]):
+                    fence = ""
+                continue
+            if opened := self._FENCE.match(line):
+                fence, above, anchors_above = opened[1], "", []
+                continue
+            follows_text = bool(above) and not self._is_anchor_line(above)
+            if marked := self._HEADING.match(line):
+                source = self._without_closing(line[marked.end(1) :].strip())
+                yield self._heading(start, len(marked[1]), source, [] if follows_text else anchors_above)
+                above, anchors_above = "", []
+                continue
+            if (underline := self._UNDERLINE.match(line)) and not self._NOT_A_TITLE.match(above):
+                yield self._heading(above_start, 1 if underline[1] else 2, above, anchors_above)
+                above, anchors_above = "", []
+                continue
+            if self._is_anchor_line(line):
+                anchors_above.extend(self._anchors_in(line))
+            elif follows_text:
+                anchors_above = []
+            above, above_start = line, start
+
+    @staticmethod
+    def _without_closing(title: str) -> str:
+        """``title`` less the ``##`` that may close its line."""
+        opened = title.rstrip("#")
+        return opened.rstrip() if not opened or opened[-1].isspace() else title
+
+    def _is_anchor_line(self, line: str) -> bool:
+        return len(line) <= self._MAX_HEADING_CHARS and self._ANCHOR_LINE.match(line) is not None
+
+    def _heading(self, start: int, level: int, source: str, anchors_above: list[str]) -> _MarkdownHeading:
+        source = source[: self._MAX_HEADING_CHARS]
+        title = " ".join(self._LINK.sub(r"\1", self._MARKUP.sub("", source)).split())
+        slug = re.sub(r"[^\w\- ]", "", title.lower()).strip().replace(" ", "-")
+        repeated = self._slugs[slug]
+        self._slugs[slug] += 1
+        slugs = [f"{slug}-{repeated}" if repeated else slug] if slug else []
+        return _MarkdownHeading(start, level, title, [*self._anchors_in(source), *anchors_above, *slugs])
+
+    @classmethod
+    def _anchors_in(cls, source: str) -> list[str]:
+        return [next(filter(None, groups)) for groups in cls._ANCHOR.findall(source)]
+
+
+def _html_page(html: str, fragment: str, limit: int) -> _Page:
     soup = BeautifulSoup(html, "html.parser")
-    nodes = _section_nodes(soup, fragment) if fragment else []
-    if nodes and (content := _section_markdown(nodes)):
-        anchors = _section_anchors(_subsection_headings(nodes)) if len(content) > max_chars else []
-        return _Page(content=content, fragment_note="", anchors=anchors, section=fragment)
-    content = _to_markdown(soup)
+    main = _main_content(soup)
+    if fragment:
+        # The copy ends where the main content does, so its last section doesn't run on into the footer.
+        nodes = _section_nodes(copy.copy(main), fragment) if main is not soup else []
+        nodes = nodes or _section_nodes(soup, fragment)
+        if nodes and (content := _section_markdown(nodes)):
+            anchors = _section_anchors(_subsection_headings(nodes)) if len(content) > limit else []
+            return _Page(content=content, fragment_note="", anchors=anchors, section=fragment)
+    content = _to_markdown(main)
     return _Page(
         content=content,
         fragment_note=f"The page has no #{fragment} section." if fragment else "",
-        anchors=_section_anchors(soup.find_all(_LISTED_HEADING_TAGS)) if len(content) > max_chars else [],
+        anchors=_section_anchors(main.find_all(_LISTED_HEADING_TAGS)) if len(content) > limit else [],
     )
+
+
+def _main_content(soup: BeautifulSoup) -> Tag:
+    """The element that holds the page's main content, or the whole page when none does."""
+    main = soup.select_one("main, [role~=main]")
+    if main is None and len(articles := soup.find_all("article", limit=2)) == 1:
+        main = articles[0]
+    return main if main is not None and _has_text(main) else soup
 
 
 def _to_markdown(node: Tag) -> str:
@@ -419,7 +771,7 @@ def _section_heading(target: Tag) -> Tag | None:
     return _wrapped_heading(following)
 
 
-def _section_target(soup: BeautifulSoup, fragment: str) -> Tag | None:
+def _section_target(soup: Tag, fragment: str) -> Tag | None:
     fragment = unquote(fragment)
     target = soup.find(id=fragment) or soup.find(None, attrs={"name": fragment})
     if target is not None:
@@ -428,7 +780,7 @@ def _section_target(soup: BeautifulSoup, fragment: str) -> Tag | None:
     return next((link for link in links if _section_heading(link)), None)
 
 
-def _section_nodes(soup: BeautifulSoup, fragment: str) -> list[PageElement]:
+def _section_nodes(soup: Tag, fragment: str) -> list[PageElement]:
     """
     The nodes of the section ``#fragment`` names, in page order; empty when the page has no such section.
 
@@ -513,84 +865,92 @@ def _section_anchors(headings: Iterable[Tag]) -> list[str]:
     return list(dict.fromkeys(lines))
 
 
-def _too_large_message(page: _Page) -> str:
-    subject = f"The #{page.section} section" if page.section else "Page content"
-    lines = [
-        f"error: {subject} is too large to analyze in one pass ({len(page.content):,} characters; "
-        f"the limit is {site_settings.web_fetch_max_content_chars:,})."
-    ]
-    if page.fragment_note:
-        lines.append(page.fragment_note)
-    if page.anchors:
-        pick = "one of its subsections" if page.section else "one section"
-        lines.append(f"Fetch {pick} instead by adding its anchor to the URL as a #fragment:")
-        lines.extend(page.anchors[:_MAX_LISTED_ANCHORS])
-        if len(page.anchors) > _MAX_LISTED_ANCHORS:
-            lines.append(f"... and {len(page.anchors) - _MAX_LISTED_ANCHORS} more")
-    else:
-        lines.append("Fetch a narrower URL instead, such as a single release, file or section page.")
-    return "\n".join(lines)
+class _Result(NamedTuple):
+    """
+    One call's result: ``text`` is for the agent, and the rest is for the log.
+
+    The outcome ``summarised`` is an answer from the web fetch model, ``summarised_by_fallback`` one from its fallback
+    model, ``unanswered`` page text because no model answered, ``raw`` text that needed no model, and ``unreadable`` a
+    binary file.
+    """
+
+    outcome: str
+    text: str
+    reason: str = ""
+    status: int | None = None
+
+    def log(self, url: str) -> None:
+        why = f", reason={self.reason}" if self.reason else ""
+        status = f", status={self.status}" if self.status is not None else ""
+        logger.info(
+            "[web_fetch] Tool result (outcome=%s, chars=%d, url=%s%s%s)", self.outcome, len(self.text), url, why, status
+        )
 
 
 @tool(WEB_FETCH_NAME, description=WEB_FETCH_TOOL_DESCRIPTION)
 async def web_fetch_tool(
     url: Annotated[str, "A fully-formed URL (http/https). HTTP will be upgraded to HTTPS."],
-    prompt: Annotated[str, "What you want to extract/analyze from the page."],
+    prompt: Annotated[str, "What you want to extract/analyze from the page. Empty returns its text."],
+    start_index: Annotated[
+        int, "Character of the text to start at, to read another part of a long page or file. 0 is the beginning."
+    ] = 0,
 ) -> str:
     """
-    Fetch a URL, convert HTML to markdown, then answer the given prompt using a small/fast model.
+    Fetch a URL, then answer the prompt about a page with a small/fast model, or return a file's text.
     """
     url = _upgrade_http_to_https(url.strip())
-    outcome, result = await _web_fetch(url, prompt or "")
-    logger.info("[web_fetch] Tool result (outcome=%s, chars=%d, url=%s)", outcome, len(result), url)
-    return result
+    result = await _web_fetch(url, prompt or "", max(start_index, 0))
+    result.log(url)
+    return result.text
 
 
-async def _web_fetch(url: str, prompt: str) -> tuple[str, str]:
-    """
-    Return ``(outcome, tool result)`` for one fetch; the outcome only labels the log line.
-
-    ``summarised`` is an answer from the web fetch model, ``summarised_by_fallback`` one from its fallback model,
-    ``unanswered`` page text because no model answered, and ``raw`` page text that needed no model.
-    """
+async def _web_fetch(url: str, prompt: str, start: int = 0) -> _Result:
     if not _is_valid_http_url(url):
-        return "invalid_url", "error: Invalid URL. Provide a fully-formed http(s) URL (e.g., https://example.com)."
+        return _Result(
+            "invalid_url", "error: Invalid URL. Provide a fully-formed http(s) URL (e.g., https://example.com)."
+        )
 
-    # The models are deliberately not part of the (url, prompt) key: to get fresh answers after changing one, bump
-    # ``_cache_key_for_response``.
-    if prompt.strip() and (cached := _get_cached_response(url=url, prompt=prompt)) is not None:
-        return "cached", str(cached)
+    fetch_cache = _FetchCache()
+    asks = bool(prompt.strip())
+    if asks and (cached := await fetch_cache.answer(url, prompt, start)) is not None:
+        return _Result("cached", cached)
 
+    limit = site_settings.web_fetch_max_content_chars
+    text_limit = min(limit, _MAX_TEXT_CHARS)
     page_url, fragment = urldefrag(url)
     try:
-        page = await _fetch_markdown_for_url(page_url, fragment)
+        page = await _PageReader(fetch_cache).read(page_url, fragment, text_limit)
     except _CrossHostRedirectError as e:
         redirect_url = e.url
         if fragment and not urlparse(redirect_url).fragment:
             redirect_url += f"#{fragment}"
         # Special format required by the webfetch tool prompt.
-        return "redirect", f"<redirect_url>{redirect_url}</redirect_url>"
-    except Exception as e:
-        return "fetch_error", f"error: Failed to fetch URL: {e}"
-
-    # Safety guard: avoid silently truncating; point at the page's sections instead.
-    if len(page.content) > site_settings.web_fetch_max_content_chars:
-        return "too_large", _too_large_message(page)
-
-    notice = f"Note: {page.fragment_note} This is the whole page.\n" if page.fragment_note else ""
-    if not prompt.strip():
-        return "raw", f"{notice}Contents of {url}:\n{page.content}"
-
-    answered = await _PageModels().answer(url=url, content=page.content, prompt=prompt)
-    if answered is None:
-        return "unanswered", page.unanswered_text(url)
-    outcome, answer = answered
-    response_text = notice + answer
-    try:
-        _set_cached_response(url=url, prompt=prompt, response=response_text)
+        return _Result("redirect", f"<redirect_url>{redirect_url}</redirect_url>")
+    except _BinaryFileError as e:
+        return _Result("unreadable", f"error: {e}.", e.reason, e.status)
+    except _FetchError as e:
+        return _Result("fetch_error", f"error: Failed to fetch URL: {e}", e.reason, e.status)
     except Exception:
-        logger.exception("web_fetch could not cache the answer about %s; returning it uncached.", url)
-    return outcome, response_text
+        logger.exception("web_fetch could not read %s", url)
+        return _Result("fetch_error", f"error: Failed to fetch URL: {url} could not be read", "unexpected")
+
+    size = len(page.content)
+    if start and start >= size:
+        return _Result(
+            "past_end", f"error: start_index={start} is past the end of the {page.subject}: it has {size:,} characters."
+        )
+    if page.is_file or not asks:
+        return _Result("raw", page.part(start, text_limit).contents(url))
+
+    part = page.part(start, limit)
+    answered = await _PageModels().answer(url=url, content=part.text, prompt=prompt)
+    if answered is None:
+        shown = page.part(start, min(limit, _MAX_UNANSWERED_CHARS))
+        return _Result("unanswered", shown.contents(url, unanswered=True))
+    outcome, answer = answered
+    text = part.answered(answer)
+    await fetch_cache.keep_answer(url, prompt, start, text)
+    return _Result(outcome, text)
 
 
 class WebFetchMiddleware(AgentMiddleware):
