@@ -136,6 +136,13 @@ class TestClosingReplyText:
 
         assert closing_reply_text(messages) == "Fixed both.\n\nI couldn't publish g/mod."
 
+    def test_keeps_the_reply_for_a_hook_that_ended_the_work_when_a_notice_follows_it(self):
+        ended = AIMessage("`quota` ended this turn.")
+        mark_reply(ended, plugin_id=1, after_work=True)
+        messages = [HumanMessage("fix it"), AIMessage("Working on it."), ended, AIMessage("I couldn't publish g/mod.")]
+
+        assert closing_reply_text(messages) == "`quota` ended this turn.\n\nI couldn't publish g/mod."
+
     def test_leaves_out_the_progress_updates(self):
         messages = [HumanMessage("fix it"), *progress_update_messages(), AIMessage("Done.")]
 

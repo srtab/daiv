@@ -64,6 +64,7 @@ sys.exit(failed)
 PARTIAL_MAPS = {
     "accounts.api.ci_identity._CLAIMS": "SWE has no CI",
     "accounts.utils._PLATFORM_USERNAME_KEYS": "SWE has no accounts",
+    "automation.agent.hooks.texts.HookTexts._BLOCKED": "a hook that ends the turn blocks no call",
     "automation.agent.references._ISSUE_PROVIDER_BY_PLATFORM": "SWE has no issues",
     "automation.agent.workspace.sandbox_backend._FS_CODE_HINTS": "the other codes need no hint",
     "codebase.clients.gitlab.client._REVIEW_STATUS_STATES": "a neutral check is skipped, not given a state",
@@ -131,6 +132,7 @@ WRITTEN_BY_ONE_HOOK = {
     "GitPlatformState": {"github_token", "github_token_expires_at"},
     "StablePromptState": {"sent_prompt"},
     "PluginHooksState": {"session_hooks"},
+    "SubagentHooksState": {"ended_by_hook"},
     "DAIVSkillsState": {"_skill_tools_disclosed"},
     "SandboxState": {"session_id", "sandbox_fingerprint", "sandbox_person", "sandbox_hook_plugins"},
 }

@@ -44,7 +44,11 @@ class TestForUser:
 
         for user_id in (admin_user.pk, service_account.pk, None):
             assert [plugin.name for plugin in RunPlugin.for_user(user_id)] == ["demo", "other"]
-        assert [plugin.name for plugin in RunPlugin.for_user(member_user.pk)] == ["demo", "other", "own"]
+        assert [(plugin.name, plugin.is_personal) for plugin in RunPlugin.for_user(member_user.pk)] == [
+            ("demo", False),
+            ("other", False),
+            ("own", True),
+        ]
 
     def test_a_global_plugin_hides_a_personal_one_until_it_is_removed(self, member_user, admin_user):
         install(member_user, DEMO)

@@ -41,6 +41,7 @@ from automation.agent.agent_settings import ModelChain
 from automation.agent.chat_models import ChatOpenRouter
 from automation.agent.configured_models import ConfiguredModels
 from automation.agent.deferred.conf import settings as deferred_settings
+from automation.agent.hooks.texts import HookTexts
 from automation.agent.middlewares.ask_user_question import AskUserQuestionMiddleware
 from automation.agent.middlewares.file_system import READ_ONLY_PERMISSIONS, DAIVFilesystemMiddleware
 from automation.agent.middlewares.git_platform import GitPlatformMiddleware
@@ -284,19 +285,21 @@ class TestGeneralPurposeMiddleware:
         assert fs and all(isinstance(m, DAIVFilesystemMiddleware) for m in fs)
 
     def test_stacks_summarize_through_daivs_builder(self, mock_model, mock_backend, mock_runtime_ctx):
+        texts = HookTexts()
         with patch("automation.agent.subagents.build_summarization_middleware") as build:
-            detector = _build_detector_middleware(mock_model, FakeWorkspace(mock_backend))
+            detector = _build_detector_middleware(mock_model, FakeWorkspace(mock_backend), hook_texts=texts)
             general = _build_general_purpose_middleware(
                 mock_model,
                 _workspace(mock_backend, sandbox=False),
                 mock_runtime_ctx,
                 web_search_enabled=False,
                 web_fetch_enabled=False,
+                hook_texts=texts,
             )
 
         assert build.return_value in detector
         assert build.return_value in general
-        assert build.call_args_list == [call(mock_model, mock_backend), call(mock_model, mock_backend)]
+        assert build.call_args_list == [call(mock_model, mock_backend, texts)] * 2
 
     def test_subagents_loop_breaker_registered_before_prompt_caching(self):
         import inspect

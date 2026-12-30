@@ -133,7 +133,8 @@ class RunHooks:
     error.
 
     ``on_setup(listing)`` is awaited after each change to the run's setup steps, with the whole list
-    (``SetupProgress.as_dict``), until the agent starts or setup ends early. An error it raises is logged and it is not
+    (``SetupProgress.as_dict``): until the agent starts or setup ends early, and then only when the hooks of another
+    plugin go off. An error it raises is logged and it is not
     called again; the run goes on. Without one, an ``execute_run`` that streams sends the list to its own stream.
 
     ``on_success`` and ``on_failure`` are awaited after the run's context closes and while the session slot is still

@@ -2025,6 +2025,22 @@ def test_a_run_gets_ready_before_it_thinks():
     assert ended == {"status": "idle", **done}
 
 
+def _hooks_off(*names, outcome="ready"):
+    return _setup_event(setup_step("copy"), setup_step("hooks", "gap", missing=[*names]), outcome=outcome)
+
+
+def test_a_plugin_whose_hooks_go_off_during_the_run_joins_the_ended_list():
+    later = [_hooks_off("a"), _hooks_off("a", "b"), _hooks_off("a"), GOT_READY, _hooks_off("a", "b", "c", outcome=None)]
+    *_, ready, began, one, two, fewer, replayed, unfinished, _ended = _setup_run(GOT_READY, RUN_BEGAN, *later)
+
+    ready_in = "Ready in 9 seconds"
+    assert [seen["spoken"] for seen in (ready, began)] == [ready_in] * 2
+    assert one["spoken"] == f"{ready_in}, without a’s hooks"
+    assert [seen["spoken"] for seen in (two, fewer, replayed, unfinished)] == [
+        f"{ready_in}, without the hooks of 2 plugins"
+    ] * 4
+
+
 def test_a_list_that_failed_stays_open():
     failed = _setup_event(setup_step("copy", "failed"), outcome="failed")
     *_, after, ended = _setup_run(SETTING_UP, failed, RUN_FAILED)

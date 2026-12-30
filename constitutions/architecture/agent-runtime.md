@@ -69,6 +69,8 @@ code belongs to, and the `Workspace`, are [layering](layering.md)'s.
    hooks middleware adds it to the copy each model request sends, for the plugins of that run
    only. Nothing else shows or sends it, except the reply that says why a hook ended a run.
    `automation/agent/hooks/replies.py` writes that reply, and marks it and a blocked message so
-   that no later agent, summary or memory reads them. _Prevents_: one person's plugin steering
-   the next person in the session, hook text in repository memory or on a page, a prompt
-   written again for each message, a blocked secret that the next run reads.
+   that no later agent, summary or memory reads them. Every agent stack carries the middleware,
+   placed so that a hook sees the arguments that will run and the tool's own checks come after
+   it. _Prevents_: one person's plugin steering the next person in the session, hook text in
+   repository memory or on a page, a prompt written again for each message, a blocked secret
+   that the next run reads, and a subagent's call that no hook checked.

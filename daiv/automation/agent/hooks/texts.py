@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import html
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, Self, TypedDict
+from typing import TYPE_CHECKING, Any, ClassVar, Self, TypedDict
 
 from langchain.agents.middleware.types import ExtendedModelResponse
 from langchain_core.messages import AIMessage
 from plugins.conf import settings
 
-from automation.agent.hooks.replies import ENDED_BY_ANOTHER, hook_reply, is_kept_from_agent
+from automation.agent.hooks.replies import ENDED_BY_ANOTHER, Stop, hook_reply, is_kept_from_agent
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Sequence
@@ -17,12 +17,16 @@ if TYPE_CHECKING:
     from langchain_core.messages import AnyMessage
     from plugins.runs import RunPlugin
 
+    from automation.agent.hooks.answers import HookResult
+    from automation.agent.hooks.runner import HookOutcome
+
 HOOK_TEXT_KWARG = "daiv_hook_text"
+TURN_ENDED_KWARG = "daiv_turn_ended_by_hook"
 
 
 class HookText(TypedDict):
     """What one hook told the agent, with the plugin that declares it and the ``SessionSource`` it ran for, empty for a
-    hook that ran for a message."""
+    hook that ran for a message or a tool call."""
 
     plugin_id: int | None
     plugin: str
@@ -41,6 +45,12 @@ class HookTexts:
     when it ended a turn (:mod:`automation.agent.hooks.replies`).
     """
 
+    _BLOCKED: ClassVar[dict[Stop, str]] = {
+        Stop.BLOCKED: "This plugin's hook blocked the call",
+        Stop.FAILED: "This plugin's hook failed, and it blocks the call then",
+        Stop.DEFERRED: "This plugin's hook leaves the call to a person",
+        Stop.ASKED: "This plugin's hook asks for a person's approval",
+    }
     CUT = "\n[A plugin's hook printed more than DAIV passes on. The rest was left out.]"
 
     def __init__(self, plugin_ids: Collection[int | None] = ()) -> None:
@@ -51,6 +61,31 @@ class HookTexts:
     def of(cls, plugins: Iterable[RunPlugin]) -> Self:
         """The text of ``plugins``, or none while hooks are turned off."""
         return cls([plugin.plugin_id for plugin in plugins] if settings.HOOKS_ENABLED else ())
+
+    @staticmethod
+    def entry(plugin: RunPlugin, text: str, *, source: str = "") -> HookText:
+        return HookText(
+            plugin_id=plugin.plugin_id, plugin=plugin.name, digest=plugin.archive_digest, source=source, text=text
+        )
+
+    @classmethod
+    def about_call(cls, results: Sequence[tuple[RunPlugin, HookResult]], outcome: HookOutcome) -> list[HookText]:
+        """What the ``results`` of a tool call's hooks tell the agent, within the limits: which plugins decided its
+        ``outcome`` and why, then what each hook adds."""
+        decided = [(cls._BLOCKED[stop], plugin, reason) for plugin, stop, reason in outcome.blocks]
+        if not decided and outcome.change is not None:
+            plugin, rewrite = outcome.change
+            decided = [("This plugin's hook changed the call's input", plugin, rewrite.detail)]
+        told = [(f"{lead}:\n" if reason else f"{lead}.", cls.entry(plugin, reason)) for lead, plugin, reason in decided]
+        told += [("", cls.entry(plugin, result.text)) for plugin, result in results if result.text]
+        cut = cls.cut(text for _lead, text in told)
+        return [HookText({**text, "text": lead + text["text"]}) for (lead, _text), text in zip(told, cut, strict=True)]
+
+    @classmethod
+    def about_subagent(cls, ended: HookText) -> HookText:
+        """What the agent that started a subagent is told when a hook ended its turn."""
+        lead = "This plugin's hook ended the subagent's turn"
+        return HookText({**ended, "text": f"{lead}:\n{ended['text']}" if ended["text"] else f"{lead}."})
 
     @classmethod
     def cut(cls, texts: Iterable[HookText]) -> list[HookText]:

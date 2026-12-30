@@ -14,10 +14,19 @@ import httpx
 import pytest
 from plugins.conf import settings
 
-from automation.agent.hooks.events import SessionSource, SessionStart, UserPromptSubmit
+from automation.agent.hooks.answers import HookAnswer
+from automation.agent.hooks.events import PreToolUse, SessionSource, SessionStart, UserPromptSubmit
 from automation.agent.hooks.replies import Stop
 from automation.agent.hooks.runner import HookRunner
-from tests.unit_tests.automation.agent.hooks.container import HookContainer, hook_plugin, prompt_hook, status_error
+from tests.unit_tests.automation.agent.hooks.container import (
+    HookContainer,
+    hook_plugin,
+    prompt_hook,
+    status_error,
+    tool_answer,
+    tool_hook,
+)
+from tests.unit_tests.automation.agent.hooks.test_tools import call
 
 STARTUP = SessionStart("thread-1", SessionSource.STARTUP)
 MESSAGE = UserPromptSubmit("thread-1", "Use AKIA-secret")
@@ -420,3 +429,268 @@ class TestPrompt:
         await _run(container, hook_plugin("demo", prompt_hook("true", timeout=own)), event=MESSAGE)
 
         assert "\nhook 0 7 " in container.uploads[-1][1].decode()
+
+
+LS = PreToolUse("thread-1", call("bash", command="ls", timeout=5), "call-1")
+
+
+class TestToolCall:
+    async def test_the_call_arrives_on_stdin(self, container):
+        plugin = hook_plugin("demo", tool_hook("true"))
+        subagents = PreToolUse("thread-1", LS.call, "call-2", agent_id="task-1", agent_type="explore")
+
+        await _run(container, plugin, event=LS)
+        await _run(container, plugin, event=subagents)
+
+        of_main, of_subagent = container.events
+        assert of_main == {
+            "session_id": "thread-1",
+            "transcript_path": "",
+            "cwd": "/workspace/repo",
+            "permission_mode": "default",
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "ls", "timeout": 5000},
+            "tool_use_id": "call-1",
+        }
+        assert of_subagent == {**of_main, "tool_use_id": "call-2", "agent_id": "task-1", "agent_type": "explore"}
+
+    @pytest.mark.parametrize(
+        ("matcher", "made", "runs"),
+        [
+            ("", LS.call, True),
+            ("*", LS.call, True),
+            ("Bash|Edit", LS.call, True),
+            ("Edit", LS.call, False),
+            ("bash", LS.call, False),
+            ("Task", call("task", description="a"), True),
+            ("Agent", call("task", description="a"), True),
+            ("mcp__.*__query", call("mcp__db__query"), True),
+            ("mcp__.*__query", call("mcp__db__drop"), False),
+            ("gitlab", call("gitlab"), True),
+        ],
+    )
+    async def test_a_matcher_is_compared_with_claude_codes_name(self, container, matcher, made, runs):
+        plugin = hook_plugin("demo", tool_hook("true", matcher=matcher))
+
+        outcome = await _run(container, plugin, event=PreToolUse("t", made, "c"))
+
+        assert (len(container.commands), outcome.asked) == (int(runs), [plugin])
+        assert bool(container.uploads) is runs
+
+    async def test_a_matcher_is_tried_once_a_run_for_each_name(self, container, monkeypatch):
+        tried = []
+        monkeypatch.setattr("plugins.hooks.HookMatcher.matches", lambda _self, name: tried.append(name) or True)
+        plugin = hook_plugin("demo", tool_hook("true", matcher="Ba.h"))
+        runner = HookRunner(container)
+
+        for _ in range(2):
+            await runner.arun(LS, [plugin], run_id=None)
+
+        assert (len(container.commands), tried) == (2, ["Bash"])
+
+    async def test_a_condition_narrows_the_matcher(self, container):
+        plugin = hook_plugin("demo", tool_hook("true", matcher="Bash", **{"if": "Bash(git *)"}))
+
+        await _run(container, plugin, event=LS)
+        assert container.commands == []
+
+        await _run(container, plugin, event=PreToolUse("t", call("bash", command="ls && git push"), "c"))
+        assert len(container.commands) == 1
+
+    @pytest.mark.parametrize(("own", "limit"), [(None, 25), (5, 5), (600, 25)], ids=["none", "its-own", "too-long"])
+    async def test_a_hooks_time_limit(self, container, own, limit):
+        await _run(container, hook_plugin("demo", tool_hook("true", timeout=own)), event=LS)
+
+        assert f"\nhook 0 {limit} " in container.uploads[-1][1].decode()
+
+    @pytest.mark.parametrize("own", [None, 600])
+    async def test_a_lowered_time_limit_applies(self, container, monkeypatch, own):
+        monkeypatch.setattr(settings, "TOOL_HOOK_MAX_SECONDS", 10)
+
+        await _run(container, hook_plugin("demo", tool_hook("true", timeout=own)), event=LS)
+
+        assert "\nhook 0 10 " in container.uploads[-1][1].decode()
+
+    @pytest.mark.parametrize("fields", [{}, {"onFailure": "block"}], ids=["goes-on", "blocks"])
+    @pytest.mark.parametrize(
+        "command", ["sleep 5", "exit 1", "echo '{not json}'"], ids=["timeout", "exit-1", "invalid-json"]
+    )
+    async def test_a_hook_that_failed_blocks_only_when_it_asks_to(self, container, command, fields):
+        outcome = await _run(container, hook_plugin("demo", tool_hook(command, timeout=1, **fields)), event=LS)
+
+        assert _stops(outcome) == ([("demo", Stop.FAILED, "")] if fields else [])
+        assert [text["text"] for text in outcome.texts] == (
+            ["This plugin's hook failed, and it blocks the call then."] if fields else []
+        )
+
+    @pytest.mark.parametrize("fields", [{}, {"onFailure": "block"}], ids=["goes-on", "blocks"])
+    async def test_a_lost_answer_is_a_failed_hook(self, container, fields):
+        container.error = httpx.ReadTimeout("slow")
+        plugin = hook_plugin("demo", tool_hook("true", **fields))
+
+        outcome = await _run(container, plugin, event=LS)
+
+        assert (outcome.asked, bool(outcome.refusal)) == ([plugin], bool(fields))
+
+    async def test_the_strictest_answer_wins(self, container):
+        answers = {"deny": Stop.BLOCKED, "defer": Stop.DEFERRED, "ask": Stop.ASKED, "allow": None}
+        ranked = list(answers)
+        for first in ranked:
+            for second in ranked:
+                plugins = [
+                    hook_plugin("one", tool_hook(tool_answer(first, reason="why one"))),
+                    hook_plugin("two", tool_hook(tool_answer(second, reason="why two")), plugin_id=2),
+                ]
+                outcome = await _run(container, *plugins, event=LS)
+
+                strictest = min(first, second, key=ranked.index)
+                assert {stop.stop for stop in outcome.blocks} == {answers[strictest]} - {None}
+                assert bool(outcome.refusal) is (strictest != "allow")
+                assert ("needs a person's approval" in (outcome.refusal or "")) is (strictest in ("defer", "ask"))
+                told = [text["plugin"] for text in outcome.texts]
+                assert told == [name for name, own in (("one", first), ("two", second)) if own == strictest != "allow"]
+
+    async def test_the_last_new_input_wins_and_a_block_wins_over_it(self, container):
+        first = hook_plugin("one", tool_hook(tool_answer(updatedInput={"command": "one"})))
+        second = hook_plugin("two", tool_hook(tool_answer("allow", updatedInput={"command": "two"})), plugin_id=2)
+        same = hook_plugin(
+            "three", tool_hook(tool_answer(updatedInput={"timeout": 5000, "command": "ls"})), plugin_id=3
+        )
+        denies = hook_plugin("four", tool_hook(tool_answer("deny")), plugin_id=4)
+
+        changed = await _run(container, first, second, same, event=LS)
+        blocked = await _run(container, first, second, denies, event=LS)
+
+        assert (changed.change.plugin, changed.change.rewrite.args) == (second, {"command": "two"})
+        assert [(text["plugin"], text["text"]) for text in changed.texts] == [
+            ("two", "This plugin's hook changed the call's input.")
+        ]
+        assert blocked.refusal == "A plugin's hook blocked this call."
+        assert [text["plugin"] for text in blocked.texts] == ["four"]
+
+    async def test_an_input_the_tool_cannot_take_blocks_whatever_a_later_hook_gives(self, container):
+        plugins = [
+            hook_plugin(name, tool_hook(tool_answer(updatedInput=new_input)), plugin_id=plugin_id)
+            for plugin_id, (name, new_input) in enumerate(
+                [("one", {"command": "one"}), ("two", {"x": 1}), ("three", {"y": 1}), ("four", {"command": "four"})], 1
+            )
+        ]
+
+        outcome = await _run(container, *plugins, event=LS)
+
+        assert "doesn't take" in outcome.refusal
+        assert outcome.change.plugin == plugins[1]
+        assert [(text["plugin"], "doesn't take: x" in text["text"]) for text in outcome.texts] == [("two", True)]
+
+    async def test_reasons_and_added_text_are_cut_and_say_so(self, container):
+        def answer(reason: int, context: int) -> str:
+            return tool_answer("deny", reason="r" * reason, additionalContext="c" * context)
+
+        plugins = [
+            hook_plugin(name, tool_hook(answer(12_000, 12_000)), plugin_id=plugin_id)
+            for plugin_id, name in enumerate(["one", "two"], start=1)
+        ]
+
+        [reason, _, context, last] = (await _run(container, *plugins, event=LS)).texts
+
+        assert reason["text"].startswith("This plugin's hook blocked the call:\nrrr")
+        assert (reason["text"].count("r" * 100), context["text"].count("c")) == (100, 10_000)
+        assert all("The rest was left out" in text["text"] for text in (reason, context, last))
+        assert "ccc" not in last["text"]
+
+    async def test_each_hook_leaves_a_line_without_what_it_said(self, container, caplog):
+        plugins = [
+            hook_plugin("a", tool_hook(tool_answer(updatedInput={"command": "secret"}))),
+            hook_plugin("b", tool_hook(tool_answer("ask", reason="secret")), plugin_id=2),
+            hook_plugin("c", tool_hook(tool_answer(updatedInput={"secret": 1})), plugin_id=3),
+        ]
+
+        with caplog.at_level(logging.INFO, logger="daiv.agent"):
+            await _run(container, *plugins, event=LS)
+
+        lines = _lines(caplog, logging.INFO)
+        assert [line.rpartition("outcome=")[2] for line in lines] == ["rewrote", "blocked", "blocked"]
+        assert "secret" not in caplog.text
+
+
+class TestOneCommandAtATime:
+    async def test_the_events_of_a_run_take_turns_and_wait_for_their_own_only(self, container, monkeypatch):
+        monkeypatch.setattr(HookRunner, "BUSY_SECONDS", 0.2)
+        monkeypatch.setattr(HookRunner, "RETRY_SECONDS", 0)
+        runner = HookRunner(container)
+        alone = 'held="$CLAUDE_PLUGIN_DATA/held"; mkdir "$held" || exit 2; sleep 0.3; rmdir "$held"'
+        plugin = hook_plugin("demo", tool_hook(alone))
+
+        outcomes = await asyncio.gather(*(runner.arun(LS, [plugin], run_id=None) for _ in range(3)))
+
+        assert [(outcome.asked, outcome.stops) for outcome in outcomes] == [([plugin], ())] * 3
+
+
+class TestGivenUp:
+    @pytest.fixture
+    def given_up(self) -> list[str]:
+        return []
+
+    @pytest.fixture
+    def runner(self, container, given_up) -> HookRunner:
+        async def on_given_up(plugin):
+            given_up.append(plugin.name)
+
+        return HookRunner(container, on_given_up)
+
+    @staticmethod
+    def _answered(monkeypatch, *answers: HookAnswer) -> None:
+        script = iter(answers)
+        monkeypatch.setattr("automation.agent.hooks.command.HookCommand.answers", lambda *_a, **_k: {0: next(script)})
+
+    LATE = HookAnswer(143, timed_out=True)
+
+    async def test_a_hook_is_not_asked_after_three_timeouts_in_a_row(
+        self, container, runner, given_up, monkeypatch, caplog
+    ):
+        self._answered(monkeypatch, *[self.LATE] * 3)
+        plugin = hook_plugin("slow", tool_hook("true"))
+
+        outcomes = [await runner.arun(LS, [plugin], run_id="run-1") for _ in range(4)]
+
+        assert (len(container.commands), given_up) == (3, ["slow"])
+        assert all(outcome.refusal is None and outcome.asked == [plugin] for outcome in outcomes)
+        assert "timed out 3 times in a row" in caplog.text
+
+    async def test_calls_that_waited_for_the_third_are_not_asked_either(self, container, runner, monkeypatch):
+        self._answered(monkeypatch, *[self.LATE] * 3)
+        plugin = hook_plugin("slow", tool_hook("true"))
+
+        await asyncio.gather(*(runner.arun(LS, [plugin], run_id=None) for _ in range(5)))
+
+        assert len(container.commands) == 3
+
+    async def test_one_that_blocks_on_failure_is_always_asked(self, container, runner, given_up, monkeypatch):
+        self._answered(monkeypatch, *[self.LATE] * 5)
+        plugin = hook_plugin("strict", tool_hook("true", onFailure="block"))
+
+        outcomes = [await runner.arun(LS, [plugin], run_id=None) for _ in range(5)]
+
+        assert (len(container.commands), given_up) == (5, [])
+        assert all(outcome.refusal for outcome in outcomes)
+
+    @pytest.mark.parametrize(
+        ("between", "asked"), [(HookAnswer(1), 6), (HookAnswer(0), 6), (HookAnswer(), 4)], ids=["failed", "ok", "lost"]
+    )
+    async def test_only_an_answer_starts_the_count_again(self, container, runner, monkeypatch, between, asked):
+        self._answered(monkeypatch, self.LATE, self.LATE, between, *[self.LATE] * 3)
+        plugin = hook_plugin("slow", tool_hook("true"))
+
+        for _ in range(7):
+            await runner.arun(LS, [plugin], run_id=None)
+
+        assert len(container.commands) == asked
+
+    async def test_each_hook_has_its_own_count(self, container, runner, given_up):
+        plugin = hook_plugin("demo", tool_hook("sleep 9", timeout=1), tool_hook(tool_answer("deny")))
+
+        outcomes = [await runner.arun(LS, [plugin], run_id=None) for _ in range(4)]
+
+        assert (len(container.commands), given_up) == (4, ["demo"])
+        assert all(outcome.refusal for outcome in outcomes)

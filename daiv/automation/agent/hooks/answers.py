@@ -4,7 +4,7 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from plugins.manifest import SafeText
 
@@ -12,6 +12,8 @@ from automation.agent.hooks.replies import Stop
 
 if TYPE_CHECKING:
     from plugins.hooks import PluginHook
+
+    from automation.agent.hooks.tools import Rewrite, ToolCall
 
 BLOCK = "block"
 OUTPUT_MAX_BYTES = 64 * 1024
@@ -27,19 +29,33 @@ class HookResult:
 
     Args:
         text: What it tells the agent, empty for nothing.
-        stop: Why the message goes no further; ``None`` when it goes on.
+        stop: How it blocked the message or the call; ``None`` when it didn't.
         reason: Why, in the hook's own words, as far as it gave any.
+        end_reason: Why it ended the turn, empty when it doesn't say; ``None`` when it didn't.
+        rewrite: What it made of the call's input; ``None`` when it left it alone.
     """
 
     text: str = ""
     stop: Stop | None = None
     reason: str = ""
+    end_reason: str | None = None
+    rewrite: Rewrite | None = None
+
+    @property
+    def stops(self) -> tuple[tuple[Stop, str], ...]:
+        """Each way in which it stops something, with the reason."""
+        stops = () if self.stop is None else ((self.stop, self.reason),)
+        return stops if self.end_reason is None else (*stops, (Stop.ENDED, self.end_reason))
 
     @property
     def outcome(self) -> str:
         """How the log names it."""
+        if self.rewrite is not None:
+            return Stop.BLOCKED.value if self.rewrite.args is None else "rewrote"
         if self.stop is not None:
-            return Stop.BLOCKED.value if self.stop.is_block else self.stop.value
+            return Stop.BLOCKED.value
+        if self.end_reason is not None:
+            return Stop.ENDED.value
         return "text" if self.text else "none"
 
 
@@ -65,6 +81,14 @@ class HookAnswer:
             r"""error: failed to spawn: `([^`\n]+)`\n\s*(?:cause|caused by): no such file.*""",
         )
     )
+    PERMISSIONS: ClassVar[dict[Any, Stop | None]] = {
+        None: None,
+        "allow": None,
+        "deny": Stop.BLOCKED,
+        "defer": Stop.DEFERRED,
+        "ask": Stop.ASKED,
+    }
+    OLDER_DECISIONS = (None, "approve", BLOCK)
     FIELDS = frozenset({
         "continue",
         "decision",
@@ -105,10 +129,58 @@ class HookAnswer:
             raise HookFailedError("cut JSON")
         if answer is not None and answer.get("decision") == BLOCK:
             return HookResult(stop=Stop.BLOCKED, reason=self._words(answer.get("reason")))
+        return HookResult(self._text(answer, hook), end_reason=self._end_reason(answer or {}))
+
+    def tool_result(self, hook: PluginHook, call: ToolCall) -> HookResult:
+        """What a ``PreToolUse`` ``hook`` makes of ``call``.
+
+        Raises :class:`HookFailedError` when the hook failed.
+        """
+        self._check_complete()
+        if self.exit_code == self.BLOCKING_EXIT_CODE:
+            return self._blocked_call(hook)
+        answer = self._answer(hook)
+        if answer is None:
+            if self._is_cut_json:
+                raise HookFailedError("cut JSON")
+            return HookResult()
+        output = self._output(answer, hook.event)
         text = self._text(answer, hook)
-        if answer is not None and answer.get("continue") is False:
-            return HookResult(text, Stop.ENDED, self._words(answer.get("stopReason")))
-        return HookResult(text)
+        end_reason = self._end_reason(answer)
+        stop, reason = self._decision(answer, output)
+        if stop is not None:
+            return HookResult(text, stop, reason, end_reason)
+        new_input = output.get("updatedInput")
+        if not isinstance(new_input, dict | None):
+            raise HookFailedError("invalid JSON")
+        rewrite = None if new_input is None else call.rewrite(new_input)
+        return HookResult(text, end_reason=end_reason, rewrite=rewrite)
+
+    def _blocked_call(self, hook: PluginHook) -> HookResult:
+        """What exit code 2 makes of a call: it blocks whatever the JSON says, or when that isn't valid."""
+        try:
+            answer = self._json(self._printed) or {}
+            text = self._text(answer, hook)
+            stop, reason = self._decision(answer, self._output(answer, hook.event))
+        except HookFailedError:
+            return HookResult(stop=Stop.BLOCKED, reason=self._errors)
+        reason = (reason if stop is Stop.BLOCKED else "") or self._errors or reason
+        return HookResult(text, Stop.BLOCKED, reason, self._end_reason(answer))
+
+    @classmethod
+    def _end_reason(cls, answer: dict[str, Any]) -> str | None:
+        """Why a hook's JSON ends the turn, empty when it doesn't say; ``None`` when it doesn't end it."""
+        return cls._words(answer.get("stopReason")) if answer.get("continue") is False else None
+
+    def _decision(self, answer: dict[str, Any], output: dict[str, Any]) -> tuple[Stop | None, str]:
+        """How a hook's JSON blocks a call, and why; ``None`` when it lets the call go ahead."""
+        decision, older = output.get("permissionDecision"), answer.get("decision")
+        if decision not in list(self.PERMISSIONS) or older not in self.OLDER_DECISIONS:
+            raise HookFailedError("invalid JSON")
+        reason, older_reason = self._words(output.get("permissionDecisionReason")), self._words(answer.get("reason"))
+        if older == BLOCK and self.PERMISSIONS[decision] is not Stop.BLOCKED:
+            return Stop.BLOCKED, older_reason or reason
+        return self.PERMISSIONS[decision], reason or older_reason
 
     def _check_complete(self) -> None:
         if self.exit_code is None:
@@ -130,6 +202,10 @@ class HookAnswer:
     @property
     def _printed(self) -> str:
         return self.stdout.decode(errors="replace")
+
+    @property
+    def _errors(self) -> str:
+        return self._words(self.stderr.decode(errors="replace"))
 
     @property
     def _is_cut_json(self) -> bool:
@@ -185,13 +261,18 @@ class HookAnswer:
         return not any(isinstance(line, dict) and cls.FIELDS & line.keys() for line in lines)
 
     @staticmethod
-    def _context(answer: dict[str, Any], event: str) -> str:
+    def _output(answer: dict[str, Any], event: str) -> dict[str, Any]:
+        """The fields of ``answer`` that belong to ``event``."""
         output = answer.get("hookSpecificOutput")
         if output is None:
-            return ""
+            return {}
         if not isinstance(output, dict) or output.get("hookEventName") != event:
             raise HookFailedError("invalid JSON")
-        text = output.get("additionalContext")
+        return output
+
+    @classmethod
+    def _context(cls, answer: dict[str, Any], event: str) -> str:
+        text = cls._output(answer, event).get("additionalContext")
         if not isinstance(text, str | None):
             raise HookFailedError("invalid JSON")
         return text or ""

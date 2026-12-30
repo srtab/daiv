@@ -205,7 +205,7 @@ The review reads the plugin at one commit, or one archive, and stores nothing un
 - **Source** holds the marketplace the plugin comes from, if any, the repository URL, the branch, tag or commit you entered, the commit it named, the subdirectory, and the platform repository when DAIV used its own access. For an archive, it holds the URL without its query, and the SHA-256.
 - **What it adds** lists each skill, command and agent with its full name, such as `/hookify:list`. **Hidden from the model** marks one that sets `disable-model-invocation: true`, and **Not in the / list** marks one that sets `user-invocable: false`.
 - **MCP servers** names each server, and the host it connects to or the option that holds the host. When the option has a default, it also names the host that default leads to, which is where DAIV connects if you leave the option empty. It warns about a host that resolves to an address DAIV can't connect to now. You can install the plugin anyway, and the server loads once that changes.
-- **Hooks** lists each [hook](#use-a-plugins-hooks) DAIV runs: its event, its matcher if it has one, and its command.
+- **Hooks** lists each [hook](#use-a-plugins-hooks) DAIV runs: its event, its matcher and its `if` when it has them, and its command.
 - **Options** has a field for each value the plugin asks for.
 - The token line estimates what the names and descriptions of its skills and commands add to a request, at four characters per token. Parts hidden from the model do not count, and neither do its agents or the tools of its MCP servers.
 - **Skipped** lists each part DAIV does not load, with its path and the reason.
@@ -531,12 +531,13 @@ The servers also appear on the [**MCP servers** page](mcp-tools.md#plugin-server
 
 ## Use a plugin's hooks
 
-A hook is a command that a plugin runs when something happens in a session. DAIV runs the hooks for two events, in the runs that load the plugin:
+A hook is a command that a plugin runs when something happens in a session. DAIV runs the hooks for three events, in the runs that load the plugin:
 
 - **`SessionStart`** hooks give the agent what they print when a session starts. This is how a plugin such as `superpowers` tells the agent how to work before it starts.
 - **`UserPromptSubmit`** hooks run for each message, before the agent reads it. They add context to the message, or [block it](#when-a-hook-blocks-a-message).
+- **`PreToolUse`** hooks run before the agent, or one of its subagents, uses a tool. They [block the call, change its input or add context to its result](#when-hooks-check-a-tool-call).
 
-Both work in every kind of session, also where nobody watches the run: chats, issues, merge requests, schedules and the jobs API.
+All three work in every kind of session, also where nobody watches the run: chats, issues, merge requests, schedules and the jobs API.
 
 There is nothing to switch on. To see a plugin's hooks and their commands, open its page, then the **Hooks** tab.
 
@@ -583,6 +584,41 @@ A hook ends the turn instead when it prints `"continue": false`. DAIV replies wi
 
 When the sandbox stays busy for a minute or refuses to start these hooks, nothing could check the message. The run ends as **Failed**, DAIV asks for the message again, and the agent never reads the unchecked one.
 
+### When hooks check a tool call
+
+DAIV compares a `PreToolUse` hook's `matcher` with the name Claude Code gives the tool:
+
+| DAIV's tool | Name for the matcher |
+|-------------|----------------------|
+| `bash` | `Bash` |
+| `read_file`, `write_file`, `edit_file` | `Read`, `Write`, `Edit` |
+| `ls`, `glob`, `grep` | `LS`, `Glob`, `Grep` |
+| `web_search`, `web_fetch` | `WebSearch`, `WebFetch` |
+| `write_todos` | `TodoWrite` |
+| `skill` | `Skill` |
+| `task` | `Agent` or `Task` |
+| `ask_user_question` | `AskUserQuestion` |
+| Any other, such as `gitlab` or an MCP server's tool | The same as in DAIV |
+
+A hook's `if` narrows this with one permission rule, such as `Bash(git push *)` or `Edit(src/**)`. When DAIV can't tell whether the rule fits a call, the hook runs. The rule goes by what the call says: `Bash(rm *)` doesn't fit `/bin/rm x` or `bash -c 'rm x'`, as in Claude Code, and a path rule doesn't fit a symbolic link to the path. In a [multi-repository session](../features/jobs-api.md#multi-repository-sessions), a relative path rule fits at any depth in the repositories other than the main one. A skill or command you start with `/<skill>` is a call to the `skill` tool, so it runs the hooks for `Skill`.
+
+A hook answers with an exit code or with JSON, as in Claude Code:
+
+- **Block the call**: exit code 2, `"permissionDecision": "deny"` or `"decision": "block"`. The tool doesn't run, and the agent reads the reason.
+- **Ask a person**: `"ask"` and `"defer"` block the call too, because DAIV can't collect an approval.
+- **Change the input**: `updatedInput` replaces the whole input of a call to `bash`, `read_file`, `ls`, `write_file`, `edit_file`, `glob` or `grep`. The agent reads that the plugin changed it, and the session's page keeps showing the call as the agent wrote it. For any other tool, or when any hook gives an input the tool can't take, the call is blocked. When several hooks change the input, the last one counts. The hooks have all checked the agent's own input, so none checks the new one.
+- **Add context**: the agent reads `additionalContext` beside the tool's result. Other text the hook prints isn't passed on.
+- **End the turn**: `"continue": false` lets the call finish, unless a hook blocks it. DAIV then replies with the plugin's name and the `stopReason`, and publishes the work as after any turn. In a subagent, only the subagent ends, and the main agent reads why.
+
+When hooks disagree, a block wins, then `"defer"`, then `"ask"`, then `"allow"`.
+
+Only runs with the plugin give the agent the plugin's name, the reason and the added context. Another person's run reads that a plugin's hook blocked the call, not which one or why.
+
+When the sandbox stays busy for a minute or refuses to start these hooks, the call doesn't run, and the agent is told to try again.
+
+!!! warning
+    A hook is not a security boundary. The agent's commands run in the same sandbox and can change the hook's files. A hook that answers `"allow"` or changes an input doesn't lift DAIV's own limits, such as the [command policy](../features/sandbox.md#command-policy).
+
 ### What a hook gets
 
 Every hook runs in the run's [sandbox](../features/sandbox.md), in `/workspace/repo`, with the network access of its environment. A hook without `args` runs as a shell command, with `sh`. A hook with `args` starts the program directly, after DAIV has filled `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}`, `${CLAUDE_PROJECT_DIR}` and `${user_config.<option>}` in its command and arguments.
@@ -595,7 +631,7 @@ Every hook runs in the run's [sandbox](../features/sandbox.md), in `/workspace/r
 | `CLAUDE_PLUGIN_OPTION_<OPTION>` | The value of [an option](#enter-a-plugins-options), its name in capitals. Not set for a `sensitive` option, or for one without a value |
 | `CLAUDE_CODE_REMOTE` | `true` |
 
-On its standard input, a hook gets a JSON object with `session_id`, `cwd`, `hook_event_name`, `permission_mode`, which is always `default`, and `transcript_path`, which is always empty. A `SessionStart` hook also gets the `source`, and a `UserPromptSubmit` hook the `prompt`. No field names the person.
+On its standard input, a hook gets a JSON object with `session_id`, `cwd`, `hook_event_name`, `permission_mode`, which is always `default`, and `transcript_path`, which is always empty. A `SessionStart` hook also gets the `source`, a `UserPromptSubmit` hook the `prompt`, and a `PreToolUse` hook the `tool_name`, `tool_input` and `tool_use_id`, with `agent_id` and `agent_type` when a subagent makes the call. The `tool_input` has the fields of Claude Code's tool, such as a `timeout` in milliseconds, and an MCP tool's own. No field names the person.
 
 A hook can change its sandbox, so DAIV keeps a session's sandbox only while the runs have every plugin whose hooks may have run in it. A run without one of them, because it acts for someone else or the plugin was switched off or removed, starts a new sandbox. The new sandbox starts from the repository, so anything installed in the old one, and anything a stopped turn left uncommitted, is lost.
 
@@ -603,33 +639,38 @@ The sandbox image needs `setsid`, `mkfifo` and `base64`, which the common base i
 
 ### What a hook may take and print
 
-DAIV runs the hooks of all plugins for one event at the same time, and the agent waits for them:
+DAIV runs the hooks of all plugins for one event at the same time, and the agent waits for them. Hooks for tool calls the agent makes at the same time run one call after the other.
 
 - A `SessionStart` hook has 60 seconds, or the `timeout` it sets, up to 180 seconds.
 - A `UserPromptSubmit` hook has 30 seconds, or the shorter `timeout` it sets.
+- A `PreToolUse` hook has 25 seconds, or the shorter `timeout` it sets.
 - The agent gets at most 10,000 characters from one hook, and 30,000 from all hooks of one event together. A text that was cut says so.
-- DAIV reads the first 64 KB a hook prints. A `UserPromptSubmit` hook whose JSON is longer has failed.
+- DAIV reads the first 64 KB a hook prints. A `UserPromptSubmit` or `PreToolUse` hook whose JSON is longer has failed.
 - A plugin can have 50 hooks. DAIV skips the rest.
 
 An operator lowers these limits, or turns every hook off, with the [`PLUGINS_` variables](../reference/env-variables.md#plugins).
 
-A hook that takes too long, prints JSON that isn't valid, or ends with an exit code other than 0 or 2 has failed. So has a `UserPromptSubmit` hook that ends with exit code 2 because its script is missing. The run goes on without its text, and DAIV logs the plugin's id and the reason at WARNING, never what the hook printed.
+A hook that takes too long, prints JSON that isn't valid, or ends with an exit code other than 0 or 2 has failed. So has a `UserPromptSubmit` hook that ends with exit code 2 because its script is missing. The run or the call goes on without the hook's answer, and DAIV logs the plugin's id and the reason at WARNING, never what the hook printed.
 
-A `UserPromptSubmit` hook that sets `"onFailure": "block"` blocks the message when it fails, and DAIV's reply says that the hook failed.
+A `UserPromptSubmit` hook that sets `"onFailure": "block"` blocks the message when it fails, and DAIV's reply says that the hook failed. A `PreToolUse` hook that sets it blocks the call, and the agent reads that the hook failed.
+
+When a hook takes too long three times in a row, the rest of the run doesn't ask it again, unless it sets `"onFailure": "block"`. The calls a `PreToolUse` hook checks then run unchecked by it.
 
 ### When hooks don't run
 
-The run's [**Setup** list](../features/sessions.md#chat-workspace) names the plugins whose hooks did not run, for one of these reasons:
+The run's [**Setup** list](../features/sessions.md#chat-workspace) names the plugins with hooks that did not run, for one of these reasons:
 
 - The run has no sandbox.
 - DAIV could not put the plugin in the sandbox.
 - An operator turned hooks off with `PLUGINS_HOOKS_ENABLED`. The agent then doesn't get the text of earlier hooks either.
+- A hook [took too long three times in a row](#what-a-hook-may-take-and-print). The list then gains the plugin during the run, and the plugin's other hooks still run.
 
 ### How hooks differ from Claude Code
 
-- DAIV runs hooks for `SessionStart` and `UserPromptSubmit` only. A session never starts for the reason `resume` or `fork`.
+- DAIV runs hooks for `SessionStart`, `UserPromptSubmit` and `PreToolUse` only. A session never starts for the reason `resume` or `fork`.
 - The [time limits](#what-a-hook-may-take-and-print) are DAIV's own.
 - `UserPromptSubmit` hooks run once per run, also when the run takes several messages, and not for built-in slash commands.
+- `PreToolUse` hooks can change the input of the sandbox's tools only, and `"ask"` and `"defer"` block the call.
 - `CLAUDE_PLUGIN_DATA` goes with the session's sandbox.
 - `CLAUDE_ENV_FILE` is not set, so a hook can't set variables for later commands.
 - DAIV ignores the messages a hook has for people, such as `systemMessage`. From a `SessionStart` hook's JSON it reads only `additionalContext`.
@@ -639,9 +680,10 @@ The run's [**Setup** list](../features/sessions.md#chat-workspace) names the plu
 
 DAIV lists these parts under **Skipped** and installs the rest of the plugin:
 
-- Hooks for any event but `SessionStart` and `UserPromptSubmit`, and hooks of any type but `command`
-- A hook that sets `if`, `async` or a `shell` other than Bash, whose shell command names an option as `${user_config.<option>}`, or whose arguments use a `sensitive` option
-- A `SessionStart` hook whose `matcher` is not a valid pattern, is longer than 1,000 characters, or repeats a part a set number of times, such as `a{3}`
+- Hooks for any event but `SessionStart`, `UserPromptSubmit` and `PreToolUse`, and hooks of any type but `command`
+- A `SessionStart` or `UserPromptSubmit` hook that sets `if`
+- A hook that sets `async` or a `shell` other than Bash, whose shell command names an option as `${user_config.<option>}`, or whose arguments use a `sensitive` option
+- A `SessionStart` or `PreToolUse` hook whose `matcher` is not a valid pattern, is longer than 1,000 characters, or repeats a part a set number of times, such as `a{3}`
 - Hooks in the frontmatter of a skill, a command or an agent
 - MCP servers of any type but `http`, `streamable-http` and `sse`, such as the ones that run a command
 - An MCP server that sets `headersHelper`, that uses a variable other than `${CLAUDE_PLUGIN_ROOT}` and the plugin's own options, or whose URL names `localhost` or an address that is neither public nor in an allowed internal network

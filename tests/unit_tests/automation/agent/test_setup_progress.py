@@ -191,6 +191,34 @@ class TestEnd:
         assert _states(sent[-1]) == {"clone": "failed", "connect": "stopped", "start": "pending"}
 
 
+class TestAddMissing:
+    async def test_it_changes_a_list_that_has_ended_and_keeps_it_again(self, sent, clock):
+        kept = []
+
+        async def record(listing):
+            sent.append(listing)
+
+        async def keep(listing):
+            kept.append(listing)
+
+        progress = SetupProgress(record, on_end=keep)
+        await progress.plan({SetupStep.COPY: {}})
+        await progress.end(SetupOutcome.READY)
+        for names in (["demo"], ["demo"], ["demo", "other"]):
+            await progress.add_missing(SetupStep.HOOKS, names)
+
+        assert [listing["steps"][-1].get("missing") for listing in kept] == [None, ["demo"], ["demo", "other"]]
+        assert sent[-1] == kept[-1]
+        assert (kept[-1]["outcome"], _states(kept[-1])["hooks"]) == ("ready", "gap")
+
+    async def test_it_joins_the_names_a_running_list_has(self, progress, sent):
+        await progress.plan({SetupStep.COPY: {}})
+        await progress.add_missing(SetupStep.HOOKS, ["demo"])
+        await progress.add_missing(SetupStep.HOOKS, ["other"])
+
+        assert (sent[-1]["steps"][-1]["missing"], sent[-1]["outcome"]) == (["demo", "other"], None)
+
+
 class TestSending:
     async def test_an_unchanged_list_is_not_sent_again(self, progress, sent):
         await progress.plan({SetupStep.CLONE: {}})

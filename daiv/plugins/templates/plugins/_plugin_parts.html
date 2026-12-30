@@ -13,6 +13,7 @@ element a frame later, when focus has already missed it.{% endcomment %}
                     <span class="plugin-part__name">{% if part.kind.is_prompt %}/{% endif %}{{ part.name }}</span>
                     {% endif %}
                     {% if part.hook.matcher %}<span class="plugin-part__matcher" title="{% translate 'Matcher' %}">{{ part.hook.matcher }}</span>{% endif %}
+                    {% if part.hook.condition %}<span class="plugin-part__matcher" title="{% translate 'Condition' %}">{{ part.hook.condition }}</span>{% endif %}
                     {% if part.model %}<span class="skill-row__model" title="{% translate 'Model' %}">{% icon "cpu-chip" "h-3 w-3 shrink-0" %}<span class="truncate">{{ part.model }}</span></span>{% endif %}
                     {% if part.hidden_from_model %}<span class="meta-pill">{% translate "Hidden from the model" %}</span>{% endif %}
                     {% if part.hidden_from_people %}<span class="meta-pill">{% translate "Not in the / list" %}</span>{% endif %}

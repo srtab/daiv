@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from django.utils.translation import gettext as _
 
@@ -27,25 +27,45 @@ REPLY_KWARG = "daiv_hook_reply"
 ENDED_BY_ANOTHER = "A plugin's hook ended this turn."
 REASON_MAX_CHARACTERS = 500
 
+CALL_BLOCKED = "A plugin's hook blocked this call."
+CALL_NEEDS_PERSON = "This call needs a person's approval, which DAIV can't collect."
+CALL_NEVER_CHECKED = (
+    "A plugin's hook that checks this call could not be started, so the call did not run. Try the call again."
+)
+SUBAGENT_ENDED = "ERROR: A plugin's hook ended this subagent's turn before it was done."
+
 
 class Stop(StrEnum):
-    """Why a hook keeps a message from the agent: it blocked it, it failed and its plugin asks to block then, or it
-    ended the turn."""
+    """Why a hook stops a message or a tool call: it blocked it, it failed and its plugin asks to block then, it left
+    the call to a person, or it ended the turn."""
 
     BLOCKED = "blocked"
     FAILED = "failed"
+    DEFERRED = "deferred"
+    ASKED = "asked"
     ENDED = "ended"
 
     @property
     def is_block(self) -> bool:
         return self is not Stop.ENDED
 
+    @property
+    def needs_person(self) -> bool:
+        return self in (Stop.DEFERRED, Stop.ASKED)
+
+    @property
+    def rank(self) -> int:
+        """Its place among the ways to block, the strictest first."""
+        return {Stop.DEFERRED: 1, Stop.ASKED: 2}.get(self, 0)
+
 
 class HookReply(TypedDict):
-    """The mark of a reply DAIV wrote for a hook: the plugin it names, and whether it says that no hook started."""
+    """The mark of a reply DAIV wrote for a hook: the plugin it names, whether it says that no hook started, and whether
+    the agent had worked before it, which replies stored earlier don't say."""
 
     plugin_id: int | None
     never_started: bool
+    after_work: NotRequired[bool]
 
 
 class PromptHooksNeverStartedError(Exception):
@@ -78,8 +98,12 @@ def is_checked(message: Any) -> bool:
     return bool((getattr(message, "additional_kwargs", None) or {}).get(CHECKED_KWARG))
 
 
-def mark_reply(message: AnyMessage, *, plugin_id: int | None = None, never_started: bool = False) -> None:
-    message.additional_kwargs[REPLY_KWARG] = HookReply(plugin_id=plugin_id, never_started=never_started)
+def mark_reply(
+    message: AnyMessage, *, plugin_id: int | None = None, never_started: bool = False, after_work: bool = False
+) -> None:
+    message.additional_kwargs[REPLY_KWARG] = HookReply(
+        plugin_id=plugin_id, never_started=never_started, after_work=after_work
+    )
 
 
 def hook_reply(message: Any) -> HookReply | None:
@@ -99,9 +123,14 @@ class ReplyText:
             if not stop.reason:
                 return _("`%(plugin)s` blocked this message.") % params
             return cls.with_reason(_("`%(plugin)s` blocked this message:") % params, stop.reason)
-        if not stop.reason:
+        return cls.ended(stop.plugin.name, stop.reason)
+
+    @classmethod
+    def ended(cls, plugin: str, reason: str) -> str:
+        params = {"plugin": plugin.replace("`", "'")}
+        if not reason:
             return _("`%(plugin)s` ended this turn.") % params
-        return cls.with_reason(_("`%(plugin)s` ended this turn:") % params, stop.reason)
+        return cls.with_reason(_("`%(plugin)s` ended this turn:") % params, reason)
 
     @staticmethod
     def never_started() -> str:

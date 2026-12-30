@@ -1,10 +1,12 @@
 import json
 
 import pytest
-from plugins.hooks import SESSION_START, USER_PROMPT_SUBMIT, PluginHook
+from plugins.hooks import PRE_TOOL_USE, SESSION_START, USER_PROMPT_SUBMIT, PluginHook
 
 from automation.agent.hooks.answers import OUTPUT_MAX_BYTES, HookAnswer, HookFailedError, HookResult
 from automation.agent.hooks.replies import Stop
+from automation.agent.hooks.tools import Rewrite
+from tests.unit_tests.automation.agent.hooks.test_tools import call
 
 HOOK = PluginHook(SESSION_START, "run")
 STRICT = PluginHook(SESSION_START, "run", on_failure="block")
@@ -88,11 +90,11 @@ def _prompt_context(**fields: object) -> bytes:
         (HookAnswer(0, stdout=_prompt_context(decision="block", reason="why")), HookResult("", Stop.BLOCKED, "why")),
         (HookAnswer(0, stdout=_json(decision="block", reason=["why"])), HookResult(stop=Stop.BLOCKED)),
         (HookAnswer(0, stdout=_json(decision="approve")), HookResult()),
-        (HookAnswer(0, stdout=_json(**{"continue": False})), HookResult(stop=Stop.ENDED)),
+        (HookAnswer(0, stdout=_json(**{"continue": False})), HookResult(end_reason="")),
         (HookAnswer(0, stdout=_json(**{"continue": True})), HookResult()),
         (
             HookAnswer(0, stdout=_prompt_context(**{"continue": False, "stopReason": "enough\x00"})),
-            HookResult("context", Stop.ENDED, "enough"),
+            HookResult("context", end_reason="enough"),
         ),
         (
             HookAnswer(0, stdout=_json(**{"continue": False, "stopReason": "b", "decision": "block", "reason": "a"})),
@@ -171,8 +173,88 @@ def test_a_reason_that_reads_like_a_missing_script_still_blocks(reason):
         (HookResult("text"), "text"),
         (HookResult(stop=Stop.BLOCKED), "blocked"),
         (HookResult(stop=Stop.FAILED), "blocked"),
-        (HookResult("text", Stop.ENDED), "ended"),
+        (HookResult(stop=Stop.ASKED), "blocked"),
+        (HookResult("text", end_reason=""), "ended"),
+        (HookResult("text", end_reason="", rewrite=Rewrite({})), "rewrote"),
+        (HookResult(rewrite=Rewrite(why="why")), "blocked"),
     ],
 )
 def test_how_the_log_names_a_result(result, outcome):
     assert result.outcome == outcome
+
+
+TOOL = PluginHook(PRE_TOOL_USE, "run")
+STRICT_TOOL = PluginHook(PRE_TOOL_USE, "run", on_failure="block")
+LS = call("bash", command="ls")
+
+
+def _decided(decision: object = None, *, top: dict | None = None, **output: object) -> bytes:
+    fields = {"hookEventName": PRE_TOOL_USE, "permissionDecision": decision, **output}
+    return json.dumps({"hookSpecificOutput": fields, **(top or {})}).encode()
+
+
+END = {"continue": False, "stopReason": "enough"}
+
+
+@pytest.mark.parametrize(
+    ("answer", "result"),
+    [
+        (HookAnswer(0), HookResult()),
+        (HookAnswer(0, stdout=b"plain text"), HookResult()),
+        (HookAnswer(0, stdout=_decided("allow", permissionDecisionReason="fine")), HookResult()),
+        (HookAnswer(0, stdout=_decided("deny", permissionDecisionReason="no")), HookResult("", Stop.BLOCKED, "no")),
+        (HookAnswer(1, stdout=_decided("deny")), HookResult(stop=Stop.BLOCKED)),
+        (HookAnswer(0, stdout=_decided("ask", permissionDecisionReason="hm")), HookResult("", Stop.ASKED, "hm")),
+        (HookAnswer(0, stdout=_decided("defer", updatedInput={"command": "x"})), HookResult(stop=Stop.DEFERRED)),
+        (HookAnswer(0, stdout=_json(decision="block", reason="no")), HookResult("", Stop.BLOCKED, "no")),
+        (HookAnswer(0, stdout=_json(decision="approve")), HookResult()),
+        (
+            HookAnswer(0, stdout=_decided("allow", top={"decision": "block", "reason": "no"})),
+            HookResult("", Stop.BLOCKED, "no"),
+        ),
+        (HookAnswer(0, stdout=_decided(additionalContext="note")), HookResult("note")),
+        (
+            HookAnswer(0, stdout=_decided("deny", additionalContext="note", permissionDecisionReason="no", top=END)),
+            HookResult("note", Stop.BLOCKED, "no", "enough"),
+        ),
+        (HookAnswer(0, stdout=_json(**END)), HookResult(end_reason="enough")),
+        (HookAnswer(0, stdout=_decided(updatedInput={"command": "ls"})), HookResult()),
+        (
+            HookAnswer(0, stdout=_decided("allow", updatedInput={"command": "ls -a"}, top=END)),
+            HookResult(end_reason="enough", rewrite=Rewrite({"command": "ls -a"})),
+        ),
+        (HookAnswer(2, stderr=b" why\n"), HookResult("", Stop.BLOCKED, "why")),
+        (HookAnswer(2, stderr=b"sh: no such file"), HookResult("", Stop.BLOCKED, "sh: no such file")),
+        (HookAnswer(2, stdout=_decided("allow"), stderr=b"why"), HookResult("", Stop.BLOCKED, "why")),
+        (HookAnswer(2, stdout=_decided("ask"), stderr=b"why"), HookResult("", Stop.BLOCKED, "why")),
+        (HookAnswer(2, stdout=b"{not json}", stderr=b"why"), HookResult("", Stop.BLOCKED, "why")),
+        (HookAnswer(2, stdout=_decided("maybe"), stderr=b"why"), HookResult("", Stop.BLOCKED, "why")),
+        (
+            HookAnswer(2, stdout=_decided("deny", permissionDecisionReason="no", top=END), stderr=b"why"),
+            HookResult("", Stop.BLOCKED, "no", "enough"),
+        ),
+    ],
+)
+def test_what_a_tool_hook_makes_of_a_call(answer, result):
+    assert answer.tool_result(TOOL, LS) == result
+
+
+@pytest.mark.parametrize(
+    ("answer", "hook", "reason"),
+    [
+        (HookAnswer(), TOOL, "no answer"),
+        (HookAnswer(2, timed_out=True), TOOL, "timed out"),
+        (HookAnswer(1, stdout=b"plain"), TOOL, "exit code 1"),
+        (HookAnswer(1, stdout=_decided("allow")), STRICT_TOOL, "exit code 1"),
+        (HookAnswer(0, stdout=b"{not json}"), TOOL, "invalid JSON"),
+        (HookAnswer(0, stdout=_decided("maybe")), TOOL, "invalid JSON"),
+        (HookAnswer(0, stdout=_decided(["deny"])), TOOL, "invalid JSON"),
+        (HookAnswer(0, stdout=_json(decision="deny")), TOOL, "invalid JSON"),
+        (HookAnswer(0, stdout=_decided(updatedInput="ls")), TOOL, "invalid JSON"),
+        (HookAnswer(0, stdout=_context()), TOOL, "invalid JSON"),
+        (HookAnswer(0, stdout=_decided(additionalContext="x" * OUTPUT_MAX_BYTES)[:OUTPUT_MAX_BYTES]), TOOL, "cut JSON"),
+    ],
+)
+def test_a_tool_hook_that_failed_says_why(answer, hook, reason):
+    with pytest.raises(HookFailedError, match=f"^{reason}$"):
+        answer.tool_result(hook, LS)

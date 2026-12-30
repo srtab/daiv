@@ -247,16 +247,20 @@ PROMPT_HOOKS = {
 }
 
 
-def _before_prompt_hooks(plugin: Plugin) -> Plugin:
-    """``plugin`` as the release that ran only ``SessionStart`` hooks stored it."""
+def _before_event(plugin: Plugin, event: str) -> Plugin:
+    """``plugin`` as the release before DAIV ran the hooks of ``event`` stored it."""
     data = plugin.active_version.manifest_data
-    prompt = [part for part in data["parts"] if part["name"] == "UserPromptSubmit"]
-    data["parts"] = [part for part in data["parts"] if part not in prompt]
-    reason = {"code": Code.HOOK_EVENT.value, "params": {"event": "UserPromptSubmit"}}
+    later = [part for part in data["parts"] if part["name"] == event]
+    data["parts"] = [part for part in data["parts"] if part not in later]
+    reason = {"code": Code.HOOK_EVENT.value, "params": {"event": event}}
     data["skipped"] = [
-        {"kind": "hooks", "path": part["path"], "name": part["name"], "reason": reason} for part in prompt
+        {"kind": "hooks", "path": part["path"], "name": part["name"], "reason": reason} for part in later
     ]
     return _stored_as(plugin, data)
+
+
+def _before_prompt_hooks(plugin: Plugin) -> Plugin:
+    return _before_event(plugin, "UserPromptSubmit")
 
 
 @pytest.mark.parametrize("earlier", [before_hooks, _before_prompt_hooks], ids=["no-hooks", "session-hooks-only"])
@@ -270,6 +274,27 @@ def test_the_prompt_hooks_of_an_earlier_plugin_run_from_the_next_run(member_user
     assert [(hook.event, hook.matcher) for hook in run_plugin.manifest.hooks] == [
         ("SessionStart", ""),
         ("UserPromptSubmit", ""),
+    ]
+    assert run_plugin.manifest.skipped == ()
+
+
+def _before_tool_hooks(plugin: Plugin) -> Plugin:
+    return _before_event(plugin, "PreToolUse")
+
+
+@pytest.mark.parametrize("earlier", [before_hooks, _before_tool_hooks], ids=["no-hooks", "no-tool-hooks"])
+def test_the_tool_hooks_of_an_earlier_plugin_run_from_the_next_run(member_user, earlier):
+    guard = {"matcher": "Bash", "hooks": [COMMAND | {"if": "Bash(rm *)"}]}
+    files = {"hooks/hooks.json": json.dumps({"hooks": session_hooks("own") | {"PreToolUse": [guard]}})}
+    plugin = earlier(install(member_user, files, has_files=True))
+    assert "PreToolUse" not in [hook.event for hook in plugin.active_version.manifest.hooks]
+
+    SkippedPartsUpgrade().run()
+
+    [run_plugin] = RunPlugin.for_user(member_user.pk)
+    assert [(hook.event, hook.matcher, hook.condition) for hook in run_plugin.manifest.hooks] == [
+        ("SessionStart", "", ""),
+        ("PreToolUse", "Bash", "Bash(rm *)"),
     ]
     assert run_plugin.manifest.skipped == ()
 

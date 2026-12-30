@@ -27,7 +27,7 @@ from core.conf import settings as core_settings
 from core.sandbox.egress import with_platform_credentials
 from core.sandbox.schemas import EgressConfigRequest, RunCommandResult, RunCommandsResponse
 from core.site_settings import site_settings
-from tests.unit_tests.automation.agent.hooks.container import hook_plugin
+from tests.unit_tests.automation.agent.hooks.container import hook_plugin, tool_hook
 from tests.unit_tests.conftest import (
     FakeSandboxClient,
     FakeWorkspace,
@@ -840,10 +840,11 @@ class TestPinnedSessionLifecycle:
         assert client.method_names()[mark:] == ["session_exists", *["run_commands"] * 3, "close_session"]
         assert state["sandbox_fingerprint"] == changed.context.sandbox.fingerprint
 
-    async def test_a_sandbox_is_kept_while_every_plugin_whose_hooks_may_have_run_is_there(self, repo_dir: Path):
+    @pytest.mark.parametrize("hook", ["true", tool_hook("true")], ids=["SessionStart", "PreToolUse"])
+    async def test_a_sandbox_is_kept_while_every_plugin_whose_hooks_may_have_run_is_there(self, repo_dir: Path, hook):
         client = FakeSandboxClient.opened()
         runtime = _make_agent_runtime(repo_dir)
-        first, second, plain = (hook_plugin(name, *["true"] * (i < 3), plugin_id=i) for i, name in enumerate("abc", 1))
+        first, second, plain = (hook_plugin(name, *[hook] * (i < 3), plugin_id=i) for i, name in enumerate("abc", 1))
         state, seen = {}, []
         for plugins in ([first, plain], [first, second], [first, second, plain], [second], [], [plain]):
             runtime.context.plugins = plugins

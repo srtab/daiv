@@ -22,7 +22,8 @@ PLUGINS_PATH = "/workspace/plugins"
 @dataclass(frozen=True)
 class RunPlugin:
     """One plugin of a run's set, at the version that was active when the run started, with its owner's option
-    values and the ``models`` set on its skills' pages, by the skill's name without the plugin's."""
+    values and the ``models`` set on its skills' pages, by the skill's name without the plugin's. ``is_personal`` says
+    that it is one person's, not the site's."""
 
     name: str
     archive_digest: str
@@ -31,6 +32,7 @@ class RunPlugin:
     config: UserConfig = field(default_factory=lambda: UserConfig({}), repr=False, compare=False)
     plugin_id: int | None = None
     models: Mapping[str, ModelChoice] = field(default_factory=dict)
+    is_personal: bool = False
 
     @classmethod
     def for_user(cls, user_id: int | None) -> tuple[Self, ...]:
@@ -48,7 +50,13 @@ class RunPlugin:
         """``plugin`` without its skills' models, which take a query."""
         version = plugin.active_version
         return cls(
-            plugin.name, version.archive_digest, version.manifest, plugin.is_default, plugin.user_config, plugin.pk
+            plugin.name,
+            version.archive_digest,
+            version.manifest,
+            plugin.is_default,
+            plugin.user_config,
+            plugin.pk,
+            is_personal=plugin.user_id is not None,
         )
 
     def chosen(self, part: Part) -> ModelChoice:

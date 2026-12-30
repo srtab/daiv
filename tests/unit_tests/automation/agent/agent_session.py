@@ -26,6 +26,7 @@ from automation.agent.graph import create_daiv_agent
 from automation.agent.mcp.schemas import PERSONAL_SERVER_KEY
 from automation.agent.session_links import SessionLinks
 from automation.agent.synthetic import CHANGED_FACTS_KIND, request_message, synthetic_kind
+from automation.agent.workspace.backends import PLUGIN_ROOTS_READ_ONLY
 from codebase.base import GitPlatform, Scope
 from tests.unit_tests.automation.agent.conftest import make_repo_handle
 from tests.unit_tests.conftest import FakeArtifactStore, FakeWorkspace, agent_settings, site_snapshot
@@ -150,6 +151,8 @@ class AgentSession:
         plugins: Sequence[RunPlugin] = (),
         unplaced_plugins: Sequence[RunPlugin] = (),
         hooks: Any = None,
+        bash: Any = None,
+        repository_subagents: bool = False,
         compact_over: int | None = None,
         deferred: bool = True,
         extra_repository: bool = False,
@@ -165,7 +168,8 @@ class AgentSession:
         """Run one turn, on the direct Anthropic model ``claude`` if given, and return its model calls.
 
         ``skills`` are the ones in its workspace. ``person`` is whom it acts for, with the tools of their own MCP
-        servers in ``own_mcp``, by description, and ``plugins``, whose hooks the runner ``hooks`` runs. More than
+        servers in ``own_mcp``, by description, and ``plugins``, whose hooks the runner ``hooks`` runs. ``bash`` runs
+        the agent's commands, and ``repository_subagents`` loads those of the repository. More than
         ``compact_over`` messages make it compact all but the last. ``unsigned`` is ``prompt`` without its senders,
         and ``ahead`` what the run brings before it.
         """
@@ -194,9 +198,10 @@ class AgentSession:
             backend=CompositeBackend(
                 default=FilesystemBackend(root_dir=self.root, virtual_mode=True), routes={}, artifacts_root="/workspace"
             ),
-            bash=MagicMock(),
+            bash=bash or MagicMock(),
             session=MagicMock(session_id=None),
             hooks=hooks,
+            fs_permissions=PLUGIN_ROOTS_READ_ONLY,
             skills=bundle,
             skills_provisioning_errors=bundle.warnings,
             plugins=SimpleNamespace(placed=tuple(plugins), unplaced=tuple(unplaced_plugins)),
@@ -220,7 +225,9 @@ class AgentSession:
             if compact_over
             else nullcontext(),
             patch("automation.agent.configured_models.get_model", side_effect=model),
-            patch("automation.agent.graph.load_custom_subagents", AsyncMock(return_value=[])),
+            nullcontext()
+            if repository_subagents
+            else patch("automation.agent.graph.load_custom_subagents", AsyncMock(return_value=[])),
             patch("automation.agent.middlewares.sandbox.site_settings", sandbox_api_key="key"),
             patch(
                 "automation.agent.middlewares.memory.RepositoryMemoryMiddleware._load_content",

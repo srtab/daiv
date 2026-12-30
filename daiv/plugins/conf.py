@@ -55,6 +55,12 @@ class PluginsSettings(BaseSettings):
     PROMPT_HOOK_MAX_SECONDS: float = Field(
         default=30, gt=0, le=30, description="Longest time, in seconds, any UserPromptSubmit hook may take; at most 30."
     )
+    TOOL_HOOK_MAX_SECONDS: float = Field(
+        default=25,
+        gt=0,
+        le=25,
+        description="Longest time, in seconds, any hook around a tool call may take; at most 25.",
+    )
     HOOK_TEXT_MAX_CHARACTERS: int = Field(
         default=10_000, gt=0, description="Maximum number of characters one hook may give the agent."
     )

@@ -262,7 +262,7 @@ class TestSkippedParts:
                 experimental={"themes": "./looks"},
             )
             | {
-                "hooks/hooks.json": json.dumps({"hooks": {"PreToolUse": [{"hooks": [COMMAND]}]}}),
+                "hooks/hooks.json": json.dumps({"hooks": {"PostToolUse": [{"hooks": [COMMAND]}]}}),
                 ".mcp.json": json.dumps({
                     "mcpServers": {
                         "implicit": {"command": "x"},
@@ -281,7 +281,7 @@ class TestSkippedParts:
         )
         assert skipped(manifest) == [
             ("hooks", "Stop", MANIFEST_PATH, "DAIV doesn’t run Stop hooks"),
-            ("hooks", "PreToolUse", "hooks/hooks.json", "DAIV doesn’t run PreToolUse hooks"),
+            ("hooks", "PostToolUse", "hooks/hooks.json", "DAIV doesn’t run PostToolUse hooks"),
             ("mcp_server", "implicit", ".mcp.json", "Only HTTP and SSE MCP servers are supported"),
             ("mcp_server", "untyped", ".mcp.json", "It has a URL but no type"),
             ("mcp_server", "ws", ".mcp.json", "Only HTTP and SSE MCP servers are supported"),

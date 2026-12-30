@@ -155,6 +155,22 @@ class TestPublishResult:
             "protected_branch_fallback_source": None,
         }
 
+    async def test_a_turn_a_plugins_hook_ended_at_a_tool_call_publishes_its_work(self, dispatched):
+        reply = AIMessage("`demo` ended this turn.")
+        mark_reply(reply, plugin_id=1, after_work=True)
+        middleware = GitMiddleware(settings=SETTINGS, auto_commit_changes=True, workspace=FakeWorkspace())
+
+        with patch("automation.agent.middlewares.git.GitChangePublisher") as publisher:
+            publisher.return_value.publish = AsyncMock(
+                return_value=PublishOutcome(merge_request=_mr(), published=True, created_merge_request=True)
+            )
+            update = await middleware.aafter_agent(
+                {"merge_request": _mr(), "messages": [HumanMessage("hi"), reply]}, _make_runtime(scope=Scope.GLOBAL)
+            )
+
+        publisher.return_value.publish.assert_awaited_once()
+        assert update["published"] is True
+
     async def test_conflicts_are_not_published(self, dispatched):
         await self._after_agent(raises=UnresolvedMergeConflictsError(["a.py", "b.py"]))
 

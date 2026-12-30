@@ -13,9 +13,12 @@ from sessions.executor.run import RunStoppedError, execute_run
 from sessions.executor.spec import RunHooks
 from sessions.models import Run, SessionOrigin
 
+from automation.agent.hooks.answers import HookAnswer
+from automation.agent.hooks.events import PreToolUse
+from automation.agent.hooks.tools import ToolCall
 from automation.agent.mcp.toolkits import McpListing
 from automation.agent.workspace.plugin_roots import PluginRoots
-from tests.unit_tests.automation.agent.hooks.container import hook_plugin
+from tests.unit_tests.automation.agent.hooks.container import hook_plugin, tool_hook
 from tests.unit_tests.conftest import FakeSandboxClient, sandbox_spec
 from tests.unit_tests.plugins.helpers import plugin_json, read
 from tests.unit_tests.sessions.conftest import amake_job_session
@@ -245,6 +248,36 @@ class TestHooks:
         command = (HumanMessage(content="/help"),)
 
         assert await self._ended(watch, sandbox_ctx(FakeSandboxClient.opened()), input_messages=command) is None
+
+    @pytest.mark.django_db(transaction=True)
+    async def test_a_plugin_whose_hook_keeps_timing_out_is_named_during_the_run(self, watch, monkeypatch):
+        late = HookAnswer(143, timed_out=True)
+        monkeypatch.setattr("automation.agent.hooks.command.HookCommand.answers", lambda *_a, **_k: {0: late})
+        thread_id = await amake_job_session()
+        run = await Run.objects.acreate(session_id=thread_id, trigger_type=SessionOrigin.UI_JOB, repo_id="owner/repo")
+        agent, before = stub_agent(), []
+        call = ToolCall(MagicMock(), "ls", {"path": "/workspace"})
+
+        with agent_stack(agent, ctx=sandbox_ctx(FakeSandboxClient.opened())) as stack:
+
+            async def _invoke(*_args, **_kwargs):
+                before.extend(watch.ended)
+                hooks = stack.create_agent.call_args.kwargs["workspace"].hooks
+                for number in range(4):
+                    await hooks.arun(
+                        PreToolUse(thread_id, call, f"call-{number}"),
+                        [hook_plugin("slow", tool_hook("true"))],
+                        run_id=None,
+                    )
+                return {"messages": [MagicMock(content="done")]}
+
+            agent.ainvoke = _invoke
+            await execute_run(make_spec(thread_id=thread_id, run_id=str(run.pk)), watch.hooks)
+
+        await run.arefresh_from_db()
+        assert ("hooks", "gap") not in before
+        assert (watch.step("hooks")["missing"], watch.outcome) == (["slow"], "ready")
+        assert run.setup == watch.lists[-1]
 
 
 class TestEndings:

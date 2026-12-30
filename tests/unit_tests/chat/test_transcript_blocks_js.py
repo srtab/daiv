@@ -764,7 +764,7 @@ def _setup(listing, *, turns=None, in_flight=False):
         (setup_step("update", ref="main", result="advanced"), "Update main", ""),
         (setup_step("update", ref="main", result="diverged"), "Update main", "kept unpublished changes"),
         (setup_step("update", "gap", ref="main", result="unreachable"), "Update main", "kept the sandbox's copy"),
-        (setup_step("hooks", "gap", missing=["acme", "tdd"]), "Run the plugins' hooks", "no hooks ran for acme, tdd"),
+        (setup_step("hooks", "gap", missing=["acme", "tdd"]), "Run the plugins' hooks", "hooks are off for acme, tdd"),
     ],
 )
 def test_a_setup_step_says_what_it_did(step, label, detail):

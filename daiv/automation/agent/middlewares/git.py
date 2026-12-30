@@ -887,12 +887,13 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         bound to a sandbox session``), so this no-ops. A disk workspace is always ready and correctly
         reports a clean tree. The short-circuit also skipped ``abefore_agent``, as does the reply to a request for a
         disabled skill, whose workspace is ready, so this clears the turn's publish results itself: the executor would
-        otherwise report, persist and re-arm the previous turn's. A run that a plugin's hook ended publishes nothing
-        either, whatever is in the workspace.
+        otherwise report, persist and re-arm the previous turn's. A run whose message a plugin's hook stopped publishes
+        nothing either, whatever is in the workspace; one that a hook ended at a tool call publishes its work.
         """
         blank = {**_turn_publish_reset(), "protected_branch_fallback_source": None}
         messages = state.get("messages")
-        if isinstance(messages, list) and messages and hook_reply(messages[-1]) is not None:
+        reply = hook_reply(messages[-1]) if isinstance(messages, list) and messages else None
+        if reply is not None and not reply.get("after_work"):
             return blank
         if not self._workspace.is_ready:
             logger.debug(
