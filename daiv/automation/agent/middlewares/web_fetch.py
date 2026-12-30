@@ -36,8 +36,8 @@ logger = logging.getLogger("daiv.tools")
 
 WEB_FETCH_NAME = "web_fetch"
 
-# Tighter than the site-wide model timeout: the page is already size-bounded, and the fallback model
-# or the page's own text stands in for a model that fails.
+# Tighter than the site-wide model timeout, and asked without retries: the page is already size-bounded, and
+# the fallback model or the page's own text stands in for a model that fails.
 WEB_FETCH_MODEL_TIMEOUT_SECONDS = 60
 
 _HEADING_TAGS = ("h1", "h2", "h3", "h4", "h5", "h6")
@@ -333,7 +333,7 @@ class _PageModels:
     async def _ask(name: str, messages: list[BaseMessage]) -> str:
         """The model's answer, or an empty string when it gives none: the caller has the next model or the page."""
         try:
-            model = get_model(model=name, timeout=WEB_FETCH_MODEL_TIMEOUT_SECONDS)
+            model = get_model(model=name, timeout=WEB_FETCH_MODEL_TIMEOUT_SECONDS, max_retries=0)
             answer = str((await model.ainvoke(messages)).text)
         except Exception:
             logger.exception("web_fetch model %r failed to answer.", name)

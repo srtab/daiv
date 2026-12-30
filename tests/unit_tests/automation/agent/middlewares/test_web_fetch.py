@@ -209,7 +209,7 @@ async def test_caches_full_response_by_url_and_prompt(httpx_mock):
     assert result2 == "ANSWER"
     assert httpx_mock.get_requests()
     mock_get_model.assert_called_once_with(
-        model="openrouter:openai/gpt-4.1-mini", timeout=web_fetch_module.WEB_FETCH_MODEL_TIMEOUT_SECONDS
+        model="openrouter:openai/gpt-4.1-mini", timeout=web_fetch_module.WEB_FETCH_MODEL_TIMEOUT_SECONDS, max_retries=0
     )
 
 
@@ -656,8 +656,8 @@ class _StubModels:
     def names_asked(self) -> list[str]:
         return [name for name, _messages in self.asked]
 
-    def get_model(self, *, model: str, timeout: int) -> _StubModel:
-        assert timeout == web_fetch_module.WEB_FETCH_MODEL_TIMEOUT_SECONDS
+    def get_model(self, *, model: str, timeout: int, max_retries: int) -> _StubModel:
+        assert (timeout, max_retries) == (web_fetch_module.WEB_FETCH_MODEL_TIMEOUT_SECONDS, 0)
         if error := self.unbuildable.get(model):
             raise error
         return _StubModel(model, self)
