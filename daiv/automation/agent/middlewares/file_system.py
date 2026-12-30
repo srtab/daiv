@@ -23,7 +23,7 @@ from deepagents.middleware.filesystem import (
 from langchain_core.messages import ToolMessage
 
 from automation.agent.constants import SKILL_RESULTS_PATH, SKILLS_TOOL_NAME
-from automation.agent.hooks.texts import HookTexts
+from automation.agent.hooks.texts import REPLACED_KWARG, HookTexts
 from automation.agent.memory_marks import SkillMarks, is_left_out_of_memory
 
 if TYPE_CHECKING:
@@ -188,6 +188,8 @@ def note_grep_mode(tool_call: ToolCall, result: ToolMessage | Command) -> None:
 def _label_grep_result(request: ToolCallRequest, result: ToolMessage | Command) -> ToolMessage | Command:
     """Prefix a grep result with the output mode that produced it."""
     if not isinstance(result, ToolMessage) or result.status == "error" or not isinstance(result.content, str):
+        return result
+    if result.additional_kwargs.get(REPLACED_KWARG):
         return result
     ran_mode = result.additional_kwargs.pop(GREP_MODE_KWARG, None)
     mode = ran_mode or request.tool_call["args"].get("output_mode") or _GREP_DEFAULT_OUTPUT_MODE

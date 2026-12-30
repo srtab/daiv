@@ -80,6 +80,11 @@ class UserMcpServer(BaseModel):
         """Whether ``tool`` comes from an MCP server of the person the run acts for."""
         return bool((tool.metadata or {}).get(PERSONAL_SERVER_KEY))
 
+    @staticmethod
+    def has(tool: BaseTool) -> bool:
+        """Whether ``tool`` comes from any MCP server."""
+        return PERSONAL_SERVER_KEY in (tool.metadata or {})
+
 
 class UserMcpServersConfig(BaseModel):
     """Root model for user-defined MCP servers config file."""

@@ -1831,6 +1831,15 @@ def test_a_media_event_attaches_items_to_its_row():
     assert _drive(LIVE, script=[f"custom:daiv_tool_media:{value}", "media:c1"]) == [[MEDIA_ITEM]]
 
 
+def test_a_media_event_may_come_before_the_calls_result():
+    value = json.dumps({"tool_call_id": "t-shot", "media": [MEDIA_ITEM]})
+    script = ["toolStart:shot", f"custom:daiv_tool_media:{value}", "toolResult:shot", "media:t-shot", "segmentStatuses"]
+
+    media, statuses = _drive(LIVE, script=script)
+
+    assert (media, statuses[-1]) == ([MEDIA_ITEM], "done")
+
+
 def test_a_media_event_for_an_unknown_row_is_ignored():
     value = json.dumps({"tool_call_id": "nope", "media": [MEDIA_ITEM]})
 

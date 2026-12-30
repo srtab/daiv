@@ -14,12 +14,18 @@ from ag_ui.core.events import (
     TextMessageStartEvent,
     ToolCallResultEvent,
 )
-from ag_ui_langgraph.utils import normalize_tool_content
+from ag_ui_langgraph.utils import normalize_tool_content, tool_message_metadata
 from copilotkit import LangGraphAGUIAgent
 from langchain.agents.middleware.internal_call_transformer import INTERNAL_CALL_METADATA_KEY
 from langchain_core.messages import ToolMessage
 
-from automation.agent.events import ASSISTANT_MESSAGE_EVENT, TOOL_MEDIA_EVENT, parse_assistant_message
+from automation.agent.events import (
+    ASSISTANT_MESSAGE_EVENT,
+    HOLD_RESULT_EVENT,
+    TOOL_MEDIA_EVENT,
+    parse_assistant_message,
+    parse_hold_result,
+)
 from automation.agent.tool_media import ToolContent
 from sessions.tool_media import TranscriptMedia
 
@@ -90,6 +96,7 @@ class RuntimeContextLangGraphAGUIAgent(LangGraphAGUIAgent):
         self._graph_input = graph_input
         self.graph_stream: AsyncGenerator[Any] | None = None
         self._answered_tool_calls: set[str] = set()
+        self._held_results: dict[tuple[str, str], ToolCallResultEvent | None] = {}
 
     async def prepare_stream(self, input: RunAgentInput, agent_state: Any, config: RunnableConfig) -> PreparedStream:  # noqa: A002
         if self._graph_input is not None:
@@ -149,7 +156,12 @@ class RuntimeContextLangGraphAGUIAgent(LangGraphAGUIAgent):
         when they fire. A subagent whose reasoning is still open when its model stream
         ends can therefore emit a stray unmatched END under the parent's namespace —
         a dangling frame, never readable content.
+
+        The result of a call that a :data:`HOLD_RESULT_EVENT` names is kept until its node ends: upstream makes it from
+        what the tool returned, which a plugin's hook may still replace.
         """
+        if self._holds_result(event):
+            return
         metadata = event.get("metadata") if isinstance(event, dict) else None
         if not isinstance(metadata, dict):
             metadata = {}
@@ -166,6 +178,9 @@ class RuntimeContextLangGraphAGUIAgent(LangGraphAGUIAgent):
             if provenance and isinstance(agui_event, BaseEvent) and agui_event.raw_event is None:
                 agui_event.raw_event = {"metadata": provenance}
             if isinstance(agui_event, ToolCallResultEvent):
+                if (key := self._held_key(event, agui_event)) is not None:
+                    self._held_results[key] = agui_event
+                    continue
                 if agui_event.tool_call_id in self._answered_tool_calls:
                     continue
                 self._answered_tool_calls.add(agui_event.tool_call_id)
@@ -177,8 +192,67 @@ class RuntimeContextLangGraphAGUIAgent(LangGraphAGUIAgent):
 
         for text_event in self._assistant_message_frames(event, provenance):
             yield text_event
+        for result_event in self._released_results(event, provenance):
+            yield result_event
         for result_event in self._unanswered_tool_results(event, provenance):
             yield result_event
+
+    def _holds_result(self, event: Any) -> bool:
+        """Whether ``event`` is a :data:`HOLD_RESULT_EVENT`, whose call is held from now on."""
+        if not isinstance(event, dict) or event.get("name") != HOLD_RESULT_EVENT:
+            return False
+        call_id = parse_hold_result(event.get("data"))
+        if call_id is None or not (namespace := self._namespace(event)):
+            logger.warning("live: malformed %s event; not holding the result", HOLD_RESULT_EVENT)
+        else:
+            self._held_results[namespace, call_id] = None
+        return True
+
+    def _held_key(self, event: Any, result: ToolCallResultEvent) -> tuple[str, str] | None:
+        """The key that the call of ``result``, made from ``event``, is held by: the namespace of its node and its raw
+        id, which other calls can share. ``None`` for a call that isn't held.
+
+        Run ids can't name the node: with tracing on, each middleware around the call is a run of its own.
+        """
+        if not self._held_results or event.get("event") != "on_tool_end":
+            return None
+        message = self._source_tool_message(event, result.tool_call_id)
+        key = (self._namespace(event), message.tool_call_id if message else result.tool_call_id)
+        return key if key in self._held_results else None
+
+    def _released_results(self, event: Any, provenance: dict) -> list[BaseEvent]:
+        """The TOOL_CALL_RESULT of each held call whose node ended, with what the node made of the result."""
+        if not self._held_results or not self._is_tools_node_end(event):
+            return []
+        results: list[BaseEvent] = []
+        for message in self._tool_messages((event.get("data") or {}).get("output")):
+            key = (self._namespace(event), message.tool_call_id)
+            if key not in self._held_results:
+                continue
+            final = self._result_event(message, provenance)
+            final.metadata = tool_message_metadata(message)
+            if (kept := self._held_results.pop(key)) is not None:
+                final.tool_call_id, final.message_id = kept.tool_call_id, kept.message_id
+            if final.tool_call_id not in self._answered_tool_calls:
+                self._answered_tool_calls.add(final.tool_call_id)
+                results.append(final)
+        return results
+
+    @staticmethod
+    def _namespace(event: dict) -> str:
+        return (event.get("metadata") or {}).get("langgraph_checkpoint_ns") or ""
+
+    @staticmethod
+    def _is_tools_node_end(event: Any) -> bool:
+        return isinstance(event, dict) and event.get("event") == "on_chain_end" and event.get("name") == "tools"
+
+    @classmethod
+    def _tool_messages(cls, output: Any) -> list[ToolMessage]:
+        """The tool messages in what a ``tools`` node returned: a state update, a ``Command``, or a list of them."""
+        if isinstance(output, list | tuple):
+            return [message for item in output for message in cls._tool_messages(item)]
+        messages = output.get("messages") if isinstance(output, dict) else ToolContent.messages(output)
+        return [message for message in messages or () if isinstance(message, ToolMessage)]
 
     def _unanswered_tool_results(self, event: Any, provenance: dict) -> list[BaseEvent]:
         """TOOL_CALL_RESULT for each ToolMessage the tools node returned that upstream never sent one for.
@@ -188,7 +262,7 @@ class RuntimeContextLangGraphAGUIAgent(LangGraphAGUIAgent):
         ``on_tool_end`` always precedes the node's ``on_chain_end``, whose output holds only that step's messages.
         Stamped like ``_assistant_message_frames``, so the filter drops a subagent's.
         """
-        if not isinstance(event, dict) or event.get("event") != "on_chain_end" or event.get("name") != "tools":
+        if not self._is_tools_node_end(event):
             return []
         output = (event.get("data") or {}).get("output")
         messages = output.get("messages") if isinstance(output, dict) else None
@@ -197,21 +271,23 @@ class RuntimeContextLangGraphAGUIAgent(LangGraphAGUIAgent):
             if not isinstance(message, ToolMessage) or message.tool_call_id in self._answered_tool_calls:
                 continue
             self._answered_tool_calls.add(message.tool_call_id)
-            content = self._result_text(message, normalize_tool_content(message.content))
-            # The event has no status: the chat UI marks a row failed only by this prefix (``ERROR_PREFIX_RE``).
-            if message.status == "error" and not _ERROR_PREFIX.match(content):
-                content = f"Error: {content}"
-            results.append(
-                ToolCallResultEvent(
-                    type=EventType.TOOL_CALL_RESULT,
-                    tool_call_id=message.tool_call_id,
-                    message_id=str(message.id or message.tool_call_id),
-                    content=content,
-                    role="tool",
-                    raw_event={"metadata": provenance},
-                )
-            )
+            results.append(self._result_event(message, provenance))
         return results
+
+    @classmethod
+    def _result_event(cls, message: ToolMessage, provenance: dict) -> ToolCallResultEvent:
+        content = cls._result_text(message, normalize_tool_content(message.content))
+        # The event has no status: the chat UI marks a row failed only by this prefix (``ERROR_PREFIX_RE``).
+        if message.status == "error" and not _ERROR_PREFIX.match(content):
+            content = f"Error: {content}"
+        return ToolCallResultEvent(
+            type=EventType.TOOL_CALL_RESULT,
+            tool_call_id=message.tool_call_id,
+            message_id=str(message.id or message.tool_call_id),
+            content=content,
+            role="tool",
+            raw_event={"metadata": provenance},
+        )
 
     @staticmethod
     def _assistant_message_frames(event: Any, provenance: dict) -> list[BaseEvent]:

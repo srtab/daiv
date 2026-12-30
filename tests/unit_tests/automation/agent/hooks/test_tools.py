@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 from deepagents.backends import FilesystemBackend
 from deepagents.middleware.filesystem import FilesystemMiddleware
+from langchain_core.messages import ToolMessage
 from langchain_core.tools import StructuredTool, tool
+from plugins.conf import settings
 
-from automation.agent.hooks.tools import NAMES_MAX_CHARACTERS, Rewrite, ToolCall
+from automation.agent.hooks.tools import NAMES_MAX_CHARACTERS, UNREADABLE_RESULT, Rewrite, ToolCall
+from tests.unit_tests.automation.agent.agent_session import mcp_tool
 
 
 @tool
@@ -196,3 +201,123 @@ class TestNewInput:
             deep = [deep]
 
         assert call(name, command="a").rewrite({"command": deep}).args is None
+
+
+IMAGE = {"type": "image", "base64": "iVBORw0K", "mime_type": "image/png"}
+MCP = ToolCall(mcp_tool("mcp__db__query"), "mcp__db__query", {"query": "a"})
+
+
+def result(content, **fields) -> ToolMessage:
+    return ToolMessage(content, tool_call_id="1", **fields)
+
+
+def ran(*exit_codes: int, output: str = "out") -> str:
+    """The text of DAIV's ``bash`` for commands that ended with ``exit_codes``."""
+    return json.dumps({"commands": [{"command": "ls", "output": output, "exit_code": code} for code in exit_codes]})
+
+
+def printed(output: str) -> dict:
+    return {"stdout": output, "stderr": "", "interrupted": False, "isImage": False}
+
+
+class TestResult:
+    @pytest.mark.parametrize(
+        ("made", "answer", "succeeded"),
+        [
+            (call("ls"), result("a"), True),
+            (call("ls"), result("a", status="error"), False),
+            (call("ls"), result(" \nERROR: no"), False),
+            (call("ls"), result("Errors: 2"), True),
+            (call("ls"), result([{"type": "text", "text": "error: no"}, IMAGE]), False),
+            (call("bash"), result(ran(0)), True),
+            (call("bash"), result(ran(0, 1)), False),
+            (call("bash"), result("error: denied"), False),
+            (call("bash"), result("not JSON"), True),
+            (call("other"), result(ran(1)), True),
+        ],
+    )
+    def test_whether_the_call_succeeded(self, made, answer, succeeded):
+        assert made.succeeded(answer) is succeeded
+
+    @pytest.mark.parametrize(
+        ("made", "content", "response"),
+        [
+            (call("bash", command="ls"), ran(0), printed("out")),
+            (call("bash", command="ls"), "not JSON", printed("not JSON")),
+            (call("write_file", file_path="/a", content="b"), "Updated file /a", {"filePath": "/a", "type": "create"}),
+            (
+                call("edit_file", file_path="/a", old_string="b", new_string="c"),
+                "Replaced 1",
+                {"filePath": "/a", "oldString": "b", "newString": "c", "replaceAll": False},
+            ),
+            (call("read_file"), [{"type": "text", "text": "a page"}, IMAGE], "a page"),
+            (call("read_file"), [IMAGE], ""),
+            (MCP, [{"type": "text", "text": "a"}, {"type": "text", "text": "b"}], "a\nb"),
+        ],
+    )
+    def test_a_hook_gets_it_in_claude_codes_fields(self, made, content, response):
+        assert made.response(result(content)) == response
+
+    def test_a_long_text_is_cut_and_not_the_json(self, monkeypatch):
+        monkeypatch.setattr(settings, "HOOK_RESPONSE_MAX_CHARACTERS", 3)
+
+        assert call("bash").response(result(ran(0, output="abcdef"))) == printed("abc")
+        assert call("ls").response(result("abcdef")) == "abc"
+
+
+class TestReplacement:
+    @pytest.mark.parametrize(
+        ("made", "given", "text"),
+        [
+            (call("bash"), "hidden", "hidden"),
+            (call("ls"), {"files": ["é"]}, '{"files": ["é"]}'),
+            (call("bash"), {"output": "x"}, '{"output": "x"}'),
+            (call("ls"), ["a", 1], '["a", 1]'),
+            (call("ls"), 7, "7"),
+            (call("ls"), False, "false"),
+            (call("ls"), "", ""),
+            (call("ls"), "a\x00b", "ab"),
+            (MCP, [{"type": "text", "text": "a"}, {"type": "text", "text": "b"}], "a\nb"),
+            (MCP, [{"type": "text", "text": "a"}, IMAGE], json.dumps([{"type": "text", "text": "a"}, IMAGE])),
+            (call("ls"), [{"type": "text", "text": "a"}], '[{"type": "text", "text": "a"}]'),
+        ],
+    )
+    def test_any_shape_becomes_text(self, made, given, text):
+        assert made.replacement(given, "own") == text
+
+    @pytest.mark.parametrize(
+        ("given", "output"),
+        [
+            (printed("[redacted]"), "[redacted]"),
+            ({"stderr": "oops"}, "oops"),
+            ({"stdout": "a", "stderr": "b"}, "a\nb"),
+            ({"stdout": ""}, ""),
+        ],
+    )
+    def test_bashs_own_shape_becomes_the_json_of_daivs_bash(self, given, output):
+        made = call("bash", command="echo a")
+
+        assert json.loads(made.replacement(given, printed("a"))) == {
+            "commands": [{"command": "echo a", "output": output, "exit_code": 0}]
+        }
+
+    @pytest.mark.parametrize(
+        ("made", "given", "response"),
+        [
+            (call("ls"), None, "own"),
+            (call("ls"), "own", "own"),
+            (call("bash"), dict(reversed(printed("a").items())), printed("a")),
+            (call("bash"), {"stdout": "a"}, printed("a")),
+            (MCP, [{"type": "text", "text": "a"}, {"type": "text", "text": "b"}], "a\nb"),
+            (call("ask_user_question"), "hidden", "own"),
+        ],
+    )
+    def test_what_leaves_the_tools_own_result(self, made, given, response):
+        assert made.replacement(given, response) is None
+
+    def test_one_too_deep_to_read_does_not_leave_it(self):
+        deep: list = []
+        for _ in range(200_000):
+            deep = [deep]
+
+        assert call("ls").replacement(deep, "own") == UNREADABLE_RESULT

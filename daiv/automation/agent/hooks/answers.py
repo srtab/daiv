@@ -31,6 +31,9 @@ class HookResult:
         reason: Why, in the hook's own words, as far as it gave any.
         end_reason: Why it ended the turn, empty when it doesn't say; ``None`` when it didn't.
         rewrite: What it made of the call's input; ``None`` when it left it alone.
+        objects: Whether it objected to the call's result.
+        failed: Whether it failed, and its plugin wants the agent told.
+        replacement: DAIV's text of what it put in place of the call's result; ``None`` when it left it alone.
     """
 
     text: str = ""
@@ -38,6 +41,9 @@ class HookResult:
     reason: str = ""
     end_reason: str | None = None
     rewrite: Rewrite | None = None
+    objects: bool = False
+    failed: bool = False
+    replacement: str | None = None
 
     @property
     def stops(self) -> tuple[tuple[Stop, str], ...]:
@@ -52,9 +58,11 @@ class HookResult:
             return Stop.BLOCKED.value if self.rewrite.args is None else "rewrote"
         if self.stop is not None:
             return Stop.BLOCKED.value
+        if self.replacement is not None:
+            return "replaced"
         if self.end_reason is not None:
             return Stop.ENDED.value
-        return "text" if self.text else "none"
+        return "text" if self.text or self.objects or self.failed else "none"
 
 
 @dataclass(frozen=True)
@@ -145,6 +153,46 @@ class HookAnswer:
             raise HookFailedError("invalid JSON")
         rewrite = None if new_input is None else call.rewrite(new_input)
         return HookResult(text, end_reason=end_reason, rewrite=rewrite)
+
+    def feedback(self, hook: PluginHook, call: ToolCall, response: Any) -> HookResult:
+        """What a ``PostToolUse`` ``hook`` makes of ``response``, the result of ``call`` as the hook got it.
+
+        Raises :class:`HookFailedError` when the hook failed.
+        """
+        self._check_complete()
+        if self.exit_code == self.BLOCKING_EXIT_CODE:
+            try:
+                return self._feedback(self._json(self._printed) or {}, hook, call, response, objects=True)
+            except HookFailedError:
+                return HookResult(self._errors, objects=True)
+        answer = self._answer(hook)
+        if answer is None:
+            if self._is_cut_json:
+                raise HookFailedError("cut JSON")
+            return HookResult()
+        return self._feedback(answer, hook, call, response)
+
+    def _feedback(
+        self, answer: dict[str, Any], hook: PluginHook, call: ToolCall, response: Any, *, objects: bool = False
+    ) -> HookResult:
+        """What a hook's JSON makes of ``response``. With ``objects``, its exit code already objected to it."""
+        decision, output = answer.get("decision"), self._output(answer, hook.event)
+        if decision not in self.OLDER_DECISIONS:
+            raise HookFailedError("invalid JSON")
+        reason = self._words(answer.get("reason"))
+        if objects:
+            reason = (reason if decision == BLOCK else "") or self._errors or reason
+        elif decision != BLOCK:
+            reason = ""
+        new_response = output.get("updatedToolOutput")
+        if new_response is None and call.is_mcp:
+            new_response = output.get("updatedMCPToolOutput")
+        return HookResult(
+            "\n\n".join(text for text in (reason, self._text(answer, hook)) if text),
+            end_reason=self._end_reason(answer),
+            objects=objects or decision == BLOCK,
+            replacement=call.replacement(new_response, response),
+        )
 
     def _blocked_call(self, hook: PluginHook) -> HookResult:
         """What exit code 2 makes of a call: it blocks whatever the JSON says, or when that isn't valid."""

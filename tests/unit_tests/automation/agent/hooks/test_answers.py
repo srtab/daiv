@@ -1,12 +1,12 @@
 import json
 
 import pytest
-from plugins.hooks import PRE_TOOL_USE, SESSION_START, USER_PROMPT_SUBMIT, PluginHook
+from plugins.hooks import POST_TOOL_USE, PRE_TOOL_USE, SESSION_START, USER_PROMPT_SUBMIT, PluginHook
 
 from automation.agent.hooks.answers import OUTPUT_MAX_BYTES, HookAnswer, HookFailedError, HookResult
 from automation.agent.hooks.replies import Stop
 from automation.agent.hooks.tools import Rewrite
-from tests.unit_tests.automation.agent.hooks.test_tools import call
+from tests.unit_tests.automation.agent.hooks.test_tools import MCP, call
 
 HOOK = PluginHook(SESSION_START, "run")
 STRICT = PluginHook(SESSION_START, "run", on_failure="block")
@@ -140,6 +140,9 @@ def test_a_prompt_hook_that_failed_says_why(answer, hook, reason):
         (HookResult("text", end_reason=""), "ended"),
         (HookResult("text", end_reason="", rewrite=Rewrite({})), "rewrote"),
         (HookResult(rewrite=Rewrite(why="why")), "blocked"),
+        (HookResult(objects=True), "text"),
+        (HookResult(failed=True), "text"),
+        (HookResult("text", end_reason="", replacement=""), "replaced"),
     ],
 )
 def test_how_the_log_names_a_result(result, outcome):
@@ -221,3 +224,84 @@ def test_what_a_tool_hook_makes_of_a_call(answer, result):
 def test_a_tool_hook_that_failed_says_why(answer, hook, reason):
     with pytest.raises(HookFailedError, match=f"^{reason}$"):
         answer.tool_result(hook, LS)
+
+
+RESULT = PluginHook(POST_TOOL_USE, "run")
+STRICT_RESULT = PluginHook(POST_TOOL_USE, "run", on_failure="block")
+READ = call("ls", path="/a")
+BLOCKS = {"decision": "block", "reason": "no"}
+
+
+def _output(top: dict | None = None, **output: object) -> bytes:
+    return json.dumps({"hookSpecificOutput": {"hookEventName": POST_TOOL_USE, **output}, **(top or {})}).encode()
+
+
+@pytest.mark.parametrize(
+    ("answer", "result"),
+    [
+        (HookAnswer(0), HookResult()),
+        (HookAnswer(0, stdout=b"plain text"), HookResult()),
+        (HookAnswer(0, stdout=_output(additionalContext="note")), HookResult("note")),
+        (HookAnswer(0, stdout=_json(**BLOCKS)), HookResult("no", objects=True)),
+        (HookAnswer(0, stdout=_json(decision="block")), HookResult(objects=True)),
+        (HookAnswer(0, stdout=_json(reason="no")), HookResult()),
+        (HookAnswer(0, stdout=_output(BLOCKS, additionalContext="note")), HookResult("no\n\nnote", objects=True)),
+        (HookAnswer(0, stdout=_json(**END)), HookResult(end_reason="enough")),
+        (
+            HookAnswer(0, stdout=_output(BLOCKS | END, updatedToolOutput="new", additionalContext="note")),
+            HookResult("no\n\nnote", end_reason="enough", objects=True, replacement="new"),
+        ),
+        (HookAnswer(0, stdout=_output(updatedToolOutput="")), HookResult(replacement="")),
+        (HookAnswer(0, stdout=_output(updatedToolOutput=None)), HookResult()),
+        (HookAnswer(0, stdout=_output(updatedToolOutput="own")), HookResult()),
+        (HookAnswer(0, stdout=_output(updatedMCPToolOutput="new")), HookResult()),
+        (HookAnswer(1, stdout=_output(updatedToolOutput="new")), HookResult(replacement="new")),
+        (HookAnswer(2), HookResult(objects=True)),
+        (HookAnswer(2, stderr=b" why\n"), HookResult("why", objects=True)),
+        (HookAnswer(2, stderr=b"why", stdout=b"{not json}"), HookResult("why", objects=True)),
+        (HookAnswer(2, stderr=b"why", stdout=_json(decision="maybe")), HookResult("why", objects=True)),
+        (HookAnswer(2, stderr=b"why", stdout=_json(**BLOCKS)), HookResult("no", objects=True)),
+        (HookAnswer(2, stderr=b"why", stdout=_json(reason="other")), HookResult("why", objects=True)),
+        (
+            HookAnswer(2, stderr=b"why", stdout=_output(END, updatedToolOutput="new", additionalContext="note")),
+            HookResult("why\n\nnote", end_reason="enough", objects=True, replacement="new"),
+        ),
+    ],
+)
+def test_what_a_hook_makes_of_a_result(answer, result):
+    assert answer.feedback(RESULT, READ, "own") == result
+
+
+@pytest.mark.parametrize(
+    ("output", "replacement"),
+    [
+        ({"updatedMCPToolOutput": "second"}, "second"),
+        ({"updatedToolOutput": "first", "updatedMCPToolOutput": "second"}, "first"),
+        ({"updatedToolOutput": None, "updatedMCPToolOutput": [{"type": "text", "text": "second"}]}, "second"),
+    ],
+)
+def test_an_mcp_tools_result_has_a_field_of_its_own(output, replacement):
+    assert HookAnswer(0, stdout=_output(**output)).feedback(RESULT, MCP, "own").replacement == replacement
+
+
+@pytest.mark.parametrize(
+    ("answer", "hook", "reason"),
+    [
+        (HookAnswer(), RESULT, "no answer"),
+        (HookAnswer(2, timed_out=True), RESULT, "timed out"),
+        (HookAnswer(1, stdout=b"plain"), RESULT, "exit code 1"),
+        (HookAnswer(1, stdout=_output(updatedToolOutput="new")), STRICT_RESULT, "exit code 1"),
+        (HookAnswer(0, stdout=b"{not json}"), RESULT, "invalid JSON"),
+        (HookAnswer(0, stdout=_json(decision="maybe")), RESULT, "invalid JSON"),
+        (HookAnswer(0, stdout=_decided()), RESULT, "invalid JSON"),
+        (HookAnswer(0, stdout=_output(additionalContext=1)), RESULT, "invalid JSON"),
+        (
+            HookAnswer(0, stdout=_output(updatedToolOutput="x" * OUTPUT_MAX_BYTES)[:OUTPUT_MAX_BYTES]),
+            RESULT,
+            "cut JSON",
+        ),
+    ],
+)
+def test_a_hook_that_failed_on_a_result_says_why(answer, hook, reason):
+    with pytest.raises(HookFailedError, match=f"^{reason}$"):
+        answer.feedback(hook, READ, "own")

@@ -1220,6 +1220,13 @@ def _body_artifacts(seg: dict, latest: dict) -> str:
     return run_transcript(expr, values, blocks=False, labels={"show_raw": False}, markdown=True)
 
 
+def test_a_bash_result_that_is_not_its_json_still_shows():
+    row = _row("bash", {"command": "cat own"}, result="hidden by a hook")
+
+    assert row["failed"] is False
+    assert "hidden by a hook" in _body("bash", {"command": "cat own"}, result="hidden by a hook")
+
+
 def test_publish_artifact_body_shows_the_artifact_then_status_and_url():
     html = _body("publish_artifact", {"path": "/workspace/tmp/report.md"}, result=json.dumps(PUBLISHED))
     changed, context = html.split("Loaded into context")

@@ -22,6 +22,8 @@ if TYPE_CHECKING:
 
 HOOK_TEXT_KWARG = "daiv_hook_text"
 TURN_ENDED_KWARG = "daiv_turn_ended_by_hook"
+REPLACED_KWARG = "daiv_result_replaced"
+RESULT_REPLACED = "A plugin's hook replaced this result."
 
 
 class HookText(TypedDict):
@@ -42,7 +44,8 @@ class HookTexts:
     none. A model request gets it in a copy, and only the text of ``plugin_ids``, the plugins of this run.
 
     That copy also leaves out the messages a hook kept from the agent, and what a plugin outside ``plugin_ids`` said
-    when it ended a turn (:mod:`automation.agent.hooks.replies`).
+    when it ended a turn (:mod:`automation.agent.hooks.replies`). Beside a result that a hook replaced it says so,
+    whatever the plugins of this run.
     """
 
     _BLOCKED: ClassVar[dict[Stop, str]] = {
@@ -78,6 +81,25 @@ class HookTexts:
             decided = [("This plugin's hook changed the call's input", plugin, rewrite.detail)]
         told = [(f"{lead}:\n" if reason else f"{lead}.", cls.entry(plugin, reason)) for lead, plugin, reason in decided]
         told += [("", cls.entry(plugin, result.text)) for plugin, result in results if result.text]
+        return cls._led(told)
+
+    @classmethod
+    def about_result(cls, results: Sequence[tuple[RunPlugin, HookResult]]) -> list[HookText]:
+        """What the ``results`` of the hooks that ran after a tool call tell the agent, within the limits."""
+        told = []
+        for plugin, result in results:
+            if result.failed:
+                told.append(("This plugin's hook failed, so it could not check this result.", cls.entry(plugin, "")))
+            elif result.objects:
+                lead = "This plugin's hook objected to the result"
+                told.append((f"{lead}:\n" if result.text else f"{lead}.", cls.entry(plugin, result.text)))
+            elif result.text:
+                told.append(("", cls.entry(plugin, result.text)))
+        return cls._led(told)
+
+    @classmethod
+    def _led(cls, told: Sequence[tuple[str, HookText]]) -> list[HookText]:
+        """The texts of ``told``, cut to the limits, each after its lead in DAIV's words."""
         cut = cls.cut(text for _lead, text in told)
         return [HookText({**text, "text": lead + text["text"]}) for (lead, _text), text in zip(told, cut, strict=True)]
 
@@ -144,12 +166,15 @@ class HookTexts:
         texts = [
             text for text in message.additional_kwargs.get(HOOK_TEXT_KWARG, ()) if text["plugin_id"] in self._plugin_ids
         ]
-        if not texts:
+        is_replaced = message.additional_kwargs.get(REPLACED_KWARG)
+        if not texts and not is_replaced:
             return message
-        block = "".join(self._block(text) for text in texts)
+        block = f"\n\n{RESULT_REPLACED}" if is_replaced else ""
+        block += "".join(self._block(text) for text in texts)
         content: Any = message.content
         content = content + block if isinstance(content, str) else [*content, {"type": "text", "text": block}]
-        kwargs = {key: value for key, value in message.additional_kwargs.items() if key != HOOK_TEXT_KWARG}
+        shown = (HOOK_TEXT_KWARG, REPLACED_KWARG)
+        kwargs = {key: value for key, value in message.additional_kwargs.items() if key not in shown}
         return message.model_copy(update={"content": content, "additional_kwargs": kwargs})
 
     @staticmethod

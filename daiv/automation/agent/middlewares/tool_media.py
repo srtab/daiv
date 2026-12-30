@@ -41,7 +41,7 @@ class ToolMediaMiddleware(AgentMiddleware):
     """Keeps the media blocks of the main agent's tool results so the chat transcript can show them.
 
     The model's result is never changed. Each block's outcome goes in ``additional_kwargs[DAIV_MEDIA_KEY]`` for the
-    reload path, and in a ``TOOL_MEDIA_EVENT`` for the live stream, whose result event fires before this wrapper
+    reload path, and in a ``TOOL_MEDIA_EVENT`` for the live stream, whose result event is made before this wrapper
     returns (``on_tool_end`` runs inside the tool call) and so can't carry it.
     """
 

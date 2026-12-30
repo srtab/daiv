@@ -408,6 +408,7 @@ These variables limit the Claude Code plugins that people install, and set how o
 | `PLUGINS_TOOL_HOOK_MAX_SECONDS` | Longest time, in seconds, that any hook around a tool call may take, at most 25 | `25`           | `10` |
 | `PLUGINS_HOOK_TEXT_MAX_CHARACTERS` | Maximum number of characters one hook may give the agent    | `10000`        | `5000` |
 | `PLUGINS_HOOK_EVENT_TEXT_MAX_CHARACTERS` | Maximum number of characters that all hooks together may give the agent for one event | `30000`        | `15000` |
+| `PLUGINS_HOOK_RESPONSE_MAX_CHARACTERS` | Maximum number of characters of each text in a tool call's result that a `PostToolUse` hook gets | `100000`       | `50000` |
 
 ### Deferred tools
 

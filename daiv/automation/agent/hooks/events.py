@@ -8,7 +8,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from plugins.conf import settings
-from plugins.hooks import PRE_TOOL_USE, SESSION_START, USER_PROMPT_SUBMIT
+from plugins.hooks import POST_TOOL_USE, PRE_TOOL_USE, SESSION_START, USER_PROMPT_SUBMIT
 
 from automation.agent.constants import REPO_PATH
 from automation.agent.hooks.answers import HookResult
@@ -153,8 +153,8 @@ class UserPromptSubmit(HookEvent):
 
 
 @dataclass(frozen=True)
-class PreToolUse(HookEvent):
-    """A tool call, before the tool runs.
+class ToolHookEvent(HookEvent):
+    """A tool call.
 
     Args:
         call: The call.
@@ -169,8 +169,6 @@ class PreToolUse(HookEvent):
     agent_id: str | None = None
     agent_type: str = ""
 
-    name = PRE_TOOL_USE
-
     def _fields(self) -> dict[str, Any]:
         agent = {} if self.agent_id is None else {"agent_id": self.agent_id, "agent_type": self.agent_type}
         return {**agent, "tool_name": self.call.names[0], "tool_input": self.call.input, "tool_use_id": self.call_id}
@@ -182,12 +180,44 @@ class PreToolUse(HookEvent):
     def fits(self, hook: PluginHook) -> bool:
         return HookCondition(hook.condition).fits(self.call)
 
+    @staticmethod
+    def limit(own: float | None) -> int:
+        return ToolHookEvent._capped(own, settings.TOOL_HOOK_MAX_SECONDS)
+
+
+@dataclass(frozen=True)
+class PreToolUse(ToolHookEvent):
+    """A tool call, before the tool runs."""
+
+    name = PRE_TOOL_USE
+
     def texts(self, results: Sequence[tuple[RunPlugin, HookResult]], outcome: HookOutcome) -> list[HookText]:
         return HookTexts.about_call(results, outcome)
 
-    @staticmethod
-    def limit(own: float | None) -> int:
-        return PreToolUse._capped(own, settings.TOOL_HOOK_MAX_SECONDS)
-
     def result(self, answer: HookAnswer, hook: PluginHook) -> HookResult:
         return answer.tool_result(hook, self.call)
+
+
+@dataclass(frozen=True)
+class PostToolUse(ToolHookEvent):
+    """A tool call that succeeded.
+
+    Args:
+        response: Its result, as its hooks get it.
+    """
+
+    response: Any = None
+
+    name = POST_TOOL_USE
+
+    def _fields(self) -> dict[str, Any]:
+        return {**super()._fields(), "tool_response": self.response}
+
+    def texts(self, results: Sequence[tuple[RunPlugin, HookResult]], outcome: HookOutcome) -> list[HookText]:
+        return HookTexts.about_result(results)
+
+    def result(self, answer: HookAnswer, hook: PluginHook) -> HookResult:
+        return answer.feedback(hook, self.call, self.response)
+
+    def failure(self, hook: PluginHook) -> HookResult:
+        return HookResult(failed=hook.blocks_on_failure)

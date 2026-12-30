@@ -67,6 +67,11 @@ class PluginsSettings(BaseSettings):
     HOOK_EVENT_TEXT_MAX_CHARACTERS: int = Field(
         default=30_000, gt=0, description="Maximum number of characters all hooks of one event may give the agent."
     )
+    HOOK_RESPONSE_MAX_CHARACTERS: int = Field(
+        default=100_000,
+        gt=0,
+        description="Maximum number of characters of each text in a tool call's result that a PostToolUse hook gets.",
+    )
 
 
 settings = PluginsSettings()

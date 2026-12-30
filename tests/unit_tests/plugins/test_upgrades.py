@@ -278,23 +278,21 @@ def test_the_prompt_hooks_of_an_earlier_plugin_run_from_the_next_run(member_user
     assert run_plugin.manifest.skipped == ()
 
 
-def _before_tool_hooks(plugin: Plugin) -> Plugin:
-    return _before_event(plugin, "PreToolUse")
-
-
-@pytest.mark.parametrize("earlier", [before_hooks, _before_tool_hooks], ids=["no-hooks", "no-tool-hooks"])
-def test_the_tool_hooks_of_an_earlier_plugin_run_from_the_next_run(member_user, earlier):
+@pytest.mark.parametrize("event", ["PreToolUse", "PostToolUse"])
+@pytest.mark.parametrize("had_hooks", [False, True], ids=["no-hooks", "no-tool-hooks"])
+def test_the_tool_hooks_of_an_earlier_plugin_run_from_the_next_run(member_user, had_hooks, event):
     guard = {"matcher": "Bash", "hooks": [COMMAND | {"if": "Bash(rm *)"}]}
-    files = {"hooks/hooks.json": json.dumps({"hooks": session_hooks("own") | {"PreToolUse": [guard]}})}
-    plugin = earlier(install(member_user, files, has_files=True))
-    assert "PreToolUse" not in [hook.event for hook in plugin.active_version.manifest.hooks]
+    files = {"hooks/hooks.json": json.dumps({"hooks": session_hooks("own") | {event: [guard]}})}
+    plugin = install(member_user, files, has_files=True)
+    plugin = _before_event(plugin, event) if had_hooks else before_hooks(plugin)
+    assert event not in [hook.event for hook in plugin.active_version.manifest.hooks]
 
     SkippedPartsUpgrade().run()
 
     [run_plugin] = RunPlugin.for_user(member_user.pk)
     assert [(hook.event, hook.matcher, hook.condition) for hook in run_plugin.manifest.hooks] == [
         ("SessionStart", "", ""),
-        ("PreToolUse", "Bash", "Bash(rm *)"),
+        (event, "Bash", "Bash(rm *)"),
     ]
     assert run_plugin.manifest.skipped == ()
 

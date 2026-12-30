@@ -344,10 +344,11 @@ class TestReview:
         assert text(commands) == "/hookify:list Lists rules"
         assert text(agents) == "hookify:checker Checks"
 
-    def test_lists_a_tool_hook_with_its_condition(self, member_client, member_user):
+    @pytest.mark.parametrize("event", ["PreToolUse", "PostToolUse"])
+    def test_lists_a_tool_hook_with_its_condition(self, member_client, member_user, event):
         guard = {"matcher": "Bash", "hooks": [{"type": "command", "command": "x", "if": "Bash(rm *)"}]}
-        page = review_page(member_client, member_user, plugin_json(hooks={"PreToolUse": [guard]}))
-        assert "PreToolUse Bash Bash(rm *) x" in text(page)
+        page = review_page(member_client, member_user, plugin_json(hooks={event: [guard]}))
+        assert f"{event} Bash Bash(rm *) x" in text(page)
 
     def test_lists_hooks_with_their_event_matcher_and_command(self, member_client, member_user):
         handlers = [{"type": "command", "command": f"echo {number}"} for number in range(8)]
