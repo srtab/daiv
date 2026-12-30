@@ -72,8 +72,8 @@ class PluginSkill(NamedTuple):
 
     @property
     def path(self) -> str:
-        """Its file; empty for a command whose text is in ``plugin.json``."""
-        return f"{self.plugin.root}/{self.part.path}" if self.part.path else ""
+        """Its file; empty for a command whose text is in a manifest."""
+        return f"{self.plugin.root}/{self.part.file}" if self.part.file else ""
 
     @property
     def root(self) -> str:

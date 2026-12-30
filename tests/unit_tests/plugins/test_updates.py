@@ -16,7 +16,7 @@ from notifications.needs_you import NeedsYou
 from plugins.models import Attention, Plugin, PluginVersion, RefreshState
 from plugins.runs import RunPlugin
 from plugins.services import PluginService
-from plugins.sources import GitSource, PluginFetcher
+from plugins.sources import GitSource
 from plugins.storage import PluginArchive
 from plugins.tasks import refresh_plugins_cron_task
 from plugins.updates import HeldUpdate, RefreshSchedule, VersionCleanup
@@ -24,13 +24,21 @@ from plugins.updates import HeldUpdate, RefreshSchedule, VersionCleanup
 from codebase.models import RepositoryAccess, RepositoryCatalog
 from core.models import LoadStatus
 from tests.unit_tests.plugins.fake_platform import TOKEN
-from tests.unit_tests.plugins.helpers import archive_of, install, install_for_everyone, plugin_json, skill
+from tests.unit_tests.plugins.helpers import (
+    SECRET,
+    SKILL,
+    archive_of,
+    install,
+    install_for_everyone,
+    plugin_json,
+    refresh,
+    skill,
+    text_of,
+)
 
 pytestmark = pytest.mark.django_db
 
 SLUG = "group/repo"
-SKILL = "skills/a/SKILL.md"
-SECRET = {"type": "string", "title": "Token", "description": "d", "sensitive": True}
 PLAIN = {"type": "string", "title": "Region", "description": "d"}
 
 
@@ -40,15 +48,6 @@ def server(url: str, **headers: str) -> dict[str, Any]:
 
 def files(text: str = "Old", **manifest) -> dict[str, str]:
     return plugin_json(**manifest) | {SKILL: skill(text)}
-
-
-def refresh() -> None:
-    refresh_plugins_cron_task.enqueue()
-
-
-def text_of(plugin: Plugin) -> str:
-    plugin.refresh_from_db()
-    return plugin.active_version.manifest.parts[0].description
 
 
 @pytest.fixture
@@ -62,20 +61,6 @@ def follow(repository, git_server):
         return Plugin.objects.get(pk=plugin.pk)
 
     return install_from
-
-
-@pytest.fixture
-def fetches(monkeypatch):
-    """The sources fetched so far."""
-    seen = []
-    fetch = PluginFetcher.fetch
-
-    def counted(self):
-        seen.append(self.source)
-        return fetch(self)
-
-    monkeypatch.setattr(PluginFetcher, "fetch", counted)
-    return seen
 
 
 class TestRefresh:

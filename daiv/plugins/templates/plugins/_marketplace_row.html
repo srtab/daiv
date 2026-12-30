@@ -1,0 +1,51 @@
+{% load i18n icon_tags l10n %}
+<div id="marketplace-{{ marketplace.pk|unlocalize }}"
+     class="schedule-row mcp-row"
+     x-data="{ open: false }"
+     :class="{ 'schedule-row--raised': open }">
+    <a href="{% url 'plugins:marketplace' marketplace.pk %}"
+       class="schedule-row__link"
+       aria-label="{% blocktranslate with name=marketplace.name %}Open {{ name }}{% endblocktranslate %}"></a>
+
+    <div class="schedule-row__main">
+        <span class="schedule-row__tile">{% icon "squares-2x2" "h-4 w-4" %}</span>
+        <div class="min-w-0">
+            <p class="mcp-row__title"><span class="schedule-row__name">{{ marketplace.name }}</span></p>
+            {% with source=marketplace.source %}
+            <p class="schedule-row__meta">{{ source.label }}{% if source.is_pinned %} · {{ source.ref|slice:":12" }}{% elif source.ref %} · {{ source.ref }}{% endif %}</p>
+            {% endwith %}
+        </div>
+    </div>
+
+    <div class="schedule-row__status">
+        <div class="marketplace-row__counts">{% blocktranslate count counter=marketplace.plugin_count %}{{ counter }} plugin{% plural %}{{ counter }} plugins{% endblocktranslate %}{% if installed.count %}{% blocktranslate count counter=installed.count %}, {{ counter }} installed{% plural %}, {{ counter }} installed{% endblocktranslate %}{% endif %}</div>
+        {% include "core/_row_state.html" with tone=marketplace.tone label=marketplace.label %}
+    </div>
+
+    <div class="schedule-row__actions">
+        <div class="relative">
+            <button type="button"
+                    @click="open = !open"
+                    :aria-expanded="open"
+                    aria-label="{% blocktranslate with name=marketplace.name %}More actions for {{ name }}{% endblocktranslate %}"
+                    class="card__menu-btn">
+                {% icon "ellipsis-horizontal" "h-4 w-4" %}
+            </button>
+            <div x-show="open" @click.outside="open = false" x-cloak data-surface class="card__menu-panel top-full mcp-row__menu">
+                <form method="post" action="{% url 'plugins:marketplace_refresh' marketplace.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="card__menu-item">
+                        {% icon "arrow-path" "h-4 w-4 shrink-0" %}
+                        {% translate "Refresh" %}
+                    </button>
+                </form>
+                <button type="button" class="card__menu-item card__menu-item--danger"
+                        @click="open = false; $refs.confirmDialog.showModal()">
+                    {% icon "trash" "h-4 w-4 shrink-0" %}
+                    {% translate "Remove" %}
+                </button>
+            </div>
+        </div>
+    </div>
+    {% include "plugins/_marketplace_remove_dialog.html" %}
+</div>

@@ -418,6 +418,27 @@ def test_the_full_list_sorts_by_organisation_then_newest_version():
     ]
 
 
+def test_a_setting_that_can_go_without_a_model_offers_off_after_its_default():
+    out = drive(
+        """
+        picker.show();
+        await settled();
+        const short = list()[0][1];
+        picker.toggleAll();
+        const full = list()[0];
+        picker.pick(picker.rows[1]);
+        const picked = picker.rows.filter((row) => row.picked).map(({ name }) => name);
+        picker.show();
+        return [short, full, picker.spec, picker.triggerLabel, picked, list()[0][1]];
+        """,
+        default={**USE, "thinking_level": ""},
+        off={"spec": "off", "name": "Off"},
+    )
+
+    short = ["Use default", "Off", "z-ai/glm-5.4", "claude-opus-5-5"]
+    assert out == [short, ["", ["Use default", "Off"]], "off", "Model, Off", ["Off"], short]
+
+
 def test_opening_again_goes_back_to_the_short_list():
     out = drive(
         "picker.show(); await settled(); picker.toggleAll(); search('opus'); picker.hide(); picker.show();return list()"

@@ -4,11 +4,11 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from core.models import THINKING_OFF, ThinkingLevelChoices
+from core.models import OFF, ThinkingLevelChoices
 
 logger = logging.getLogger("daiv.core")
 
-VALID_LEVELS = frozenset(ThinkingLevelChoices.values) | {THINKING_OFF}
+VALID_LEVELS = frozenset(ThinkingLevelChoices.values) | {OFF}
 
 
 @dataclass(frozen=True)
@@ -66,7 +66,7 @@ def parse_model_choice(value: object, *, source: str, log_level: int = logging.E
     level = value.get("thinking_level")
     level = "" if level is None else str(level).strip().lower()
     if level == "false":
-        level = THINKING_OFF
+        level = OFF
     if level and level not in VALID_LEVELS:
         logger.log(
             log_level,

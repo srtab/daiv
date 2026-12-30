@@ -5,10 +5,10 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
-from django.template.defaultfilters import filesizeformat
+from django.template.defaultfilters import capfirst, filesizeformat
 from django.utils.formats import number_format
+from django.utils.translation import gettext, ngettext_lazy
 from django.utils.translation import gettext_lazy as _
-from django.utils.translation import ngettext_lazy
 
 from plugins.conf import settings
 
@@ -83,6 +83,33 @@ class Code(StrEnum):
     CHANNELS = "channels"
     BIN = "bin"
 
+    NOT_ADMIN = "not_admin"
+    MARKETPLACE_LIMIT_REACHED = "marketplace_limit_reached"
+    MARKETPLACE_TOO_LARGE = "marketplace_too_large"
+    NO_MARKETPLACE = "no_marketplace"
+    INVALID_MARKETPLACE = "invalid_marketplace"
+    RESERVED_NAME = "reserved_name"
+    MARKETPLACE_NAME_TAKEN = "marketplace_name_taken"
+    MARKETPLACE_RENAMED = "marketplace_renamed"
+    MARKETPLACE_INTERRUPTED = "marketplace_interrupted"
+    DOCUMENT_SIZE = "document_size"
+    LISTING_LENGTH = "listing_length"
+
+    ENTRY_COMMAND = "entry_command"
+    ENTRY_NPM = "entry_npm"
+    ENTRY_ARCHIVE_HEADERS = "entry_archive_headers"
+    ENTRY_ARCHIVE_DIGEST = "entry_archive_digest"
+    ENTRY_INVALID = "entry_invalid"
+    ENTRY_NAME_TAKEN = "entry_name_taken"
+    ENTRY_ESCAPES = "entry_escapes"
+
+    INSTALL_NOT_ADMIN = "install_not_admin"
+    ENTRY_NOT_FOUND = "entry_not_found"
+    CONFLICTING_MANIFESTS = "conflicting_manifests"
+    ENTRY_GONE = "entry_gone"
+    MARKETPLACE_GONE = "marketplace_gone"
+    ENTRY_PATH = "entry_path"
+
 
 _TEXTS = {
     Code.URL_CREDENTIALS: _("Remove the user name and password."),
@@ -114,7 +141,7 @@ _TEXTS = {
     Code.ACCOUNT_INACTIVE: _("Your account is inactive."),
     Code.REVIEW_EXPIRED: _("This review expired. Fetch the plugin again."),
     Code.OPTION_VALUES: _("It needs a value for “%(option)s”. Fetch the plugin again."),
-    Code.FETCH_RUNNING: _("DAIV is still fetching another plugin for you. Try again when it finishes."),
+    Code.FETCH_RUNNING: _("DAIV is still fetching another plugin or marketplace for you. Try again when it finishes."),
     Code.INTERRUPTED: _("DAIV couldn’t finish the fetch. Fetch the plugin again."),
     Code.CANCELLED: _("The fetch was cancelled."),
     Code.NO_PLUGIN: _("no plugin found in the repository"),
@@ -167,7 +194,51 @@ _TEXTS = {
     Code.WORKFLOWS: _("DAIV doesn’t support workflows"),
     Code.CHANNELS: _("DAIV doesn’t support channels"),
     Code.BIN: _("DAIV doesn’t support bin/"),
+    Code.NOT_ADMIN: _("Only admins can add marketplaces."),
+    Code.MARKETPLACE_LIMIT_REACHED: ngettext_lazy(
+        "The instance has %(max)d marketplace, the most allowed. Remove it first.",
+        "The instance has %(max)d marketplaces, the most allowed. Remove one first.",
+        "max",
+    ),
+    Code.MARKETPLACE_TOO_LARGE: _("It’s larger than %(size)s or %(files)s files, the most a marketplace may hold."),
+    Code.NO_MARKETPLACE: _(
+        "It has no .claude-plugin/marketplace.json, so it isn’t a marketplace. If it’s a single plugin, use Install "
+        "plugin."
+    ),
+    Code.INVALID_MARKETPLACE: _("Its marketplace.json isn’t valid: %(problem)s."),
+    Code.RESERVED_NAME: _("Claude Code reserves the name %(name)s, so this repository can’t use it."),
+    Code.MARKETPLACE_NAME_TAKEN: _("A marketplace named %(name)s is already added, from %(source)s."),
+    Code.MARKETPLACE_RENAMED: _("It now calls itself %(name)s."),
+    Code.MARKETPLACE_INTERRUPTED: _("DAIV couldn’t finish the fetch. Add the marketplace again."),
+    Code.DOCUMENT_SIZE: _("it’s larger than %(size)s"),
+    Code.LISTING_LENGTH: _("it lists more than %(max)s plugins"),
+    Code.ENTRY_COMMAND: _("it comes from running a command, which DAIV doesn’t do."),
+    Code.ENTRY_NPM: _("it’s an npm package, which DAIV doesn’t install."),
+    Code.ENTRY_ARCHIVE_HEADERS: _("its archive needs credentials, which DAIV doesn’t send."),
+    Code.ENTRY_ARCHIVE_DIGEST: _("its archive has no SHA-256."),
+    Code.ENTRY_INVALID: _("its entry isn’t valid: %(problem)s."),
+    Code.ENTRY_NAME_TAKEN: _("another plugin in this marketplace has the same name."),
+    Code.ENTRY_ESCAPES: _("its path leads outside the marketplace’s repository."),
+    Code.INSTALL_NOT_ADMIN: _("Only admins can install plugins from marketplaces."),
+    Code.ENTRY_NOT_FOUND: _("Not found. DAIV can’t read %(source)s, where this plugin lives."),
+    Code.CONFLICTING_MANIFESTS: _(
+        "Its plugin.json and its marketplace entry both list parts, and the entry doesn’t allow that."
+    ),
+    Code.ENTRY_GONE: _("%(marketplace)s no longer lists %(plugin)s."),
+    Code.MARKETPLACE_GONE: _("The marketplace %(name)s was removed."),
+    Code.ENTRY_PATH: _("Its marketplace entry names this path, which is missing or of the wrong kind"),
 }
+
+# These end the sentence that an entry's row starts.
+_ENTRY_REASONS = frozenset({
+    Code.ENTRY_COMMAND,
+    Code.ENTRY_NPM,
+    Code.ENTRY_ARCHIVE_HEADERS,
+    Code.ENTRY_ARCHIVE_DIGEST,
+    Code.ENTRY_INVALID,
+    Code.ENTRY_NAME_TAKEN,
+    Code.ENTRY_ESCAPES,
+})
 
 _FAILURES = {
     Code.NOT_FOUND: _("not found"),
@@ -177,13 +248,21 @@ _FAILURES = {
     Code.UNSAFE_FILES: _("unsafe files"),
     Code.INVALID_MANIFEST: _("invalid manifest, %(problem)s"),
     Code.INTERRUPTED: _("DAIV couldn’t finish the check"),
+    Code.DIGEST_MISMATCH: _("the archive’s SHA-256 doesn’t match the one its entry gives"),
+    Code.UNSUPPORTED_SOURCE: _("the archive isn’t a tar or zip DAIV can read"),
+    Code.CONFLICTING_MANIFESTS: _("its plugin.json and its marketplace entry both list parts"),
+    Code.ENTRY_ESCAPES: _("its path leads outside the marketplace’s repository"),
+    Code.MARKETPLACE_TOO_LARGE: _("too large"),
+    Code.NO_MARKETPLACE: _("it has no marketplace.json"),
+    Code.INVALID_MARKETPLACE: _("its marketplace.json isn’t valid, %(problem)s"),
+    Code.MARKETPLACE_RENAMED: _("it now calls itself %(name)s"),
 }
 
 
 @dataclass(frozen=True)
 class Reason:
-    """Why DAIV refused a plugin or skips one of its parts: a code and its parameters, which a worker writes and a
-    page turns into text in its reader's language."""
+    """Why DAIV refused a plugin or a marketplace, or skips a part of one: a code and its parameters, which a worker
+    writes and a page turns into text in its reader's language."""
 
     code: Code
     params: Mapping[str, Any] = field(default_factory=dict)
@@ -207,23 +286,32 @@ class Reason:
     def __str__(self) -> str:
         return self._fill(_TEXTS[self.code])
 
+    @property
+    def refusal(self) -> str:
+        """The reason as a marketplace's page gives it for an install that it started."""
+        if self.code == Code.REVIEW_EXPIRED:
+            return gettext("This review expired. Select Review again.")
+        return capfirst(str(self)) if self.code in _ENTRY_REASONS else str(self)
+
     def _fill(self, text: Any) -> str:
         params = self.params
         match self.code:
-            case Code.TOO_LARGE:
+            case Code.TOO_LARGE | Code.MARKETPLACE_TOO_LARGE:
                 params = {
                     "size": filesizeformat(params["size"]),
                     "files": number_format(params["files"], force_grouping=True),
                 }
-            case Code.FRONTMATTER_SIZE:
+            case Code.FRONTMATTER_SIZE | Code.DOCUMENT_SIZE:
                 params = {"size": filesizeformat(params["size"])}
-            case Code.INVALID_MANIFEST:
+            case Code.LISTING_LENGTH:
+                params = {"max": number_format(params["max"], force_grouping=True)}
+            case Code.INVALID_MANIFEST | Code.INVALID_MARKETPLACE | Code.ENTRY_INVALID:
                 params = {"problem": str(Reason.from_dict(params["problem"]))}
         return text % params
 
 
 class PluginRefusedError(Exception):
-    """DAIV refuses to fetch or install a plugin, for a reason its installer can read."""
+    """DAIV refuses to fetch or store a plugin or a marketplace, for a reason who asked for it can read."""
 
     def __init__(self, code: Code, **params: Any) -> None:
         self.reason = Reason.of(code, **params)
@@ -236,6 +324,10 @@ class PluginRefusedError(Exception):
     @classmethod
     def invalid_manifest(cls, code: Code, **params: Any) -> PluginRefusedError:
         return cls(Code.INVALID_MANIFEST, problem=Reason.of(code, **params).as_dict())
+
+    @classmethod
+    def invalid_marketplace(cls, code: Code, **params: Any) -> PluginRefusedError:
+        return cls(Code.INVALID_MARKETPLACE, problem=Reason.of(code, **params).as_dict())
 
 
 class PartSkippedError(Exception):

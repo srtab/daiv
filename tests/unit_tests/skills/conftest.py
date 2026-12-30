@@ -105,15 +105,21 @@ def build_skill_zip() -> Callable[..., bytes]:
     ) -> bytes:
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            # A fixed date: two builds of one skill are then the same bytes, whatever the clock did in between.
+            def write(name: str, data: bytes) -> None:
+                info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                zf.writestr(info, data)
+
             names = top_level_overrides or [skill_name]
             for name in names:
                 if not omit_skill_md:
                     extra = "".join(f"\n  {key}: {value}" for key, value in (metadata or {}).items())
                     frontmatter = f"name: {name}\ndescription: {description}" + (extra and f"\nmetadata:{extra}")
                     skill_md = f"---\n{frontmatter}\n---\n\n{skill_md_extra_body}\n"
-                    zf.writestr(f"{name}/SKILL.md", skill_md.encode("utf-8"))
+                    write(f"{name}/SKILL.md", skill_md.encode("utf-8"))
                 for rel, data in (extra_files or {}).items():
-                    zf.writestr(f"{name}/{rel}", data)
+                    write(f"{name}/{rel}", data)
         return buf.getvalue()
 
     return _build

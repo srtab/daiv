@@ -9,6 +9,7 @@ import time
 import pytest
 from sessions.delegation import LegRun
 
+from automation.agent.middlewares.web_fetch import _Page
 from tests.unit_tests.chat.transcript_driver import run_transcript
 from tests.unit_tests.chat.transcript_fixtures import STORED_SHOT, mcp_server, screenshot, tool_call
 from tests.unit_tests.jsdriver import requires_node
@@ -751,8 +752,25 @@ def test_web_fetch_answer_is_called_a_summary_of_the_page():
     assert "<strong>Yes</strong>" in html.split("Loaded into context")[1]
 
 
-def test_web_fetch_page_contents_are_not_called_a_summary():
-    result = "Contents of https://x.example/:\n# Hi"
+@pytest.mark.parametrize(
+    "result",
+    [
+        pytest.param("Contents of https://x.example/:\n# Hi", id="no-prompt"),
+        pytest.param(
+            "Note: The page has no #a section. This is the whole page.\nContents of https://x.example/#a:\n# Hi",
+            id="no-prompt-without-its-section",
+        ),
+        pytest.param(_Page("# Hi", "", []).unanswered_text("https://x.example/"), id="unanswered"),
+        pytest.param(
+            "Model processing failed (Boom\n\nSee the docs). Contents of https://x.example/:\n# Hi",
+            id="stored-failure-of-several-lines",
+        ),
+        pytest.param(
+            "Model processing returned no answer. Contents of https://x.example/:\n# Hi", id="stored-empty-answer"
+        ),
+    ],
+)
+def test_web_fetch_page_contents_are_not_called_a_summary(result):
     html = _body("web_fetch", {"url": "https://x.example/", "prompt": ""}, result=result)
     assert "summary" not in html and "Loaded into context" in html
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated, Literal, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol
 
 from plugins.conf import settings as plugins_settings
 from plugins.manifest import PLUGIN_NAME_MAX_LENGTH
@@ -11,7 +11,7 @@ from pydantic import Field, StrictBool, StringConstraints
 from mcp_connectors.models import MCPServer
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
 logger = logging.getLogger("daiv.mcp_connectors")
 
@@ -223,3 +223,29 @@ def effective_selection(overrides: dict, pool: Sequence[Switchable], *, warn: bo
         elif warn:
             logger.warning("The stored switch for '%s' has unrecognized value %r; ignoring", name, value)
     return selected
+
+
+@dataclass(frozen=True)
+class PluginSwitchRename:
+    """Moves the stored switches of a renamed global plugin and of its MCP servers to its new name. A switch already
+    under the new name was for a personal plugin that the renamed one now hides, so it goes, replaced or not."""
+
+    old_name: str
+    new_name: str
+
+    def changed(self, stored: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+        """The switch maps in ``stored``, a row's columns or an inbox event's payload, that the rename changes, as they
+        are after it."""
+        moves = {"plugin_overrides": self._plugins, "mcp_overrides": self._servers, "mcp_switches": self._servers}
+        moved = {field: move(stored[field]) for field, move in moves.items() if stored.get(field)}
+        return {field: switches for field, switches in moved.items() if switches != stored[field]}
+
+    def _plugins(self, switches: Mapping[str, Any]) -> dict[str, Any]:
+        kept = {name: value for name, value in switches.items() if name not in (self.old_name, self.new_name)}
+        return kept | ({self.new_name: switches[self.old_name]} if self.old_name in switches else {})
+
+    def _servers(self, switches: Mapping[str, Any]) -> dict[str, Any]:
+        """A server that no plugin declares may have the plugin's own name, so only the prefix counts."""
+        old, new = MCPServer.plugin_prefix(self.old_name), MCPServer.plugin_prefix(self.new_name)
+        kept = {name: value for name, value in switches.items() if not name.startswith((old, new))}
+        return kept | {new + name.removeprefix(old): value for name, value in switches.items() if name.startswith(old)}

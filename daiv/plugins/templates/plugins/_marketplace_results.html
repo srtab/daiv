@@ -1,0 +1,39 @@
+{% load i18n icon_tags %}
+{% with shown=page_obj.paginator.count is_filtered=current_q|default:current_category %}
+{% if shown %}
+<section class="panel-list" aria-label="{% translate 'Plugins' %}">
+    <div class="list-summary">
+        <p class="label-caps text-text-muted" data-matches>
+            {% if is_filtered %}
+            {% blocktranslate count counter=marketplace.plugin_count %}{{ shown }} of {{ counter }} plugin{% plural %}{{ shown }} of {{ counter }} plugins{% endblocktranslate %}
+            {% else %}
+            {% blocktranslate count counter=marketplace.plugin_count %}{{ counter }} plugin{% plural %}{{ counter }} plugins{% endblocktranslate %}
+            {% endif %}
+        </p>
+        {% if installed.count or listing.unusable_count %}
+        <p class="list-summary__counts">
+            {% if installed.count %}
+            <span class="list-summary__count">{% blocktranslate count counter=installed.count %}{{ counter }} installed{% plural %}{{ counter }} installed{% endblocktranslate %}</span>
+            {% endif %}
+            {% if listing.unusable_count %}
+            <span class="list-summary__count">{% blocktranslate count counter=listing.unusable_count %}{{ counter }} can’t be installed{% plural %}{{ counter }} can’t be installed{% endblocktranslate %}</span>
+            {% endif %}
+        </p>
+        {% endif %}
+    </div>
+    <ul>
+        {% for row in rows %}
+        {% include "plugins/_marketplace_entry.html" with entry=row.entry %}
+        {% endfor %}
+    </ul>
+</section>
+<div :inert="fetching" :class="{ 'results--loading': fetching }">{% include "core/_pagination.html" with paginate_swap=True %}</div>
+{% else %}
+<div class="empty-state empty-state--compact">
+    <div class="empty-state__icon">{% icon "magnifying-glass" "h-6 w-6 text-text-muted" %}</div>
+    <p class="empty-state__title" data-matches>{% translate "No plugins match" %}</p>
+    <a href="{% url 'plugins:marketplace' marketplace.pk %}" class="btn-secondary btn-sm mt-4"
+       @click.prevent="$dispatch('marketplace:clear')">{% translate "Clear filters" %}</a>
+</div>
+{% endif %}
+{% endwith %}

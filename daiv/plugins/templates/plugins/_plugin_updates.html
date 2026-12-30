@@ -26,15 +26,55 @@
     </div>
 </form>
 {% endif %}
-{% if plugin.refresh_state %}
+{% with problem=plugin.refresh_problem %}
+{% if problem %}
 <div class="notice notice--fail notice--banner mt-6" role="status" data-testid="plugin-refresh-banner">
     {% icon "exclamation-triangle" "notice__icon" %}
-    {% with name=plugin.name current=page.label repository=plugin.repository_path reason=plugin.refresh_failure next=schedule.next_check|date:"SHORT_DATETIME_FORMAT" %}
+    {% with name=plugin.name current=page.label marketplace=plugin.marketplace_name repository=plugin.repository_path reason=plugin.refresh_failure next=schedule.next_check|date:"SHORT_DATETIME_FORMAT" %}
     <div class="min-w-0">
-        {% if plugin.refresh_state == "failed" %}
+        {% if problem == "failed" %}
         <p class="notice__title break-words">{% blocktranslate %}Couldn’t check for updates: {{ reason }}.{% endblocktranslate %}</p>
         <p class="notice__body mt-1 break-words">{% blocktranslate %}{{ name }} keeps running {{ current }}. DAIV tries again at {{ next }}. Select Refresh to try now.{% endblocktranslate %}</p>
-        {% elif plugin.refresh_state == "repository_changed" %}
+        {% elif problem == "marketplace_removed" %}
+        {% url "plugins:marketplace_add" as add_url %}
+        {% with repository=plugin.marketplace_url|urlencode:"" %}
+        <p class="notice__title break-words">{% blocktranslate %}The marketplace {{ marketplace }} was removed, so {{ name }} stopped updating.{% endblocktranslate %}</p>
+        <p class="notice__body mt-1 break-words">{% blocktranslate %}It keeps running {{ current }}. <a href="{{ add_url }}?repository={{ repository }}" class="link">Add the marketplace again</a> to resume its updates.{% endblocktranslate %}</p>
+        {% endwith %}
+        {% elif problem == "marketplace_failed" %}
+        <p class="notice__title break-words">{% blocktranslate %}Couldn’t check for updates: {{ marketplace }} couldn’t refresh, {{ reason }}.{% endblocktranslate %}</p>
+        <p class="notice__body mt-1 break-words">{% blocktranslate %}It keeps running {{ current }}. DAIV tries again at {{ next }}. Select Refresh to try now.{% endblocktranslate %}</p>
+        {% elif problem == "marketplace_stopped" %}
+        {% url "plugins:marketplace" plugin.marketplace_id as marketplace_url %}
+        <p class="notice__title break-words">{% blocktranslate %}{{ marketplace }} stopped updating, so {{ name }} did too.{% endblocktranslate %}</p>
+        <p class="notice__body mt-1 break-words">{% blocktranslate %}It keeps running {{ current }}. See <a href="{{ marketplace_url }}" class="link">the marketplace</a> for why.{% endblocktranslate %}</p>
+        {% elif problem == "delisted" %}
+        <p class="notice__title break-words">{% blocktranslate %}{{ marketplace }} no longer lists {{ name }}, so it stopped updating.{% endblocktranslate %}</p>
+        <p class="notice__body mt-1 break-words">{% blocktranslate %}It keeps running {{ current }}. Updates resume if the marketplace lists it again.{% endblocktranslate %}</p>
+        {% elif problem == "name_taken" %}
+        {% with new_name=taken_name %}
+        <p class="notice__title break-words">{% blocktranslate %}{{ marketplace }} renamed {{ name }} to {{ new_name }}, but another global plugin has that name.{% endblocktranslate %}</p>
+        <p class="notice__body mt-1 break-words">
+            {% if taken_by %}
+            {% url "plugins:detail" taken_by.pk as other_url %}
+            {% blocktranslate trimmed %}It keeps running {{ current }}. It keeps its old name and gets no updates. Remove the other <a href="{{ other_url }}" class="link">{{ new_name }}</a> to let the rename through.{% endblocktranslate %}
+            {% else %}
+            {% blocktranslate trimmed %}It keeps running {{ current }}. It keeps its old name and gets no updates. Remove the other {{ new_name }} to let the rename through.{% endblocktranslate %}
+            {% endif %}
+        </p>
+        {% endwith %}
+        {% elif problem == "renamed_nowhere" %}
+        <p class="notice__title break-words">{% blocktranslate %}{{ marketplace }} renamed {{ name }} to a plugin it doesn’t list, so it stopped updating.{% endblocktranslate %}</p>
+        <p class="notice__body mt-1 break-words">{% blocktranslate %}It keeps running {{ current }}. Updates resume once the marketplace fixes the rename.{% endblocktranslate %}</p>
+        {% elif problem == "entry_unusable" %}
+        {% with reason=plugin.entry_problem %}
+        <p class="notice__title break-words">{% blocktranslate %}DAIV can’t use {{ marketplace }}’s entry for {{ name }}, so it stopped updating: {{ reason }}{% endblocktranslate %}</p>
+        <p class="notice__body mt-1 break-words">{% blocktranslate %}It keeps running {{ current }}. Updates resume once the marketplace fixes the entry.{% endblocktranslate %}</p>
+        {% endwith %}
+        {% elif problem == "host_changed" or origin and problem == "repository_changed" %}
+        <p class="notice__title break-words">{% if problem == "host_changed" %}{% blocktranslate %}{{ marketplace }} now gets {{ name }} from a different host, so it stopped updating.{% endblocktranslate %}{% else %}{% blocktranslate %}{{ marketplace }} now gets {{ name }} from a different repository, so it stopped updating.{% endblocktranslate %}{% endif %}</p>
+        <p class="notice__body mt-1 break-words">{% blocktranslate %}It keeps running {{ current }}. Updates resume if it goes back. To follow it instead, remove the plugin and install it from the marketplace again.{% endblocktranslate %}</p>
+        {% elif problem == "repository_changed" %}
         <p class="notice__title break-words">{% blocktranslate %}The source now leads to a different repository, so {{ name }} stopped updating.{% endblocktranslate %}</p>
         <p class="notice__body mt-1 break-words">{% blocktranslate %}It keeps running {{ current }}. To follow it, remove the plugin and install it from the new URL.{% endblocktranslate %}</p>
         {% elif plugin.user %}
@@ -42,9 +82,10 @@
         <p class="notice__body mt-1 break-words">{% blocktranslate %}It keeps running {{ current }}. Updates resume once you can read the repository again.{% endblocktranslate %}</p>
         {% else %}
         <p class="notice__title break-words">{% blocktranslate %}DAIV can no longer read {{ repository }}, so {{ name }} stopped updating.{% endblocktranslate %}</p>
-        <p class="notice__body mt-1 break-words">{% blocktranslate %}It keeps running {{ current }}.{% endblocktranslate %}</p>
+        <p class="notice__body mt-1 break-words">{% if origin %}{% blocktranslate %}It keeps running {{ current }}. Updates resume once DAIV can read the repository again.{% endblocktranslate %}{% else %}{% blocktranslate %}It keeps running {{ current }}.{% endblocktranslate %}{% endif %}</p>
         {% endif %}
     </div>
     {% endwith %}
 </div>
 {% endif %}
+{% endwith %}

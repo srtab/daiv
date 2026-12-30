@@ -10,10 +10,12 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, replace
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
+from django.apps import apps
 from django.core.cache import cache
 from django.core.files.storage import default_storage
 from django.db import transaction
@@ -24,29 +26,94 @@ from apscheduler.triggers.cron import CronTrigger
 
 from core.constants import TASK_QUEUE_DEFAULT, TASK_QUEUE_INTERACTIVE
 from core.encryption import DecryptionError
-from core.models import LoadStatus
+from core.models import LoadStatus, SiteConfiguration
+from core.site_settings import MODEL_MAP_FIELDS
 from plugins.conf import settings
+from plugins.locks import OwnerLock
 from plugins.manifest import ManifestReader
-from plugins.models import Plugin, PluginScope, PluginVersion, RefreshState
+from plugins.models import ChangeReason, MarketplaceChange, Plugin, PluginScope, PluginVersion, RefreshState
 from plugins.platform import RecordedRepository, RefreshAccess
 from plugins.reasons import Code, PluginRefusedError, Reason
-from plugins.signals import plugin_changed
+from plugins.signals import plugin_changed, plugin_renamed
 from plugins.sources import GitSource, PluginFetcher, SourceUnchangedError
 from plugins.storage import PluginArchive
 
 if TYPE_CHECKING:
     from datetime import datetime
 
+    from django.tasks import Task
+
     from accounts.models import User
     from plugins.manifest import Manifest
-    from plugins.models import PluginQuerySet
+    from plugins.models import FollowedSource, Marketplace, PluginQuerySet
     from plugins.user_config import OptionValues
 
 logger = logging.getLogger("daiv.plugins")
 
 
+class FollowedAccess(RefreshAccess):
+    """What a refresh may fetch a source with, and whether it may still follow the source."""
+
+    def stopped(self, path: str, user: User | None) -> RefreshState | None:
+        """Why the recorded repository, last known at ``path``, may not be followed for ``user``, or for DAIV itself
+        for ``None``. A person who can't view the repository the source leads to is told only that, not that it is
+        another one."""
+        found = self.found
+        is_viewable = self.is_viewable(found.slug if found else path, user)
+        if found is not None and not self.is_recorded and (is_viewable or user is None):
+            return RefreshState.REPOSITORY_CHANGED
+        if not is_viewable or (found is None and user is None):
+            return RefreshState.ACCESS_LOST
+        return None
+
+
+class PluginRename:
+    """The keys and the record that follow a plugin to its new name, in the transaction that gives it.
+
+    Args:
+        plugin: The plugin, stored under its new name.
+        old_name: Its name before.
+    """
+
+    def __init__(self, plugin: Plugin, old_name: str) -> None:
+        self._plugin = plugin
+        self._old_name = old_name
+
+    def apply(self, reason: ChangeReason, *, by_admin: bool) -> None:
+        """Move what is kept under the old name. A rename that an admin released is no news to the admins."""
+        self._move_models()
+        MarketplaceChange.objects.create(
+            plugin=self._plugin,
+            old_name=self._old_name,
+            new_name=self._plugin.name,
+            marketplace_name=self._plugin.marketplace_name,
+            reason=reason,
+            is_dismissed=by_admin,
+        )
+        plugin_renamed.send(sender=Plugin, plugin=self._plugin, old_name=self._old_name)
+
+    def _move_models(self) -> None:
+        """Move the models the site sets for the plugin's skills and subagents. One an admin already set under the new
+        name stays, unless a moved one replaces it."""
+        config = SiteConfiguration.objects.select_for_update().first()
+        if config is None:
+            return
+        old, new = f"{self._old_name}:", f"{self._plugin.name}:"
+        changed = []
+        for field in sorted(MODEL_MAP_FIELDS):
+            models = getattr(config, field)
+            moved = {new + key.removeprefix(old): choice for key, choice in models.items() if key.startswith(old)}
+            if moved:
+                kept = {key: choice for key, choice in models.items() if not key.startswith(old)}
+                setattr(config, field, kept | moved)
+                changed.append(field)
+        if changed:
+            config.save(update_fields=changed)
+
+
 class PluginUpdate:
-    """Moves one plugin to another version. Every method runs in a transaction that holds the plugin's row.
+    """Moves one plugin to another version. Every method runs in a transaction that holds the plugin's row, and before
+    it :meth:`OwnerLock.for_update_of <plugins.locks.OwnerLock.for_update_of>`.
 
     Args:
         plugin: The plugin, read under its lock.
@@ -55,27 +122,42 @@ class PluginUpdate:
     def __init__(self, plugin: Plugin) -> None:
         self.plugin = plugin
 
-    def offer(self, version: PluginVersion) -> None:
+    def offer(self, version: PluginVersion, entry: str = "") -> None:
         """Make ``version`` the update: activate it, or hold it until its owner releases it. It replaces the update
-        held before, with the approval and the values that one got."""
+        held before, with the approval and the values that one got. ``entry`` names the marketplace entry it is from,
+        which the plugin follows once it runs the version."""
         plugin = self.plugin
         if version.pk == plugin.active_version_id:
             self._drop_held()
-        elif version.pk != plugin.held_version_id:
-            self._drop_held()
-            plugin.held_version = version
+            plugin.marketplace_entry = entry
+        else:
+            if version.pk != plugin.held_version_id:
+                self._drop_held()
+                plugin.held_version = version
+            plugin.held_entry = entry
         self.settle()
 
-    def settle(self) -> bool:
-        """Store the plugin, with its held update activated if nothing holds that anymore; return whether it was."""
+    def settle(self, *, by_admin: bool = False) -> bool:
+        """Store the plugin, with its held update activated if nothing holds that anymore; return whether it was. The
+        update may rename the plugin, unless another one of its owner has the name."""
         plugin = self.plugin
-        is_released = plugin.held_version is not None and plugin.holds.is_clear
+        old_name, old_entry = plugin.name, plugin.marketplace_entry
+        is_released = plugin.held_version is not None and plugin.holds.is_clear and not plugin.is_held_name_taken
         if is_released:
             self._keep_values()
+            plugin.name = plugin.held_version.manifest.name
+            plugin.marketplace_entry = plugin.held_entry or old_entry
             plugin.active_version = plugin.held_version
             self._drop_held()
+            if plugin.refresh_state == RefreshState.NAME_TAKEN:
+                plugin.refresh_state, plugin.refresh_reason = "", None
         plugin.save(
             update_fields=[
+                "name",
+                "marketplace_entry",
+                "held_entry",
+                "refresh_state",
+                "refresh_reason",
                 "active_version",
                 "held_version",
                 "held_is_approved",
@@ -85,12 +167,17 @@ class PluginUpdate:
             ]
         )
         PluginVersion.objects.filter(plugin=plugin).mark_retired()
+        if plugin.name != old_name:
+            is_followed = plugin.marketplace_entry != old_entry
+            reason = ChangeReason.ENTRY_RENAMED if is_followed else ChangeReason.PLUGIN_RENAMED
+            PluginRename(plugin, old_name).apply(reason, by_admin=by_admin)
         if is_released:
             plugin_changed.send(sender=Plugin, plugin=plugin, new_server_status=LoadStatus.ACTIVE, server_statuses={})
         return is_released
 
     def _drop_held(self) -> None:
         self.plugin.held_version = None
+        self.plugin.held_entry = ""
         self.plugin.held_is_approved = False
         self.plugin.held_option_values = None
 
@@ -114,6 +201,10 @@ class SourceKey:
     @classmethod
     def of(cls, plugin: Plugin) -> Self:
         return cls(**{name: getattr(plugin, name) for name in cls.__dataclass_fields__})
+
+    @classmethod
+    def of_marketplace(cls, marketplace: Marketplace) -> Self:
+        return cls(marketplace.url, marketplace.ref, "", marketplace.repository_platform, marketplace.repository_id)
 
     @classmethod
     def all(cls) -> list[Self]:
@@ -150,7 +241,7 @@ class SourceRefresh:
 
     def __init__(self, key: SourceKey) -> None:
         self.key = key
-        self._access = RefreshAccess(key.url, key.repository)
+        self._access = FollowedAccess(key.url, key.repository)
         self._waiting: dict[int, Plugin] = {}
 
     def run(self) -> None:
@@ -173,7 +264,7 @@ class SourceRefresh:
     def _refresh(self) -> None:
         if self.key.repository is not None:
             for plugin in list(self._waiting.values()):
-                if state := self._stopped(plugin):
+                if state := self._access.stopped(plugin.repository_path, plugin.user):
                     self._stop(plugin, state)
             if self._waiting and self._access.found is None:
                 raise PluginRefusedError(Code.NOT_FOUND)
@@ -192,18 +283,6 @@ class SourceRefresh:
         archive = PluginArchive.build(fetched.files)
         for plugin in list(self._waiting.values()):
             self._update(plugin, fetched.commit, archive, manifest)
-
-    def _stopped(self, plugin: Plugin) -> RefreshState | None:
-        """Why ``plugin`` may not follow its recorded repository. A person who can't view the repository the source
-        leads to is told only that, not that it is another one."""
-        found = self._access.found
-        owner = plugin.user
-        is_viewable = self._access.is_viewable(found.slug if found else plugin.repository_path, owner)
-        if found is not None and not self._access.is_recorded and (is_viewable or owner is None):
-            return RefreshState.REPOSITORY_CHANGED
-        if not is_viewable or (found is None and owner is None):
-            return RefreshState.ACCESS_LOST
-        return None
 
     def _update(self, plugin: Plugin, commit: str, archive: PluginArchive, manifest: Manifest) -> None:
         try:
@@ -288,64 +367,115 @@ class RefreshSchedule:
         return self._trigger.get_next_fire_time(None, moment)
 
 
-class RefreshRequest:
-    """An owner's **Refresh** of one plugin, as its page follows it: what the plugin was at, kept in the cache until
-    some refresh of its source has ended. It isn't deleted then, since two admins may follow one plugin.
+class SourceRefreshRequest[T: FollowedSource](ABC):
+    """A person's **Refresh** of one plugin or marketplace, as its page follows it: what it was at, kept in the cache
+    until some refresh of its source has ended. It isn't deleted then, since two admins may follow one source.
 
     Args:
-        plugin: The plugin as it is now.
+        item: The plugin or marketplace as it is now.
     """
 
-    # What the task may wait in its queue and for another refresh of the source, besides its own fetch.
+    # What the task may wait in its queue and for another refresh of the source, besides its own fetches.
     MARGIN_SECONDS = 600
+    KEY: ClassVar[str]
 
-    def __init__(self, plugin: Plugin) -> None:
-        self.plugin = plugin
-        self._key = f"plugins:refresh:{plugin.pk}"
+    def __init__(self, item: T) -> None:
+        self.item = item
+        self._key = f"{self.KEY}:{item.pk}"
         self._before = cache.get(self._key)
 
+    @property
+    @abstractmethod
+    def version(self) -> int | str | None:
+        """What moves when a refresh finds something new."""
+
+    @abstractmethod
+    def _task(self) -> tuple[Task, dict[str, Any]]:
+        """The task that refreshes the source, and its arguments."""
+
+    @property
+    def _fetch_count(self) -> int:
+        """How many fetches the task makes at most."""
+        return 1
+
     def start(self, person: User) -> None:
-        """Queue the refresh of the plugin's source for ``person``, unless one an owner asked for is still going.
+        """Queue the refresh of the source for ``person``, unless one that somebody asked for is still going.
 
         The first of a person's goes ahead of long runs. Those they add while it is going don't, since each holds a
         worker that everyone's short tasks share.
         """
-        from plugins.tasks import refresh_source_task
-
-        if self.is_running or not self.plugin.is_followed:
+        if self.is_running:
             return
-        timeout = settings.FETCH_TIMEOUT_SECONDS + self.MARGIN_SECONDS
-        self._before = {"checked_at": self.plugin.checked_at, "version": self.plugin.active_version_id}
-        cache.set(self._key, self._before, timeout)
-        slot = f"plugins:refreshing:{person.pk}"
+        timeout = self._fetch_count * settings.FETCH_TIMEOUT_SECONDS + self.MARGIN_SECONDS
+        slot = f"plugins:refresh-slot:{person.pk}"
         queue_name = TASK_QUEUE_DEFAULT if self._is_going(cache.get(slot)) else TASK_QUEUE_INTERACTIVE
+        self._before = {"checked_at": self.item.checked_at, "version": self.version, "name": str(self.item)}
+        cache.set(self._key, self._before, timeout)
         if queue_name == TASK_QUEUE_INTERACTIVE:
-            cache.set(slot, self.plugin.pk, timeout)
-        # Not left to a scheduled one, which may wait behind long runs.
-        task = replace(refresh_source_task, dedup=False, queue_name=queue_name)
+            cache.set(slot, (self.item._meta.label, self.item.pk, self._key), timeout)
+        task, arguments = self._task()
         try:
-            task.enqueue(**asdict(SourceKey.of(self.plugin)))
+            # Not left to a scheduled one, which may wait behind long runs.
+            replace(task, dedup=False, queue_name=queue_name).enqueue(**arguments)
         except Exception:
             cache.delete(self._key)
             raise
 
-    @classmethod
-    def _is_going(cls, plugin_id: int | None) -> bool:
-        plugin = Plugin.objects.filter(pk=plugin_id).first() if plugin_id else None
-        return plugin is not None and cls(plugin).is_running
+    @staticmethod
+    def _is_going(asked: tuple[str, int, str] | None) -> bool:
+        """Whether the refresh a person's slot names, of a plugin or of a marketplace, hasn't ended."""
+        if asked is None or (before := cache.get(asked[2])) is None:
+            return False
+        item = apps.get_model(asked[0])._default_manager.filter(pk=asked[1])
+        return before["checked_at"] in item.values_list("checked_at", flat=True)
 
     @property
     def is_running(self) -> bool:
-        return self._before is not None and self._before["checked_at"] == self.plugin.checked_at
+        return self._before is not None and self._before["checked_at"] == self.item.checked_at
 
     @property
     def is_known(self) -> bool:
-        """Whether the cache still says what the plugin was at when its owner asked."""
+        """Whether the cache still says what the item was at when somebody asked."""
         return self._before is not None
 
     @property
     def has_updated(self) -> bool:
-        return self._before is not None and self._before["version"] != self.plugin.active_version_id
+        return self._before is not None and self._before["version"] != self.version
+
+    @property
+    def name_before(self) -> str:
+        """What the item was named when somebody asked."""
+        return str(self._before.get("name", self.item)) if self._before else str(self.item)
+
+    @classmethod
+    def name_of_removed(cls, item_id: int) -> str:
+        """The name an item that is gone had when somebody asked for its refresh; empty when nobody did lately."""
+        return (cache.get(f"{cls.KEY}:{item_id}") or {}).get("name", "")
+
+
+class RefreshRequest(SourceRefreshRequest[Plugin]):
+    """An owner's **Refresh** of one plugin, and first of the marketplace it was installed from."""
+
+    KEY = "plugins:refresh"
+
+    @property
+    def version(self) -> int | None:
+        return self.item.active_version_id
+
+    def _task(self) -> tuple[Task, dict[str, Any]]:
+        from plugins.tasks import refresh_marketplace_then_plugin_task, refresh_source_task
+
+        if self.item.is_from_marketplace:
+            return refresh_marketplace_then_plugin_task, {"plugin_id": self.item.pk}
+        return refresh_source_task, asdict(SourceKey.of(self.item))
+
+    @property
+    def _fetch_count(self) -> int:
+        return 2 if self.item.is_from_marketplace else 1
+
+    def start(self, person: User) -> None:
+        if self.item.is_followed:
+            super().start(person)
 
 
 class HeldUpdate:
@@ -367,13 +497,14 @@ class HeldUpdate:
         one changes.
         """
         with transaction.atomic():
+            OwnerLock.for_update_of(Plugin.objects.only("marketplace_name").get(pk=self._plugin_id))
             plugin = Plugin.objects.select_for_update().get(pk=self._plugin_id)
             if plugin.held_version_id != self._version_id:
                 return None
             plugin.held_is_approved = plugin.held_is_approved or approve
             if values:
                 plugin.held_option_values = {**self._entered(plugin), **values}
-            PluginUpdate(plugin).settle()
+            PluginUpdate(plugin).settle(by_admin=True)
         return plugin
 
     @staticmethod

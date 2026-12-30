@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from tests.unit_tests.jsdriver import requires_node, run_node
 from tests.unit_tests.test_template_comments import DAIV_DIR
 
@@ -117,6 +119,11 @@ class TestSource:
         assert result["focused"] == ["refusal"]
         assert result["visited"] == ""
 
+    @pytest.mark.parametrize("answer", [{"refusal": "Not found."}, {"errors": {"url": "Enter a URL."}}])
+    def test_a_new_fetch_drops_the_last_refusal(self, answer):
+        state = drive(["start", "start"], [answer, "never"])["states"][-1]
+        assert (state["fetching"], state["refusal"], state["errors"]) == (True, "", {})
+
     def test_a_refusal_before_the_fetch_needs_no_polling(self):
         result = drive(["start"], [{"refusal": "Use an https git repository URL."}])
         assert result["states"][-1]["refusal"] == "Use an https git repository URL."
@@ -152,6 +159,10 @@ class TestSource:
         result = drive(["start", *["tick"] * 3], [STARTED, "offline", "offline", RUNNING])
         assert result["states"][-1]["fetching"]
 
+    def test_a_lost_connection_reads_as_the_page_says(self):
+        result = drive(["start"], ["offline"], args=("git", "", "Add it again."))
+        assert result["states"][-1]["refusal"] == "Add it again."
+
     def test_a_refusal_it_opens_with_takes_focus(self):
         assert drive([], [], args=("git", "This review expired."))["focused"] == ["refusal"]
 
@@ -175,6 +186,10 @@ class TestReview:
         assert result["focused"] == ["option-token"]
         assert result["states"][1]["errors"] == {}
         assert result["requests"] == ["POST /install/"] * 2
+
+    def test_someone_who_may_not_install_goes_where_the_answer_says(self):
+        result = drive(["install", "tick"], [{"refusal": "No.", "url": "/refused/"}], component="pluginReview")
+        assert (result["visited"], result["requests"]) == ("/refused/", ["POST /install/"])
 
     def test_a_lost_connection_unlocks_install(self):
         result = drive(["install"], ["offline"], component="pluginReview")

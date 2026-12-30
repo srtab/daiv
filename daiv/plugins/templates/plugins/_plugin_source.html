@@ -1,5 +1,32 @@
 {% load i18n icon_tags %}
 <ul class="schedule-about__list">
+    {% if origin %}
+    <li class="schedule-about__item">
+        <span class="schedule-about__icon" aria-hidden="true">{% icon "squares-2x2" "h-4 w-4" %}</span>
+        <span class="schedule-about__text break-words" data-testid="plugin-origin">
+            {% if not origin.marketplace_id %}
+            {% blocktranslate with marketplace=origin.name %}From the marketplace {{ marketplace }}, since removed{% endblocktranslate %}
+            {% elif origin.is_linked %}
+            {% url "plugins:marketplace" origin.marketplace_id as marketplace_url %}
+            {% blocktranslate with marketplace=origin.name %}From the marketplace <a href="{{ marketplace_url }}" class="link">{{ marketplace }}</a>{% endblocktranslate %}
+            {% else %}
+            {% blocktranslate with marketplace=origin.name %}From the marketplace {{ marketplace }}{% endblocktranslate %}
+            {% endif %}
+        </span>
+    </li>
+    {% if is_review %}
+    <li class="schedule-about__item">
+        <span class="schedule-about__icon" aria-hidden="true">{% icon "users" "h-4 w-4" %}</span>
+        <span class="schedule-about__text">{% translate "Installs for everyone." %}</span>
+    </li>
+    {% if origin.asks_for_removals %}
+    <li class="schedule-about__item">
+        <span class="schedule-about__icon" aria-hidden="true">{% icon "exclamation-triangle" "h-4 w-4 text-status-found" %}</span>
+        <span class="schedule-about__text" data-testid="marketplace-removals">{% translate "The marketplace asks DAIV to remove a plugin that it stops listing." %}</span>
+    </li>
+    {% endif %}
+    {% endif %}
+    {% endif %}
     <li class="schedule-about__item">
         <span class="schedule-about__icon" aria-hidden="true">{% icon "link" "h-4 w-4" %}</span>
         <span class="schedule-about__text"><span class="sr-only">{% if page.source.sha256 %}{% translate "Archive URL" %}{% else %}{% translate "Repository URL" %}{% endif %}</span>
@@ -36,10 +63,10 @@
     <li class="schedule-about__item">
         <span class="schedule-about__icon" aria-hidden="true">{% icon "clock" "h-4 w-4" %}</span>
         <span class="schedule-about__text" data-testid="plugin-checks">
-            {% if page.source.is_pinned %}
+            {% if page.source.is_pinned and not origin %}
             {% translate "Pinned · doesn’t update" %}
             {% else %}
-            {% blocktranslate with ago=plugin.last_check|timesince %}Checked {{ ago }} ago{% endblocktranslate %}{% if plugin.is_followed %} · {% blocktranslate with interval=schedule.interval %}Checks every {{ interval }}{% endblocktranslate %}{% endif %}
+            {% blocktranslate with ago=plugin.last_check|timesince %}Checked {{ ago }} ago{% endblocktranslate %}{% if origin and plugin.has_refresh %} · {% blocktranslate with interval=schedule.interval %}Updates with its marketplace, every {{ interval }}{% endblocktranslate %}{% elif plugin.is_followed %} · {% blocktranslate with interval=schedule.interval %}Checks every {{ interval }}{% endblocktranslate %}{% endif %}
             {% endif %}
         </span>
     </li>

@@ -74,12 +74,22 @@ class UpdateHolds:
 
     @cached_property
     def changes(self) -> list[str]:
-        """The changes that still wait for the owner's approval, a sentence each."""
-        return [] if self._is_approved else [*self._server_changes(), *self._exposed_options()]
+        """The changes its owner is asked to approve, a sentence each."""
+        return [] if self._is_approved and self.missing else self._all_changes
+
+    @cached_property
+    def _all_changes(self) -> list[str]:
+        return [*self._server_changes(), *self._exposed_options()]
 
     @property
     def needs_approval(self) -> bool:
-        return bool(self.changes)
+        return not self._is_approved and bool(self._all_changes)
+
+    @property
+    def awaits_approval(self) -> bool:
+        """Whether its owner is asked to approve it. One that nothing here holds, and that still waits, could not take
+        its new name, and approving it tries again."""
+        return self.needs_approval or self.is_clear
 
     @cached_property
     def missing(self) -> list[str]:

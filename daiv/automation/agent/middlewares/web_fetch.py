@@ -18,6 +18,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import tool
 
 from automation.agent.base import get_model
+from automation.agent.model_spec import canonical_model_spec
 from automation.conf import settings as automation_env_settings
 from core.site_settings import site_settings
 from core.ssrf import BlockedAddressError, PublicOnlyRouting
@@ -28,19 +29,20 @@ if TYPE_CHECKING:
 
     from bs4 import PageElement
     from httpx import Response
+    from langchain_core.messages import BaseMessage
     from pydantic import SecretStr
 
 logger = logging.getLogger("daiv.tools")
 
 WEB_FETCH_NAME = "web_fetch"
 
-# Tighter than the site-wide model timeout: the page is already size-bounded and a failed
-# summary degrades to the raw content.
+# Tighter than the site-wide model timeout: the fallback model or the page's own text stands in for a failed model.
 WEB_FETCH_MODEL_TIMEOUT_SECONDS = 60
 
 _HEADING_TAGS = ("h1", "h2", "h3", "h4", "h5", "h6")
 _LISTED_HEADING_TAGS = ("h1", "h2", "h3")
 _MAX_LISTED_ANCHORS = 60
+_MAX_UNANSWERED_CHARS = 10_000
 _SELF_LINK = re.compile(r"^#.+")
 
 WEB_FETCH_TOOL_DESCRIPTION = """\
@@ -280,6 +282,66 @@ class _Page(NamedTuple):
     section: str = ""
     """The fragment ``content`` was narrowed to."""
 
+    def unanswered_text(self, url: str) -> str:
+        """The start of the page, marked as not answered. The session page knows page text by its ``Contents of``
+        line: ``PAGE_DUMP_RE`` in ``tool-renderers.js``."""
+        subject = f"#{self.section} section" if self.section else "page"
+        text, size = self.content[:_MAX_UNANSWERED_CHARS], len(self.content)
+        note = f"{self.fragment_note} " if self.fragment_note else ""
+        extent = (
+            f"only a part of the {subject}: the first {len(text):,} of its {size:,} characters"
+            if len(text) < size
+            else f"the whole {subject}"
+        )
+        return f"No model answered your prompt. {note}This is {extent}.\nContents of {url}:\n{text}"
+
+
+class _PageModels:
+    """The site's models that answer a prompt about a page: the web fetch model, then its fallback model."""
+
+    def __init__(self) -> None:
+        primary = canonical_model_spec(site_settings.web_fetch_model_name)
+        fallback = canonical_model_spec(site_settings.web_fetch_fallback_model_name)
+        self._models = [("summarised", primary)] if primary else []
+        if fallback and fallback != primary:
+            self._models.append(("summarised_by_fallback", fallback))
+
+    async def answer(self, *, url: str, content: str, prompt: str) -> tuple[str, str] | None:
+        """``(outcome, answer)`` from the first model that gives one, or ``None`` when none does."""
+        if not self._models:
+            logger.error(
+                "web_fetch has no model to answer with "
+                "(check DAIV_WEB_FETCH_MODEL_NAME / _FALLBACK_MODEL_NAME); returning page text instead."
+            )
+            return None
+        messages: list[BaseMessage] = [
+            SystemMessage(
+                content=(
+                    "You process web pages for users. Use the page content to answer the user's prompt.\n"
+                    "Be concise. If the content doesn't contain the answer, say so."
+                )
+            ),
+            HumanMessage(content=f"URL: {url}\n\n<PageContent>\n{content}\n</PageContent>\n\nPrompt:\n{prompt}"),
+        ]
+        for outcome, name in self._models:
+            if answer := await self._ask(name, messages):
+                return outcome, answer
+        return None
+
+    @staticmethod
+    async def _ask(name: str, messages: list[BaseMessage]) -> str:
+        """The model's answer, or an empty string when it gives none: the caller has the next model or the page."""
+        try:
+            model = get_model(model=name, timeout=WEB_FETCH_MODEL_TIMEOUT_SECONDS, max_retries=0)
+            answer = str((await model.ainvoke(messages)).text)
+        except Exception:
+            logger.exception("web_fetch model %r failed to answer.", name)
+            return ""
+        if not answer.strip():
+            logger.error("web_fetch model %r returned no answer text.", name)
+            return ""
+        return answer
+
 
 async def _fetch_markdown_for_url(url: str, fragment: str = "") -> _Page:
     """
@@ -487,13 +549,15 @@ async def web_fetch_tool(
 async def _web_fetch(url: str, prompt: str) -> tuple[str, str]:
     """
     Return ``(outcome, tool result)`` for one fetch; the outcome only labels the log line.
+
+    ``summarised`` is an answer from the web fetch model, ``summarised_by_fallback`` one from its fallback model,
+    ``unanswered`` page text because no model answered, and ``raw`` page text that needed no model.
     """
     if not _is_valid_http_url(url):
         return "invalid_url", "error: Invalid URL. Provide a fully-formed http(s) URL (e.g., https://example.com)."
 
-    # Cache key is (url, prompt). The summarisation model is intentionally NOT
-    # part of the key today — if the active model is rotated and you want fresh
-    # answers, also bump ``_cache_key_for_response``.
+    # The models are deliberately not part of the (url, prompt) key: to get fresh answers after changing one, bump
+    # ``_cache_key_for_response``.
     if prompt.strip() and (cached := _get_cached_response(url=url, prompt=prompt)) is not None:
         return "cached", str(cached)
 
@@ -513,47 +577,20 @@ async def _web_fetch(url: str, prompt: str) -> tuple[str, str]:
     if len(page.content) > site_settings.web_fetch_max_content_chars:
         return "too_large", _too_large_message(page)
 
-    content = page.content
     notice = f"Note: {page.fragment_note} This is the whole page.\n" if page.fragment_note else ""
-    raw = f"{notice}Contents of {url}:\n{content}"
-    if not prompt.strip() or site_settings.web_fetch_model_name is None:
-        return "raw", raw
+    if not prompt.strip():
+        return "raw", f"{notice}Contents of {url}:\n{page.content}"
 
-    # A build failure is a permanent misconfiguration (disabled provider, missing key, bad spec), so it
-    # logs at ERROR; the agent still gets the raw page, flagged as unsummarised.
+    answered = await _PageModels().answer(url=url, content=page.content, prompt=prompt)
+    if answered is None:
+        return "unanswered", page.unanswered_text(url)
+    outcome, answer = answered
+    response_text = notice + answer
     try:
-        model = get_model(model=site_settings.web_fetch_model_name, timeout=WEB_FETCH_MODEL_TIMEOUT_SECONDS)
-    except Exception as e:
-        logger.exception(
-            "web_fetch summariser model %r could not be built; check the provider configuration.",
-            site_settings.web_fetch_model_name,
-        )
-        return (
-            "summariser_unavailable",
-            f"web_fetch summariser unavailable ({e}); returning raw content instead.\n{raw}",
-        )
-
-    messages = [
-        SystemMessage(
-            content=(
-                "You process web pages for users. Use the page content to answer the user's prompt.\n"
-                "Be concise. If the content doesn't contain the answer, say so."
-            )
-        ),
-        HumanMessage(content=f"URL: {url}\n\n<PageContent>\n{content}\n</PageContent>\n\nPrompt:\n{prompt}"),
-    ]
-    try:
-        response = await model.ainvoke(messages)
-        response_text = str(response.text)
-        if not response_text.strip():
-            logger.warning("web_fetch model returned no answer text; returning content instead.")
-            return "summariser_empty", f"Model processing returned no answer. {raw}"
-        response_text = notice + response_text
         _set_cached_response(url=url, prompt=prompt, response=response_text)
-        return "summarised", response_text
-    except Exception as e:
-        logger.warning("web_fetch model processing failed; returning content instead.", exc_info=True)
-        return "summariser_failed", f"Model processing failed ({e}). {raw}"
+    except Exception:
+        logger.exception("web_fetch could not cache the answer about %s; returning it uncached.", url)
+    return outcome, response_text
 
 
 class WebFetchMiddleware(AgentMiddleware):

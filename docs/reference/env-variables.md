@@ -344,9 +344,25 @@ DAIV judges the addresses a host resolves to, not its name. Without a proxy it c
 
 To use SearXNG, see [Set up SearXNG](site-configuration.md#set-up-searxng).
 
+With `duckduckgo`, DAIV asks Wikipedia, Grokipedia and then Brave, DuckDuckGo, Mojeek, Startpage and Yahoo, two at a time in random order, until it has the maximum number of results. These search engines refuse requests from many servers. A search fails when none of the five answers and the two reference works have no entry; it finds nothing when at least one of the five says it has no match. When only a reference work answers, the agent gets its entry marked as a partial result, and DAIV logs an `ERROR` line that names the engines that failed. If your searches often fail, choose `tavily` or `searxng`: DAIV never switches to another service by itself.
+
+Whichever service you choose, DAIV leaves out a result whose link is not a complete `http` or `https` address. With `duckduckgo` it also leaves out ads, and Brave's redirect links, which do not say where they lead.
+
+DAIV logs one line for each search, at level `INFO`, in the `daiv.tools` logger:
+
+```text
+[web_search] Tool result (outcome=results, results=5, service=duckduckgo)
+```
+
+| Outcome | Meaning |
+|---------|---------|
+| `results` | The agent got results. `results=` counts those with a link, so it is `0` when Tavily gives only its suggested answer |
+| `nothing_found` | The service answered and has no match |
+| `failed` | The service gave no answer the agent can use. An `ERROR` line before it holds the reason |
+
 ### Web fetch
 
-The native `web_fetch` tool fetches a URL, converts HTML to markdown, and has a small model answer a prompt about the page. A `#fragment` on an HTML page's URL limits it to the section that anchor names. A page over the maximum content size is rejected with a list of its section anchors. A response over 10 MiB, counted after decompression, or compressed with anything but gzip or deflate is refused.
+The native `web_fetch` tool fetches a URL, converts HTML to markdown, and has a small model answer a prompt about the page. Each model gets one try, with a 60-second timeout. When the first model fails or gives no answer, the fallback model answers. When both fail, the agent gets the first 10,000 characters of the page, marked as not answered. DAIV logs an error for each model that fails. A `#fragment` on an HTML page's URL limits it to the section that anchor names. A page over the maximum content size is rejected with a list of its section anchors. A response over 10 MiB, counted after decompression, or compressed with anything but gzip or deflate is refused.
 
 `web_fetch` runs on the worker, outside the sandbox, so it refuses any host that does not resolve or that is or resolves to a private, loopback, link-local or otherwise non-public address, and names reserved for local use, such as `localhost`, `.local` or `.internal`. Only the [internal networks](#internal-networks) an admin allows let it reach an internal host. Without a proxy it resolves the host itself and connects to the address it checked, on every redirect hop. Through a proxy, `AUTOMATION_WEB_FETCH_PROXY_URL` or the `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` environment variables, the proxy resolves the host: DAIV resolves it first and refuses it on the same terms, even when only the proxy could resolve it, but only the proxy's own rules can stop a DNS answer that changes between that check and the request. When only the environment variables set a proxy, a host listed in `NO_PROXY` is fetched directly, as without one.
 
@@ -354,6 +370,7 @@ The native `web_fetch` tool fetches a URL, converts HTML to markdown, and has a 
 |---------------------------------|----------------------------------------------------------------|:--------------:|---------|
 | `DAIV_WEB_FETCH_ENABLED`  | Enable/disable the native `web_fetch` tool                     | `true`         | `false` |
 | `DAIV_WEB_FETCH_MODEL_NAME` | Model used by `web_fetch` to process page content with the prompt | `openrouter:anthropic/claude-haiku-5.5` | `openrouter:openai/gpt-4.1-mini` |
+| `DAIV_WEB_FETCH_FALLBACK_MODEL_NAME` | Fallback model when the web fetch model fails or gives no answer. Pick one from another provider, so that one account's spending limit can't stop both. It receives the page's content, as the first model does. To turn the fallback off, which keeps pages with the first model's provider, set the variable to `off` or to an empty value, or pick **Off** in **Configuration** → **Web Fetch** | `openrouter:openai/gpt-6-luna` | `openai:gpt-6-luna` |
 | `DAIV_WEB_FETCH_CACHE_TTL_SECONDS` | Cache TTL (seconds) for repeated fetches                | `900`          | `1800` |
 | `DAIV_WEB_FETCH_TIMEOUT_SECONDS` | HTTP timeout for fetching (seconds)                      | `15`           | `30` |
 | `AUTOMATION_WEB_FETCH_PROXY_URL` | Optional proxy URL for web fetch HTTP requests (env-only)      | *(none)*       | `http://proxy:8080` |
@@ -393,10 +410,13 @@ These variables limit the Claude Code plugins that people install, and set how o
 |---------------------------------|----------------------------------------------------------------|:--------------:|---------|
 | `PLUGINS_MAX_BYTES`             | Maximum size, in bytes, of one plugin's unpacked files (at most 40 MiB, to fit the sandbox upload limit) | `20971520` (20 MiB) | `41943040` |
 | `PLUGINS_MAX_FILES`             | Maximum number of files one plugin may hold, and of parts it may declare | `2000`         | `5000` |
-| `PLUGINS_FETCH_TIMEOUT_SECONDS` | Maximum time, in seconds, that fetching one plugin may take    | `120`          | `300` |
+| `PLUGINS_FETCH_TIMEOUT_SECONDS` | Maximum time, in seconds, that fetching one plugin or marketplace may take | `120`          | `300` |
 | `PLUGINS_MAX_PER_PERSON`        | Maximum number of personal plugins one person may hold, and of global plugins on the site | `50`           | `10` |
 | `PLUGINS_REVIEW_TTL`            | Time, in seconds, that an install review stays valid after its fetch | `3600` (1 hour) | `7200` |
-| `PLUGINS_REFRESH_CRON`          | Cron expression for the periodic refresh of installed plugins  | `*/30 * * * *` | `0 * * * *` |
+| `PLUGINS_REFRESH_CRON`          | Cron expression for the periodic refresh of installed plugins and of marketplaces | `*/30 * * * *` | `0 * * * *` |
+| `PLUGINS_MARKETPLACE_MAX_BYTES` | Maximum size, in bytes, of what fetching one marketplace receives | `104857600` (100 MiB) | `209715200` |
+| `PLUGINS_MARKETPLACE_MAX_FILES` | Maximum number of files one marketplace's repository may hold  | `10000`        | `20000` |
+| `PLUGINS_MAX_MARKETPLACES`      | Maximum number of marketplaces on the site                     | `10`           | `20` |
 
 ### Deferred tools
 
@@ -438,7 +458,7 @@ The main agent handles issue addressing, pull request assistance and all interac
 
 ### Model requests
 
-These bound every LLM API call, whatever the provider: the main agent, subagents, and the model-backed tasks (titling, memory, commit/PR writer, web fetch). Without them a stalled provider can block a run indefinitely.
+These bound every LLM API call, whatever the provider: the main agent, subagents, and the model-backed tasks (titling, memory, commit/PR writer). Without them a stalled provider can block a run indefinitely. [Web fetch](#web-fetch) uses neither: it has its own timeout and never retries.
 
 | Variable | Description | Default |
 |--------------------------------------|---------------------------------------------------------------------------------------|---------|

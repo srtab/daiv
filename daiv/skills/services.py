@@ -59,7 +59,7 @@ READABLE_COMPRESSION = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 class FrontmatterLoader(yaml.SafeLoader):
     """``SafeLoader`` without aliases: a few nested ones make a value whose text fills the memory."""
 
-    def compose_node(self, parent: yaml.Node | None, index: Any) -> yaml.Node | None:
+    def compose_node(self, parent: yaml.Node | None, index: Any) -> yaml.Node:
         if self.check_event(yaml.AliasEvent):
             raise yaml.MarkedYAMLError(problem="aliases are refused", problem_mark=self.peek_event().start_mark)
         return super().compose_node(parent, index)

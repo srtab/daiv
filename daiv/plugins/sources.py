@@ -1,10 +1,10 @@
-"""Where a plugin comes from, and the fetch of one from a git repository without running anything the repository or
-the worker names; ``archives`` fetches the https archives.
+"""Where a plugin or a marketplace comes from, and the fetch of one from a git repository without running anything the
+repository or the worker names; ``archives`` fetches the https archives.
 
 Git runs in an empty bare repository, with no config, hook or credential of the worker's. It connects only to the
 address ``PublicResolver`` vetted, or to the connected git platform, whose access ``platform`` decides. A fetch has two
-phases: the commit and its trees, then the plugin folder's files,
-once their count and kinds are checked. Files are read from git's objects, never from a checkout.
+phases: the commit and its trees, then the files it needs, once they are counted: a plugin folder's, whose kinds are
+checked too, or a marketplace's one ``marketplace.json``. Files are read from git's objects, never from a checkout.
 """
 
 from __future__ import annotations
@@ -145,6 +145,11 @@ class GitSource(PluginSource):
     def is_url(text: str) -> bool:
         return bool(_URL_SCHEME.fullmatch(text) or _SCP_URL.fullmatch(text))
 
+    @staticmethod
+    def github_url(slug: str) -> str:
+        """The clone URL that ``owner/repo`` is short for."""
+        return f"https://github.com/{slug.removesuffix('.git')}.git"
+
     @classmethod
     def parse(
         cls, url: str, ref: str = "", subdirectory: str = "", *, platform: PlatformAddresses | None = None
@@ -237,6 +242,10 @@ class ArchiveSource(PluginSource):
         return bool(_URL_SCHEME.fullmatch(text)) and text.lower().startswith("https://")
 
     @staticmethod
+    def is_archive(path: str) -> bool:
+        return bool(_ARCHIVE_SUFFIX.search(path))
+
+    @staticmethod
     def is_sha256(text: str) -> bool:
         return bool(_SHA256.fullmatch(text.lower()))
 
@@ -271,8 +280,8 @@ class ArchiveSource(PluginSource):
         return True
 
     def at(self, commit: str) -> ArchiveSource:
-        """The archive itself: its SHA-256 already pins it."""
-        return self
+        """The archive whose SHA-256 is ``commit``."""
+        return replace(self, sha256=commit)
 
 
 @dataclass(frozen=True)
@@ -290,6 +299,28 @@ class FetchedPlugin:
     folder_name: str
     repository: RecordedRepository | None = None
     """The platform repository DAIV used its own access for; ``None`` for a fetch without credentials."""
+
+
+@dataclass(frozen=True)
+class FetchedMarketplace:
+    commit: str
+    document: bytes
+    """Its ``marketplace.json``."""
+    repository: RecordedRepository | None = None
+    """The platform repository DAIV used its own access for; ``None`` for a fetch without credentials."""
+
+
+@dataclass(frozen=True)
+class FetchLimits:
+    """The most one fetch may bring: ``code`` refuses what holds more."""
+
+    max_bytes: int
+    max_files: int
+    code: Code
+
+    @property
+    def exceeded(self) -> PluginRefusedError:
+        return PluginRefusedError(self.code, size=self.max_bytes, files=self.max_files)
 
 
 @dataclass(frozen=True)
@@ -486,8 +517,8 @@ class SourceUnchangedError(Exception):
     """The source is still at the commit the caller knows, so none of its files were fetched."""
 
 
-class SourceFetcher[S: PluginSource](ABC):
-    """Fetches one plugin from its source. Its time runs from its creation.
+class SourceFetcher[S: PluginSource, F = FetchedPlugin](ABC):
+    """Fetches one plugin or marketplace from its source. Its time runs from its creation.
 
     Args:
         source: What to fetch.
@@ -503,7 +534,7 @@ class SourceFetcher[S: PluginSource](ABC):
         self._watch.check()
 
     @abstractmethod
-    def fetch(self) -> FetchedPlugin:
+    def fetch(self) -> F:
         """The source's files, under what identifies their version.
 
         Raises :class:`PluginRefusedError` when the source is refused or the fetch is stopped.
@@ -519,6 +550,7 @@ class _Git:
         env: The only environment git gets.
         watch: What ends the fetch early.
         scrub: Takes the credentials out of what git prints when it fails.
+        limits: What refuses the source when git outgrows a bound.
     """
 
     POLL_SECONDS = 0.1
@@ -541,7 +573,9 @@ class _Git:
         "transfer.bundleURI=false",
     )
 
-    def __init__(self, work: Path, env: Mapping[str, str], watch: FetchWatch, scrub: Callable[[str], str]) -> None:
+    def __init__(
+        self, work: Path, env: Mapping[str, str], watch: FetchWatch, scrub: Callable[[str], str], limits: FetchLimits
+    ) -> None:
         self.repository = work / "repository"
         self._stdin = work / "stdin"
         self._stderr = work / "stderr"
@@ -549,6 +583,7 @@ class _Git:
         self._env = dict(env)
         self._fetch_watch = watch
         self._scrub = scrub
+        self._limits = limits
 
     def run(
         self,
@@ -599,7 +634,7 @@ class _Git:
             if process.returncode in (126, 127):
                 raise RuntimeError(f"Could not run git: {message}")
             if "out of memory" in message.lower():
-                raise PluginRefusedError.too_large()
+                raise self._limits.exceeded
             raise _GitError(message)
         return output
 
@@ -630,7 +665,7 @@ class _Git:
                 output += chunk
                 records += chunk.count(b"\0")
                 if len(output) > max_bytes or (max_records is not None and records > max_records):
-                    raise PluginRefusedError.too_large()
+                    raise self._limits.exceeded
         self._check(max_folder)
         return bytes(output)
 
@@ -642,7 +677,7 @@ class _Git:
     def _check(self, max_folder: int | None) -> None:
         self._fetch_watch.check()
         if max_folder is not None and self.folder_bytes() > max_folder:
-            raise PluginRefusedError.too_large()
+            raise self._limits.exceeded
 
     def folder_bytes(self) -> int:
         total = 0
@@ -653,20 +688,18 @@ class _Git:
         return total
 
 
-class PluginFetcher(SourceFetcher[GitSource]):
-    """Fetches one plugin from a git repository.
+class GitFetcher[F: (FetchedPlugin, FetchedMarketplace)](SourceFetcher[GitSource, F]):
+    """Fetches one plugin or marketplace from a git repository.
 
     Args:
         source: What to fetch.
-        platform: The installer's access to the connected platform; without it, every host is another host.
+        platform: The person's access to the connected platform; without it, every host is another host.
         cancelled: Whether the person cancelled the fetch, asked while it runs.
         known_commit: The commit the caller has already, whose files it doesn't need again.
     """
 
-    # Trees, indexes and git's own files, on top of the plugin's.
+    # Trees, indexes and git's own files, on top of the source's.
     OVERHEAD_BYTES = 8 * 1024 * 1024
-    # What a server that ignores the blob filter may send for a plugin in a subdirectory.
-    UNFILTERED_BYTES = 100 * 1024 * 1024
     REDIRECTED = re.compile(r"returned error: 30[1278]\b")
 
     def __init__(
@@ -681,7 +714,20 @@ class PluginFetcher(SourceFetcher[GitSource]):
         self._platform = platform
         self._known_commit = known_commit
 
-    def fetch(self) -> FetchedPlugin:
+    @property
+    @abstractmethod
+    def limits(self) -> FetchLimits: ...
+
+    @property
+    def unfiltered_bytes(self) -> int:
+        """What a server that ignores the blob filter may send."""
+        return self.limits.max_bytes
+
+    @abstractmethod
+    def _read(self, git: _Git, remote: _Remote, commit: str) -> F:
+        """What the source holds at ``commit``, whose trees are fetched."""
+
+    def fetch(self) -> F:
         """The source's commit and files. Leaves nothing on the worker's disk.
 
         Raises :class:`PluginRefusedError` when the source is refused or the fetch is stopped, and
@@ -697,7 +743,7 @@ class PluginFetcher(SourceFetcher[GitSource]):
             logger.warning("Git could not fetch the plugin source %s: %s", self.source.label, err)
             raise PluginRefusedError(Code.NOT_FOUND) from None
 
-    def _fetch_from_platform(self, platform: PlatformAccess, repo_id: str) -> FetchedPlugin:
+    def _fetch_from_platform(self, platform: PlatformAccess, repo_id: str) -> F:
         repository = platform.repository(repo_id)
         if repository is None:
             return self._fetch_from(_Remote(platform.addresses.configured.url(repo_id)))
@@ -705,10 +751,11 @@ class PluginFetcher(SourceFetcher[GitSource]):
         fetched = platform.with_token(repository, lambda auth: self._fetch_from(_Remote(clone_url, auth=auth)))
         return replace(fetched, repository=RecordedRepository.of(repository))
 
-    def _fetch_from(self, remote: _Remote) -> FetchedPlugin:
+    def _fetch_from(self, remote: _Remote) -> F:
         work = Path(tempfile.mkdtemp(prefix="daiv-plugin-"))
         try:
-            return self._fetch(_Git(work, self._env(work) | remote.env, self._watch, remote.scrub), remote)
+            git = _Git(work, self._env(work) | remote.env, self._watch, remote.scrub, self.limits)
+            return self._fetch(git, remote)
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
@@ -783,16 +830,17 @@ class PluginFetcher(SourceFetcher[GitSource]):
             remote.NAME,
             self.source.ref or "HEAD",
             config=remote.config,
-            max_folder=self.OVERHEAD_BYTES
-            + (self.UNFILTERED_BYTES if self.source.subdirectory else settings.MAX_BYTES),
+            max_folder=self.OVERHEAD_BYTES + self.unfiltered_bytes,
         )
 
-    def _fetch(self, git: _Git, remote: _Remote) -> FetchedPlugin:
+    def _fetch(self, git: _Git, remote: _Remote) -> F:
         git.run("init", "--quiet", "--bare", "--template=")
         remote = self._fetch_commit(git, remote)
-        commit = self._new_commit(git)
-        tree = FileTree.of_listing(self._listing(git, commit))
-        oids = sorted({entry.oid for entry in tree.entries.values()})
+        return self._read(git, remote, self._new_commit(git))
+
+    def _fetch_files(self, git: _Git, remote: _Remote, oids: list[str], *, max_folder: int) -> dict[str, int]:
+        """Fetches the files ``oids`` name, while the repository stays under ``max_folder`` bytes, and returns their
+        sizes."""
         if oids:
             git.run(
                 "fetch",
@@ -804,35 +852,13 @@ class PluginFetcher(SourceFetcher[GitSource]):
                 remote.NAME,
                 config=remote.config,
                 stdin=self._lines(oids),
-                max_folder=git.folder_bytes() + settings.MAX_BYTES + self.OVERHEAD_BYTES,
+                max_folder=max_folder,
             )
-        sizes = self._sizes(git, oids)
-        links = sorted({entry.oid for entry in tree.entries.values() if entry.link})
-        if any(sizes[oid] > tree.MAX_LINK_BYTES for oid in links):
-            raise PluginRefusedError(Code.UNSAFE_FILES)
-        files = tree.resolve(self._contents(git, links, sizes), sizes)
-        contents = self._contents(git, sorted({entry.oid for entry in files.values()}), sizes)
-        return FetchedPlugin(
-            commit=commit,
-            files={path: PluginFile(contents[files[path].oid], files[path].executable) for path in sorted(files)},
-            folder_name=self.source.folder_name,
-        )
+        return self._sizes(git, oids)
 
     @staticmethod
     def _object_id(git: _Git, expression: str) -> str:
         return git.run("rev-parse", "--verify", "--quiet", "--end-of-options", expression).decode().strip()
-
-    def _listing(self, git: _Git, commit: str) -> bytes:
-        root = f"{commit}^{{tree}}"
-        if self.source.subdirectory:
-            try:
-                root = self._object_id(git, f"{commit}:{self.source.subdirectory}")
-                kind = git.run("cat-file", "-t", root).decode().strip()
-            except _GitError:
-                kind = ""
-            if kind != "tree":
-                raise PluginRefusedError.invalid_manifest(Code.NO_PLUGIN_AT, path=self.source.subdirectory)
-        return git.run("ls-tree", "-r", "-z", "--full-tree", root, max_records=settings.MAX_FILES)
 
     def _sizes(self, git: _Git, oids: list[str]) -> dict[str, int]:
         sizes = {}
@@ -859,3 +885,73 @@ class PluginFetcher(SourceFetcher[GitSource]):
     @staticmethod
     def _lines(oids: list[str]) -> bytes:
         return "".join(f"{oid}\n" for oid in oids).encode()
+
+
+class PluginFetcher(GitFetcher[FetchedPlugin]):
+    """Fetches the files of one plugin."""
+
+    # For a plugin in a subdirectory, the server may send the rest of the repository too.
+    UNFILTERED_BYTES = 100 * 1024 * 1024
+
+    @property
+    def limits(self) -> FetchLimits:
+        return FetchLimits(settings.MAX_BYTES, settings.MAX_FILES, Code.TOO_LARGE)
+
+    @property
+    def unfiltered_bytes(self) -> int:
+        return self.UNFILTERED_BYTES if self.source.subdirectory else super().unfiltered_bytes
+
+    def _read(self, git: _Git, remote: _Remote, commit: str) -> FetchedPlugin:
+        tree = FileTree.of_listing(self._listing(git, commit))
+        oids = sorted({entry.oid for entry in tree.entries.values()})
+        max_folder = git.folder_bytes() + self.limits.max_bytes + self.OVERHEAD_BYTES
+        sizes = self._fetch_files(git, remote, oids, max_folder=max_folder)
+        links = sorted({entry.oid for entry in tree.entries.values() if entry.link})
+        if any(sizes[oid] > tree.MAX_LINK_BYTES for oid in links):
+            raise PluginRefusedError(Code.UNSAFE_FILES)
+        files = tree.resolve(self._contents(git, links, sizes), sizes)
+        contents = self._contents(git, sorted({entry.oid for entry in files.values()}), sizes)
+        return FetchedPlugin(
+            commit=commit,
+            files={path: PluginFile(contents[files[path].oid], files[path].executable) for path in sorted(files)},
+            folder_name=self.source.folder_name,
+        )
+
+    def _listing(self, git: _Git, commit: str) -> bytes:
+        root = f"{commit}^{{tree}}"
+        if self.source.subdirectory:
+            try:
+                root = self._object_id(git, f"{commit}:{self.source.subdirectory}")
+                kind = git.run("cat-file", "-t", root).decode().strip()
+            except _GitError:
+                kind = ""
+            if kind != "tree":
+                raise PluginRefusedError.invalid_manifest(Code.NO_PLUGIN_AT, path=self.source.subdirectory)
+        return git.run("ls-tree", "-r", "-z", "--full-tree", root, max_records=self.limits.max_files)
+
+
+class MarketplaceFetcher(GitFetcher[FetchedMarketplace]):
+    """Fetches the ``marketplace.json`` of one marketplace, and none of its repository's other files."""
+
+    PATH = b".claude-plugin/marketplace.json"
+    # The marketplace's page reads the document on every view.
+    MAX_DOCUMENT_BYTES = 5 * 1024 * 1024
+
+    @property
+    def limits(self) -> FetchLimits:
+        return FetchLimits(settings.MARKETPLACE_MAX_BYTES, settings.MARKETPLACE_MAX_FILES, Code.MARKETPLACE_TOO_LARGE)
+
+    def _read(self, git: _Git, remote: _Remote, commit: str) -> FetchedMarketplace:
+        listing = git.run("ls-tree", "-r", "-z", "--full-tree", f"{commit}^{{tree}}", max_records=self.limits.max_files)
+        oid = self._document_oid(listing)
+        sizes = self._fetch_files(git, remote, [oid], max_folder=self.limits.max_bytes + self.OVERHEAD_BYTES)
+        if sizes[oid] > self.MAX_DOCUMENT_BYTES:
+            raise PluginRefusedError.invalid_marketplace(Code.DOCUMENT_SIZE, size=self.MAX_DOCUMENT_BYTES)
+        return FetchedMarketplace(commit, self._contents(git, [oid], sizes)[oid])
+
+    def _document_oid(self, listing: bytes) -> str:
+        for record in listing.split(b"\0"):
+            meta, _, path = record.partition(b"\t")
+            if path == self.PATH and meta.startswith(b"100"):
+                return meta.decode("ascii").split(" ")[2]
+        raise PluginRefusedError(Code.NO_MARKETPLACE)

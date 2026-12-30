@@ -52,6 +52,8 @@ NOT_PAGES = {
     "dashboard/plugins/install/<str:fetch_id>/done/": "needs a fetch under way",
     "dashboard/plugins/fetches/<str:fetch_id>/": "JSON of a fetch under way",
     "dashboard/plugins/fetches/<str:fetch_id>/cancel/": "POST only",
+    "dashboard/plugins/marketplaces/fetches/<str:fetch_id>/": "JSON of a fetch under way",
+    "dashboard/plugins/marketplaces/fetches/<str:fetch_id>/done/": "needs a fetch under way",
     "jsi18n/<slug:lang>/<slug:version>.js": "a script",
 }
 
@@ -128,6 +130,11 @@ class PageObjects:
             "dashboard/plugins/<int:pk>/remove/": {"pk": self.plugin.pk},
             **{f"dashboard/plugins/<int:pk>/skills/<str:name>/{tab}": plugin_skill for tab in ("", "model/", "usage/")},
             "dashboard/plugins/<int:pk>/skills/<str:name>/raw/<path:path>": plugin_skill | {"path": "logo.png"},
+            **{
+                f"dashboard/plugins/marketplaces/<int:pk>/{action}": {"pk": self.marketplace.pk}
+                for action in ("", "review/", "refresh/", "refreshed/", "remove/")
+            },
+            "dashboard/plugins/marketplaces/refused/<str:fetch_id>/": {"fetch_id": "gone"},
             "dashboard/mcp-servers/<int:pk>/": server,
             "dashboard/mcp-servers/<int:pk>/edit/": server,
             "dashboard/mcp-servers/<int:pk>/delete/": server,
@@ -239,6 +246,24 @@ class PageObjects:
         from tests.unit_tests.plugins.helpers import FULL_PLUGIN, install
 
         return install(self.owner, FULL_PLUGIN | {"skills/s0/logo.png": b"\x89PNG\r\n\x1a\n"}, has_files=True)
+
+    @cached_property
+    def marketplace(self):
+        from tests.unit_tests.plugins.helpers import entry, store_marketplace
+
+        listed = entry(LONG[:-1], description=LONG_LINE, category=LONG, version=LONG, author={"name": LONG})
+        unusable = {"name": "unusable", "source": {"source": "npm", "package": "x"}}
+        return store_marketplace(
+            listed,
+            unusable,
+            *(entry(f"p{number}") for number in range(60)),
+            document={"name": LONG[:-1], "description": LONG_LINE},
+            pk=FIRST_PK,
+            url=f"https://gitlab.example.com/{LONG}",
+            ref=LONG,
+            refresh_state="failed",
+            refresh_reason={"code": "marketplace_renamed", "params": {"name": LONG}},
+        )
 
     @cached_property
     def skill(self):

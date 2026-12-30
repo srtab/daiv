@@ -213,6 +213,11 @@ class MCPServer(TimeStampedModel):
     def __str__(self) -> str:
         return self.name
 
+    @classmethod
+    def plugin_prefix(cls, plugin_name: str) -> str:
+        """What the names of the MCP servers of the plugin ``plugin_name`` start with."""
+        return f"{cls.PLUGIN_NAME_PREFIX}{plugin_name}:"
+
     def save(self, *args, **kwargs) -> None:
         # Backstops clean_name's rename guard so it holds for any caller, not just
         # MCPServerForm — name is used as a stable key (URLs, built-in seed lookup, tool-filter prefix).

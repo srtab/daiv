@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import re
 import unicodedata
 from typing import TYPE_CHECKING, Any, Self
+from urllib.parse import urlsplit
 
 from django import forms
 from django.core.exceptions import ValidationError
@@ -11,6 +13,7 @@ from django.utils.translation import pgettext_lazy
 
 from codebase.clients.addresses import PlatformAddresses
 from plugins.models import PluginScope
+from plugins.reasons import Code, PluginRefusedError
 from plugins.sources import ArchiveSource, GitSource
 
 if TYPE_CHECKING:
@@ -110,6 +113,68 @@ class PluginSourceForm(forms.Form):
         if data["kind"] == SourceKind.ARCHIVE:
             return ArchiveSource.parse(data["archive_url"], data["sha256"])
         return GitSource.parse(data["url"], data["ref"], data["subdirectory"], platform=PlatformAddresses.connected())
+
+
+class MarketplaceSourceForm(forms.Form):
+    """Where a marketplace lives: a GitHub ``owner/repo``, as in Claude Code, or a git URL."""
+
+    NOT_A_SOURCE = _("Enter a GitHub owner/repo, or an https, ssh or git@host:path URL.")
+    NOT_GIT = _(
+        "Use a git repository. DAIV doesn’t add marketplaces from a marketplace.json URL, an archive or a local path."
+    )
+    _GITHUB = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*/(?!\.{1,2}$)[A-Za-z0-9._-]+")
+    _LOCAL_PATH = re.compile(r"[./~\\]|[A-Za-z]:[/\\]|file:", re.IGNORECASE)
+
+    repository = forms.CharField(
+        label=_("Repository"),
+        max_length=2048,
+        error_messages={"required": NOT_A_SOURCE},
+        widget=forms.TextInput(attrs={"placeholder": _("owner/repo or https://…")}),
+    )
+    ref = forms.CharField(
+        label=_("Branch, tag or commit"),
+        max_length=255,
+        required=False,
+        widget=forms.TextInput(attrs={"placeholder": _("Default branch")}),
+    )
+
+    def clean_repository(self) -> str:
+        """The repository's URL. One with a credential passes, for :meth:`source` to refuse."""
+        text = self.cleaned_data["repository"]
+        if self._GITHUB.fullmatch(text):
+            return GitSource.github_url(text)
+        if self._LOCAL_PATH.match(text):
+            raise ValidationError(self.NOT_GIT)
+        if not GitSource.is_url(text):
+            raise ValidationError(self.NOT_A_SOURCE)
+        if self._names_a_file(text):
+            raise ValidationError(self.NOT_GIT)
+        try:
+            GitSource.parse(text, platform=PlatformAddresses.connected())
+        except PluginRefusedError as refused:
+            if refused.reason.code == Code.UNSUPPORTED_SOURCE:
+                is_http = text.lower().startswith("http://")
+                raise ValidationError(self.NOT_A_SOURCE if is_http else self.NOT_GIT) from None
+        return text
+
+    @staticmethod
+    def _names_a_file(url: str) -> bool:
+        try:
+            path = urlsplit(url).path.rstrip("/")
+        except ValueError:
+            return False
+        return path.lower().endswith(".json") or ArchiveSource.is_archive(path)
+
+    def source(self) -> GitSource:
+        """The source of a valid form. Raises :class:`plugins.reasons.PluginRefusedError` for one DAIV can't fetch."""
+        data = self.cleaned_data
+        try:
+            return GitSource.parse(data["repository"], data["ref"], platform=PlatformAddresses.connected())
+        except PluginRefusedError as refused:
+            # clean_repository refused every unsupported URL, so only the ref can be unsupported here.
+            if refused.reason.code == Code.UNSUPPORTED_SOURCE:
+                raise PluginRefusedError(Code.NOT_FOUND) from None
+            raise
 
 
 class PluginOptionsForm(forms.Form):

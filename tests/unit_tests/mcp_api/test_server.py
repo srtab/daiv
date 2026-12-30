@@ -109,6 +109,7 @@ async def test_submit_job_multi_repo_enqueues_each():
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("runs_end_unannounced")
 async def test_submit_job_reports_partial_failure():
     task_id = await make_db_task_result()
 

@@ -638,9 +638,10 @@ width `sm` names is the content's, less the gutters.
 ### Segmented Nav
 
 Links to a page's views, each its own URL: a skill page's tabs, the Insights views and periods, the
-Memory page's Repositories and Settings and the Sandbox environments page's Environments and
-Settings (both for admins only), the Users page's Users and Sign-in, and a list's always-set filter
-choice of four options or fewer (Mine/Everyone, Memory's status, the Users role, §Filter bar). A
+Memory page's Repositories and Settings, the Plugins page's Installed and Marketplaces and the
+Sandbox environments page's Environments and Settings (all three for admins only), the Users page's
+Users and Sign-in, and a list's always-set filter choice of four options or fewer (Mine/Everyone,
+Memory's status, the Users role, §Filter bar). A
 page's view tabs sit at the header's right end, or in a row of their own under the header (`mt-6`)
 when the header has actions. The current link carries `aria-current`, which puts it on `surface-3`
 in `text-strong`; a count beside a label goes in `.segmented-nav__count`. The same row serves a
@@ -684,6 +685,20 @@ the tree in a 292px column on `surface-1`, and the open file beside it.
 The skills and commands on a plugin's page (`plugins/_plugin_parts.html`): the name is the row's one link, stretched over
 the row by `.plugin-part__open`, with a model tag beside it, the 30-day count at the right and a chevron at the end. The
 row takes `surface-3` on hover and the focus outline. Coming back shows the row's tab, with the row in view and focused.
+
+### Marketplace entry
+
+One plugin of a marketplace's listing (`plugins/_marketplace_entry.html`; `.marketplace-entry` in a `.panel-list`): the
+name in the 14px mono, two lines of description in `text-muted` and a `text-faint` meta line. `.marketplace-entry__why`, in
+`status-found`, says why it can't be installed. At the row's end sits one of three things, under the text on phones:
+
+- **Review**, a small secondary button.
+- While DAIV fetches the plugin, `.marketplace-entry__busy`: the seconds so far and **Cancel**. The other **Review**
+  buttons, the filter bar, the pagination and **Refresh** are off until it ends.
+- **Installed** with a `check` icon, a `text-muted` link to the plugin's page.
+
+A refusal is `.marketplace-entry__refusal` under the row's text, in `status-fail`, and takes the focus. When the refused
+plugin has no row on the page, a `.notice--fail` above the listing says it instead.
 
 ### Filter bar
 
@@ -1443,10 +1458,11 @@ resolves to (`Auto · <env>`).
 and always names what will run, the default included. It opens `.model-menu` on the `.composer-sheet` container:
 a 380px popover from 1100px, at most 500px tall, and a bottom sheet below, with 48px rows.
 
-- **Short list first.** The default, the picked model when the list lacks it, and up to four models the person
-  used last, then **All models** with the count. The full list groups by provider under sticky headings, with a
-  row of buttons that jump to each. Search looks through every provider at once, whatever the punctuation, and
-  ranks recent models first. Typed text becomes a model only through its own last row, never with `Enter` alone.
+- **Short list first.** The default, **Off** where a setting can go without a model, the picked model when the
+  list lacks it, and up to four models the person used last, then **All models** with the count. The full list
+  opens with the same first rows and groups by provider under sticky headings, with a row of buttons that jump to
+  each. Search looks through every provider at once, whatever the punctuation, and ranks recent models first.
+  Typed text becomes a model only through its own last row, never with `Enter` alone.
 - **Rows.** The name in 14px `text`, its organisation before it in `text-faint` (hidden on phones), the provider
   at the right in 12px `text-muted`, and a check on the picked one. The highlight is a `surface-3` fill, and
   focus stays in the search field.

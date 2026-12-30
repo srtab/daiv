@@ -1,0 +1,9 @@
+{% load i18n l10n %}
+{% blocktranslate asvar title with name=marketplace.name %}Remove {{ name }}?{% endblocktranslate %}
+{% translate "Remove" as confirm_label %}
+{% url "plugins:marketplace_remove" marketplace.pk as action %}
+{% with pk=marketplace.pk|unlocalize|stringformat:"s" %}
+{% with dialog_id="remove-marketplace-"|add:pk %}
+{% include "core/_confirm_dialog.html" with body=installed.removal %}
+{% endwith %}
+{% endwith %}

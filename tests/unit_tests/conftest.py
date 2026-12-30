@@ -970,6 +970,14 @@ async def _do_nothing(*args, **kwargs) -> None:
     """Stand in for a task's ``aenqueue``."""
 
 
+@pytest.fixture
+def runs_end_unannounced():
+    """For a batch where one run fails while another is saved: the announcement reads the runs from a thread of its own,
+    and SQLite refuses the save meanwhile."""
+    with patch("sessions.managers.RunManager._announce_finished"):
+        yield
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _no_titling_tasks():
     """Stub the titling tasks so the ImmediateBackend doesn't fire real LLM calls.
