@@ -24,6 +24,7 @@ SOURCE_SESSION = "sessions.Session"
 SOURCE_SCHEDULE = "schedules.ScheduledJob"
 SOURCE_USER = "accounts.User"
 SOURCE_EXPIRING_KEY = "accounts.APIKey"
+SOURCE_PLUGIN = "plugins.Plugin"
 
 # Recency floor so a first deploy of universal classification never sweeps every historical webhook/job
 # run into paid classification; the notification relevance window reuses this same value.

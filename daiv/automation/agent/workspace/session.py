@@ -26,6 +26,7 @@ from skills.constants import SKILLS_PATH
 
 from automation.agent.constants import LARGE_TOOL_RESULTS_PATH, TMP_PATH, WORKSPACE_PATH
 from automation.agent.context import in_threads, wait_out
+from automation.agent.hooks.command import HOOK_DATA_PATH
 from automation.agent.setup_progress import SetupProgress, SetupStep, StepState
 from core.sandbox.capabilities import SandboxCapabilityProbe
 from core.sandbox.egress import is_platform_secret_name, with_platform_credentials
@@ -33,7 +34,7 @@ from core.sandbox.registries import PackageRegistries
 from core.sandbox.schemas import FsWriteRequest, RunCommandsRequest, StartSessionRequest
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Mapping
+    from collections.abc import Awaitable, Callable, Collection, Mapping
 
     from sandbox_envs.spec import SandboxSpec
 
@@ -62,7 +63,8 @@ _CLEAR_SKILLS_COMMAND = (
 )
 
 _CLEAR_PERSONAL_FILES_COMMAND = (
-    f"{clear_path_command(LARGE_TOOL_RESULTS_PATH)} && {clear_path_command(TMP_PATH)} && mkdir -p {TMP_PATH}"
+    f"{clear_path_command(LARGE_TOOL_RESULTS_PATH)} && {clear_path_command(HOOK_DATA_PATH)} && "
+    f"{clear_path_command(TMP_PATH)} && mkdir -p {TMP_PATH}"
 )
 
 
@@ -89,6 +91,8 @@ class SandboxAcquisition(StrEnum):
     """A fresh container: the run's egress could not be pushed onto the warm one."""
     SKILLS_FAILED = "skills_failed"
     """A fresh container: the run's skills could not be placed in the warm one, or another person's taken out of it."""
+    PLUGIN_GONE = "plugin_gone"
+    """A fresh container: hooks of a plugin this run doesn't have may have changed the warm one."""
     NOT_ACQUIRED = "not_acquired"
     """No container: the run ended before ``acquire`` succeeded."""
 
@@ -108,7 +112,8 @@ class SandboxSession:
     the container runs with the egress this run provisions, when it provisions any: the environment's policy plus the
     git-platform rules and a freshly minted token per repository, and with the run's skills in ``/workspace/skills`` in
     place of whatever was there. A container that another person's run used loses the scratchpad and the saved long
-    results. ``refresh_credential`` re-mints them before a publish.
+    results, and one where a plugin's hooks may have run is only reused by runs that have the plugin.
+    ``refresh_credential`` re-mints them before a publish.
     ``release`` stops the container so the thread's next turn can reuse it, or removes it for a one-shot run and for a
     container no checkpoint names, which no later turn could find.
 
@@ -143,6 +148,7 @@ class SandboxSession:
         self._acquisition = SandboxAcquisition.NOT_ACQUIRED
         self._checkpointed = False
         self._person: str | None = None
+        self._hook_plugins: frozenset[int] = frozenset()
         self._skills = SkillBundle()
         self._cleanups: set[asyncio.Task[None]] = set()
         self._added_slots: dict[str, int] = {}
@@ -185,6 +191,11 @@ class SandboxSession:
         return self._person
 
     @property
+    def hook_plugins(self) -> frozenset[int]:
+        """The ids of the plugins whose hooks may have run in the held container before this run."""
+        return self._hook_plugins
+
+    @property
     def fingerprint(self) -> str:
         """The run's spec fingerprint, recorded beside the container's id so a later turn can tell a changed spec, and
         folded with the submodules the run fetched, so a run never inherits one its person couldn't fetch."""
@@ -205,12 +216,15 @@ class SandboxSession:
         skills: SkillBundle | None = None,
         prior_person: str | None = None,
         person_id: int | None = None,
+        prior_hook_plugins: Collection[int] = (),
+        plugin_ids: Collection[int | None] = (),
     ) -> None:
         """Hold a container for this run, which acts for ``person_id``, ``None`` for nobody.
 
-        ``prior_id``, ``prior_fingerprint`` and ``prior_person`` are what the thread's checkpoint recorded. ``seed``
-        builds the repository archives, and runs only when no warm container is reused, before one is started: a failed
-        build (a clone, say) leaves no container behind. ``skills`` is what the run may load, nothing when omitted.
+        ``prior_id``, ``prior_fingerprint``, ``prior_person`` and ``prior_hook_plugins`` are what the thread's
+        checkpoint recorded, and ``plugin_ids`` the plugins of this run. ``seed`` builds the repository archives, and
+        runs only when no warm container is reused, before one is started: a failed build (a clone, say) leaves no
+        container behind. ``skills`` is what the run may load, nothing when omitted.
         Raises ``SandboxEgressUnavailableError`` when the sandbox has no egress proxy for an environment that needs one,
         and re-raises a failed build or start, or a failed seed after removing the new container. A reuse that fails or
         is cancelled stops the warm container, and a start cancelled in flight removes the container the sandbox still
@@ -220,13 +234,17 @@ class SandboxSession:
             raise RuntimeError(f"Sandbox session {self._session_id} is already acquired")
         self._checkpointed = False
         self._person = "nobody" if person_id is None else str(person_id)
+        self._hook_plugins = frozenset()
         self._skills = SkillBundle() if skills is None else skills
         egress = await self._provision_egress()
         acquisition = SandboxAcquisition.NEW
         if prior_id is not None:
             try:
                 async with self._progress.step(SetupStep.WAKE):
-                    acquisition = await self._reuse(prior_id, prior_fingerprint, prior_person, egress)
+                    if set(prior_hook_plugins) <= set(plugin_ids):
+                        acquisition = await self._reuse(prior_id, prior_fingerprint, prior_person, egress)
+                    else:
+                        acquisition = await self._replace_for_plugins(prior_id)
                     if acquisition is not SandboxAcquisition.WARM:
                         await self._progress.finish(SetupStep.WAKE, StepState.SKIPPED, reason=acquisition.value)
             except BaseException:
@@ -235,6 +253,7 @@ class SandboxSession:
                 raise
             if acquisition is SandboxAcquisition.WARM:
                 self._session_id, self._egress, self._acquisition = prior_id, egress, acquisition
+                self._hook_plugins = frozenset(prior_hook_plugins)
                 self._checkpointed = True
                 return
             await self._progress.drop(SetupStep.UPDATE)
@@ -409,6 +428,11 @@ class SandboxSession:
             return SandboxAcquisition.SKILLS_FAILED
         logger.info("Reusing warm sandbox session %s", prior_id)
         return SandboxAcquisition.WARM
+
+    async def _replace_for_plugins(self, prior_id: str) -> SandboxAcquisition:
+        logger.info("This run lacks a plugin whose hooks may have run in session %s; replacing it", prior_id)
+        await self._close(prior_id, force=True, after="a change of plugins")
+        return SandboxAcquisition.PLUGIN_GONE
 
     async def _exists(self, session_id: str) -> bool:
         """Whether ``session_id`` still exists on the sandbox, restarting it if stopped.
@@ -636,5 +660,7 @@ async def acquire_sandbox(session: SandboxSession, ctx: RuntimeCtx, checkpointed
         skills=SkillBundle(ctx.skills),
         prior_person=checkpointed.get("sandbox_person"),
         person_id=ctx.acting_user_id,
+        prior_hook_plugins=checkpointed.get("sandbox_hook_plugins") or (),
+        plugin_ids=[plugin.plugin_id for plugin in ctx.plugins],
     )
     return acquired

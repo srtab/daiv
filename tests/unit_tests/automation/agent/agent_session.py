@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import date
 from types import SimpleNamespace
@@ -119,6 +120,8 @@ class AgentSession:
     today: date = date(2026, 12, 24)
     inline: InlineFormat | None = None
     """How the model takes the definition of a loaded tool in the conversation, if it does."""
+    state: dict[str, Any] = field(default_factory=dict)
+    """The thread's state after the last run."""
 
     @property
     def config(self) -> dict[str, Any]:
@@ -141,10 +144,13 @@ class AgentSession:
         ask: bool = True,
         mcp: Sequence[str | StructuredTool] = ("mcp_a",),
         person: int | None = 1,
+        run_id: str | None = None,
         own_mcp: Mapping[str, str] | None = None,
         skills: SkillCatalog | None = None,
         plugins: Sequence[RunPlugin] = (),
         unplaced_plugins: Sequence[RunPlugin] = (),
+        hooks: Any = None,
+        compact_over: int | None = None,
         deferred: bool = True,
         extra_repository: bool = False,
         networked: bool = False,
@@ -156,7 +162,8 @@ class AgentSession:
         """Run one turn, on the direct Anthropic model ``claude`` if given, and return its model calls.
 
         ``skills`` are the ones in its workspace. ``person`` is whom it acts for, with the tools of their own MCP
-        servers in ``own_mcp``, by description, and ``plugins``.
+        servers in ``own_mcp``, by description, and ``plugins``, whose hooks the runner ``hooks`` runs. More than
+        ``compact_over`` messages make it compact all but the last.
         """
         skills = skills or SkillCatalog()
         bundle = SkillBundle(skills)
@@ -173,8 +180,10 @@ class AgentSession:
             scope=scope,
             issue=issue,
             acting_user_id=person,
+            run_id=run_id,
             skills=skills,
             requests=requests,
+            plugins=(*plugins, *unplaced_plugins),
         )
         workspace = FakeWorkspace(
             backend=CompositeBackend(
@@ -182,6 +191,7 @@ class AgentSession:
             ),
             bash=MagicMock(),
             session=MagicMock(session_id=None),
+            hooks=hooks,
             skills=bundle,
             skills_provisioning_errors=bundle.warnings,
             plugins=SimpleNamespace(placed=tuple(plugins), unplaced=tuple(unplaced_plugins)),
@@ -197,8 +207,13 @@ class AgentSession:
             # Not a generator: a reply that raises would end it, and the calls after that would get none.
             return _RecordingModel(messages=map(said, script), record=calls.append, model_name=claude)
 
+        summarization = "automation.agent.middlewares.summarization.compute_summarization_defaults"
+        defaults = {"keep": ("messages", 1), "truncate_args_settings": None}
         with (
             patch("automation.agent.graph.get_model", side_effect=model),
+            patch(summarization, return_value=defaults | {"trigger": ("messages", compact_over)})
+            if compact_over
+            else nullcontext(),
             patch("automation.agent.configured_models.get_model", side_effect=model),
             patch("automation.agent.graph.load_custom_subagents", AsyncMock(return_value=[])),
             patch("automation.agent.middlewares.sandbox.site_settings", sandbox_api_key="key"),
@@ -231,4 +246,5 @@ class AgentSession:
             if before is not None:
                 await before(agent)
             await agent.ainvoke({"messages": [HumanMessage(content=prompt)]}, self.config, context=ctx)
+            self.state = (await agent.aget_state(self.config)).values
         return calls

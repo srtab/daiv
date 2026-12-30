@@ -23,12 +23,15 @@ from deepagents.middleware.filesystem import (
 from langchain_core.messages import ToolMessage
 
 from automation.agent.constants import SKILL_RESULTS_PATH, SKILLS_TOOL_NAME
+from automation.agent.hooks.texts import HookTexts
 from automation.agent.memory_marks import SkillMarks, is_left_out_of_memory
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from deepagents.backends.protocol import BackendProtocol
+    from langchain.agents.middleware import ModelRequest, ModelResponse
+    from langchain.agents.middleware.types import ExtendedModelResponse
     from langchain.tools import ToolRuntime
     from langgraph.prebuilt.tool_node import ToolCallRequest
     from langgraph.types import Command
@@ -198,10 +201,13 @@ class DAIVFilesystemMiddleware(FilesystemMiddleware):
 
     It also marks every result that holds a skill (``SkillMarks``), given ``skill_text``, and saves a long one in a
     folder of its own, by which repository memory knows it when it is read back once the skill is gone.
+
+    ``hook_texts``, the run's hook text, stays on a message this middleware replaces in the state.
     """
 
-    def __init__(self, *, skill_text: SkillText, **kwargs: Any) -> None:
+    def __init__(self, *, skill_text: SkillText, hook_texts: HookTexts | None = None, **kwargs: Any) -> None:
         super().__init__(**kwargs)
+        self._hook_texts = hook_texts or HookTexts()
         self._marks = SkillMarks(skill_text)
 
     @property
@@ -209,6 +215,11 @@ class DAIVFilesystemMiddleware(FilesystemMiddleware):
         # ``create_deep_agent`` merges custom middleware by ``.name`` (default: the class name), so
         # our own name would append beside upstream's slot instead of taking it — two fs stacks.
         return FilesystemMiddleware.__name__
+
+    async def awrap_model_call(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
+    ) -> ModelResponse | ExtendedModelResponse:
+        return self._hook_texts.keep(await super().awrap_model_call(request, handler))
 
     async def awrap_tool_call(
         self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]]

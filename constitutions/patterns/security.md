@@ -7,8 +7,11 @@ here fails closed: when the configuration a check needs is missing, the request 
 
 1. **A shell exists only in a sandbox.** The agent gets a `bash` tool only when its
    `Workspace` has a sandbox session; a disk run has none. No code path runs
-   repository-supplied commands, scripts or hooks on the DAIV host. _Prevents_: untrusted
-   repository code running with DAIV's credentials and network.
+   repository-supplied commands, scripts or hooks on the DAIV host. A plugin's hooks are such
+   commands: they run only through the run's sandbox session, a run without one runs none, and
+   its session says so. When a plugin whose hooks may have run in a sandbox is not in the next
+   run's set, that run gets a fresh one. A hook gets no sensitive option's value. _Prevents_:
+   untrusted repository code running with DAIV's credentials and network.
 2. **Egress is deny-by-default.** A sandbox environment without an `egress_policy` runs
    network-isolated (`SandboxEnvironment.is_networked`). Outbound access exists only through
    the environment's allow-list, enforced by the egress proxy; there is no unrestricted mode.

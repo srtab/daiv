@@ -1,18 +1,23 @@
 import asyncio
 import uuid
 from contextlib import nullcontext
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from langchain_core.messages import HumanMessage
 from mcp_connectors.services import RuntimeServers
+from plugins.conf import settings as plugins_settings
+from plugins.runs import RunPlugin
 from sessions.executor.lock import Held
 from sessions.executor.run import RunStoppedError, execute_run
 from sessions.executor.spec import RunHooks
 from sessions.models import Run, SessionOrigin
 
 from automation.agent.mcp.toolkits import McpListing
+from automation.agent.workspace.plugin_roots import PluginRoots
+from tests.unit_tests.automation.agent.hooks.container import hook_plugin
 from tests.unit_tests.conftest import FakeSandboxClient, sandbox_spec
+from tests.unit_tests.plugins.helpers import plugin_json, read
 from tests.unit_tests.sessions.conftest import amake_job_session
 from tests.unit_tests.sessions.executor.conftest import (
     agent_stack,
@@ -22,6 +27,10 @@ from tests.unit_tests.sessions.executor.conftest import (
     stub_agent,
     stub_repo,
 )
+
+
+def _without_hooks() -> RunPlugin:
+    return RunPlugin("plain", "b" * 96, read(plugin_json(name="plain")), plugin_id=3)
 
 
 def _warm(client: FakeSandboxClient) -> dict:
@@ -194,6 +203,48 @@ class TestKeeping:
             await execute_run(make_spec(run_id=str(uuid.uuid4())))
 
         assert "failed to record the setup steps" in caplog.text
+
+
+class TestHooks:
+    """The **Hooks** step names the plugins whose hooks the run goes on without."""
+
+    PLUGINS = (hook_plugin("demo", "true"), hook_plugin("other", "true", plugin_id=2), _without_hooks())
+
+    async def _ended(self, watch, ctx, plugins=PLUGINS, unplaced=(), **spec) -> list[str] | None:
+        ctx.plugins = plugins
+        place = AsyncMock(side_effect=lambda self, plugins: setattr(self, "unplaced", unplaced))
+        with (
+            agent_stack(stub_agent(), ctx=ctx),
+            patch.object(PluginRoots, "aplace", lambda roots, plugins: place(roots, plugins)),
+        ):
+            await execute_run(make_spec(**spec), watch.hooks)
+        assert watch.outcome == "ready"
+        steps = {step["id"]: step for step in watch.lists[-1]["steps"]}
+        if "hooks" not in steps:
+            return None
+        assert (steps["hooks"]["state"], steps["hooks"]["started_at"]) == ("gap", None)
+        return steps["hooks"]["missing"]
+
+    async def test_a_run_without_a_sandbox_runs_none(self, watch):
+        assert await self._ended(watch, disk_ctx(repo=stub_repo())) == ["demo", "other"]
+
+    async def test_a_plugin_that_could_not_be_placed_is_named_alone(self, watch):
+        ctx = sandbox_ctx(FakeSandboxClient.opened())
+
+        assert await self._ended(watch, ctx, unplaced=(self.PLUGINS[1], self.PLUGINS[2])) == ["other"]
+
+    async def test_the_switch_turns_all_off(self, watch, monkeypatch):
+        monkeypatch.setattr(plugins_settings, "HOOKS_ENABLED", False)
+
+        assert await self._ended(watch, sandbox_ctx(FakeSandboxClient.opened())) == ["demo", "other"]
+
+    async def test_a_run_that_runs_them_has_no_step(self, watch):
+        assert await self._ended(watch, sandbox_ctx(FakeSandboxClient.opened())) is None
+
+    async def test_a_builtin_slash_command_has_no_step(self, watch):
+        command = (HumanMessage(content="/help"),)
+
+        assert await self._ended(watch, sandbox_ctx(FakeSandboxClient.opened()), input_messages=command) is None
 
 
 class TestEndings:

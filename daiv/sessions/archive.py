@@ -44,6 +44,7 @@ ARCHIVED_CHANNELS = (
     "loaded_tool_names",
     "_summarization_event",
     "sent_prompt",
+    "session_hooks",
 )
 
 

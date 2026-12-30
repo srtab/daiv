@@ -36,6 +36,7 @@ class DiskWorkspace:
     bash = None
     session = None
     browser = None
+    hooks = None
     fs_permissions = WORKSPACE_FENCE_PERMISSIONS
     is_ready = True
     repo_path = REPO_PATH

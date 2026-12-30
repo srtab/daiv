@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import httpx
 import pytest
 from git import Repo
+from plugins.conf import settings as plugins_settings
 from skills.catalog import SkillCatalog
 
 from automation.agent.middlewares.sandbox import (
@@ -26,6 +27,7 @@ from core.conf import settings as core_settings
 from core.sandbox.egress import with_platform_credentials
 from core.sandbox.schemas import EgressConfigRequest, RunCommandResult, RunCommandsResponse
 from core.site_settings import site_settings
+from tests.unit_tests.automation.agent.hooks.container import hook_plugin
 from tests.unit_tests.conftest import (
     FakeSandboxClient,
     FakeWorkspace,
@@ -48,6 +50,7 @@ def _make_agent_runtime(repo_working_dir: str | Path, *, spec: SandboxSpec | Non
     runtime.context.skills = SkillCatalog()
     runtime.context.extra_repos = ()
     runtime.context.acting_user_id = 1
+    runtime.context.plugins = ()
     runtime.context.sandbox = spec or sandbox_spec()
     runtime.context.adownload_deferred_lfs = AsyncMock(return_value=runtime.context)
     return runtime
@@ -581,6 +584,7 @@ async def _turn(
     workspace = SandboxWorkspace(session)
     middleware = SandboxMiddleware(workspace=workspace)
     await acquire_sandbox(session, runtime.context, state)
+    workspace.plugins.placed = tuple(runtime.context.plugins)
     state = {**state, **(await middleware.abefore_agent(state, runtime) or {})}
     await workspace.bash.run_commands(list(_PROBE), fail_fast=True)
     await session.release(resumable=thread_id is not None)
@@ -836,15 +840,44 @@ class TestPinnedSessionLifecycle:
         assert client.method_names()[mark:] == ["session_exists", *["run_commands"] * 3, "close_session"]
         assert state["sandbox_fingerprint"] == changed.context.sandbox.fingerprint
 
+    async def test_a_sandbox_is_kept_while_every_plugin_whose_hooks_may_have_run_is_there(self, repo_dir: Path):
+        client = FakeSandboxClient.opened()
+        runtime = _make_agent_runtime(repo_dir)
+        first, second, plain = (hook_plugin(name, *["true"] * (i < 3), plugin_id=i) for i, name in enumerate("abc", 1))
+        state, seen = {}, []
+        for plugins in ([first, plain], [first, second], [first, second, plain], [second], [], [plain]):
+            runtime.context.plugins = plugins
+            state = await _turn(client, state, runtime)
+            seen.append((len(client.calls_to("start_session")), state["sandbox_hook_plugins"]))
+
+        assert seen == [(1, [1]), (1, [1, 2]), (1, [1, 2]), (2, [2]), (3, []), (3, [])]
+
+    async def test_a_sandbox_is_replaced_for_a_missing_plugin_whatever_the_switch_says(
+        self, repo_dir: Path, monkeypatch
+    ):
+        client = FakeSandboxClient.opened()
+        runtime = _make_agent_runtime(repo_dir)
+        runtime.context.plugins = [hook_plugin("demo", "true")]
+        state = await _turn(client, {}, runtime)
+        monkeypatch.setattr(plugins_settings, "HOOKS_ENABLED", False)
+
+        kept = await _turn(client, state, runtime)
+        runtime.context.plugins = []
+        replaced = await _turn(client, kept, runtime)
+
+        assert (kept["session_id"], kept["sandbox_hook_plugins"]) == (state["session_id"], [1])
+        assert replaced["session_id"] != state["session_id"]
+
     async def test_a_kept_session_is_cleared_once_for_each_change_of_person(self, repo_dir: Path):
         client = FakeSandboxClient.opened()
         runtime = _make_agent_runtime(repo_dir)
+        paths = ["/workspace/large_tool_results", "/workspace/.plugins/data"]
         state, cleared = {}, []
         for person in (1, 1, 2, 2, None, None, 1):
             runtime.context.acting_user_id = person
             mark = len(client.commands)
             state = await _turn(client, state, runtime)
-            cleared.append(any("rm -rf /workspace/large_tool_results;" in c for c in client.commands[mark:]))
+            cleared.append([path for path in paths if any(f"rm -rf {path};" in c for c in client.commands[mark:])])
 
-        assert cleared == [False, False, True, False, True, False, True]
+        assert cleared == [[], [], paths, [], paths, [], paths]
         assert len(client.sessions) == 1

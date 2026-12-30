@@ -41,6 +41,23 @@ class PluginsSettings(BaseSettings):
         default=10_000, gt=0, description="Maximum number of files one marketplace's repository may hold."
     )
     MAX_MARKETPLACES: int = Field(default=10, gt=0, description="Maximum number of marketplaces on the site.")
+    HOOKS_ENABLED: bool = Field(
+        default=True,
+        description="Whether runs start the plugins' hooks and give agents the text of hooks that ran before.",
+    )
+    MAX_HOOKS: int = Field(default=50, gt=0, description="Maximum number of hooks one plugin may run.")
+    SESSION_START_HOOK_TIMEOUT_SECONDS: float = Field(
+        default=60, gt=0, description="Time, in seconds, a SessionStart hook without its own timeout may take."
+    )
+    SESSION_START_HOOK_MAX_SECONDS: float = Field(
+        default=180, gt=0, le=180, description="Longest time, in seconds, any SessionStart hook may take; at most 180."
+    )
+    HOOK_TEXT_MAX_CHARACTERS: int = Field(
+        default=10_000, gt=0, description="Maximum number of characters one hook may give the agent."
+    )
+    HOOK_EVENT_TEXT_MAX_CHARACTERS: int = Field(
+        default=30_000, gt=0, description="Maximum number of characters all hooks of one event may give the agent."
+    )
 
 
 settings = PluginsSettings()

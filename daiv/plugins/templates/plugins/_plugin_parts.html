@@ -10,12 +10,14 @@ element a frame later, when focus has already missed it.{% endcomment %}
                     {% if part.address %}
                     <a href="{{ part.address.page }}" class="plugin-part__name plugin-part__open" data-back="{{ part.address.back }}"{% if part.is_at %} x-ref="at"{% endif %} @click="follow($event)"><span aria-hidden="true">/</span>{{ part.name }}</a>
                     {% else %}
-                    <span class="plugin-part__name">{% if part.kind != "agent" %}/{% endif %}{{ part.name }}</span>
+                    <span class="plugin-part__name">{% if part.kind.is_prompt %}/{% endif %}{{ part.name }}</span>
                     {% endif %}
+                    {% if part.hook.matcher %}<span class="plugin-part__matcher" title="{% translate 'Matcher' %}">{{ part.hook.matcher }}</span>{% endif %}
                     {% if part.model %}<span class="skill-row__model" title="{% translate 'Model' %}">{% icon "cpu-chip" "h-3 w-3 shrink-0" %}<span class="truncate">{{ part.model }}</span></span>{% endif %}
                     {% if part.hidden_from_model %}<span class="meta-pill">{% translate "Hidden from the model" %}</span>{% endif %}
                     {% if part.hidden_from_people %}<span class="meta-pill">{% translate "Not in the / list" %}</span>{% endif %}
                 </div>
+                {% if part.hook %}<p class="plugin-part__command">{{ part.hook.shown_command }}</p>{% endif %}
                 {% if part.description %}<p class="plugin-part__desc">{{ part.description }}</p>{% endif %}
                 {% if detail %}{% include detail %}{% endif %}
             </div>

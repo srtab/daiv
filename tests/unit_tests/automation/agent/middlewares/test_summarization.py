@@ -10,6 +10,7 @@ from langchain_core.exceptions import ContextOverflowError
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from automation.agent.hooks.texts import HookText, HookTexts
 from automation.agent.memory_marks import leave_out_of_memory
 from automation.agent.middlewares.summarization import (
     COMPACTION_WINDOW_FRACTION,
@@ -168,6 +169,26 @@ def test_what_compaction_keeps_holds_too_few_screenshots_to_compact_again(window
     kept = messages[middleware._determine_cutoff_index(messages) :]
 
     assert sum(isinstance(m, ToolMessage) for m in kept) < MAX_IMAGES_BEFORE_COMPACTION // 2
+
+
+async def test_the_text_of_the_runs_hooks_counts_and_is_summarized():
+    model = FakeListChatModel(responses=["ok"], profile={"max_input_tokens": 200_000})
+    texts = HookTexts([1])
+    heard = [
+        HookText(plugin_id=plugin_id, plugin="demo", digest="a", source="startup", text="x" * 4000)
+        for plugin_id in (1, 2)
+    ]
+    plain = HumanMessage("Hi", id="1")
+    messages = [texts.attach(plain, heard)]
+    middleware = build_summarization_middleware(model, StateBackend(), texts)
+
+    with patch.object(middleware._lc_helper, "_acreate_summary", AsyncMock(return_value="s")) as standalone:
+        await middleware._acreate_summary(messages)
+
+    added = middleware.token_counter(messages) - middleware.token_counter([plain])
+    assert 1000 <= added < 1100
+    [summarized] = standalone.await_args.args[0]
+    assert summarized.content.count("<plugin-hook") == 1
 
 
 async def test_screenshots_below_the_budget_reach_the_model_unchanged():

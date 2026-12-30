@@ -21,6 +21,7 @@ from automation.agent.constants import (
 )
 from automation.agent.context import RuntimeCtx
 from automation.agent.delegation import DELEGATE_JOBS_TOOL_NAME
+from automation.agent.hooks.texts import HookTexts
 from automation.agent.mcp.toolkits import bind_mcp_tools
 from automation.agent.middlewares.artifacts import ArtifactsMiddleware
 from automation.agent.middlewares.ask_user_question import AskUserQuestionMiddleware
@@ -44,6 +45,7 @@ from automation.agent.middlewares.logging import ToolCallLoggingMiddleware
 from automation.agent.middlewares.loop_breaker import LoopBreakerMiddleware
 from automation.agent.middlewares.memory import AgentsMemoryMiddleware, RepositoryMemoryMiddleware
 from automation.agent.middlewares.model_fallback import LoggedModelFallbackMiddleware
+from automation.agent.middlewares.plugin_hooks import PluginHooksMiddleware
 from automation.agent.middlewares.prompt_cache import AnthropicPromptCachingMiddleware
 from automation.agent.middlewares.sandbox import BASH_TOOL_NAME, SandboxMiddleware
 from automation.agent.middlewares.skills import SkillModelMiddleware, SkillsMiddleware
@@ -352,6 +354,8 @@ async def create_daiv_agent(
     deferred_tools = deferred_tools_middleware(ALWAYS_LOADED_TOOLS, mcp_tools)  # ty: ignore[invalid-argument-type]
     step_budget = StepBudgetMiddleware()
 
+    hook_texts = HookTexts.of(ctx.plugins)
+
     user_middleware: list[AgentMiddleware[Any, Any, Any]] = [
         # Replaces the FilesystemMiddleware create_deep_agent would auto-add: 0.7 merges custom
         # middleware into the base stack by ``.name``, taking the same slot and preserving order.
@@ -362,10 +366,11 @@ async def create_daiv_agent(
             custom_tool_descriptions=CUSTOM_TOOL_DESCRIPTIONS,
             tools=WORKSPACE_FS_TOOLS,
             skill_text=workspace.skills.text,
+            hook_texts=hook_texts,
             _permissions=workspace.fs_permissions,
         ),
         # Like the filesystem middleware above, these two take the slots of deepagents' same-named defaults.
-        build_summarization_middleware(model, backend),
+        build_summarization_middleware(model, backend, hook_texts),
         agents_memory,
         # deepagents 0.7 no longer auto-adds TodoListMiddleware, so DAIV's instance is the only
         # source of write_todos and the harness profile excludes nothing here.
@@ -393,6 +398,7 @@ async def create_daiv_agent(
         # Web search/fetch, git-platform, and MCP tools are all deferred behind tool_search; only the
         # file/bash/todo core in ALWAYS_LOADED_TOOLS is eagerly bound.
         *deferred_tools,
+        PluginHooksMiddleware(workspace=workspace, texts=hook_texts),
         AskUserQuestionMiddleware(enabled=ask_user_enabled, stable_prompt=stable_prompt),
         # Before the caching middleware so the cache-control placement sees the final
         # message list, including any injected budget reminder.
