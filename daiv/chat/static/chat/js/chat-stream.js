@@ -2086,7 +2086,7 @@
           console.debug("chat: ignored resolved_env (user picked %o)", this.selectedSandboxEnvId, v);
         }
       } else if (type === AGUI.CUSTOM && evt.name === TOOL_MEDIA_EVENT) {
-        // Follows the call's TOOL_CALL_RESULT, and on replay may target a row rendered from the checkpoint.
+        // Comes before or after the call's TOOL_CALL_RESULT; on replay may target a row rendered from the checkpoint.
         const seg = this._findToolSegment(evt.value?.tool_call_id);
         if (seg) seg.media = evt.value.media || [];
       } else if (type === AGUI.CUSTOM && evt.name === PUBLISH_RESULT_EVENT) {

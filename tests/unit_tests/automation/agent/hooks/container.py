@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 from deepagents.backends.protocol import FileUploadResponse
-from plugins.hooks import PRE_TOOL_USE, SESSION_START, USER_PROMPT_SUBMIT
+from plugins.hooks import POST_TOOL_USE, PRE_TOOL_USE, SESSION_START, USER_PROMPT_SUBMIT
 from plugins.runs import RunPlugin
 from plugins.user_config import UserConfig
 
@@ -55,7 +55,20 @@ def tool_answer(decision: str | None = None, *, reason: str = "", more: dict[str
     ``output``, and ``more`` beside them."""
     fields = {"permissionDecision": decision, "permissionDecisionReason": reason or None, **output}
     given = {name: value for name, value in fields.items() if value is not None}
-    answer = {"hookSpecificOutput": {"hookEventName": PRE_TOOL_USE, **given}, **(more or {})}
+    return _printed({"hookSpecificOutput": {"hookEventName": PRE_TOOL_USE, **given}, **(more or {})})
+
+
+def result_hook(command: str, **fields: Any) -> dict[str, Any]:
+    """A ``PostToolUse`` hook for :func:`hook_plugin`."""
+    return {"command": command, "event": POST_TOOL_USE, **fields}
+
+
+def result_answer(more: dict[str, Any] | None = None, **output: Any) -> str:
+    """The command of a ``PostToolUse`` hook that answers with the fields of its ``output`` and ``more`` beside them."""
+    return _printed({"hookSpecificOutput": {"hookEventName": POST_TOOL_USE, **output}, **(more or {})})
+
+
+def _printed(answer: dict[str, Any]) -> str:
     # The container puts its own folder in place of a command's /workspace, which a hook's answer keeps.
     text = json.dumps(answer).replace("/workspace", "\\u002fworkspace")
     return f"printf %s {shlex.quote(text)}"

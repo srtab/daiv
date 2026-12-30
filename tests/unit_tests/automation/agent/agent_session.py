@@ -8,15 +8,18 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import date
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from ag_ui.core import RunAgentInput
 from deepagents.backends import CompositeBackend, FilesystemBackend
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import StructuredTool
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from langgraph.checkpoint.memory import InMemorySaver
+from sessions.live.agui import RuntimeContextLangGraphAGUIAgent
+from sessions.live.event_filter import SubagentEventFilter
 from skills.bundle import SkillBundle
 from skills.catalog import SkillCatalog
 
@@ -35,6 +38,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
+    from ag_ui.core.events import BaseEvent
     from langgraph.pregel import Pregel
     from plugins.runs import RunPlugin
 
@@ -164,6 +168,7 @@ class AgentSession:
         message_id: str | None = None,
         ahead: Sequence[HumanMessage] = (),
         before: Callable[[Pregel], Any] | None = None,
+        live: list[BaseEvent] | None = None,
     ) -> list[ModelCall]:
         """Run one turn, on the direct Anthropic model ``claude`` if given, and return its model calls.
 
@@ -171,7 +176,7 @@ class AgentSession:
         servers in ``own_mcp``, by description, and ``plugins``, whose hooks the runner ``hooks`` runs. ``bash`` runs
         the agent's commands, and ``repository_subagents`` loads those of the repository. More than
         ``compact_over`` messages make it compact all but the last. ``unsigned`` is ``prompt`` without its senders,
-        and ``ahead`` what the run brings before it.
+        and ``ahead`` what the run brings before it. ``live`` gets the events the page is sent while the run works.
         """
         skills = skills or SkillCatalog()
         bundle = SkillBundle(skills)
@@ -215,7 +220,9 @@ class AgentSession:
 
         def model(**kwargs: Any) -> _RecordingModel:
             # Not a generator: a reply that raises would end it, and the calls after that would get none.
-            return _RecordingModel(messages=map(said, script), record=calls.append, model_name=claude)
+            return _RecordingModel(
+                messages=map(said, script), record=calls.append, model_name=claude, disable_streaming=live is not None
+            )
 
         summarization = "automation.agent.middlewares.summarization.compute_summarization_defaults"
         defaults = {"keep": ("messages", 1), "truncate_args_settings": None}
@@ -259,7 +266,23 @@ class AgentSession:
                 await before(agent)
             message = request_message(prompt, unsigned=prompt if unsigned is None else unsigned, message_id=message_id)
             try:
-                await agent.ainvoke({"messages": [*ahead, message]}, self.config, context=ctx)
+                if live is None:
+                    await agent.ainvoke({"messages": [*ahead, message]}, self.config, context=ctx)
+                else:
+                    live += await self._events(agent, {"messages": [*ahead, message]}, ctx)
             finally:
                 self.state = (await agent.aget_state(self.config)).values
         return calls
+
+    async def _events(self, agent: Pregel, graph_input: dict[str, Any], ctx: RuntimeCtx) -> list[BaseEvent]:
+        agui = RuntimeContextLangGraphAGUIAgent(
+            name="DAIV",
+            description="d",
+            graph=cast("Any", agent),
+            config=self.config,
+            runtime_context=ctx,
+            graph_input=graph_input,
+        )
+        fields: dict[str, Any] = {"state": {}, "messages": [], "tools": [], "context": [], "forwarded_props": {}}
+        stream = agui.run(RunAgentInput(thread_id="t", run_id="r", **fields))
+        return [event async for event in SubagentEventFilter().apply(stream) if event is not None]

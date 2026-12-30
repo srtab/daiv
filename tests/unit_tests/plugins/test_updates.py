@@ -638,9 +638,16 @@ class TestHookNotice:
         _plugin, told = updated(admin_user, after, store=install_for_everyone)
         assert [username for username, _hooks in told] == sorted([admin_user.username, second_admin.username])
 
-    def test_tells_no_one_of_an_update_that_leaves_the_hooks_alone_or_drops_one(self, updated, member_user):
-        [group] = self.OLD["SessionStart"]
-        plugin, told = updated(member_user, {"SessionStart": [{"hooks": group["hooks"][1:]}]}, text="New")
+    @pytest.mark.parametrize("left", [["old", "kept"], ["kept"]], ids=["hooks-alone", "drops-one"])
+    def test_lists_every_hook_of_an_update_that_changes_only_files(self, updated, member_user, left):
+        after = {"SessionStart": [{"hooks": [{"type": "command", "command": command} for command in left]}]}
+        plugin, told = updated(member_user, after, text="New")
+        assert text_of(plugin) == "New"
+        assert told == [(member_user.username, [{"event": "SessionStart", "command": command} for command in left])]
+        assert "changed the files" in Notification.objects.get().subject
+
+    def test_tells_no_one_of_an_update_that_leaves_no_hook(self, updated, member_user):
+        plugin, told = updated(member_user, {}, text="New")
         assert (text_of(plugin), told) == ("New", [])
 
     def test_one_that_waits_for_approval_keeps_the_installed_hooks_and_tells_no_one(

@@ -57,15 +57,23 @@ class PluginRewrite(NamedTuple):
     rewrite: Rewrite
 
 
+class PluginReplacement(NamedTuple):
+    """The text that a hook of ``plugin`` put in place of a call's result."""
+
+    plugin: RunPlugin
+    text: str
+
+
 class HookOutcome(NamedTuple):
     """What the hooks of an event came to: their text, the plugins that were asked, the hooks that stopped something, in
-    order, and the new input of a call that counts: the first DAIV can't use, or else the last. A plugin that wasn't
-    asked has hooks that never started."""
+    order, the new input of a call that counts: the first DAIV can't use, or else the last, and the last replacement of
+    a call's result. A plugin that wasn't asked has hooks that never started."""
 
     texts: list[HookText]
     asked: list[RunPlugin]
     stops: tuple[PluginStop, ...] = ()
     change: PluginRewrite | None = None
+    replacement: PluginReplacement | None = None
 
     @property
     def blocks(self) -> tuple[PluginStop, ...]:
@@ -132,6 +140,11 @@ class HookRunner:
                 return HookOutcome([], list(plugins))
             return await self._outcome(event, calls, plugins, run_id)
 
+    async def amatches(self, event: HookEvent, plugins: Sequence[RunPlugin]) -> bool:
+        """Whether :meth:`arun` would ask any hook of ``plugins``."""
+        calls = await asyncio.to_thread(self._calls, event, plugins)
+        return any(not self._is_given_up(call) for call in calls)
+
     async def _outcome(
         self, event: HookEvent, calls: list[HookCall], plugins: Sequence[RunPlugin], run_id: str | None
     ) -> HookOutcome:
@@ -161,7 +174,18 @@ class HookRunner:
         stops = tuple(PluginStop(plugin, stop, reason) for plugin, result in answered for stop, reason in result.stops)
         changes = [PluginRewrite(plugin, result.rewrite) for plugin, result in answered if result.rewrite is not None]
         unusable = (change for change in changes if change.rewrite.args is None)
-        outcome = HookOutcome([], list(plugins), stops, next(unusable, changes[-1] if changes else None))
+        replacements = [
+            PluginReplacement(plugin, result.replacement)
+            for plugin, result in answered
+            if result.replacement is not None
+        ]
+        outcome = HookOutcome(
+            [],
+            list(plugins),
+            stops,
+            next(unusable, changes[-1] if changes else None),
+            replacements[-1] if replacements else None,
+        )
         return outcome._replace(texts=event.texts(answered, outcome))
 
     def _calls(self, event: HookEvent, plugins: Iterable[RunPlugin]) -> list[HookCall]:

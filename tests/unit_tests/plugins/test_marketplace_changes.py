@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from mcp_connectors.models import MCPServer
+from notifications.models import Notification
 from plugins.marketplace_updates import MarketplacePluginRefresh
 from plugins.marketplaces import MarketplaceService
 from plugins.models import (
@@ -450,6 +451,30 @@ class TestNameTaken:
 
         assert (text_of(formatter), formatter.name, formatter.refresh_problem) == ("New", "tidier", "")
         assert changes() == [("formatter", "tidier", ChangeReason.ENTRY_RENAMED, False)]
+
+    @pytest.mark.parametrize("is_approved", [True, False])
+    def test_an_approved_update_that_waited_for_its_name_sends_no_hook_notice(
+        self, team, formatter, admin_user, django_capture_on_commit_callbacks, is_approved
+    ):
+        other = install_for_everyone(admin_user, plugin_json(name="tidier"), url="https://example.com/x.git", ref="v1")
+        hooks = {"SessionStart": [{"hooks": [{"type": "command", "command": "new"}]}]}
+        publish_rename(team, manifest={"hooks": hooks} | ({"mcpServers": SERVERS} if is_approved else {}))
+        if is_approved:
+            other.delete()
+            refresh()
+            other = install_for_everyone(admin_user, plugin_json(name="tidier"))
+            approve(formatter)
+        refresh()
+        formatter.refresh_from_db()
+        assert formatter.name == "formatter"
+
+        other.delete()
+        with django_capture_on_commit_callbacks(execute=True):
+            refresh()
+
+        formatter.refresh_from_db()
+        assert (formatter.name, len(formatter.active_version.manifest.hooks)) == ("tidier", 1)
+        assert Notification.objects.exists() is not is_approved
 
     @pytest.mark.parametrize("path", ["release", "settings"])
     def test_one_taken_just_before_the_lock_keeps_it_held(self, team, admin_user, path):

@@ -9,19 +9,22 @@ import os
 import signal
 import time
 from pathlib import Path
+from unittest.mock import Mock
 
 import httpx
 import pytest
 from plugins.conf import settings
 
 from automation.agent.hooks.answers import HookAnswer
-from automation.agent.hooks.events import PreToolUse, SessionSource, SessionStart, UserPromptSubmit
+from automation.agent.hooks.events import PostToolUse, PreToolUse, SessionSource, SessionStart, UserPromptSubmit
 from automation.agent.hooks.replies import Stop
 from automation.agent.hooks.runner import HookRunner
 from tests.unit_tests.automation.agent.hooks.container import (
     HookContainer,
     hook_plugin,
     prompt_hook,
+    result_answer,
+    result_hook,
     status_error,
     tool_answer,
     tool_hook,
@@ -193,7 +196,7 @@ class TestInParallel:
             os.kill(child, signal.SIGKILL)
 
     async def test_a_matcher_that_stalls_counts_as_a_match(self, container, monkeypatch):
-        monkeypatch.setattr("plugins.hooks.regex.search", _stall)
+        monkeypatch.setattr("plugins.hooks.regex.compile", lambda *args, **kwargs: Mock(search=_stall))
 
         assert await _texts(container, hook_plugin("demo", {"command": "echo ran", "matcher": "^x$"})) == ["ran\n"]
 
@@ -611,6 +614,147 @@ class TestToolCall:
 
         lines = _lines(caplog, logging.INFO)
         assert [line.rpartition("outcome=")[2] for line in lines] == ["rewrote", "blocked", "blocked"]
+        assert "secret" not in caplog.text
+
+
+RAN = PostToolUse("thread-1", LS.call, "call-1", response={"stdout": "a", "stderr": ""})
+
+
+class TestToolResult:
+    async def test_the_result_arrives_beside_the_call(self, container):
+        await _run(container, hook_plugin("demo", result_hook("true"), tool_hook("true")), event=RAN)
+
+        [event] = container.events
+        assert event == {
+            "session_id": "thread-1",
+            "transcript_path": "",
+            "cwd": "/workspace/repo",
+            "permission_mode": "default",
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "ls", "timeout": 5000},
+            "tool_use_id": "call-1",
+            "tool_response": {"stdout": "a", "stderr": ""},
+        }
+
+    @pytest.mark.parametrize(
+        ("fields", "made", "matches"),
+        [
+            ({"matcher": "Bash"}, LS.call, True),
+            ({"matcher": "Edit|Write"}, LS.call, False),
+            ({"matcher": "Edit|Write"}, call("write_file", file_path="/a", content=""), True),
+            ({"matcher": "Task"}, call("task", description="a"), True),
+            ({"matcher": "mcp__.*"}, call("mcp__db__query"), True),
+            ({"matcher": "Bash", "if": "Bash(git *)"}, LS.call, False),
+            ({"matcher": "Bash", "if": "Bash(ls*)"}, LS.call, True),
+            ({"event": "PreToolUse"}, LS.call, False),
+        ],
+    )
+    async def test_whether_a_hook_matches_is_known_before_the_call(self, container, fields, made, matches):
+        plugin = hook_plugin("demo", result_hook("true", **fields))
+
+        assert await HookRunner(container).amatches(PostToolUse("t", made, "c"), [plugin]) is matches
+        assert container.uploads == []
+
+    async def test_a_hook_the_run_gave_up_does_not_match(self, container, monkeypatch):
+        late = HookAnswer(143, timed_out=True)
+        monkeypatch.setattr("automation.agent.hooks.command.HookCommand.answers", lambda *_a, **_k: {0: late})
+        given_up = []
+
+        async def on_given_up(plugin):
+            given_up.append(plugin.name)
+
+        runner, plugins = HookRunner(container, on_given_up), [hook_plugin("slow", result_hook("true"))]
+        for _ in range(4):
+            assert (await runner.arun(RAN, plugins, run_id=None)).texts == []
+
+        assert (len(container.commands), given_up) == (3, ["slow"])
+        assert await runner.amatches(RAN, plugins) is False
+
+    @pytest.mark.parametrize(("own", "limit"), [(None, 25), (5, 5), (600, 25)], ids=["none", "its-own", "too-long"])
+    async def test_a_hooks_time_limit(self, container, own, limit):
+        await _run(container, hook_plugin("demo", result_hook("true", timeout=own)), event=RAN)
+
+        assert f"\nhook 0 {limit} " in container.uploads[-1][1].decode()
+
+    @pytest.mark.parametrize(
+        ("command", "text"),
+        [
+            (result_answer(additionalContext="note"), "note"),
+            (
+                result_answer({"decision": "block", "reason": "no"}, additionalContext="note"),
+                "This plugin's hook objected to the result:\nno\n\nnote",
+            ),
+            ("echo no >&2; exit 2", "This plugin's hook objected to the result:\nno"),
+            ("exit 2", "This plugin's hook objected to the result."),
+        ],
+    )
+    async def test_feedback_says_when_it_is_an_objection(self, container, command, text):
+        outcome = await _run(container, hook_plugin("demo", result_hook(command)), event=RAN)
+
+        assert [each["text"] for each in outcome.texts] == [text]
+        assert (outcome.stops, outcome.replacement) == ((), None)
+
+    async def test_plain_output_goes_nowhere(self, container):
+        assert await _texts(container, hook_plugin("demo", result_hook("echo hello")), event=RAN) == []
+
+    async def test_a_long_text_is_cut_and_says_so(self, container):
+        answer = result_answer({"decision": "block", "reason": "r" * 6_000}, additionalContext="c" * 6_000)
+
+        [text] = await _texts(container, hook_plugin("demo", result_hook(answer)), event=RAN)
+
+        assert text.count("r" * 100) == 60
+        assert (text.count("c") < 4_100, "The rest was left out" in text) == (True, True)
+
+    async def test_the_last_replacement_in_plugin_order_wins(self, container):
+        plugins = [
+            hook_plugin(name, result_hook(command), plugin_id=number)
+            for number, (name, command) in enumerate(
+                [
+                    ("one", result_answer(updatedToolOutput="one")),
+                    ("two", result_answer(updatedToolOutput="two")),
+                    ("same", result_answer(updatedToolOutput={"stderr": "", "stdout": "a"})),
+                ],
+                1,
+            )
+        ]
+
+        outcome = await _run(container, *plugins, event=RAN)
+
+        assert outcome.replacement == (plugins[1], "two")
+
+    @pytest.mark.parametrize("fields", [{}, {"onFailure": "block"}], ids=["silent", "told"])
+    @pytest.mark.parametrize(
+        "command", ["sleep 5", "exit 1", "echo '{not json}'"], ids=["timeout", "exit-1", "invalid-json"]
+    )
+    async def test_a_hook_that_failed_only_says_so_when_it_asks_to(self, container, command, fields):
+        outcome = await _run(container, hook_plugin("demo", result_hook(command, timeout=1, **fields)), event=RAN)
+
+        assert (outcome.stops, outcome.replacement) == ((), None)
+        assert [text["text"] for text in outcome.texts] == (
+            ["This plugin's hook failed, so it could not check this result."] if fields else []
+        )
+
+    @pytest.mark.parametrize("started", [True, False], ids=["lost-answer", "never-started"])
+    async def test_a_failure_is_told_only_when_the_hook_started(self, container, started):
+        container.error = httpx.ReadTimeout("slow") if started else httpx.ConnectError("down")
+
+        outcome = await _run(container, hook_plugin("demo", result_hook("true", onFailure="block")), event=RAN)
+
+        assert (len(outcome.texts), outcome.replacement) == (int(started), None)
+
+    async def test_each_hook_leaves_a_line_without_what_it_said(self, container, caplog):
+        commands = [
+            result_answer(updatedToolOutput="secret", additionalContext="secret"),
+            result_answer({"decision": "block", "reason": "secret"}),
+            result_answer({"continue": False, "stopReason": "secret"}),
+        ]
+
+        with caplog.at_level(logging.INFO, logger="daiv.agent"):
+            await _run(container, hook_plugin("a", *map(result_hook, commands)), event=RAN)
+
+        lines = _lines(caplog, logging.INFO)
+        assert [line.rpartition("outcome=")[2] for line in lines] == ["replaced", "text", "ended"]
         assert "secret" not in caplog.text
 
 

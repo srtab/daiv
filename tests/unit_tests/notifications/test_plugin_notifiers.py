@@ -9,7 +9,8 @@ from notifications.channels.renderers import rocketchat, telegram
 from notifications.models import Notification
 from notifications.outcomes import outcome_for
 from notifications.plugin_notifiers import emit_message_blocked, emit_plugin_hooks_changed
-from plugins.hooks import PluginHook
+from plugins.conf import settings
+from plugins.hooks import HookChange, PluginHook
 from sessions.models import Run, Session, SessionOrigin
 
 from automation.signals import message_blocked
@@ -23,8 +24,8 @@ def plugin(member_user):
     return install(member_user, plugin_json())
 
 
-def _notice(plugin, *hooks: PluginHook) -> Notification:
-    emit_plugin_hooks_changed(plugin, hooks)
+def _notice(plugin, *hooks: PluginHook, change: HookChange = HookChange.DECLARED) -> Notification:
+    emit_plugin_hooks_changed(plugin, hooks, change)
     return Notification.objects.get()
 
 
@@ -38,6 +39,30 @@ def test_names_the_plugin_and_each_hooks_event_and_command(plugin, member_user):
     assert notice.body.splitlines()[1:] == ["SessionStart: sh a.sh && b", "SessionStart: node x.js"]
     assert notice.link_url == reverse("plugins:detail", args=[plugin.pk])
     assert outcome_for(notice).key == "hooks-changed"
+
+
+@pytest.mark.parametrize(
+    ("change", "subject", "body"),
+    [
+        (HookChange.FILES, "An update changed the files of hookify, which has hooks", "changes the plugin's files"),
+        (
+            HookChange.RELEASE,
+            "DAIV now supports hooks of hookify",
+            "supports 1 hook of hookify that earlier releases skipped",
+        ),
+    ],
+)
+def test_says_why_the_hooks_may_do_something_new(plugin, change, subject, body):
+    notice = _notice(plugin, PluginHook("SessionStart", "a.sh"), change=change)
+    assert notice.subject == subject
+    assert body in notice.body
+    assert notice.body.splitlines()[1:] == ["SessionStart: a.sh"]
+
+
+def test_says_when_hooks_are_turned_off(plugin, monkeypatch):
+    monkeypatch.setattr(settings, "HOOKS_ENABLED", False)
+    notice = _notice(plugin, PluginHook("SessionStart", "a.sh"))
+    assert notice.body.endswith("SessionStart: a.sh\nHooks are turned off on this site, so DAIV runs none of them now.")
 
 
 def test_a_command_can_not_format_the_chat_message(plugin):

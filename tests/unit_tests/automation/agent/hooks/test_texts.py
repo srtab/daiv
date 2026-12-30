@@ -1,12 +1,12 @@
 import pytest
 from langchain.agents.middleware import ModelResponse
 from langchain.agents.middleware.types import ExtendedModelResponse
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.types import Command
 from plugins.conf import settings
 
 from automation.agent.hooks.replies import ENDED_BY_ANOTHER, keep_from_agent, mark_reply
-from automation.agent.hooks.texts import HOOK_TEXT_KWARG, HookText, HookTexts
+from automation.agent.hooks.texts import HOOK_TEXT_KWARG, REPLACED_KWARG, HookText, HookTexts
 from tests.unit_tests.automation.agent.hooks.container import hook_plugin
 
 
@@ -90,3 +90,18 @@ def test_only_a_run_with_the_plugin_reads_why_it_ended_a_turn():
     assert HookTexts([1]).render(messages) is messages
     [_, other] = HookTexts([2]).render(messages)
     assert (other.content, other.id, other.additional_kwargs) == (ENDED_BY_ANOTHER, "1", {})
+
+
+@pytest.mark.parametrize("plugin_ids", [[], [1]], ids=["without-the-plugin", "with-it"])
+def test_every_run_reads_that_a_result_was_replaced_and_only_once(plugin_ids):
+    texts = HookTexts(plugin_ids)
+    message = ToolMessage("new", tool_call_id="1", additional_kwargs={REPLACED_KWARG: True})
+    message = texts.attach(message, [_text("why")])
+
+    once = texts.render([message])
+
+    content = "new\n\nA plugin's hook replaced this result."
+    if plugin_ids:
+        content += '\n\n<plugin-hook plugin="demo">\nwhy\n</plugin-hook>'
+    assert once[0].content == content
+    assert texts.render(once) is once

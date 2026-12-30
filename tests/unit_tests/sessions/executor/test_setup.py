@@ -14,11 +14,11 @@ from sessions.executor.spec import RunHooks
 from sessions.models import Run, SessionOrigin
 
 from automation.agent.hooks.answers import HookAnswer
-from automation.agent.hooks.events import PreToolUse
+from automation.agent.hooks.events import PostToolUse, PreToolUse
 from automation.agent.hooks.tools import ToolCall
 from automation.agent.mcp.toolkits import McpListing
 from automation.agent.workspace.plugin_roots import PluginRoots
-from tests.unit_tests.automation.agent.hooks.container import hook_plugin, tool_hook
+from tests.unit_tests.automation.agent.hooks.container import hook_plugin, result_hook, tool_hook
 from tests.unit_tests.conftest import FakeSandboxClient, sandbox_spec
 from tests.unit_tests.plugins.helpers import plugin_json, read
 from tests.unit_tests.sessions.conftest import amake_job_session
@@ -250,7 +250,12 @@ class TestHooks:
         assert await self._ended(watch, sandbox_ctx(FakeSandboxClient.opened()), input_messages=command) is None
 
     @pytest.mark.django_db(transaction=True)
-    async def test_a_plugin_whose_hook_keeps_timing_out_is_named_during_the_run(self, watch, monkeypatch):
+    @pytest.mark.parametrize(
+        ("event", "hook"),
+        [(PreToolUse, tool_hook("true")), (PostToolUse, result_hook("true"))],
+        ids=["before", "after"],
+    )
+    async def test_a_plugin_whose_hook_keeps_timing_out_is_named_during_the_run(self, watch, monkeypatch, event, hook):
         late = HookAnswer(143, timed_out=True)
         monkeypatch.setattr("automation.agent.hooks.command.HookCommand.answers", lambda *_a, **_k: {0: late})
         thread_id = await amake_job_session()
@@ -264,11 +269,7 @@ class TestHooks:
                 before.extend(watch.ended)
                 hooks = stack.create_agent.call_args.kwargs["workspace"].hooks
                 for number in range(4):
-                    await hooks.arun(
-                        PreToolUse(thread_id, call, f"call-{number}"),
-                        [hook_plugin("slow", tool_hook("true"))],
-                        run_id=None,
-                    )
+                    await hooks.arun(event(thread_id, call, f"call-{number}"), [hook_plugin("slow", hook)], run_id=None)
                 return {"messages": [MagicMock(content="done")]}
 
             agent.ainvoke = _invoke

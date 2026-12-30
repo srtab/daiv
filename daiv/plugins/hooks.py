@@ -10,6 +10,7 @@ import math
 import re
 from collections.abc import Mapping  # noqa: TC003
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any, NamedTuple, Self
 
 import regex
@@ -24,8 +25,17 @@ if TYPE_CHECKING:
 SESSION_START = "SessionStart"
 USER_PROMPT_SUBMIT = "UserPromptSubmit"
 PRE_TOOL_USE = "PreToolUse"
-SUPPORTED_EVENTS = frozenset({SESSION_START, USER_PROMPT_SUBMIT, PRE_TOOL_USE})
-TOOL_EVENTS = frozenset({PRE_TOOL_USE})
+POST_TOOL_USE = "PostToolUse"
+TOOL_EVENTS = frozenset({PRE_TOOL_USE, POST_TOOL_USE})
+SUPPORTED_EVENTS = TOOL_EVENTS | {SESSION_START, USER_PROMPT_SUBMIT}
+
+
+class HookChange(StrEnum):
+    """Why the hooks that runs start may do something their plugin's owner has not seen."""
+
+    DECLARED = "declared"  # An update adds or changes hooks.
+    FILES = "files"  # An update changes the plugin's files, which its hooks may start, and no hook.
+    RELEASE = "release"  # A DAIV release runs hooks that an earlier one skipped.
 
 
 class HookMatcher:
@@ -38,8 +48,10 @@ class HookMatcher:
     MAX_LENGTH = 1000
     TIMEOUT_SECONDS = 0.1
     _NAMES = re.compile(r"[A-Za-z0-9_\-, |]*")
-    # Nested counted repeats take gigabytes to compile, and no time limit covers that.
+    # Compiling copies what a counted repeat or a ``+`` repeats. Nested ones take gigabytes, which no time limit covers.
+    MAX_REPEATED_GROUPS = 4
     _COUNTED_REPEAT = re.compile(r"\{[^{}]*\d[^{}]*\}")
+    _VERBOSE = re.compile(r"\(\?[A-Za-z0-9]*x")
     _COMPILE_ERRORS = (
         regex.error,
         ArithmeticError,
@@ -56,11 +68,11 @@ class HookMatcher:
 
     def check(self) -> None:
         """Raises :class:`PartSkippedError` for a pattern DAIV doesn't run."""
-        if len(self._matcher) > self.MAX_LENGTH or self._COUNTED_REPEAT.search(self._matcher):
+        if len(self._matcher) > self.MAX_LENGTH or self._is_costly:
             raise PartSkippedError(Code.HOOK_MATCHER_COST)
         if not self._is_list:
             try:
-                regex.compile(self._matcher)
+                self._compile()
             except self._COMPILE_ERRORS:
                 raise PartSkippedError(Code.HOOK_MATCHER) from None
 
@@ -72,9 +84,21 @@ class HookMatcher:
         if self._is_list:
             return name in {part.strip() for part in re.split(r"[|,]", self._matcher)}
         try:
-            return regex.search(self._matcher, name, timeout=self.TIMEOUT_SECONDS, concurrent=True) is not None
+            return self._compile().search(name, timeout=self.TIMEOUT_SECONDS, concurrent=True) is not None
         except (TimeoutError, *self._COMPILE_ERRORS):
             return True
+
+    def _compile(self) -> Any:
+        # The library's own cache would keep every plugin's compiled patterns in the worker's memory.
+        return regex.compile(self._matcher, cache_pattern=False)
+
+    @property
+    def _is_costly(self) -> bool:
+        # Verbose mode allows spaces and comments between a group and its ``+``, and inside a counted repeat.
+        if self._VERBOSE.search(self._matcher):
+            return "{" in self._matcher or self._matcher.count("+") > self.MAX_REPEATED_GROUPS
+        repeated_groups = self._matcher.count(")+")
+        return repeated_groups > self.MAX_REPEATED_GROUPS or self._COUNTED_REPEAT.search(self._matcher) is not None
 
     @property
     def _is_list(self) -> bool:

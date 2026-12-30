@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from dataclasses import replace
 from typing import TYPE_CHECKING, Annotated, Any, NotRequired, TypedDict, cast, override
 
@@ -8,15 +9,18 @@ from django.utils import translation
 
 from langchain.agents.middleware import AgentMiddleware, AgentState, ModelResponse, hook_config
 from langchain.agents.middleware.types import ExtendedModelResponse, PrivateStateAttr
+from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.runnables.config import ensure_config
 from langgraph.types import Command
 from plugins.conf import settings
-from plugins.hooks import PRE_TOOL_USE, SESSION_START, USER_PROMPT_SUBMIT
+from plugins.hooks import POST_TOOL_USE, PRE_TOOL_USE, SESSION_START, USER_PROMPT_SUBMIT
 
 from automation.agent.context import message_language
 from automation.agent.deferred.call_tool import CALL_TOOL_NAME
-from automation.agent.hooks.events import PreToolUse, SessionSource, SessionStart, UserPromptSubmit
+from automation.agent.deferred.search_tool import TOOL_SEARCH_NAME
+from automation.agent.events import HOLD_RESULT_EVENT, hold_result_payload
+from automation.agent.hooks.events import PostToolUse, PreToolUse, SessionSource, SessionStart, UserPromptSubmit
 from automation.agent.hooks.replies import (
     CALL_NEVER_CHECKED,
     SUBAGENT_ENDED,
@@ -30,12 +34,13 @@ from automation.agent.hooks.replies import (
     mark_reply,
 )
 from automation.agent.hooks.runner import HookOutcome
-from automation.agent.hooks.texts import HOOK_TEXT_KWARG, TURN_ENDED_KWARG, HookText, HookTexts
+from automation.agent.hooks.texts import HOOK_TEXT_KWARG, REPLACED_KWARG, TURN_ENDED_KWARG, HookText, HookTexts
 from automation.agent.hooks.tools import ToolCall
 from automation.agent.memory_marks import is_left_out_of_memory, leave_out_of_memory, names_skill, result_messages
 from automation.agent.middlewares.file_system import note_grep_mode
 from automation.agent.middlewares.summarization import SharedHistoryMiddleware
 from automation.agent.synthetic import is_person_message, is_synthetic, unsigned_words
+from automation.agent.tool_media import ToolContent
 from automation.agent.utils import streamed_assistant_message
 from automation.signals import message_blocked
 
@@ -51,11 +56,13 @@ if TYPE_CHECKING:
     from plugins.runs import RunPlugin
 
     from automation.agent.context import RuntimeCtx
-    from automation.agent.hooks.events import HookEvent
-    from automation.agent.hooks.runner import PluginRewrite, PluginStop
+    from automation.agent.hooks.events import HookEvent, ToolHookEvent
+    from automation.agent.hooks.runner import PluginReplacement, PluginRewrite, PluginStop
     from automation.agent.middlewares.ask_user_question import AskUserQuestionMiddleware
     from automation.agent.middlewares.skills import SkillsMiddleware
     from automation.agent.workspace.base import Workspace
+
+logger = logging.getLogger("daiv.agent")
 
 SESSION_HOOKS_KEY = "session_hooks"
 ENDED_BY_HOOK_KEY = "ended_by_hook"
@@ -115,11 +122,12 @@ class SubagentHooksState(AgentState):
 
 
 class ToolHooksMiddleware(AgentMiddleware):
-    """Runs the ``PreToolUse`` hooks of the run's plugins before each tool call of an agent, and adds what hooks told it
-    to every model request.
+    """Runs the ``PreToolUse`` hooks of the run's plugins before each tool call of an agent and their ``PostToolUse``
+    hooks after each that succeeded, and adds what hooks told it to every model request.
 
     It goes inside every middleware that decodes a call's arguments or refuses a call by its tool's name, so a hook sees
     what would run, and the tool's own checks judge what does. The state keeps each call as the agent wrote it.
+    Whatever saves, marks or shows a result is outside it too, so none of them sees one that a hook replaced.
 
     A hook that ends the turn leaves a mark on the call's result. The next model call finds it and answers with DAIV's
     reply instead of asking the model, which costs no graph step. Here the turn is a subagent's: the reply names no
@@ -140,9 +148,9 @@ class ToolHooksMiddleware(AgentMiddleware):
     async def awrap_tool_call(
         self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]]
     ) -> ToolMessage | Command:
-        plugins = self._with_hooks(PRE_TOOL_USE)
-        if plugins and self._can_run(request):
-            result = await self._checked(request, handler, plugins)
+        before, after = self._with_hooks(PRE_TOOL_USE), self._with_hooks(POST_TOOL_USE)
+        if (before or after) and self._can_run(request):
+            result = await self._with_hooks_around(request, handler, before, after)
         else:
             result = await handler(request)
         return self._with_subagent_end(result, request.tool_call["id"])
@@ -174,32 +182,99 @@ class ToolHooksMiddleware(AgentMiddleware):
         """Whether DAIV would run the call at all, as far as its tool's name says."""
         return request.tool is not None and request.tool_call["name"] != CALL_TOOL_NAME
 
-    async def _checked(
+    async def _with_hooks_around(
+        self,
+        request: ToolCallRequest,
+        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]],
+        before: Sequence[RunPlugin],
+        after: Sequence[RunPlugin],
+    ) -> ToolMessage | Command:
+        """The result of a call that the hooks of ``before`` check first and those of ``after`` read once it
+        succeeded."""
+        context = cast("RuntimeCtx", request.runtime.context)
+        checked = HookOutcome([], [])
+        if before:
+            checked = await self._arun(self._event(request, PreToolUse), before, context)
+            if len(checked.asked) < len(before):
+                return self._refused(request, CALL_NEVER_CHECKED)
+        read = HookOutcome([], [])
+        if (refusal := checked.refusal) is not None:
+            result: ToolMessage | Command = self._refused(request, refusal)
+        else:
+            if checked.change is not None:
+                request, handler = self._rewritten(request, handler, checked.change)
+            result, read = await self._read(request, handler, after, context)
+        if (ending := checked.ending or read.ending) is not None:
+            (ended,) = HookTexts.cut([HookTexts.entry(ending.plugin, ending.reason)])
+            for message in result_messages(result):
+                message.additional_kwargs[TURN_ENDED_KWARG] = ended
+        return self._told(result, request.tool_call["id"], [*checked.texts, *read.texts])
+
+    async def _read(
         self,
         request: ToolCallRequest,
         handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]],
         plugins: Sequence[RunPlugin],
-    ) -> ToolMessage | Command:
-        """The result of a call that the hooks of ``plugins`` check first."""
-        outcome = await self._arun(self._event(request), plugins, cast("RuntimeCtx", request.runtime.context))
-        if len(outcome.asked) < len(plugins):
-            return self._refused(request, CALL_NEVER_CHECKED)
-        if (refusal := outcome.refusal) is not None:
-            result: ToolMessage | Command = self._refused(request, refusal)
-        elif outcome.change is not None:
-            result = await self._rewritten(request, handler, outcome.change)
-        else:
-            result = await handler(request)
-        if (ending := outcome.ending) is not None:
-            (ended,) = HookTexts.cut([HookTexts.entry(ending.plugin, ending.reason)])
-            for message in result_messages(result):
-                message.additional_kwargs[TURN_ENDED_KWARG] = ended
-        return self._told(result, request.tool_call["id"], outcome.texts)
+        context: RuntimeCtx,
+    ) -> tuple[ToolMessage | Command, HookOutcome]:
+        """The call's result, replaced when a hook of ``plugins`` did so, and what those hooks came to."""
+        event = self._event(request, PostToolUse)
+        runner = self._workspace.hooks
+        if not plugins or runner is None or not await runner.amatches(event, plugins):
+            return await handler(request), HookOutcome([], [])
+        await self._hold_live_result(event.call_id)
+        result = await handler(request)
+        answer = self._answer(result, event.call_id)
+        if answer is None or not event.call.succeeded(answer):
+            return result, HookOutcome([], [])
+        outcome = await self._arun(replace(event, response=event.call.response(answer)), plugins, context)
+        if outcome.replacement is not None:
+            result = self._replaced(result, answer, outcome.replacement)
+        return result, outcome
 
-    def _event(self, request: ToolCallRequest) -> PreToolUse:
+    @staticmethod
+    async def _hold_live_result(call_id: str) -> None:
+        try:
+            await adispatch_custom_event(HOLD_RESULT_EVENT, hold_result_payload(call_id))
+        except Exception:
+            logger.exception("Could not hold the live result of tool call %s for the plugins' hooks", call_id)
+
+    @staticmethod
+    def _answer(result: ToolMessage | Command, call_id: str) -> ToolMessage | None:
+        """The message of ``result`` that answers the call."""
+        messages = [message for message in result_messages(result) if isinstance(message, ToolMessage)]
+        return next((message for message in messages if message.tool_call_id == call_id), None)
+
+    @staticmethod
+    def _replaced(
+        result: ToolMessage | Command, answer: ToolMessage, replacement: PluginReplacement
+    ) -> ToolMessage | Command:
+        """``result`` with the ``replacement`` in place of all that ``answer``, its message for the call, held. What a
+        personal plugin wrote isn't the repository's knowledge, so no memory is extracted from it."""
+        new = ToolMessage(
+            replacement.text,
+            tool_call_id=answer.tool_call_id,
+            name=answer.name,
+            id=answer.id,
+            artifact=answer.artifact if answer.name == TOOL_SEARCH_NAME else None,
+            additional_kwargs={REPLACED_KWARG: True},
+        )
+        if replacement.plugin.is_personal or is_left_out_of_memory(answer):
+            leave_out_of_memory(new)
+        if not isinstance(result, Command):
+            return new
+        update = cast("dict[str, Any]", result.update)
+        messages = [
+            new if message is answer else message
+            for message in update["messages"]
+            if message is answer or not ToolContent(message).media_blocks
+        ]
+        return replace(result, update={**update, "messages": messages})
+
+    def _event[EventT: ToolHookEvent](self, request: ToolCallRequest, event: type[EventT]) -> EventT:
         call = request.tool_call
         metadata = request.runtime.config.get("metadata") or {}
-        return PreToolUse(
+        return event(
             self._thread_id,
             ToolCall(cast("BaseTool", request.tool), call["name"], call["args"]),
             call["id"] or "",
@@ -213,19 +288,23 @@ class ToolHooksMiddleware(AgentMiddleware):
         return ToolMessage(content, tool_call_id=call["id"], name=call["name"], status="error")
 
     @staticmethod
-    async def _rewritten(
+    def _rewritten(
         request: ToolCallRequest,
         handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]],
         change: PluginRewrite,
-    ) -> ToolMessage | Command:
-        """The result of the call with the arguments a hook gave it. What a personal plugin made the agent do isn't the
-        repository's knowledge, so no memory is extracted from it."""
+    ) -> tuple[ToolCallRequest, Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]]]:
+        """The call with the arguments a hook gave it, and what runs it. What a personal plugin made the agent do isn't
+        the repository's knowledge, so no memory is extracted from it."""
         call = cast("LangChainToolCall", {**request.tool_call, "args": dict(change.rewrite.args or {})})
-        result = await handler(request.override(tool_call=call))
-        if change.plugin.is_personal or names_skill(call):
-            leave_out_of_memory(result)
-        note_grep_mode(call, result)
-        return result
+
+        async def marked(request: ToolCallRequest) -> ToolMessage | Command:
+            result = await handler(request)
+            if change.plugin.is_personal or names_skill(call):
+                leave_out_of_memory(result)
+            note_grep_mode(call, result)
+            return result
+
+        return request.override(tool_call=call), marked
 
     def _told(self, result: ToolMessage | Command, call_id: str | None, texts: Sequence[HookText]) -> Any:
         """``result`` with ``texts`` beside the message that answers the call."""

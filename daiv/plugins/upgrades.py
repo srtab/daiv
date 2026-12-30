@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from django.db import DatabaseError, OperationalError, ProgrammingError, transaction
 
 from core.models import LoadStatus
+from plugins.hook_announcements import HookAnnouncement
 from plugins.hooks import SUPPORTED_EVENTS
 from plugins.manifest import ListedManifest, ManifestReader, PartKind, SkippedPart
 from plugins.marketplace_listing import Listing, NoEntry
@@ -32,7 +33,7 @@ class SkippedPartsUpgrade:
 
     Only that kind's parts and skipped parts change. A version read again no longer lists a part as skipped for that
     reason, so a second run finds nothing to do. The MCP servers join switched off, since their owner never reviewed
-    the hosts.
+    the hosts. The hooks run from the next run on, and their owner is told.
     """
 
     KINDS = {Code.MCP_SERVERS: PartKind.MCP_SERVER, Code.AGENTS: PartKind.AGENT, Code.HOOKS: PartKind.HOOKS}
@@ -89,6 +90,8 @@ class SkippedPartsUpgrade:
         setattr(plugin, field, PluginVersion.objects.record(plugin, old.commit, old.archive_digest, manifest))
         plugin.save(update_fields=[field, "modified"])
         plugin_changed.send(sender=Plugin, plugin=plugin, new_server_status=LoadStatus.DISABLED, server_statuses={})
+        if field == "active_version":
+            HookAnnouncement(plugin, old).of_release()
 
 
 class StoredVersion:

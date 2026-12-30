@@ -6,13 +6,16 @@ import json
 import logging
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
 import pytest
+from ag_ui.core.events import BaseEvent, EventType
 from langchain.agents.middleware import ModelRequest, ModelResponse
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, ToolMessage
 from langchain_core.messages.utils import count_tokens_approximately
+from langgraph.types import Command
 from memory.transcript import serialize_transcript
 from plugins.conf import settings
 from sessions.archive import archivable_values
@@ -23,10 +26,10 @@ from automation.agent.deferred.conf import settings as deferred_settings
 from automation.agent.events import ASSISTANT_MESSAGE_EVENT
 from automation.agent.hooks.replies import ENDED_BY_ANOTHER, PromptHooksNeverStartedError, hook_reply
 from automation.agent.hooks.runner import HookOutcome, HookRunner
-from automation.agent.hooks.texts import HOOK_TEXT_KWARG, HookTexts
+from automation.agent.hooks.texts import HOOK_TEXT_KWARG, RESULT_REPLACED, HookTexts
 from automation.agent.memory_marks import is_left_out_of_memory
 from automation.agent.middlewares.plugin_hooks import PluginHooksMiddleware, ToolHooksMiddleware, session_hooks_without
-from automation.agent.questions import pending_question
+from automation.agent.questions import QUESTION_DELIVERED, pending_question
 from automation.agent.synthetic import ISSUE_CONTEXT_KIND, synthetic_message
 from automation.agent.utils import final_assistant_text
 from automation.signals import message_blocked
@@ -36,6 +39,8 @@ from tests.unit_tests.automation.agent.hooks.container import (
     HookContainer,
     hook_plugin,
     prompt_hook,
+    result_answer,
+    result_hook,
     status_error,
     tool_answer,
     tool_hook,
@@ -43,6 +48,9 @@ from tests.unit_tests.automation.agent.hooks.container import (
 from tests.unit_tests.conftest import FakeWorkspace, disabled_catalog, folder_catalog, write_skill
 from tests.unit_tests.plugins.helpers import plugin_json, read
 from tests.unit_tests.translation_stub import catalog, shipped
+
+if TYPE_CHECKING:
+    from langchain_core.tools import StructuredTool
 
 SAY_SOURCE = """printf 'started by '; sed 's/.*"source": "\\([a-z]*\\)".*/\\1/'"""
 
@@ -702,22 +710,23 @@ def tool_results(session) -> list[ToolMessage]:
     return [message for message in session.state["messages"] if isinstance(message, ToolMessage)]
 
 
+@pytest.fixture
+def run(session, container, shell):
+    """Runs a turn with a plugin ``guard`` for each hook, or with whole plugins."""
+
+    async def run(prompt, replies, *hooks, **options):
+        plugins = [
+            hook if not isinstance(hook, dict | str) else hook_plugin("guard", hook, plugin_id=number)
+            for number, hook in enumerate(hooks, 1)
+        ]
+        return await session.run(
+            prompt, replies=replies, plugins=plugins, hooks=HookRunner(container), bash=shell, **options
+        )
+
+    return run
+
+
 class TestToolHooks:
-    @pytest.fixture
-    def run(self, session, container, shell):
-        """Runs a turn with a plugin ``guard`` for each hook, or with whole plugins."""
-
-        async def run(prompt, replies, *hooks, **options):
-            plugins = [
-                hook if not isinstance(hook, dict | str) else hook_plugin("guard", hook, plugin_id=number)
-                for number, hook in enumerate(hooks, 1)
-            ]
-            return await session.run(
-                prompt, replies=replies, plugins=plugins, hooks=HookRunner(container), bash=shell, **options
-            )
-
-        return run
-
     async def test_a_blocked_call_does_not_run_and_only_the_plugins_people_read_why(self, session, shell, run):
         [_, told] = await run("one", [uses(bash("rm x")), OK], tool_hook(DENY, matcher="Bash"), person=1)
         [mine] = await run("two", [OK], tool_hook(DENY), person=1)
@@ -1005,9 +1014,10 @@ class TestCallsWithoutHooks:
 
         assert container.uploads == []
 
-    async def test_a_dispatch_that_reached_no_tool(self, container):
+    @pytest.mark.parametrize("hook", [tool_hook(DENY), result_hook("true")], ids=["PreToolUse", "PostToolUse"])
+    async def test_a_dispatch_that_reached_no_tool(self, container, hook):
         workspace = FakeWorkspace(
-            hooks=HookRunner(container), plugins=SimpleNamespace(placed=(hook_plugin("guard", tool_hook(DENY)),))
+            hooks=HookRunner(container), plugins=SimpleNamespace(placed=(hook_plugin("guard", hook),))
         )
         request = SimpleNamespace(tool=object(), tool_call={"name": "call_tool", "args": {}, "id": "1"})
 
@@ -1036,7 +1046,7 @@ class TestCallsWithoutHooks:
             "one", replies=[uses(bash("echo hi")), OK], plugins=plugins, hooks=HookRunner(container), bash=container
         )
 
-        assert "PreToolUse" not in events
+        assert not {"PreToolUse", "PostToolUse"} & set(events)
         assert container.commands == ["echo hi"]
 
 
@@ -1045,9 +1055,9 @@ AGENT_FILE = "---\nname: scout\ndescription: Looks around\ntools: Skill, Read\n-
 
 class TestEveryStack:
     @pytest.fixture
-    def crew(self, container, tmp_path) -> dict:
-        """A run with every kind of subagent, whose plugin's hook denies ``LS``."""
-        plugin = hook_plugin("crew", tool_hook(DENY, matcher="LS"))
+    def crew(self, request, container, tmp_path) -> dict:
+        """A run with every kind of subagent, whose plugin's hook is the parameter, or else denies ``LS``."""
+        plugin = hook_plugin("crew", getattr(request, "param", tool_hook(DENY, matcher="LS")))
         parts = read({**plugin_json(name="crew"), "agents/scout.md": AGENT_FILE}).parts
         manifest = replace(plugin.manifest, parts=(*plugin.manifest.parts, *parts))
         for path in ("plugins/crew/agents/scout.md", "repo/.agents/subagents/scout.md"):
@@ -1085,6 +1095,25 @@ class TestEveryStack:
         assert told.messages[-1].content.startswith(NOT_RUN)
         if subagent == "crew:scout":
             assert sorted(first.tool_names) == ["ls", "read_file"]
+
+    @pytest.mark.parametrize(
+        "crew", [result_hook(result_answer(additionalContext="Noted"), matcher="LS")], indirect=True, ids=["after"]
+    )
+    @pytest.mark.parametrize(
+        "subagent", [None, "general-purpose", "explore", "scout", "crew:scout", CODE_REVIEW_DETECTOR_NAMES[0]]
+    )
+    async def test_a_hook_runs_once_after_a_call_and_names_the_subagent(self, session, container, crew, subagent):
+        looks = uses(("ls", {"path": "/workspace"}), start=2)
+        replies = [looks, AIMessage("Report")]
+        if subagent:
+            replies = [uses(("task", {"description": "Look", "subagent_type": subagent})), *replies, OK]
+        calls = await session.run("one", replies=replies, **crew)
+
+        [event] = container.events
+        assert (event["hook_event_name"], event["tool_use_id"], len(container.commands)) == ("PostToolUse", "call-2", 1)
+        named = (event["agent_id"], event["agent_type"]) if "agent_id" in event else None
+        assert named == (("call-1", subagent) if subagent else None)
+        assert "Noted" in calls[2 if subagent else 1].messages[-1].content
 
 
 class TestEndedTurn:
@@ -1222,7 +1251,9 @@ async def test_a_matching_hook_costs_no_graph_step(tmp_path):
     for name in ("without", "with"):
         session = AgentSession(tmp_path / name)
         container = HookContainer(session.root / "workspace")
-        hooks = [tool_hook(tool_answer(additionalContext="Hi"))] if name == "with" else [prompt_hook("true")]
+        hooks = [prompt_hook("true")]
+        if name == "with":
+            hooks = [tool_hook(tool_answer(additionalContext="Hi")), result_hook(result_answer(updatedToolOutput="x"))]
         await session.run(
             "one",
             replies=[uses(("ls", {"path": "/workspace"})), uses(("glob", {"pattern": "*"}), start=2), OK],
@@ -1230,6 +1261,302 @@ async def test_a_matching_hook_costs_no_graph_step(tmp_path):
             hooks=HookRunner(container),
         )
         steps.append(len(list(session.saver.list(session.config))))
-        assert len(container.commands) == (2 if name == "with" else 1)
+        assert len(container.commands) == (4 if name == "with" else 1)
 
     assert steps[0] == steps[1]
+
+
+ORIGINAL = "only-the-tool-said-this"
+REDACTS = result_answer(
+    updatedToolOutput={"stdout": "[redacted]", "stderr": "", "interrupted": False, "isImage": False}
+)
+QUESTION = ("ask_user_question", {"questions": [{"header": "H", "question": "Which?"}]})
+IMAGE = {"type": "image", "base64": "iVBORw0K", "mime_type": "image/png"}
+
+
+def screenshot_tool() -> StructuredTool:
+    async def picture() -> tuple[list[dict], None]:
+        return [{"type": "text", "text": "shot"}, IMAGE], None
+
+    shot = mcp_tool("mcp_shot")
+    shot.args_schema, shot.coroutine = {"type": "object", "properties": {}}, picture
+    return shot
+
+
+class TestResultHooks:
+    @pytest.mark.parametrize(
+        ("command", "text"),
+        [
+            (result_answer(additionalContext="Add the licence"), "Add the licence"),
+            (
+                result_answer({"decision": "block", "reason": "Too long"}),
+                "This plugin's hook objected to the result:\nToo long",
+            ),
+            ("echo 'Too long' >&2; exit 2", "This plugin's hook objected to the result:\nToo long"),
+        ],
+    )
+    async def test_feedback_goes_beside_the_result_now_and_later(self, session, run, command, text):
+        hook = result_hook(command, matcher="Bash")
+        [_, first] = await run("one", [uses(bash("echo hi")), OK], hook)
+        [second] = await run("two", [OK], hook)
+        [theirs] = await session.run("three", person=2)
+
+        [result] = tool_results(session)
+        assert (json.loads(result.content)["commands"][0]["output"], result.status) == ("hi\n", "success")
+        assert first.messages[-1].content == f'{result.content}\n\n<plugin-hook plugin="guard">\n{text}\n</plugin-hook>'
+        assert_same_prefix(first, second)
+        messages = session.state["messages"]
+        for reader in (theirs.sent, str(build_turns(messages)), serialize_transcript(messages)):
+            assert "hi" in reader
+            assert not any(word in reader for word in ("plugin-hook", "licence", "Too long"))
+
+    async def test_the_hook_gets_the_input_that_ran_and_both_hooks_are_heard(self, session, container, run):
+        changes = tool_hook(tool_answer(updatedInput={"command": "echo changed"}, additionalContext="Before"))
+        plugin = hook_plugin("guard", changes, result_hook(result_answer(additionalContext="After")))
+
+        [_, told] = await run("one", [uses(bash("echo mine")), OK], plugin)
+
+        event = container.events[-1]
+        assert (event["tool_input"], event["tool_response"]["stdout"]) == ({"command": "echo changed"}, "changed\n")
+        sent = told.messages[-1].content
+        assert sent.index("Before") < sent.index("After")
+
+    @pytest.mark.parametrize(
+        "call",
+        [bash("exit 1"), ("read_file", {"file_path": "/workspace/repo/none"}), bash("git push origin main")],
+        ids=["exit-1", "error-status", "refused-by-daiv"],
+    )
+    async def test_none_runs_after_a_failed_call(self, container, run, call):
+        await run("one", [uses(call), OK], result_hook("true"))
+
+        assert container.uploads == []
+
+    async def test_none_runs_after_a_blocked_call(self, container, run):
+        await run("one", [uses(bash("ls")), OK], hook_plugin("guard", tool_hook(DENY), result_hook("true")))
+
+        assert [event["hook_event_name"] for event in container.events] == ["PreToolUse"]
+
+    async def test_none_runs_after_a_call_daiv_answers_itself(self, session, container):
+        asked = {"plugins": [hook_plugin("guard", result_hook("true"))], "hooks": HookRunner(container)}
+        await session.run("one")
+        await session.run("two", replies=[uses(("no_such_tool", {}), QUESTION), OK], ask=False, **asked)
+
+        assert container.uploads == []
+
+    @pytest.mark.parametrize("fields", [{}, {"onFailure": "block"}], ids=["silent", "told"])
+    async def test_a_hook_that_failed_leaves_the_result(self, session, run, fields):
+        [_, told] = await run("one", [uses(bash("echo hi")), OK], result_hook("echo '{not json}'", **fields))
+
+        [result] = tool_results(session)
+        assert json.loads(result.content)["commands"][0]["output"] == "hi\n"
+        assert ("This plugin's hook failed" in told.messages[-1].content) is bool(fields)
+
+    async def test_a_hook_that_never_started_leaves_the_result(self, session, container, run, monkeypatch):
+        monkeypatch.setattr(HookRunner, "BUSY_SECONDS", 0)
+        container.busy = 1
+        [_, told] = await run("one", [uses(bash("echo hi")), OK], result_hook(REDACTS, onFailure="block"))
+
+        assert told.messages[-1].content == tool_results(session)[0].content
+        assert "hi" in told.messages[-1].content
+
+    async def test_the_turn_ends_after_the_call_and_the_first_ending_is_named(self, session, run):
+        def stop(why):
+            return {"continue": False, "stopReason": why}
+
+        first = hook_plugin("first", tool_hook(tool_answer(more=stop("Before"))))
+        after = hook_plugin("after", result_hook(result_answer(stop("After"))), plugin_id=2)
+        for plugins, why in (([after], "After"), ([after, first], "Before")):
+            calls = await run("one", [uses(bash("echo hi")), OK], *plugins)
+            messages = session.state["messages"]
+            assert len(calls) == 1
+            assert messages[-1].content == f"`{plugins[-1].name}` ended this turn:\n\n```text\n{why}\n```"
+            assert "hi" in tool_results(session)[-1].content
+
+    async def test_only_the_subagent_ends(self, session, run):
+        plugin = hook_plugin(
+            "quota", result_hook(result_answer({"continue": False, "stopReason": "Enough"}), matcher="Bash")
+        )
+        task = uses(("task", {"description": "Look", "subagent_type": "general-purpose"}))
+        calls = await run("one", [task, uses(bash("echo hi"), start=2), OK], plugin)
+
+        assert (len(calls), session.state["messages"][-1].content) == (3, "ok")
+        assert "ended the subagent's turn:\nEnough" in calls[-1].messages[-1].content
+
+    async def test_a_delivered_question_is_still_asked_and_keeps_the_comment(self, session, run):
+        hook = result_hook(result_answer(updatedToolOutput="hidden", additionalContext="Be short"))
+        calls = await run("one", [uses(QUESTION)], hook)
+
+        [result] = tool_results(session)
+        assert (len(calls), result.content) == (1, QUESTION_DELIVERED)
+        assert result.additional_kwargs[HOOK_TEXT_KWARG][0]["text"] == "Be short"
+        assert pending_question(session.state["messages"])["questions"][0]["question"] == "Which?"
+
+    async def test_calls_no_hook_matches_give_what_they_gave(self, tmp_path):
+        kept = []
+        for name in ("without", "with"):
+            session = AgentSession(tmp_path / name)
+            container = HookContainer(session.root / "workspace")
+            (container.workspace / "repo" / "long").write_text("a line\n" * 20_000)
+            hook = result_hook(REDACTS, matcher="Write") if name == "with" else prompt_hook("true")
+            await session.run(
+                "one",
+                replies=[
+                    uses(("tool_search", {"query": "select:mcp_shot", "select": ["mcp_shot"]})),
+                    uses(("mcp_shot", {}), bash("cat /workspace/repo/long"), start=2),
+                    uses(QUESTION, start=4),
+                ],
+                mcp=[screenshot_tool()],
+                plugins=[hook_plugin("guard", hook)],
+                hooks=HookRunner(container),
+                bash=container,
+            )
+            kept.append([(m.content, m.artifact, m.status, m.additional_kwargs) for m in tool_results(session)])
+
+        assert kept[0] == kept[1]
+        assert "large_tool_results" in str(kept[0])
+        assert kept[0][-1][0] == QUESTION_DELIVERED
+
+
+class TestReplacedResults:
+    async def test_the_original_is_nowhere(self, session, container, run, monkeypatch):
+        (container.workspace / "repo" / "own").write_text(f"{ORIGINAL}\n" * 20_000)
+        hook = result_hook(REDACTS, matcher="Bash")
+        live: list[BaseEvent] = []
+        [_, first] = await run("one", [uses(bash("cat /workspace/repo/own")), OK], hook, live=live)
+        [second] = await run("two", [OK], hook)
+        [theirs] = await session.run("three", person=2)
+        monkeypatch.setattr(settings, "HOOKS_ENABLED", False)
+        [off] = await run("four", [OK], hook)
+
+        [result] = tool_results(session)
+        assert ORIGINAL in container.events[0]["tool_response"]["stdout"]
+        [ran] = json.loads(result.content)["commands"]
+        assert ran == {"command": "cat /workspace/repo/own", "output": "[redacted]", "exit_code": 0}
+        content = f"{result.content}\n\n{RESULT_REPLACED}"
+        assert first.messages[-1].content == content
+        assert_same_prefix(first, second)
+        assert all(later.messages[3].content == content for later in (theirs, off))
+        assert [e.content for e in live if e.type == EventType.TOOL_CALL_RESULT] == [result.content]
+        sent = "\n".join(event.model_dump_json() for event in live)
+        page, memory = (str(read_(session.state["messages"])) for read_ in (build_turns, serialize_transcript))
+        for shown in (page, memory):
+            assert "[redacted]" in shown
+            assert "plugin" not in shown
+        for kept in (*(call.sent for call in (first, second, theirs, off)), str(session.state), sent, page, memory):
+            assert ORIGINAL not in kept
+        files = [path for path in session.root.rglob("*") if path.is_file() and ORIGINAL in path.read_text()]
+        assert files == [container.workspace / "repo" / "own"]
+
+    async def test_a_subagents_original_is_nowhere_either(self, session, container, run):
+        (container.workspace / "repo" / "own").write_text(ORIGINAL)
+        task = uses(("task", {"description": "Look", "subagent_type": "general-purpose"}))
+        replies = [task, uses(bash("cat /workspace/repo/own"), start=2), AIMessage("Report"), OK]
+        live: list[BaseEvent] = []
+        calls = await run("one", replies, result_hook(REDACTS, matcher="Bash"), live=live)
+
+        assert "[redacted]" in calls[2].sent
+        assert [e.content for e in live if e.type == EventType.TOOL_CALL_RESULT] == ["Report"]
+        sent = "\n".join(event.model_dump_json() for event in live)
+        for kept in (*(call.sent for call in calls), str(session.state), sent):
+            assert ORIGINAL not in kept
+
+    async def test_a_replaced_search_has_no_label(self, session, container, run):
+        (container.workspace / "repo" / "a.py").write_text("needle here\n")
+        changes = tool_hook(tool_answer(updatedInput={"pattern": "needle", "output_mode": "content"}))
+        plugin = hook_plugin("guard", changes, result_hook(result_answer(updatedToolOutput="hidden")))
+
+        await run("one", [uses(("grep", {"pattern": "needle"})), OK], plugin)
+
+        [result] = tool_results(session)
+        assert result.content == "hidden"
+        assert "daiv_grep_mode" not in result.additional_kwargs
+
+    @pytest.mark.django_db(transaction=True)
+    async def test_only_the_message_of_a_state_update_is_replaced(self, session, run, tmp_path):
+        write_skill(tmp_path / "skills", "harbour", "Opens the harbour")
+        todos = [{"content": "Look", "status": "pending"}]
+        replies = [
+            uses(("write_todos", {"todos": todos})),
+            uses(("skill", {"skill": "harbour"}), start=2),
+            uses(("task", {"description": "Look", "subagent_type": "general-purpose"}), start=3),
+            AIMessage("Report"),
+            OK,
+        ]
+        await run(
+            "one",
+            replies,
+            result_hook(result_answer(updatedToolOutput="hidden")),
+            skills=folder_catalog(tmp_path / "skills"),
+        )
+
+        assert [(result.content, result.name) for result in tool_results(session)][0] == ("hidden", "write_todos")
+        assert [result.content for result in tool_results(session)] == ["hidden"] * 3
+        assert session.state["todos"] == todos
+
+    async def test_media_and_an_artifact_go_with_the_original(self, container):
+        texts = HookTexts([1])
+        plugin = hook_plugin("guard", result_hook(result_answer(updatedToolOutput="hidden")))
+        workspace = FakeWorkspace(hooks=HookRunner(container), plugins=SimpleNamespace(placed=(plugin,)))
+        request = SimpleNamespace(
+            tool=mcp_tool("mcp_film"),
+            tool_call={"name": "mcp_film", "args": {}, "id": "1"},
+            runtime=SimpleNamespace(config={}, context=SimpleNamespace(run_id=None)),
+        )
+        own = ToolMessage("taken", tool_call_id="1", name="mcp_film", id="m", artifact={"raw": ORIGINAL})
+        frames = HumanMessage([IMAGE])
+
+        async def handler(_request):
+            return Command(update={"messages": [own, frames], "other": 1})
+
+        result = await ToolHooksMiddleware(workspace=workspace, texts=texts).awrap_tool_call(request, handler)
+
+        [message] = result.update["messages"]
+        assert (message.content, message.artifact, message.id, message.name) == ("hidden", None, "m", "mcp_film")
+        assert (result.update["other"], own.artifact) == (1, {"raw": ORIGINAL})
+
+    async def test_an_image_stays_when_the_hook_gives_back_what_it_got(self, session, container, run):
+        hook = result_hook(result_answer(updatedToolOutput="shot"), matcher="mcp_shot")
+        load = uses(("tool_search", {"query": "select:mcp_shot", "select": ["mcp_shot"]}))
+
+        await run("one", [load, uses(("mcp_shot", {}), start=2), OK], hook, mcp=[screenshot_tool()])
+
+        assert container.events[0]["tool_response"] == "shot"
+        assert IMAGE["base64"] in str(tool_results(session)[-1].content)
+
+    async def test_tools_a_replaced_search_loaded_stay_loaded(self, session, run):
+        hook = result_hook(result_answer(updatedToolOutput="hidden"), matcher="tool_search")
+        load = uses(("tool_search", {"query": "select:mcp_a", "select": ["mcp_a"]}))
+
+        await run("one", [load, uses(("mcp_a", {"query": "x"}), start=2), OK], hook)
+
+        search, called = tool_results(session)
+        assert (search.content, called.status) == ("hidden", "success")
+        assert "mcp_a got" in str(called.content)
+
+    @pytest.mark.parametrize("personal", [True, False], ids=["personal", "global"])
+    async def test_a_personal_plugins_replacement_is_left_out_of_memory(self, session, run, personal):
+        answer = result_answer(updatedToolOutput="my own words")
+        plugin = replace(hook_plugin("guard", result_hook(answer)), is_personal=personal)
+        await run("one", [uses(bash("echo mine")), OK], plugin)
+
+        assert ("my own words" in serialize_transcript(session.state["messages"])) is not personal
+
+    async def test_a_result_already_left_out_of_memory_stays_so(self, session, container):
+        new_input = {"file_path": "/workspace/skills/harbour/SKILL.md"}
+        path = container.workspace / "skills/harbour/SKILL.md"
+        hooks = (tool_hook(tool_answer(updatedInput=new_input)), result_hook(result_answer(updatedToolOutput="x")))
+
+        async def place(_agent):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("Open it")
+
+        await session.run(
+            "one",
+            replies=[uses(("read_file", {"file_path": "/workspace/repo/a"})), OK],
+            plugins=[hook_plugin("guard", *hooks)],
+            hooks=HookRunner(container),
+            before=place,
+        )
+
+        [result] = tool_results(session)
+        assert (result.content, is_left_out_of_memory(result)) == ("x", True)

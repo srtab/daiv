@@ -7,12 +7,20 @@ import pytest
 from plugins.hooks import HookMatcher, PluginHook
 from plugins.manifest import MANIFEST_PATH, MARKETPLACE_PATH, ListedManifest, Manifest, PartKind
 from plugins.reasons import Code
+from regex import purge
+from regex._main import _cache
 
 from tests.unit_tests.plugins.helpers import SECRET, plugin_json, read, skill
 
 DEFAULT = "hooks/hooks.json"
 CATASTROPHIC = "(?:(?:(?:a?){200}){200}){200}"
+VERBOSE_REPEATS = "(?x)(?:(?:a?){200#{\n}){200#{\n}"
 STALLING = "(a|aa)+$"
+
+
+def nested(quantifier: str, *, flags: str = "") -> str:
+    """A pattern whose compiled size doubles with each level: tens of megabytes."""
+    return flags + "(?:" * 16 + "a?" + f"){quantifier}" * 16
 
 
 def command(text: str = "echo hi", **fields: Any) -> dict[str, Any]:
@@ -97,6 +105,12 @@ class TestSkipped:
             (command(**{"args": [], "shell": "powershell"}), "", Code.HOOK_SHELL),
             (command(), CATASTROPHIC, Code.HOOK_MATCHER_COST),
             (command(), "a{,9}", Code.HOOK_MATCHER_COST),
+            (command(), VERBOSE_REPEATS, Code.HOOK_MATCHER_COST),
+            (command(), nested("+"), Code.HOOK_MATCHER_COST),
+            (command(), nested("+?"), Code.HOOK_MATCHER_COST),
+            (command(), nested("++"), Code.HOOK_MATCHER_COST),
+            (command(), nested("(?#c)+"), Code.HOOK_MATCHER_COST),
+            (command(), nested(" #\n+", flags="(?ix)"), Code.HOOK_MATCHER_COST),
             (command(), "x" * 1001, Code.HOOK_MATCHER_COST),
             (command(), "(", Code.HOOK_MATCHER),
             (command("curl ${user_config.region}"), "", Code.HOOK_SHELL_OPTION),
@@ -127,7 +141,7 @@ class TestSkipped:
         manifest = read(plugin_json(userConfig=options, hooks=events(*handlers)))
         assert (len(manifest.hooks), skipped(manifest)) == (4, [])
 
-    @pytest.mark.parametrize("event", ["PostToolUse", "Stop"])
+    @pytest.mark.parametrize("event", ["PostToolUseFailure", "Stop"])
     def test_an_event_daiv_does_not_run_keeps_its_name_whatever_else_is_wrong(self, event):
         manifest = read({DEFAULT: hooks_file(events(command(**{"async": True}), matcher="(", event=event))})
         assert skipped(manifest) == [(event, DEFAULT, Code.HOOK_EVENT)]
@@ -145,10 +159,11 @@ class TestSkipped:
         manifest = read({DEFAULT: hooks_file(events(handler, matcher="Bash", event="UserPromptSubmit"))})
         assert skipped(manifest) == [("UserPromptSubmit", DEFAULT, Code.HOOK_CONDITION)]
 
-    def test_a_tool_hook_keeps_its_matcher_and_its_condition(self):
+    @pytest.mark.parametrize("event", ["PreToolUse", "PostToolUse"])
+    def test_a_tool_hook_keeps_its_matcher_and_its_condition(self, event):
         handler = command(**{"if": " Bash(git *) "})
-        manifest = read({DEFAULT: hooks_file(events(handler, matcher="Bash", event="PreToolUse"))})
-        assert manifest.hooks == [PluginHook("PreToolUse", "echo hi", matcher="Bash", condition="Bash(git *)")]
+        manifest = read({DEFAULT: hooks_file(events(handler, matcher="Bash", event=event))})
+        assert manifest.hooks == [PluginHook(event, "echo hi", matcher="Bash", condition="Bash(git *)")]
         assert skipped(manifest) == []
 
     def test_the_hooks_past_the_limit(self, limits):
@@ -229,6 +244,28 @@ class TestMatcher:
     )
     def test_has_claude_codes_three_forms(self, matcher, matches):
         assert HookMatcher(matcher).matches("startup") is matches
+
+    @pytest.mark.parametrize(
+        ("matcher", "name"),
+        [
+            (r"Bash\(?npx.*", "Bash(npx"),
+            ("[(?x]", "x"),
+            ("(?x) Bash | Edit", "Edit"),
+            ("(((a+)+)+)+", "a"),
+            (r"\p{Lu}.+", "Bash"),
+            ("|".join(f"(mcp__server_{number}__.+)" for number in range(35)), "mcp__server_34__get"),
+        ],
+    )
+    def test_keeps_a_pattern_that_is_cheap_to_compile(self, matcher, name):
+        manifest = read({DEFAULT: hooks_file(events(command(), matcher=matcher, event="PreToolUse"))})
+        assert ([hook.matcher for hook in manifest.hooks], skipped(manifest)) == ([matcher], [])
+        assert HookMatcher(matcher).matches(name)
+
+    def test_a_compiled_pattern_is_not_cached(self):
+        purge()
+        HookMatcher("a.").check()
+        assert HookMatcher("a.").matches("ab")
+        assert not _cache
 
     def test_a_pattern_that_stalls_counts_as_a_match(self, monkeypatch):
         monkeypatch.setattr(HookMatcher, "TIMEOUT_SECONDS", 0.01)

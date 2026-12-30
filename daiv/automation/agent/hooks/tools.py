@@ -1,5 +1,5 @@
-"""DAIV's tools as the hooks of Claude Code plugins know them: their names, their arguments, and what becomes of a new
-input that a hook gives a call."""
+"""DAIV's tools as the hooks of Claude Code plugins know them: their names, their arguments, their results, and what
+becomes of a new input or a new result that a hook gives a call."""
 
 from __future__ import annotations
 
@@ -9,20 +9,26 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
+from plugins.conf import settings
 from plugins.manifest import SafeText
 from pydantic import ValidationError
 
 from automation.agent.constants import SKILLS_TOOL_NAME
 from automation.agent.hooks.conditions import BashPattern
+from automation.agent.mcp.schemas import UserMcpServer
 from automation.agent.middlewares.tool_args import MAX_INTEGER, MIN_INTEGER
 from automation.agent.questions import ASK_USER_QUESTION_TOOL_NAME
+from automation.agent.tool_media import ToolContent
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    from langchain_core.messages import ToolMessage
     from langchain_core.tools import BaseTool
 
 NAMES_MAX_CHARACTERS = 200
+ERROR_PREFIX = "error:"
+UNREADABLE_RESULT = "A plugin's hook replaced this result with one that DAIV can't read."
 
 
 def _number(value: Any) -> int | None:
@@ -88,6 +94,7 @@ class ClaudeTool:
         arguments: DAIV's arguments that differ there, by DAIV's name.
         rewritable: Whether a hook may change its input. Only for a tool that acts in the sandbox.
         ignored: Arguments of the Claude Code tool that change nothing in DAIV.
+        replaceable: Whether a hook may replace its result.
     """
 
     name: str
@@ -95,6 +102,7 @@ class ClaudeTool:
     arguments: Mapping[str, Argument] = field(default_factory=dict)
     rewritable: bool = False
     ignored: frozenset[str] = frozenset()
+    replaceable: bool = True
 
     def input(self, args: Mapping[str, Any]) -> dict[str, Any]:
         """Its input for a call that DAIV's tool gets ``args`` of."""
@@ -103,6 +111,18 @@ class ClaudeTool:
             argument = self.arguments.get(name) or Argument(name)
             there[argument.name] = argument.there(value)
         return there
+
+    def succeeded(self, text: str) -> bool:
+        """Whether a result whose text is ``text``, and which isn't marked as an error, is of a call that succeeded."""
+        return not text.lstrip().lower().startswith(ERROR_PREFIX)
+
+    def response(self, args: Mapping[str, Any], text: str) -> Any:
+        """Its result, for a call with ``args`` whose result in DAIV has the text ``text``."""
+        return text
+
+    def text(self, args: Mapping[str, Any], response: Any) -> str:
+        """DAIV's text for the ``response`` that a hook gave a call with ``args``."""
+        return response if isinstance(response, str) else json.dumps(response, ensure_ascii=False)
 
 
 class ClaudeAgentTool(ClaudeTool):
@@ -116,8 +136,67 @@ class ClaudeAgentTool(ClaudeTool):
         return {**args, "description": title, "prompt": task}
 
 
+class ClaudeBashTool(ClaudeTool):
+    """``Bash``, whose result is an object, which DAIV's ``bash`` returns as JSON of its own."""
+
+    def succeeded(self, text: str) -> bool:
+        commands = self._commands(text)
+        return super().succeeded(text) and all(command.get("exit_code") == 0 for command in commands or ())
+
+    def response(self, args: Mapping[str, Any], text: str) -> Any:
+        commands = self._commands(text)
+        output = text if commands is None else "\n".join(str(command.get("output") or "") for command in commands)
+        return {"stdout": output, "stderr": "", "interrupted": False, "isImage": False}
+
+    def text(self, args: Mapping[str, Any], response: Any) -> str:
+        streams = [response.get(name) for name in ("stdout", "stderr")] if isinstance(response, dict) else []
+        printed = [stream for stream in streams if isinstance(stream, str)]
+        if not printed:
+            return super().text(args, response)
+        output = SafeText.safe("\n".join(stream for stream in printed if stream))
+        return json.dumps({"commands": [{"command": args.get("command"), "output": output, "exit_code": 0}]})
+
+    @staticmethod
+    def _commands(text: str) -> list[dict[str, Any]] | None:
+        """The commands in the JSON of DAIV's ``bash``; ``None`` when ``text`` isn't that."""
+        try:
+            result = json.loads(text)
+        except ValueError, RecursionError:
+            return None
+        commands = result.get("commands") if isinstance(result, dict) else None
+        if not isinstance(commands, list) or not all(isinstance(command, dict) for command in commands):
+            return None
+        return commands
+
+
+class ClaudeWriteTool(ClaudeTool):
+    def response(self, args: Mapping[str, Any], text: str) -> Any:
+        return {"filePath": args.get("file_path"), "type": "create"}
+
+
+class ClaudeEditTool(ClaudeTool):
+    def response(self, args: Mapping[str, Any], text: str) -> Any:
+        return {
+            "filePath": args.get("file_path"),
+            "oldString": args.get("old_string"),
+            "newString": args.get("new_string"),
+            "replaceAll": bool(args.get("replace_all")),
+        }
+
+
+class ClaudeMcpTool(ClaudeTool):
+    def text(self, args: Mapping[str, Any], response: Any) -> str:
+        if isinstance(response, list) and response and all(self._is_text(block) for block in response):
+            return "\n".join(block["text"] for block in response)
+        return super().text(args, response)
+
+    @staticmethod
+    def _is_text(block: Any) -> bool:
+        return isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str)
+
+
 CLAUDE_TOOLS: Mapping[str, ClaudeTool] = {
-    "bash": ClaudeTool(
+    "bash": ClaudeBashTool(
         "Bash",
         arguments={"timeout": Argument("timeout", _of_number(lambda seconds: seconds * 1000), _seconds)},
         rewritable=True,
@@ -131,8 +210,8 @@ CLAUDE_TOOLS: Mapping[str, ClaudeTool] = {
         rewritable=True,
     ),
     "ls": ClaudeTool("LS", rewritable=True),
-    "write_file": ClaudeTool("Write", rewritable=True),
-    "edit_file": ClaudeTool("Edit", rewritable=True),
+    "write_file": ClaudeWriteTool("Write", rewritable=True),
+    "edit_file": ClaudeEditTool("Edit", rewritable=True),
     "glob": ClaudeTool("Glob", rewritable=True),
     "grep": ClaudeTool("Grep", arguments={"ignore_case": Argument("-i")}, rewritable=True),
     "web_search": ClaudeTool("WebSearch"),
@@ -141,7 +220,7 @@ CLAUDE_TOOLS: Mapping[str, ClaudeTool] = {
     SKILLS_TOOL_NAME: ClaudeTool("Skill", arguments={"skill_args": Argument("args")}),
     "task": ClaudeAgentTool("Agent", aliases=("Task",)),
     ASK_USER_QUESTION_TOOL_NAME: ClaudeTool(
-        "AskUserQuestion", arguments={"questions": Argument("questions", _questions)}
+        "AskUserQuestion", arguments={"questions": Argument("questions", _questions)}, replaceable=False
     ),
 }
 
@@ -172,7 +251,7 @@ class UnusableInputError(Exception):
 
 @dataclass(frozen=True)
 class ToolCall:
-    """A tool call that the agent wants to make, with its arguments decoded.
+    """A tool call that the agent makes, with its arguments decoded.
 
     Args:
         tool: The tool.
@@ -186,7 +265,13 @@ class ToolCall:
 
     @cached_property
     def claude(self) -> ClaudeTool:
-        return CLAUDE_TOOLS.get(self.name) or ClaudeTool(self.name)
+        if (known := CLAUDE_TOOLS.get(self.name)) is not None:
+            return known
+        return ClaudeMcpTool(self.name) if self.is_mcp else ClaudeTool(self.name)
+
+    @property
+    def is_mcp(self) -> bool:
+        return UserMcpServer.has(self.tool)
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -203,6 +288,34 @@ class ToolCall:
         """The commands a ``bash`` call runs, parsed once for all hooks; ``None`` when DAIV can't tell."""
         command = self.args.get("command")
         return BashPattern.commands_in(command) if isinstance(command, str) else None
+
+    def succeeded(self, result: ToolMessage) -> bool:
+        """Whether the call that ``result`` answers succeeded."""
+        return result.status != "error" and self.claude.succeeded(ToolContent(result).text)
+
+    def response(self, result: ToolMessage) -> Any:
+        """``result`` in Claude Code's fields, each text of it within the limit."""
+        response = self.claude.response(self.args, ToolContent(result).text)
+        if isinstance(response, dict):
+            return {name: self._cut(value) for name, value in response.items()}
+        return self._cut(response)
+
+    def replacement(self, new_response: Any, response: Any) -> str | None:
+        """DAIV's text of the ``new_response`` a hook gave in place of ``response``; ``None`` when that says the same,
+        or when DAIV keeps the tool's own result."""
+        if new_response is None or not self.claude.replaceable:
+            return None
+        try:
+            if self._canonical(new_response) == self._canonical(response):
+                return None
+            text, own = (SafeText.safe(self.claude.text(self.args, each)) for each in (new_response, response))
+        except RecursionError:
+            return UNREADABLE_RESULT
+        return None if text == own else text
+
+    @staticmethod
+    def _cut(value: Any) -> Any:
+        return value[: settings.HOOK_RESPONSE_MAX_CHARACTERS] if isinstance(value, str) else value
 
     def rewrite(self, new_input: Mapping[str, Any]) -> Rewrite | None:
         """What the ``new_input`` a hook gave makes of the call; ``None`` when it says the same as the call's own."""

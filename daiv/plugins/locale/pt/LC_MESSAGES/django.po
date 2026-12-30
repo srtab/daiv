@@ -818,8 +818,8 @@ msgstr "O DAIV não executa hooks em segundo plano"
 msgid "DAIV doesn’t run a hook that asks for a shell other than Bash"
 msgstr "O DAIV não executa um hook que peça uma shell diferente do Bash"
 
-msgid "Its matcher is too long, or repeats a part a set number of times"
-msgstr "O seu matcher é demasiado longo ou repete uma parte um número fixo de vezes"
+msgid "Its matcher is too long, repeats a part a set number of times, or repeats too many groups"
+msgstr "O seu matcher é demasiado longo, repete uma parte um número fixo de vezes ou repete demasiados grupos"
 
 msgid "Its matcher isn’t a valid pattern"
 msgstr "O seu matcher não é um padrão válido"
