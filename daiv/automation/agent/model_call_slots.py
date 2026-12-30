@@ -4,9 +4,9 @@ Workers and app processes share the line through Redis, as two sorted sets per p
 same calls by when their lease runs out. The oldest ``limit`` calls hold the slots. A call renews its lease while it
 waits and while it runs, so the place of a call whose process was killed frees itself within ``LEASE_S``.
 
-A call waits for as long as it takes, unless it comes from a short task that others queue behind: that one goes ahead
-over the limit after ``SHORT_WAIT_S``, or at once when its worker shuts down. It keeps its place in the line meanwhile,
-so it counts toward the limit as soon as the calls before it end.
+A call waits for as long as it takes, unless it comes from a short task that others queue behind or answers about a
+page that a run is reading: that one goes ahead over the limit after ``SHORT_WAIT_S``, or at once when its worker shuts
+down. It keeps its place in the line meanwhile, so it counts toward the limit as soon as the calls before it end.
 
 A Redis failure costs the limit, never the call: the call goes ahead without a slot.
 """

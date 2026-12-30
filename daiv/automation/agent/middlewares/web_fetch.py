@@ -574,7 +574,7 @@ class _PageModels:
     async def _ask(name: str, messages: list[BaseMessage]) -> str:
         """The model's answer, or an empty string when it gives none: the caller has the next model or the page."""
         try:
-            model = get_model(model=name, timeout=WEB_FETCH_MODEL_TIMEOUT_SECONDS, max_retries=0)
+            model = get_model(model=name, timeout=WEB_FETCH_MODEL_TIMEOUT_SECONDS, max_retries=0, short_slot_wait=True)
             answer = str((await model.ainvoke(messages)).text)
         except Exception:
             logger.exception("web_fetch model %r failed to answer.", name)
