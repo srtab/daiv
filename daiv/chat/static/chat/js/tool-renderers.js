@@ -231,7 +231,7 @@
   };
 
   // Tools signal failures with `error: ...` (web_fetch / gitlab / gh). Soft
-  // fallbacks like "Model processing failed (...). Contents of <url>:..."
+  // fallbacks like "No model answered your prompt. ... Contents of <url>:..."
   // intentionally do NOT use the prefix — they still carry useful content.
   const ERROR_PREFIX_RE = /^error\b/i;
   const REDIRECT_TAG_RE = /<redirect_url>([^<]+)<\/redirect_url>/;
@@ -1254,8 +1254,9 @@
 
   const webLink = (url) => externalLink(url, truncate(url, VALUE_CHARS));
 
-  // Not the model's answer: no prompt (or no model) returns the page itself, a failed model call returns it too.
-  const PAGE_DUMP_RE = /^(?:Contents of \S+:\n|Model processing failed \()/;
+  // Not a model's answer: a fetch without a prompt returns the page itself, and so does one that no model answered,
+  // which stored transcripts word as "Model processing failed (".
+  const PAGE_DUMP_RE = /^(?:Contents of \S+:\n|No model answered your prompt\. |Model processing failed \()/;
 
   const webFetchSize = (text) => {
     const summary = text.trim() && !PAGE_DUMP_RE.test(text) && !parseOffload(text);

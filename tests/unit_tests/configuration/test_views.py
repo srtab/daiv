@@ -24,7 +24,7 @@ from accounts.models import Role, User
 from codebase.base import GitPlatform
 from core.models import Provider, ProviderType, SiteConfiguration, WebFetchAuthHeader
 from core.sandbox.capabilities import BELOW_FLOOR_MESSAGE, NO_BROWSER_MESSAGE, SandboxStatus
-from core.site_settings import site_settings
+from core.site_settings import _docker_secret_cache, site_settings
 from schedules.models import Frequency, ScheduledJob
 from tests.unit_tests.chat.chat_pages import create_session
 from tests.unit_tests.conftest import choose_language
@@ -1567,6 +1567,39 @@ class TestSiteConfigurationViewWithAuthHeaders:
 
         assert WebFetchAuthHeader.objects.filter(pk=existing.pk).exists()
         assert not WebFetchAuthHeader.objects.filter(domain="evil.example.com").exists()
+
+
+@pytest.mark.django_db
+class TestWebFetchFallbackModel:
+    FIELD = "web_fetch_fallback_model_name"
+
+    def test_an_admin_saves_it_until_its_variable_locks_it(
+        self, admin_client, group_url, monkeypatch, django_capture_on_commit_callbacks
+    ):
+        _enable_seed_provider("openai")
+        with django_capture_on_commit_callbacks(execute=True):
+            saved = admin_client.post(group_url("web_fetch"), {**_management(total=0), self.FIELD: "openai:gpt-6-luna"})
+        assert saved.status_code == 302
+        assert site_settings.web_fetch_fallback_model_name == "openai:gpt-6-luna"
+        assert self._form(admin_client, group_url).fields[self.FIELD].is_env_locked is False
+
+        monkeypatch.setenv("DAIV_WEB_FETCH_FALLBACK_MODEL_NAME", "openai:from-env")
+        _docker_secret_cache.clear()
+
+        assert site_settings.web_fetch_fallback_model_name == "openai:from-env"
+        assert self._form(admin_client, group_url).fields[self.FIELD].is_env_locked is True
+
+    def test_its_page_names_it_and_its_default(self, admin_client, group_url):
+        response = admin_client.get(group_url("web_fetch"))
+
+        page = _page(response)
+        assert page.select_one(f'form [name="{self.FIELD}"]') is not None
+        assert "Web fetch fallback model" in _text(page.select_one("form section"))
+        assert response.context["form"].fields[self.FIELD].widget.default_model == "openrouter:openai/gpt-6-luna"
+
+    @staticmethod
+    def _form(client, group_url):
+        return client.get(group_url("web_fetch")).context["form"]
 
 
 @pytest.mark.django_db

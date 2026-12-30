@@ -302,6 +302,12 @@ msgstr "modelo de obtenção web"
 msgid "Model used to process fetched page content."
 msgstr "Modelo usado para processar o conteúdo das páginas obtidas."
 
+msgid "web fetch fallback model"
+msgstr "modelo de recurso de obtenção web"
+
+msgid "Fallback model when the web fetch model fails or gives no answer."
+msgstr "Modelo de recurso quando o modelo de obtenção web falha ou não dá resposta."
+
 msgid "web fetch cache TTL"
 msgstr "TTL da cache de obtenção web"
 

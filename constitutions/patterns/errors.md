@@ -15,9 +15,9 @@ through logs and Sentry. Each gets what it can act on.
    evidence was discarded where it happened.
 3. **A partial result beats a bare error.** When a tool or step already has a usable result
    and only a secondary step fails, return the result flagged as degraded. `web_fetch`, for
-   example, returns the raw page marked "summariser unavailable" when its summariser fails. A
-   bare `error:` result is for when no usable output exists. _Prevents_: throwing away work
-   the agent could still use, over a failure only the operator can fix.
+   example, returns the start of the page, marked as not answered, when both of its models
+   fail. A bare `error:` result is for when no usable output exists. _Prevents_: throwing away
+   work the agent could still use, over a failure only the operator can fix.
 4. **Report the real outcome.** Run status, notifications, run classification and merge/pull
    request comments reflect what actually happened; a failed or partial publish is never
    reported as done. _Prevents_: users trusting work that did not land.

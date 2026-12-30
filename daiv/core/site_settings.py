@@ -199,6 +199,7 @@ def _build_field_defaults() -> dict[str, Any]:
         # Web Fetch
         "web_fetch_enabled": True,
         "web_fetch_model_name": ModelName.CLAUDE_HAIKU_5_5,
+        "web_fetch_fallback_model_name": ModelName.GPT_6_LUNA,
         "web_fetch_cache_ttl_seconds": 900,
         "web_fetch_timeout_seconds": 15,
         "web_fetch_max_content_chars": 50_000,
@@ -287,6 +288,7 @@ class SiteSnapshot:
     web_search_searxng_timeout_seconds: int
     web_fetch_enabled: bool
     web_fetch_model_name: str
+    web_fetch_fallback_model_name: str
     web_fetch_cache_ttl_seconds: int
     web_fetch_timeout_seconds: int
     web_fetch_max_content_chars: int

@@ -237,6 +237,7 @@ class SiteConfigurationForm(forms.ModelForm):
             "web_search_searxng_timeout_seconds",
             "web_fetch_enabled",
             "web_fetch_model_name",
+            "web_fetch_fallback_model_name",
             "web_fetch_cache_ttl_seconds",
             "web_fetch_timeout_seconds",
             "web_fetch_max_content_chars",

@@ -510,6 +510,13 @@ class SiteConfiguration(models.Model):
         null=True,
         help_text=_("Model used to process fetched page content."),
     )
+    web_fetch_fallback_model_name = models.CharField(
+        _("web fetch fallback model"),
+        max_length=255,
+        blank=True,
+        null=True,
+        help_text=_("Fallback model when the web fetch model fails or gives no answer."),
+    )
     web_fetch_cache_ttl_seconds = models.PositiveIntegerField(
         _("web fetch cache TTL"),
         blank=True,
@@ -720,6 +727,7 @@ class SiteConfiguration(models.Model):
         "run_classifier_model_name",
         "run_classifier_fallback_model_name",
         "web_fetch_model_name",
+        "web_fetch_fallback_model_name",
     )
 
     ENCRYPTED_FIELDS: ClassVar[tuple[str, ...]] = (
