@@ -1254,9 +1254,9 @@
 
   const webLink = (url) => externalLink(url, truncate(url, VALUE_CHARS));
 
-  // Not a model's answer: a fetch without a prompt returns the page itself, and so does one that no model answered,
-  // which stored transcripts word as "Model processing failed (".
-  const PAGE_DUMP_RE = /^(?:Contents of \S+:\n|No model answered your prompt\. |Model processing failed \()/;
+  // Not a model's answer but the page itself, after at most one line of notes. Stored transcripts can hold an error
+  // of several lines there instead.
+  const PAGE_DUMP_RE = /^(?:(?:.*\n)?.*Contents of \S+:\n|Model processing failed \()/;
 
   const webFetchSize = (text) => {
     const summary = text.trim() && !PAGE_DUMP_RE.test(text) && !parseOffload(text);

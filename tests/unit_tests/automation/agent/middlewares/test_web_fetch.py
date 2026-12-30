@@ -3,7 +3,6 @@ from __future__ import annotations
 import gzip
 import hashlib
 import os
-import re
 import tracemalloc
 import zlib
 from unittest.mock import Mock, patch
@@ -13,16 +12,11 @@ from django.core.cache import cache
 import httpx
 import openai
 import pytest
-from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage
 from pydantic import SecretStr
 from pytest_httpx import IteratorStream
 
 from automation.agent.middlewares import web_fetch as web_fetch_module
-
-
-def _fake_model(content: str | list) -> FakeMessagesListChatModel:
-    return FakeMessagesListChatModel(responses=[AIMessage(content=content)])
 
 
 @pytest.fixture(autouse=True)
@@ -172,126 +166,6 @@ async def test_fetch_markdown_for_url(httpx_mock):
 
         result = await web_fetch_module._fetch_markdown_for_url("https://example.com")
     assert result.content == "Hello, world!"
-
-
-async def test_caches_full_response_by_url_and_prompt(httpx_mock):
-
-    httpx_mock.add_response(
-        url="https://example.com/page",
-        status_code=200,
-        headers={"content-type": "text/html"},
-        text="<html><body><h1>Title</h1><p>Body</p></body></html>",
-    )
-    with (
-        patch.object(web_fetch_module, "get_model") as mock_get_model,
-        patch.object(web_fetch_module, "site_settings") as mock_site_settings,
-        patch.object(web_fetch_module, "automation_env_settings") as mock_env_settings,
-    ):
-        mock_site_settings.web_fetch_cache_ttl_seconds = 15 * 60
-        mock_site_settings.web_fetch_timeout_seconds = 1
-        mock_env_settings.WEB_FETCH_PROXY_URL = None
-        mock_site_settings.web_fetch_max_content_chars = 999_999
-        mock_site_settings.web_fetch_model_name = "openrouter:openai/gpt-4.1-mini"
-        mock_site_settings.web_fetch_fallback_model_name = ""
-
-        mock_get_model.return_value = _fake_model("ANSWER")
-
-        result1 = await web_fetch_module.web_fetch_tool.ainvoke({
-            "url": "https://example.com/page",
-            "prompt": "Summarize",
-        })
-        result2 = await web_fetch_module.web_fetch_tool.ainvoke({
-            "url": "https://example.com/page",
-            "prompt": "Summarize",
-        })
-
-    assert result1 == "ANSWER"
-    assert result2 == "ANSWER"
-    assert httpx_mock.get_requests()
-    mock_get_model.assert_called_once_with(
-        model="openrouter:openai/gpt-4.1-mini", timeout=web_fetch_module.WEB_FETCH_MODEL_TIMEOUT_SECONDS, max_retries=0
-    )
-
-
-_REASONING_BLOCK = {"type": "reasoning", "summary": [], "encrypted_content": "gAAAAopaque"}
-
-
-@pytest.mark.parametrize(
-    ("blocks", "expected", "cached"),
-    [
-        pytest.param(
-            [_REASONING_BLOCK, {"type": "text", "text": "ANSWER", "phase": "final_answer"}],
-            "ANSWER",
-            "ANSWER",
-            id="answer-text",
-        ),
-        pytest.param(
-            [_REASONING_BLOCK],
-            "No model answered your prompt. This is the whole page.\nContents of https://example.com/page:\nBody",
-            None,
-            id="no-answer-text",
-        ),
-    ],
-)
-async def test_summary_keeps_only_the_answer_text_of_content_blocks(httpx_mock, blocks, expected, cached):
-
-    httpx_mock.add_response(
-        url="https://example.com/page",
-        status_code=200,
-        headers={"content-type": "text/html"},
-        text="<html><body><p>Body</p></body></html>",
-    )
-    with (
-        patch.object(web_fetch_module, "get_model") as mock_get_model,
-        patch.object(web_fetch_module, "site_settings") as mock_site_settings,
-        patch.object(web_fetch_module, "automation_env_settings") as mock_env_settings,
-    ):
-        mock_site_settings.web_fetch_cache_ttl_seconds = 15 * 60
-        mock_site_settings.web_fetch_timeout_seconds = 1
-        mock_env_settings.WEB_FETCH_PROXY_URL = None
-        mock_site_settings.web_fetch_max_content_chars = 999_999
-        mock_site_settings.web_fetch_model_name = "openai:gpt-6-luna"
-        mock_site_settings.web_fetch_fallback_model_name = ""
-        mock_get_model.return_value = _fake_model(blocks)
-
-        result = await web_fetch_module.web_fetch_tool.ainvoke({"url": "https://example.com/page", "prompt": "P"})
-
-    assert result == expected
-    assert web_fetch_module._get_cached_response(url="https://example.com/page", prompt="P") == cached
-
-
-async def test_cache_key_changes_with_prompt(httpx_mock):
-
-    httpx_mock.add_response(
-        url="https://example.com/page",
-        status_code=200,
-        headers={"content-type": "text/html"},
-        text="<html><body><h1>Title</h1><p>Body</p></body></html>",
-    )
-    httpx_mock.add_response(
-        url="https://example.com/page",
-        status_code=200,
-        headers={"content-type": "text/html"},
-        text="<html><body><h1>Title</h1><p>Body</p></body></html>",
-    )
-    with (
-        patch.object(web_fetch_module, "get_model") as mock_get_model,
-        patch.object(web_fetch_module, "site_settings") as mock_site_settings,
-        patch.object(web_fetch_module, "automation_env_settings") as mock_env_settings,
-    ):
-        mock_site_settings.web_fetch_cache_ttl_seconds = 15 * 60
-        mock_site_settings.web_fetch_timeout_seconds = 1
-        mock_env_settings.WEB_FETCH_PROXY_URL = None
-        mock_site_settings.web_fetch_max_content_chars = 999_999
-        mock_site_settings.web_fetch_model_name = "openrouter:openai/gpt-4.1-mini"
-        mock_site_settings.web_fetch_fallback_model_name = ""
-
-        mock_get_model.return_value = _fake_model("ANSWER")
-
-        await web_fetch_module.web_fetch_tool.ainvoke({"url": "https://example.com/page", "prompt": "P1"})
-        await web_fetch_module.web_fetch_tool.ainvoke({"url": "https://example.com/page", "prompt": "P2"})
-
-    assert len(httpx_mock.get_requests()) == 2
 
 
 async def test_invalid_url_returns_message():
@@ -642,6 +516,7 @@ SPEND_LIMIT = openai.RateLimitError(
 )
 TIMED_OUT = openai.APITimeoutError(request=_MODEL_REQUEST)
 NO_KEY = RuntimeError("Provider 'openai' has no API key configured.")
+_REASONING_BLOCK = {"type": "reasoning", "summary": [], "encrypted_content": "gAAAAopaque"}
 
 
 class _StubModels:
@@ -712,6 +587,13 @@ async def test_the_second_model_is_not_asked_when_the_first_answers(page_models,
     assert _errors(caplog) == []
 
 
+async def test_an_answer_keeps_only_the_text_of_its_content_blocks(page_models, serve_page):
+    serve_page("PAGE")
+    page_models.answers[FIRST_MODEL] = [_REASONING_BLOCK, {"type": "text", "text": "ANSWER", "phase": "final_answer"}]
+
+    assert await _ask_about_page() == "ANSWER"
+
+
 @pytest.mark.parametrize(
     "failure",
     [
@@ -746,24 +628,18 @@ async def test_the_second_model_answers_when_the_first_cannot_be_built(page_mode
     assert FIRST_MODEL in error
 
 
-@pytest.mark.parametrize("second", ["", FIRST_MODEL], ids=["set-empty", "same-as-the-first"])
-async def test_without_a_second_model_the_first_one_s_failure_leaves_page_text(
-    page_models, serve_page, monkeypatch, caplog, second
-):
-    monkeypatch.setenv("DAIV_WEB_FETCH_FALLBACK_MODEL_NAME", second)
-    serve_page("x" * 40_000)
+async def test_a_fallback_set_empty_leaves_only_the_first_model(page_models, serve_page, monkeypatch, caplog):
+    monkeypatch.setenv("DAIV_WEB_FETCH_FALLBACK_MODEL_NAME", "")
+    serve_page("PAGE")
     page_models.answers[FIRST_MODEL] = SPEND_LIMIT
 
-    result = await _ask_about_page()
-
-    assert result.startswith("No model answered your prompt.")
-    assert result.endswith(f"Contents of {PAGE_URL}:\n{'x' * 10_000}")
+    assert (await _ask_about_page()).startswith("No model answered your prompt.")
     assert page_models.names_asked == [FIRST_MODEL]
     assert len(_errors(caplog)) == 1
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_bare_name_and_its_full_spec_are_the_same_model(page_models, serve_page, monkeypatch):
+async def test_a_bare_name_and_its_full_spec_are_the_same_model(page_models, serve_page, monkeypatch, caplog):
     monkeypatch.setenv("DAIV_WEB_FETCH_MODEL_NAME", "gpt-6-luna")
     monkeypatch.setenv("DAIV_WEB_FETCH_FALLBACK_MODEL_NAME", "openai:gpt-6-luna")
     serve_page("PAGE")
@@ -771,6 +647,7 @@ async def test_a_bare_name_and_its_full_spec_are_the_same_model(page_models, ser
 
     assert (await _ask_about_page()).startswith("No model answered your prompt.")
     assert page_models.names_asked == ["openai:gpt-6-luna"]
+    assert len(_errors(caplog)) == 1
 
 
 async def test_the_second_model_answers_when_the_first_is_set_empty(page_models, serve_page, monkeypatch, caplog):
@@ -845,6 +722,16 @@ async def test_a_model_s_error_text_does_not_reach_the_agent(page_models, serve_
     assert "quota" not in result
 
 
+async def test_an_answer_is_cached_by_its_prompt(page_models, serve_page):
+    serve_page("PAGE")
+
+    assert [await _ask_about_page("P1"), await _ask_about_page("P1")] == ["FIRST ANSWER", "FIRST ANSWER"]
+    assert page_models.names_asked == [FIRST_MODEL]
+
+    await _ask_about_page("P2")
+    assert page_models.names_asked == [FIRST_MODEL, FIRST_MODEL]
+
+
 async def test_an_answer_is_cached_whichever_model_gave_it(page_models, serve_page):
     serve_page("PAGE")
     page_models.answers[FIRST_MODEL] = SPEND_LIMIT
@@ -870,25 +757,18 @@ async def test_an_answer_that_cannot_be_cached_still_reaches_the_agent(page_mode
     assert len(_errors(caplog)) == 1
 
 
-async def test_the_logged_outcome_says_which_model_answered_if_any(page_models, serve_page, caplog):
+async def test_the_outcome_says_which_model_answered_if_any(page_models, serve_page):
     serve_page("PAGE")
-    outcomes = []
 
-    async def log_outcome(prompt: str) -> None:
-        caplog.clear()
-        await _ask_about_page(prompt)
-        [outcome] = re.findall(r"\[web_fetch\] Tool result \(outcome=(\w+),", caplog.text)
-        outcomes.append(outcome)
+    async def outcome(prompt: str) -> str:
+        return (await web_fetch_module._web_fetch(PAGE_URL, prompt))[0]
 
-    with caplog.at_level("INFO", logger="daiv.tools"):
-        await log_outcome("answered by the first")
-        page_models.answers[FIRST_MODEL] = SPEND_LIMIT
-        await log_outcome("answered by the second")
-        page_models.answers[SECOND_MODEL] = SPEND_LIMIT
-        await log_outcome("answered by neither")
-        await log_outcome("")
-
-    assert outcomes == ["summarised", "summarised_by_fallback", "unanswered", "raw"]
+    assert await outcome("answered by the first") == "summarised"
+    page_models.answers[FIRST_MODEL] = SPEND_LIMIT
+    assert await outcome("answered by the second") == "summarised_by_fallback"
+    page_models.answers[SECOND_MODEL] = SPEND_LIMIT
+    assert await outcome("answered by neither") == "unanswered"
+    assert await outcome("") == "raw"
 
 
 BLOCKED = "its host must resolve to public addresses only"

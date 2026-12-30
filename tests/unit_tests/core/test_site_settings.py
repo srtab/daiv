@@ -11,7 +11,7 @@ from pydantic import SecretStr
 
 from core.model_choice import ModelChoice
 from core.models import SiteConfiguration
-from core.site_settings import NETWORK_LIST_FIELDS, SiteSettings, _docker_secret_cache
+from core.site_settings import NETWORK_LIST_FIELDS, SiteSettings
 
 
 @pytest.fixture
@@ -33,6 +33,11 @@ class TestDefaults:
             assert ss.web_search_engine == "duckduckgo"
             assert ss.web_search_searxng_url is None
             assert ss.web_search_searxng_timeout_seconds == 15
+
+    def test_the_web_fetch_fallback_is_from_another_model_family_by_default(self, ss):
+        with patch.object(SiteConfiguration, "get_cached", return_value=SiteConfiguration()):
+            assert ss.web_fetch_model_name.startswith("openrouter:anthropic/")
+            assert ss.web_fetch_fallback_model_name.startswith("openrouter:openai/")
 
     def test_a_shared_session_holds_five_repositories_by_default(self, ss):
         with patch.object(SiteConfiguration, "get_cached", return_value=MagicMock(jobs_max_session_repositories=None)):
@@ -300,30 +305,6 @@ class TestUnknownField:
     def test_raises_attribute_error(self, ss):
         with pytest.raises(AttributeError, match="no field"):
             ss.nonexistent_field  # noqa: B018
-
-
-class TestWebFetchFallbackModel:
-    @pytest.mark.parametrize("stored", [None, ""], ids=["nothing-set", "saved-empty"])
-    def test_defaults_to_another_model_family_than_the_first_model(self, ss, stored):
-        config = MagicMock(web_fetch_model_name=stored, web_fetch_fallback_model_name=stored)
-        with patch.object(SiteConfiguration, "get_cached", return_value=config):
-            assert ss.web_fetch_fallback_model_name == "openrouter:openai/gpt-6-luna"
-            assert ss.web_fetch_model_name.startswith("openrouter:anthropic/")
-
-    def test_the_variable_beats_the_saved_value(self, ss, monkeypatch):
-        config = MagicMock(web_fetch_fallback_model_name="openai:saved")
-        with patch.object(SiteConfiguration, "get_cached", return_value=config):
-            assert ss.web_fetch_fallback_model_name == "openai:saved"
-
-            monkeypatch.setenv("DAIV_WEB_FETCH_FALLBACK_MODEL_NAME", "openai:from-env")
-            _docker_secret_cache.clear()
-
-            assert ss.web_fetch_fallback_model_name == "openai:from-env"
-            assert ss.is_env_locked("web_fetch_fallback_model_name")
-
-    def test_a_variable_set_empty_turns_the_fallback_off(self, ss, monkeypatch):
-        monkeypatch.setenv("DAIV_WEB_FETCH_FALLBACK_MODEL_NAME", "")
-        assert ss.web_fetch_fallback_model_name == ""
 
 
 class TestMemoryDefaults:

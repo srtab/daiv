@@ -756,14 +756,17 @@ def test_web_fetch_answer_is_called_a_summary_of_the_page():
     "result",
     [
         pytest.param("Contents of https://x.example/:\n# Hi", id="no-prompt"),
-        pytest.param(_Page("# Hi", "", []).unanswered_text("https://x.example/"), id="unanswered"),
-        pytest.param(_Page("# Hi" * 9_000, "", []).unanswered_text("https://x.example/"), id="unanswered-part"),
         pytest.param(
-            _Page("# Hi", "The page has no #a section.", []).unanswered_text("https://x.example/#a"),
-            id="unanswered-without-its-section",
+            "Note: The page has no #a section. This is the whole page.\nContents of https://x.example/#a:\n# Hi",
+            id="no-prompt-without-its-section",
+        ),
+        pytest.param(_Page("# Hi", "", []).unanswered_text("https://x.example/"), id="unanswered"),
+        pytest.param(
+            "Model processing failed (Boom\n\nSee the docs). Contents of https://x.example/:\n# Hi",
+            id="stored-failure-of-several-lines",
         ),
         pytest.param(
-            "Model processing failed (Boom). Contents of https://x.example/:\n# Hi", id="stored-before-the-fallback"
+            "Model processing returned no answer. Contents of https://x.example/:\n# Hi", id="stored-empty-answer"
         ),
     ],
 )

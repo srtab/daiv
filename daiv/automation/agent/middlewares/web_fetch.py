@@ -36,8 +36,7 @@ logger = logging.getLogger("daiv.tools")
 
 WEB_FETCH_NAME = "web_fetch"
 
-# Tighter than the site-wide model timeout, and asked without retries: the page is already size-bounded, and
-# the fallback model or the page's own text stands in for a model that fails.
+# Tighter than the site-wide model timeout: the fallback model or the page's own text stands in for a failed model.
 WEB_FETCH_MODEL_TIMEOUT_SECONDS = 60
 
 _HEADING_TAGS = ("h1", "h2", "h3", "h4", "h5", "h6")
@@ -284,18 +283,17 @@ class _Page(NamedTuple):
     """The fragment ``content`` was narrowed to."""
 
     def unanswered_text(self, url: str) -> str:
-        """The start of the page, marked as not answered. The session page knows it by its first words:
-        ``PAGE_DUMP_RE`` in ``tool-renderers.js``."""
+        """The start of the page, marked as not answered. The session page knows page text by its ``Contents of``
+        line: ``PAGE_DUMP_RE`` in ``tool-renderers.js``."""
         subject = f"#{self.section} section" if self.section else "page"
         text, size = self.content[:_MAX_UNANSWERED_CHARS], len(self.content)
-        lines = ["No model answered your prompt."]
-        if self.fragment_note:
-            lines.append(self.fragment_note)
-        if len(text) < size:
-            lines.append(f"This is only a part of the {subject}: the first {len(text):,} of its {size:,} characters.")
-        else:
-            lines.append(f"This is the whole {subject}.")
-        return f"{' '.join(lines)}\nContents of {url}:\n{text}"
+        note = f"{self.fragment_note} " if self.fragment_note else ""
+        extent = (
+            f"only a part of the {subject}: the first {len(text):,} of its {size:,} characters"
+            if len(text) < size
+            else f"the whole {subject}"
+        )
+        return f"No model answered your prompt. {note}This is {extent}.\nContents of {url}:\n{text}"
 
 
 class _PageModels:
@@ -315,6 +313,7 @@ class _PageModels:
                 "web_fetch has no model to answer with "
                 "(check DAIV_WEB_FETCH_MODEL_NAME / _FALLBACK_MODEL_NAME); returning page text instead."
             )
+            return None
         messages: list[BaseMessage] = [
             SystemMessage(
                 content=(
