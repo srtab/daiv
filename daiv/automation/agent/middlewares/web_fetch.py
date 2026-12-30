@@ -128,7 +128,10 @@ def _upgrade_http_to_https(url: str) -> str:
 
 
 def _is_valid_http_url(url: str) -> bool:
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
     return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
 
 
@@ -898,18 +901,19 @@ async def web_fetch_tool(
     """
     Fetch a URL, then answer the prompt about a page with a small/fast model, or return a file's text.
     """
-    url = _upgrade_http_to_https(url.strip())
-    result = await _web_fetch(url, prompt or "", max(start_index, 0))
+    url = url.strip()
+    if _is_valid_http_url(url):
+        url = _upgrade_http_to_https(url)
+        result = await _web_fetch(url, prompt or "", max(start_index, 0))
+    else:
+        result = _Result(
+            "invalid_url", "error: Invalid URL. Provide a fully-formed http(s) URL (e.g., https://example.com)."
+        )
     result.log(url)
     return result.text
 
 
 async def _web_fetch(url: str, prompt: str, start: int = 0) -> _Result:
-    if not _is_valid_http_url(url):
-        return _Result(
-            "invalid_url", "error: Invalid URL. Provide a fully-formed http(s) URL (e.g., https://example.com)."
-        )
-
     fetch_cache = _FetchCache()
     asks = bool(prompt.strip())
     if asks and (cached := await fetch_cache.answer(url, prompt, start)) is not None:

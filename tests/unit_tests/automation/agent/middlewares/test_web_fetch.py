@@ -98,9 +98,15 @@ async def test_fetch_url_text_same_host_redirect_depth_limit(httpx_mock):
         await web_fetch_module._PageFetcher(timeout_seconds=1, proxy_url=None).fetch("https://site.test/0")
 
 
-async def test_invalid_url_returns_message():
-    result = await web_fetch_module.web_fetch_tool.ainvoke({"url": "not-a-url", "prompt": "x"})
+@pytest.mark.parametrize(
+    "url", ["not-a-url", "https://[bad", "http://[bad", "https://[bad]/x", "https://\u2100.example/"]
+)
+async def test_invalid_url_returns_message(caplog, url):
+    with caplog.at_level("INFO", logger="daiv.tools"):
+        result = await _web_fetch(url, "x")
+
     assert result == "error: Invalid URL. Provide a fully-formed http(s) URL (e.g., https://example.com)."
+    assert caplog.messages == [f"[web_fetch] Tool result (outcome=invalid_url, chars={len(result)}, url={url})"]
 
 
 SPHINX_PAGE = """<html><body>
