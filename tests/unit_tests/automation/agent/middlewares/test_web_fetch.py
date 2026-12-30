@@ -762,7 +762,8 @@ async def test_without_a_second_model_the_first_one_s_failure_leaves_page_text(
     assert len(_errors(caplog)) == 1
 
 
-async def test_a_bare_name_and_its_full_spec_are_the_same_model(db, page_models, serve_page, monkeypatch):
+@pytest.mark.django_db(transaction=True)
+async def test_a_bare_name_and_its_full_spec_are_the_same_model(page_models, serve_page, monkeypatch):
     monkeypatch.setenv("DAIV_WEB_FETCH_MODEL_NAME", "gpt-6-luna")
     monkeypatch.setenv("DAIV_WEB_FETCH_FALLBACK_MODEL_NAME", "openai:gpt-6-luna")
     serve_page("PAGE")
