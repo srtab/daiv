@@ -53,10 +53,8 @@ _MAX_UNANSWERED_CHARS = 10_000
 _MAX_TEXT_CHARS = 70_000
 _MAX_LISTED_ANCHORS_CHARS = 6_000
 _SELF_LINK = re.compile(r"^#.+")
-_AROUND_CONTENT = (
-    "head, title, noscript, nav, header, footer, aside, "
-    "[role~=navigation], [role~=banner], [role~=contentinfo], [role~=complementary]"
-)
+_AROUND_CONTENT_TAGS = frozenset({"head", "title", "noscript", "nav", "header", "footer", "aside"})
+_AROUND_CONTENT_ROLES = frozenset({"navigation", "banner", "contentinfo", "complementary"})
 
 # HTML isn't named: an API that has both then answers with a web page instead of its data.
 _ACCEPT_MARKDOWN = "text/markdown, */*;q=0.9"
@@ -276,8 +274,11 @@ class _PageFetcher:
         status = response.status_code
         # Handle redirects manually so we can detect cross-host redirects.
         if location := self._redirect_location(response):
-            target = urljoin(url, location)
-            redirect_url = _upgrade_http_to_https(target)
+            try:
+                target = urljoin(url, location)
+                redirect_url = _upgrade_http_to_https(target)
+            except ValueError as e:
+                raise _FetchError(f"{url} redirects to a malformed address", reason="invalid_url", status=status) from e
             if redirect_url == url:
                 where = "to itself" if target == url else "to plain HTTP, which web_fetch does not follow"
                 raise _FetchError(f"{url} redirects {where}", reason="redirect_loop", status=status)
@@ -393,8 +394,9 @@ class _FetchCache:
     go stale until the cache time ends.
     """
 
-    def __init__(self) -> None:
-        self._networks = sorted(str(network) for network in site_settings.allowed_internal_networks)
+    def __init__(self, auth_headers: dict[str, str]) -> None:
+        networks = sorted(str(network) for network in site_settings.allowed_internal_networks)
+        self._access = [networks, sorted(auth_headers.items())]
 
     async def page(self, url: str, accept: str) -> _Document | None:
         served = await self._get(self._key("page", url, accept))
@@ -409,9 +411,9 @@ class _FetchCache:
     async def keep_answer(self, url: str, prompt: str, start: int, answer: str) -> None:
         await self._set(self._key("answer", url, str(start), prompt), answer)
 
-    def _key(self, kind: str, url: str, *parts: str) -> str:
+    def _key(self, kind: str, *parts: str) -> str:
         # As JSON, so that no prompt can read as another prompt plus the networks allowed.
-        scope = json.dumps([url, *parts, self._networks, sorted(_get_auth_headers_for_url(url).items())])
+        scope = json.dumps([*parts, *self._access])
         return f"web_fetch:{kind}:{hashlib.sha256(scope.encode()).hexdigest()}"
 
     @staticmethod
@@ -456,12 +458,14 @@ class _Page(NamedTuple):
 
     @property
     def note(self) -> str:
-        """What the agent is told about how ``content`` was picked, or an empty string."""
-        left_out = (
-            f"Only the page's <article> was read: {self.left_out:,} characters of text outside it, besides menus, "
-            "sidebars, header and footer, were left out."
+        """What the agent is told about how ``content`` was picked: sentences that end in a space, or nothing."""
+        fragment_note = f"{self.fragment_note} " if self.fragment_note else ""
+        if not self.left_out:
+            return fragment_note
+        return (
+            f"{fragment_note}Only the page's <article> was read: {self.left_out:,} characters of text outside it, "
+            "besides menus, sidebars, header and footer, were left out. "
         )
-        return " ".join(filter(None, [self.fragment_note, left_out if self.left_out else ""]))
 
     def part(self, start: int, limit: int) -> _Part:
         return _Part(self, start, self.content[start : start + limit])
@@ -483,26 +487,27 @@ class _Part(NamedTuple):
         return len(self.text) == len(self.page.content)
 
     def contents(self, url: str, *, unanswered: bool = False) -> str:
-        """The text itself. The session page knows it by its ``Contents of`` line, with at most one line above:
-        ``PAGE_DUMP_RE`` in ``tool-renderers.js``."""
-        lead = "No model answered your prompt. " if unanswered else ""
-        if not self._is_whole:
-            lead += self._note("This is", " and an empty prompt" if unanswered else "")
-        elif unanswered or self.page.note:
-            lead += f"{self._page_note}This is the whole {self.page.subject}."
-        if lead and not unanswered:
-            lead = f"Note: {lead}"
-        return f"{lead}{'\n' if lead else ''}Contents of {url}:\n{self.text}{self._sections}"
+        """The text itself. The session page knows it, and whether it is a file's, by its ``Contents of`` line, with
+        at most one line above: ``PAGE_DUMP_RE`` in ``tool-renderers.js``."""
+        lead = ""
+        if unanswered:
+            lead = f"No model answered your prompt. {self._note('This is', ' and an empty prompt')}\n"
+        elif self.page.note or not self._is_whole:
+            lead = f"Note: {self._note('This is', '')}\n"
+        source = f"the file {url}" if self.page.is_file else url
+        return f"{lead}Contents of {source}:\n{self.text}{self._sections}"
 
     def answered(self, answer: str) -> str:
         """A model's ``answer`` about the text."""
-        if not self._is_whole:
-            how = "; an empty prompt gives the text itself"
-            return f"Note: {self._note('This answer covers', how)}\n{answer}{self._sections}"
-        notice = f"Note: {self._page_note}This is the whole {self.page.subject}.\n" if self.page.note else ""
-        return notice + answer
+        if self._is_whole and not self.page.note:
+            return answer
+        note = self._note("This answer covers", "; an empty prompt gives the text itself")
+        return f"Note: {note}\n{answer}{self._sections}"
 
     def _note(self, opening: str, how: str) -> str:
+        """How much of the page the text is; ``opening`` and ``how`` word it for a part."""
+        if self._is_whole:
+            return f"{self.page.note}This is the whole {self.page.subject}."
         size = f"{len(self.page.content):,}"
         extent = (
             f"characters {self.start:,} to {self._end:,} of its {size}"
@@ -514,11 +519,7 @@ class _Part(NamedTuple):
             if self._end < len(self.page.content)
             else f"It ends there; to read what comes before, call {WEB_FETCH_NAME} again with a lower start_index"
         )
-        return f"{self._page_note}{opening} only a part of the {self.page.subject}: {extent}. {onward}{how}."
-
-    @property
-    def _page_note(self) -> str:
-        return f"{self.page.note} " if self.page.note else ""
+        return f"{self.page.note}{opening} only a part of the {self.page.subject}: {extent}. {onward}{how}."
 
     @property
     def _sections(self) -> str:
@@ -587,8 +588,9 @@ class _PageModels:
 class _PageReader:
     """Reads pages and files, from the cache while it holds them."""
 
-    def __init__(self, fetch_cache: _FetchCache) -> None:
+    def __init__(self, fetch_cache: _FetchCache, auth_headers: dict[str, str]) -> None:
         self._cache = fetch_cache
+        self._auth_headers = auth_headers
 
     async def read(self, url: str, fragment: str, limit: int) -> _Page:
         document = await self._document(url, _ACCEPT_MARKDOWN)
@@ -620,7 +622,7 @@ class _PageReader:
             timeout_seconds=site_settings.web_fetch_timeout_seconds,
             proxy_url=automation_env_settings.WEB_FETCH_PROXY_URL,
             accept=accept,
-            extra_headers=_get_auth_headers_for_url(url),
+            extra_headers=self._auth_headers,
         ).fetch(url)
         await self._cache.keep_page(document, accept)
         return document
@@ -640,13 +642,13 @@ class _MarkdownText:
     # A page can hold a line of megabytes, on which the patterns below would take hours.
     _MAX_HEADING_CHARS = 500
     _FRONT_MATTER = re.compile(r"\A---\r?\n.*?\n---\r?\n", re.DOTALL)
-    _FENCE = re.compile(r" {0,3}(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(`{3,}(?=[^`]*$)|~{3,})")
+    _FENCE = re.compile(r" {0,3}(?:(?:[-*+]|\d{1,9}[.)])[ \t]++)*+(`{3,}(?=[^`]*$)|~{3,})")
     _HEADING = re.compile(r" {0,3}(#{1,6})(?:[ \t]|$)")
     _UNDERLINE = re.compile(r" {0,3}(?:(=+)|-+)$")
     _NOT_A_TITLE = re.compile(r"\s*(?:$|[>|<]|[-*+] )")
     _ANCHOR_LINE = re.compile(r"\s*(?:<a\b[^>]*>\s*(?:</a>\s*)?)+$")
     _ANCHOR = re.compile(r"""\{#([^\s}]+)\}|<[^>]*\b(?:id|name)=["']([^"']+)["']""")
-    _HEADING_LINK = re.compile(r"\[([^\]]*)\]\(#([^)\s]+)[^)]*\)")
+    _HEADING_LINK = re.compile(r"\[([^\]]*)\]\(#([^)\s]++)[^)]*\)")
     _MARKUP = re.compile(r"\{#[^}]*\}|!\[[^\]]*\]\([^)]*\)|<[^>]+>")
     _LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 
@@ -734,7 +736,7 @@ class _MarkdownText:
         links = [
             anchor
             for text, anchor in self._HEADING_LINK.findall(source)
-            if self._plain(text) == title or not any(char.isalnum() for char in text)
+            if self._plain(text) == title or _is_permalink_text(text)
         ]
         return _MarkdownHeading(start, level, title, [*self._anchors_in(source), *links, *anchors_above, *slugs])
 
@@ -781,15 +783,16 @@ def _main_content(soup: BeautifulSoup) -> tuple[Tag, int]:
 
 def _text_size_outside(soup: BeautifulSoup, content: Tag) -> int:
     """The characters of the page's text outside ``content``, less its menus, header, footer and sidebars."""
-    skipped = {id(content), *(id(node) for node in soup.select(_AROUND_CONTENT))}
     size = 0
     pending: list[PageElement] = [soup]
     while pending:
         node = pending.pop()
-        if id(node) in skipped:
-            continue
         if isinstance(node, Tag):
-            pending.extend(node.children)
+            is_around = node.name in _AROUND_CONTENT_TAGS or not _AROUND_CONTENT_ROLES.isdisjoint(
+                str(node.get("role", "")).split()
+            )
+            if node is not content and not is_around:
+                pending.extend(node.children)
         # Its subclasses hold comments, scripts and styles.
         elif type(node) is NavigableString:
             size += len(node.strip())
@@ -892,8 +895,12 @@ def _subsection_headings(nodes: list[PageElement]) -> list[Tag]:
     return headings
 
 
+def _is_permalink_text(text: str) -> bool:
+    return not any(char.isalnum() for char in text)
+
+
 def _is_permalink(link: Tag | None) -> bool:
-    return link is not None and not any(char.isalnum() for char in link.get_text())
+    return link is not None and _is_permalink_text(link.get_text())
 
 
 def _heading_anchor(heading: Tag) -> str | None:
@@ -971,7 +978,8 @@ async def web_fetch_tool(
 
 
 async def _web_fetch(url: str, prompt: str, start: int = 0) -> _Result:
-    fetch_cache = _FetchCache()
+    auth_headers = _get_auth_headers_for_url(url)
+    fetch_cache = _FetchCache(auth_headers)
     asks = bool(prompt.strip())
     if asks and (cached := await fetch_cache.answer(url, prompt, start)) is not None:
         return _Result("cached", cached)
@@ -980,7 +988,7 @@ async def _web_fetch(url: str, prompt: str, start: int = 0) -> _Result:
     text_limit = min(limit, _MAX_TEXT_CHARS)
     page_url, fragment = urldefrag(url)
     try:
-        page = await _PageReader(fetch_cache).read(page_url, fragment, text_limit)
+        page = await _PageReader(fetch_cache, auth_headers).read(page_url, fragment, text_limit)
     except _CrossHostRedirectError as e:
         redirect_url = e.url
         if fragment and not urlparse(redirect_url).fragment:

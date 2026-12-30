@@ -230,6 +230,14 @@
     }
   };
 
+  const urlPart = (url, part) => {
+    try {
+      return new URL(url)[part];
+    } catch {
+      return "";
+    }
+  };
+
   // Tools signal failures with `error: ...` (web_fetch / gitlab / gh). Soft
   // fallbacks like "No model answered your prompt. ... Contents of <url>:..."
   // intentionally do NOT use the prefix — they still carry useful content.
@@ -1256,21 +1264,15 @@
 
   // Not a model's answer but the page itself, after at most one line of notes. Stored transcripts can hold an error
   // of several lines there instead.
-  const PAGE_DUMP_RE = /^(?:(?:.*\n)?.*Contents of \S+:\n|Model processing failed \()/;
+  const PAGE_DUMP_RE = /^(?:(?:.*\n)?.*Contents of (the file )?\S+:\n|Model processing failed \()/;
 
-  const PAGE_LANGUAGES = new Set(["html", "htm", "xhtml", "php", "md", "markdown", "mkd", "mkdown"]);
-
-  const isFetchedFile = (path, body) => {
-    const language = languageOf(path);
-    if (basename(path).includes(".") && window.hljs?.getLanguage?.(language)) return !PAGE_LANGUAGES.has(language);
-    return /^\s*(?:\{|\[\s*[{["])/.test(body);
-  };
+  const MARKDOWN_PATH_RE = /\.(?:md|markdown)$/i;
 
   const webFetchHTML = (url) => (text) => {
-    const head = text.match(PAGE_DUMP_RE)?.[0] ?? "";
-    const path = String(url).replace(/^[a-z]+:\/\/[^/?#]*/i, "").replace(/[?#].*$/s, "");
-    const body = text.slice(head.length);
-    return head && isFetchedFile(path, body) ? textHTML(head.trimEnd()) + codeHTML(path)(body) : markdownHTML(text);
+    const [head, isFile] = text.match(PAGE_DUMP_RE) ?? [];
+    const path = urlPart(url, "pathname");
+    if (!isFile || MARKDOWN_PATH_RE.test(path)) return markdownHTML(text);
+    return textHTML(head.trimEnd()) + codeHTML(path)(text.slice(head.length));
   };
 
   const webFetchSize = (text) => {
@@ -2054,14 +2056,6 @@
   // A server-built URL is same-origin; anything else must be plain http(s), never a script or data URL.
   const safeMediaUrl = (url) => (/^\/(?![\/\\])/.test(url) || /^https?:\/\//i.test(url) ? url : null);
 
-  const urlHost = (url) => {
-    try {
-      return new URL(url).host;
-    } catch {
-      return "";
-    }
-  };
-
   const newTabLink = (url, cls, inner) =>
     `<a class="${cls}" href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
 
@@ -2074,7 +2068,7 @@
     }
     const { iconHTML } = window.TranscriptLabels;
     if (item.external) {
-      const text = escapeHtml(`${label} · ${urlHost(url)}`);
+      const text = escapeHtml(`${label} · ${urlPart(url, "host")}`);
       return newTabLink(url, "body-media-chip", text + iconHTML("arrow-top-right-on-square"));
     }
     if (item.kind === "image") {

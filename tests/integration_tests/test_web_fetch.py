@@ -67,7 +67,7 @@ async def test_web_fetch_reuses_cached_response_for_same_url_and_prompt():
     t.log_inputs(inputs)
 
     first_result = await web_fetch_tool.ainvoke(inputs)
-    cached_result = await _FetchCache().answer(inputs["url"], inputs["prompt"], 0)
+    cached_result = await _FetchCache(auth_headers={}).answer(inputs["url"], inputs["prompt"], 0)
     second_result = await web_fetch_tool.ainvoke(inputs)
     t.log_outputs({"first_result": first_result, "second_result": second_result, "cached_result": cached_result})
 

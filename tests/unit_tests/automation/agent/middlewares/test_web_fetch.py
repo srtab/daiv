@@ -595,6 +595,15 @@ async def test_a_start_outside_the_text(page_models, serve_page, start_index, ex
     assert result.startswith(expected) and "120,000 characters" in result
 
 
+async def test_a_long_file_is_given_in_parts_that_stay_in_the_conversation(httpx_mock, max_content):
+    max_content(200_000)
+    httpx_mock.add_response(headers=JSON, text=ONE_LINE_JSON)
+
+    text = await _web_fetch("https://api.test/all.json", "What is it?")
+
+    assert "the first 70,000 of its 200,000 characters" in text and text.endswith(f":\n{ONE_LINE_JSON[:70_000]}")
+
+
 async def test_a_page_longer_than_the_model_reads_is_given_in_parts_that_stay_in_the_conversation(
     page_models, serve_page, max_content
 ):
@@ -627,7 +636,7 @@ async def test_a_file_reaches_the_agent_word_for_word(page_models, httpx_mock, c
     httpx_mock.add_response(url=url, headers={"content-type": content_type}, content=text.encode())
 
     with caplog.at_level("INFO", logger="daiv.tools"):
-        assert await _web_fetch(url, "What is it?") == f"Contents of {url}:\n{text}"
+        assert await _web_fetch(url, "What is it?") == f"Contents of the file {url}:\n{text}"
 
     assert page_models.asked == []
     assert "(outcome=raw, " in caplog.text
@@ -646,22 +655,17 @@ async def test_a_text_file_is_decoded_by_its_bytes(httpx_mock, body):
     assert (await _web_fetch("https://raw.test/a.txt")).endswith(":\ncaf\u00e9\n")
 
 
-async def test_text_in_an_undeclared_encoding_is_still_text(httpx_mock):
-    httpx_mock.add_response(headers={"content-type": "text/html"}, content="<p>ol\u00e1 mundo</p>".encode("latin-1"))
-
-    assert "mundo" in await _web_fetch("https://old.test/")
-
-
 @pytest.mark.parametrize(
     ("content_type", "text", "expected"),
     [
+        pytest.param("text/html", "<p>ol\u00e1 mundo</p>", ":\nol\ufffd mundo", id="page"),
         pytest.param(
             "", "<html><body><p>ol\u00e1 mundo</p></body></html>", ":\nol\ufffd mundo", id="page-without-a-type"
         ),
         pytest.param("application/x-sh", "echo ol\u00e1\n", ":\necho ol\ufffd\n", id="script"),
     ],
 )
-async def test_text_in_an_undeclared_encoding_needs_no_text_type(httpx_mock, content_type, text, expected):
+async def test_text_in_an_undeclared_encoding_is_still_text(httpx_mock, content_type, text, expected):
     httpx_mock.add_response(headers={"content-type": content_type}, content=text.encode("latin-1"))
 
     assert (await _web_fetch("https://old.test/")).endswith(expected)
@@ -678,7 +682,7 @@ async def test_any_part_of_a_file_in_one_line_is_read(page_models, httpx_mock):
     assert first == (
         "Note: This is only a part of the file: the first 50,000 of its 200,000 characters. To read on, call "
         "web_fetch again with the same URL and start_index=50000.\n"
-        f"Contents of https://api.test/all.json:\n{ONE_LINE_JSON[:50_000]}"
+        f"Contents of the file https://api.test/all.json:\n{ONE_LINE_JSON[:50_000]}"
     )
     assert last.endswith(f":\n{ONE_LINE_JSON[-100:]}")
     assert page_models.asked == []
@@ -863,7 +867,7 @@ The end.
 async def test_a_named_section_of_a_markdown_text(httpx_mock, url, fragment, start, end):
     httpx_mock.add_response(url=url, headers=MARKDOWN, text=MARKDOWN_TEXT)
 
-    text = (await _web_fetch(f"{url}#{fragment}")).removeprefix(f"Contents of {url}#{fragment}:\n")
+    text = (await _web_fetch(f"{url}#{fragment}")).partition(f"{url}#{fragment}:\n")[2]
 
     assert text.startswith(start) and text.endswith(end)
     assert text in MARKDOWN_TEXT
@@ -888,7 +892,7 @@ async def test_a_code_block_opened_on_a_list_line_hides_no_heading(httpx_mock, o
         pytest.param("v120", "## [1.2.0](#v120)\n", id="link-that-is-the-whole-title"),
     ],
 )
-async def test_a_link_in_a_heading_does_not_name_it(httpx_mock, fragment, start):
+async def test_a_link_names_its_heading_only_when_it_is_the_whole_title(httpx_mock, fragment, start):
     text = "## See [Install](#install) first\n\nx\n\n## Install\n\nbody\n\n## [1.2.0](#v120)\n\nnews\n"
     httpx_mock.add_response(url="https://raw.test/a.md", headers=MARKDOWN, text=text)
 
@@ -901,7 +905,7 @@ async def test_a_markdown_file_without_the_section_is_given_whole(httpx_mock, fr
 
     assert await _web_fetch(f"https://raw.test/guide.md#{fragment}") == (
         f"Note: The file has no #{fragment} section. This is the whole file.\n"
-        f"Contents of https://raw.test/guide.md#{fragment}:\n{MARKDOWN_TEXT}"
+        f"Contents of the file https://raw.test/guide.md#{fragment}:\n{MARKDOWN_TEXT}"
     )
 
 
@@ -1006,7 +1010,7 @@ async def test_a_fragment_on_a_file_without_sections_is_ignored_and_said_so(http
 
     assert await _web_fetch("https://raw.test/CHANGES.rst#v5-0", "x") == (
         "Note: #v5-0 was ignored: only HTML pages and Markdown can be narrowed to a section. This is the whole file.\n"
-        "Contents of https://raw.test/CHANGES.rst#v5-0:\nTEXT"
+        "Contents of the file https://raw.test/CHANGES.rst#v5-0:\nTEXT"
     )
 
 
@@ -1063,6 +1067,11 @@ async def test_another_question_about_a_page_makes_no_new_request(page_models, s
         pytest.param({"content": b"x" * (11 * 1024 * 1024)}, "reason=response_too_large, status=200", id="over-10-mib"),
         pytest.param(
             {"status_code": 301, "headers": {"location": PAGE_URL}}, "reason=redirect_loop, status=301", id="loop"
+        ),
+        pytest.param(
+            {"status_code": 302, "headers": {"location": "https://[bad"}},
+            "reason=invalid_url, status=302",
+            id="malformed-redirect",
         ),
     ],
 )
