@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from plugins.manifest import SafeText
@@ -78,7 +80,15 @@ class HookAnswer:
     """
 
     BLOCKING_EXIT_CODE = 2
-    MISSING_SCRIPT = ("no such file", "can't open")
+    MISSING_SCRIPT = tuple(
+        re.compile(error, re.IGNORECASE)
+        for error in (
+            r"""(?:\S*/)?python[\d.]*: can't open file '([^'\n]+)'(?:: .*)?""",
+            r"""(?:\S*/)?(?:da|a)?sh: (?:0: )?can(?:'t|not) open '?([^':\n]+)'?(?:: .*)?""",
+            r"""can't open perl script "([^"\n]+)": .*""",
+            r"""error: failed to spawn: `([^`\n]+)`\n\s*(?:cause|caused by): no such file.*""",
+        )
+    )
     PERMISSIONS: ClassVar[dict[Any, Stop | None]] = {
         None: None,
         "allow": None,
@@ -121,7 +131,7 @@ class HookAnswer:
         """
         self._check_complete()
         if self.exit_code == self.BLOCKING_EXIT_CODE:
-            return HookResult(stop=Stop.BLOCKED, reason=self._blocking_reason())
+            return HookResult(stop=Stop.BLOCKED, reason=self._blocking_reason(hook))
         answer = self._answer(hook)
         if answer is None and self._is_cut_json:
             raise HookFailedError("cut JSON")
@@ -251,10 +261,10 @@ class HookAnswer:
         printed = self._printed.strip()
         return len(self.stdout) >= OUTPUT_MAX_BYTES and printed.startswith("{") and not printed.endswith("}")
 
-    def _blocking_reason(self) -> str:
-        """Why the hook ended with exit code 2, which an interpreter also does when it finds no script to run."""
+    def _blocking_reason(self, hook: PluginHook) -> str:
+        """Why the hook ended with exit code 2, which an interpreter also does when it can't open the hook's script."""
         errors = self.stderr.decode(errors="replace")
-        if not self._printed.strip() and any(sign in errors.lower() for sign in self.MISSING_SCRIPT):
+        if not self._printed.strip() and self._names_missing_script(errors, hook):
             raise HookFailedError("missing script")
         try:
             answer = self._json(self._printed) or {}
@@ -264,6 +274,13 @@ class HookAnswer:
         if reason and answer.get("decision") == BLOCK:
             return reason
         return self._words(errors) or reason
+
+    @classmethod
+    def _names_missing_script(cls, errors: str, hook: PluginHook) -> bool:
+        """Whether ``errors`` is only an interpreter's own error about a script that ``hook``'s command names. A hook's
+        reason can quote the same words, from the message for instance, and still blocks."""
+        found = (error.fullmatch(errors.strip()) for error in cls.MISSING_SCRIPT)
+        return any(match and PurePosixPath(match[1]).name in hook.shown_command for match in found)
 
     @staticmethod
     def _words(value: Any) -> str:

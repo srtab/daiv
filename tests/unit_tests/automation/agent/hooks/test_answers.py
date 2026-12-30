@@ -114,9 +114,6 @@ def test_what_a_prompt_hook_makes_of_a_message(answer, hook, result):
         (HookAnswer(1, stdout=b"plain"), PROMPT, "exit code 1"),
         (HookAnswer(1, stdout=_json(decision="block")), STRICT_PROMPT, "exit code 1"),
         (HookAnswer(0, stdout=b"{not json}"), PROMPT, "invalid JSON"),
-        (HookAnswer(2, stderr=b"python3: can't open file '/x/check.py'"), PROMPT, "missing script"),
-        (HookAnswer(2, stdout=b" \n", stderr=b"sh: 0: CAN'T OPEN /x/check.sh"), PROMPT, "missing script"),
-        (HookAnswer(2, stderr=b"[Errno 2] No Such File or directory"), PROMPT, "missing script"),
         (
             HookAnswer(0, stdout=_json(decision="block", reason="x" * OUTPUT_MAX_BYTES)[:OUTPUT_MAX_BYTES]),
             PROMPT,
@@ -127,6 +124,46 @@ def test_what_a_prompt_hook_makes_of_a_message(answer, hook, result):
 def test_a_prompt_hook_that_failed_says_why(answer, hook, reason):
     with pytest.raises(HookFailedError, match=f"^{reason}$"):
         answer.prompt_result(hook)
+
+
+NO_FILE = "No such file or directory"
+
+
+@pytest.mark.parametrize(
+    ("command", "error"),
+    [
+        ('python3 "$ROOT/check.py"', f"/usr/bin/python3.14: can't open file '/p/check.py': [Errno 2] {NO_FILE}\n"),
+        ("sh $ROOT/check.sh", "sh: 0: cannot open /p/check.sh: No such file\n"),
+        ("sh $ROOT/check.sh", "sh: 0: Can't open /p/check.sh\n"),
+        ("sh $ROOT/check.sh", f"sh: can't open '/p/check.sh': {NO_FILE}\n"),
+        ("perl $ROOT/check.pl", f'Can\'t open perl script "/p/check.pl": {NO_FILE}\n'),
+        ("uv run $ROOT/check.py", f"error: Failed to spawn: `/p/check.py`\n  cause: {NO_FILE} (os error 2)\n"),
+        ("uv run $ROOT/check.py", f"error: Failed to spawn: `/p/check.py`\n  Caused by: {NO_FILE} (os error 2)\n"),
+    ],
+    ids=["python", "dash", "older-dash", "busybox", "perl", "uv", "older-uv"],
+)
+def test_a_prompt_hook_whose_script_is_missing_failed(command, error):
+    answer = HookAnswer(2, stdout=b" \n", stderr=error.encode())
+    with pytest.raises(HookFailedError, match="^missing script$"):
+        answer.prompt_result(PluginHook(USER_PROMPT_SUBMIT, command))
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        f"{NO_FILE}: notes.md",
+        "Blocked: can't open check.py",
+        f"Not allowed: python3: can't open file '/p/check.py': [Errno 2] {NO_FILE}",
+        f"python3: can't open file '/p/other.py': [Errno 2] {NO_FILE}",
+        f"python3: can't open file '/p/check.py': [Errno 2] {NO_FILE}\nNot allowed",
+    ],
+    ids=["another-file", "own-words", "quoted", "another-script", "more-lines"],
+)
+def test_a_reason_that_reads_like_a_missing_script_still_blocks(reason):
+    answer = HookAnswer(2, stderr=reason.encode())
+    assert answer.prompt_result(PluginHook(USER_PROMPT_SUBMIT, "python3 $ROOT/check.py")) == HookResult(
+        stop=Stop.BLOCKED, reason=reason
+    )
 
 
 @pytest.mark.parametrize(
