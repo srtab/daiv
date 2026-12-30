@@ -21,6 +21,7 @@ from automation.agent.constants import (
 )
 from automation.agent.context import RuntimeCtx
 from automation.agent.delegation import DELEGATE_JOBS_TOOL_NAME
+from automation.agent.hooks.texts import HookTexts
 from automation.agent.mcp.toolkits import bind_mcp_tools
 from automation.agent.middlewares.artifacts import ArtifactsMiddleware
 from automation.agent.middlewares.ask_user_question import AskUserQuestionMiddleware
@@ -44,6 +45,7 @@ from automation.agent.middlewares.logging import ToolCallLoggingMiddleware
 from automation.agent.middlewares.loop_breaker import LoopBreakerMiddleware
 from automation.agent.middlewares.memory import AgentsMemoryMiddleware, RepositoryMemoryMiddleware
 from automation.agent.middlewares.model_fallback import LoggedModelFallbackMiddleware
+from automation.agent.middlewares.plugin_hooks import PluginHooksMiddleware
 from automation.agent.middlewares.prompt_cache import AnthropicPromptCachingMiddleware
 from automation.agent.middlewares.sandbox import BASH_TOOL_NAME, SandboxMiddleware
 from automation.agent.middlewares.skills import SkillModelMiddleware, SkillsMiddleware
@@ -298,6 +300,7 @@ async def create_daiv_agent(
     explore_model = subagent_models.for_subagent(
         EXPLORE_NAME, ModelChoice(model=EXPLORE_MODEL_NAME), model, never_skip=True
     )
+    hook_texts = HookTexts.of(ctx.plugins)
     subagents = [
         create_general_purpose_subagent(
             general_purpose_model,
@@ -308,8 +311,11 @@ async def create_daiv_agent(
             web_fetch_enabled=settings.web_fetch_enabled,
             fallback_models=fallback_models,
             mcp_tools=mcp_tools,  # ty: ignore[invalid-argument-type]
+            hook_texts=hook_texts,
         ),
-        create_explore_subagent(workspace, working_directory, model=explore_model, fallback_models=fallback_models),
+        create_explore_subagent(
+            workspace, working_directory, model=explore_model, fallback_models=fallback_models, hook_texts=hook_texts
+        ),
     ]
     if ctx.skills.loads_review:
         subagents += load_builtin_code_review_detectors(
@@ -319,6 +325,7 @@ async def create_daiv_agent(
             fallback_models=fallback_models,
             configured_models=subagent_models,
             inherited=code_review,
+            hook_texts=hook_texts,
         )
 
     subagents += await load_plugin_subagents(
@@ -333,6 +340,7 @@ async def create_daiv_agent(
         mcp_tools=mcp_tools,  # ty: ignore[invalid-argument-type]
         configured_models=subagent_models,
         models=settings.plugin_agent_models,
+        hook_texts=hook_texts,
     )
     custom_subagents = await load_custom_subagents(
         model=model,
@@ -346,11 +354,20 @@ async def create_daiv_agent(
         mcp_tools=mcp_tools,  # ty: ignore[invalid-argument-type]
         configured_models=subagent_models,
         plugin_names=plugin_subagents.names,
+        hook_texts=hook_texts,
     )
     subagents.extend(custom_subagents)
 
     deferred_tools = deferred_tools_middleware(ALWAYS_LOADED_TOOLS, mcp_tools)  # ty: ignore[invalid-argument-type]
     step_budget = StepBudgetMiddleware()
+    ask_user_question_middleware = AskUserQuestionMiddleware(enabled=ask_user_enabled, stable_prompt=stable_prompt)
+    skills_middleware = SkillsMiddleware(
+        backend=backend,
+        sources=[(global_skills_source, "Global"), *[f"{agent_root}/{source}" for source in SKILLS_SOURCES]],
+        provisioning_errors=workspace.skills_provisioning_errors,
+        configured_models=skill_models,
+        plugin_skills=PluginSkills.of(workspace.plugins),
+    )
 
     user_middleware: list[AgentMiddleware[Any, Any, Any]] = [
         # Replaces the FilesystemMiddleware create_deep_agent would auto-add: 0.7 merges custom
@@ -362,23 +379,18 @@ async def create_daiv_agent(
             custom_tool_descriptions=CUSTOM_TOOL_DESCRIPTIONS,
             tools=WORKSPACE_FS_TOOLS,
             skill_text=workspace.skills.text,
+            hook_texts=hook_texts,
             _permissions=workspace.fs_permissions,
         ),
         # Like the filesystem middleware above, these two take the slots of deepagents' same-named defaults.
-        build_summarization_middleware(model, backend),
+        build_summarization_middleware(model, backend, hook_texts),
         agents_memory,
         # deepagents 0.7 no longer auto-adds TodoListMiddleware, so DAIV's instance is the only
         # source of write_todos and the harness profile excludes nothing here.
         TodoListMiddleware(system_prompt=WRITE_TODOS_SYSTEM_PROMPT),
         *([SlashCommandMiddleware(subagents=subagents)] if settings.features.slash_commands else []),
         *([SandboxMiddleware(workspace=workspace)] if bash_tool_enabled else []),
-        SkillsMiddleware(
-            backend=backend,
-            sources=[(global_skills_source, "Global"), *[f"{agent_root}/{source}" for source in SKILLS_SOURCES]],
-            provisioning_errors=workspace.skills_provisioning_errors,
-            configured_models=skill_models,
-            plugin_skills=PluginSkills.of(workspace.plugins),
-        ),
+        skills_middleware,
         *([WebSearchMiddleware()] if settings.web_search_enabled else []),
         *([WebFetchMiddleware()] if settings.web_fetch_enabled else []),
         *([ArtifactsMiddleware(workspace=workspace, store=artifact_store)] if artifact_store is not None else []),
@@ -393,7 +405,10 @@ async def create_daiv_agent(
         # Web search/fetch, git-platform, and MCP tools are all deferred behind tool_search; only the
         # file/bash/todo core in ALWAYS_LOADED_TOOLS is eagerly bound.
         *deferred_tools,
-        AskUserQuestionMiddleware(enabled=ask_user_enabled, stable_prompt=stable_prompt),
+        PluginHooksMiddleware(
+            workspace=workspace, texts=hook_texts, refusers=(skills_middleware, ask_user_question_middleware)
+        ),
+        ask_user_question_middleware,
         # Before the caching middleware so the cache-control placement sees the final
         # message list, including any injected budget reminder.
         # finalize (not raise) on the parent: a raise would skip after_agent (publish/patch capture)

@@ -8,12 +8,11 @@ from deepagents.middleware.summarization import SUMMARIZATION_EVENT_KEY
 from langchain.agents.middleware import AgentMiddleware, AgentState
 from langchain.agents.middleware.types import ExtendedModelResponse, PrivateStateAttr
 from langchain_core.messages import RemoveMessage
-from langchain_core.runnables.config import ensure_config
 from langgraph.types import Command
 
 from automation.agent.mcp.schemas import UserMcpServer
 from automation.agent.middlewares.reminders import persist_reminder
-from automation.agent.middlewares.summarization import event_without
+from automation.agent.middlewares.summarization import SharedHistoryMiddleware, event_without
 from automation.agent.sent_prompt import SENT_PROMPT_KEY, Mention, SentPrompt, session_tools
 from automation.agent.synthetic import CHANGED_FACTS_KIND, synthetic_kind, synthetic_message
 
@@ -138,7 +137,7 @@ class StablePromptMiddleware(AgentMiddleware):
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
     ) -> ModelCallResult:
-        if self._is_summary_call():
+        if SharedHistoryMiddleware.is_summary_call():
             return await handler(request)
         facts = [*await self._prompt_facts(request), *(tool.fact for tool in session_tools(request))]
         sent = self.kept(request)
@@ -173,11 +172,6 @@ class StablePromptMiddleware(AgentMiddleware):
 
     async def _prompt_facts(self, request: ModelRequest) -> list[Fact]:
         return [fact for source in self._sources for fact in await source.prompt_facts(request)]
-
-    @staticmethod
-    def _is_summary_call() -> bool:
-        """Whether compaction makes this call, to summarize a history that no reminder would join."""
-        return ensure_config()["metadata"].get("lc_source") == "summarization"
 
     @staticmethod
     def _reminder(

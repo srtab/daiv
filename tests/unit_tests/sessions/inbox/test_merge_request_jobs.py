@@ -35,7 +35,7 @@ from sessions.queue import dispatch_next_queued
 from sessions.review_entries import ReviewEntries
 
 from codebase.base import GitPlatform
-from core.constants import INTERRUPTED_MESSAGE
+from core.constants import INTERRUPTED_MESSAGE, PROMPT_HOOKS_NEVER_STARTED_MESSAGE
 from core.models import ProviderFailureKind
 from tests.unit_tests.mcp_connectors.helpers import only_servers
 from tests.unit_tests.sessions.conftest import amake_owned_merge_request
@@ -289,8 +289,9 @@ class TestEndWithRun:
         [
             ({"error_message": INTERRUPTED_MESSAGE, "task_result_id": None}, restarted_note("job")),
             ({"failure_kind": ProviderFailureKind.RATE_LIMITED, "failure_provider": "anthropic"}, "rate"),
+            ({"error_message": PROMPT_HOOKS_NEVER_STARTED_MESSAGE}, PROMPT_HOOKS_NEVER_STARTED_MESSAGE),
         ],
-        ids=["interrupted", "provider"],
+        ids=["interrupted", "provider", "unchecked"],
     )
     async def test_the_note_says_what_stopped_the_run(self, owned, drain, mock_repo_client, fields, note):
         run = await _post(owned)
@@ -341,6 +342,15 @@ class TestCallerFailureMessage:
         await Run.objects.filter(pk=run.pk).aupdate(status=RunStatus.FAILED, error_message=NOT_STARTED_BRANCH_GONE)
 
         assert MergeRequestJobs.caller_failure_message(await Run.objects.aget(pk=run.pk)) == NOT_STARTED_BRANCH_GONE
+
+    async def test_a_job_no_plugin_hook_could_check_tells_its_caller_to_send_it_again(self, owned, drain):
+        run = await _post(owned)
+        await Run.objects.filter(pk=run.pk).aupdate(
+            status=RunStatus.FAILED, error_message=PROMPT_HOOKS_NEVER_STARTED_MESSAGE
+        )
+
+        message = MergeRequestJobs.caller_failure_message(await Run.objects.aget(pk=run.pk))
+        assert message == PROMPT_HOOKS_NEVER_STARTED_MESSAGE
 
     async def test_any_other_failure_is_kept_from_its_caller(self, owned, drain):
         run = await _post(owned)

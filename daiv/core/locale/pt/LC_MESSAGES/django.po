@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 08:03+0000\n"
+"POT-Creation-Date: 2026-12-30 04:18+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -29,6 +29,9 @@ msgstr "A execução falhou. Consulte os registos do servidor para mais detalhes
 
 msgid "Stopped by the session that delegated it."
 msgstr "Parada pela sessão que a delegou."
+
+msgid "I couldn't start the plugin hooks that check each message, so I didn't read yours. Please send it again."
+msgstr "Não consegui iniciar os hooks de plugins que verificam cada mensagem, por isso não li a sua. Envie-a novamente, por favor."
 
 msgid "Minimal"
 msgstr "Mínimo"
@@ -323,8 +326,8 @@ msgstr "Tempo limite HTTP para pedidos de obtenção web, em segundos."
 msgid "web fetch max content"
 msgstr "máximo de conteúdo de obtenção web"
 
-msgid "Maximum page content size (in characters) to analyze in one pass."
-msgstr "Tamanho máximo do conteúdo da página (em caracteres) a analisar numa só passagem."
+msgid "Most characters of a page or file read at once. The agent reads a longer one in parts."
+msgstr "Máximo de caracteres de uma página ou ficheiro lidos de uma só vez. O agente lê os mais longos por partes."
 
 msgid "allowed internal networks"
 msgstr "redes internas permitidas"

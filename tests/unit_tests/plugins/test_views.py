@@ -344,11 +344,34 @@ class TestReview:
         assert text(commands) == "/hookify:list Lists rules"
         assert text(agents) == "hookify:checker Checks"
 
+    @pytest.mark.parametrize("event", ["PreToolUse", "PostToolUse"])
+    def test_lists_a_tool_hook_with_its_condition(self, member_client, member_user, event):
+        guard = {"matcher": "Bash", "hooks": [{"type": "command", "command": "x", "if": "Bash(rm *)"}]}
+        page = review_page(member_client, member_user, plugin_json(hooks={event: [guard]}))
+        assert f"{event} Bash Bash(rm *) x" in text(page)
+
+    def test_lists_hooks_with_their_event_matcher_and_command(self, member_client, member_user):
+        handlers = [{"type": "command", "command": f"echo {number}"} for number in range(8)]
+        exec_form = {"type": "command", "command": "node", "args": ["a.js", "--fix"]}
+        hooks = {"SessionStart": [{"matcher": "startup", "hooks": [exec_form]}, {"hooks": [*handlers, exec_form]}]}
+        files = plugin_json(hooks=hooks)
+        for page in (
+            review_page(member_client, member_user, files),
+            soup(member_client.get(reverse("plugins:detail", args=[install(member_user, files).pk]))),
+        ):
+            adds = page.select_one("[aria-labelledby=plugin-adds-title]")
+            assert "Hooks 10" in text(adds)
+            rows = adds.select("li")
+            assert [text(row) for row in rows[:2]] == ["SessionStart startup node a.js --fix", "SessionStart echo 0"]
+            assert [":hidden" in row.attrs for row in rows] == [False] * 8 + [True] * 2
+            assert text(adds.select_one("button")) == "Show all 10"
+            assert page.select_one("[data-testid=plugin-nothing-loads]") is None
+
     def test_lists_skipped_parts_with_their_reasons(self, member_client, member_user):
         skipped = review_page(member_client, member_user).select_one("[aria-labelledby=plugin-skipped-title]")
         assert "DAIV installs the rest. These parts don’t load." in text(skipped)
         assert [text(row) for row in skipped.select("li")] == [
-            "Hooks hooks/hooks.json DAIV doesn’t run hooks",
+            "Hooks hooks/hooks.json “hooks” is missing",
             "MCP server local .claude-plugin/plugin.json Only HTTP and SSE MCP servers are supported",
             "LSP server py .claude-plugin/plugin.json DAIV doesn’t support LSP servers",
         ]
@@ -592,7 +615,7 @@ class TestDetail:
         tabs = [text(tab) for tab in page.select(".segmented-nav__item")]
         assert tabs == ["Skills 10", "Commands 1", "Agents 1", "MCP servers 1"]
         assert text(page.select_one("[data-testid=plugin-tokens]")).startswith("Its skills add")
-        assert "DAIV doesn’t run hooks" in text(page.select_one("[aria-labelledby=plugin-skipped-title]"))
+        assert "“hooks” is missing" in text(page.select_one("[aria-labelledby=plugin-skipped-title]"))
         rail = text(page.select_one(".schedule-page__rail"))
         for part in (
             "https://github.com/owner/repo.git",

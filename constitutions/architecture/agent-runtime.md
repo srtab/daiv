@@ -64,3 +64,13 @@ code belongs to, and the `Workspace`, are [layering](layering.md)'s.
    or names in a message marks it. _Prevents_: a replaced or deleted skill that an open session
    keeps following, a run whose list and files disagree, and one person's skill reaching
    another person's run, through the session or through the repository's memory.
+8. **A plugin's hook text sits beside a message, never in it.** What a hook gives the agent is
+   kept in the `additional_kwargs` of the message it belongs to, with the plugin's id. The
+   hooks middleware adds it to the copy each model request sends, for the plugins of that run
+   only. Nothing else shows or sends it, except the reply that says why a hook ended a run.
+   `automation/agent/hooks/replies.py` writes that reply, and marks it and a blocked message so
+   that no later agent, summary or memory reads them. Every agent stack carries the middleware,
+   placed so that a hook sees the arguments that will run and the tool's own checks come after
+   it. _Prevents_: one person's plugin steering the next person in the session, hook text in
+   repository memory or on a page, a prompt written again for each message, a blocked secret
+   that the next run reads, and a subagent's call that no hook checked.

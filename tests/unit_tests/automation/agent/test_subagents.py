@@ -15,6 +15,8 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, Mock, call, patch
 
+from django.core.cache import cache
+
 import openai
 import pytest
 from deepagents import create_deep_agent
@@ -39,6 +41,7 @@ from automation.agent.agent_settings import ModelChain
 from automation.agent.chat_models import ChatOpenRouter
 from automation.agent.configured_models import ConfiguredModels
 from automation.agent.deferred.conf import settings as deferred_settings
+from automation.agent.hooks.texts import HookTexts
 from automation.agent.middlewares.ask_user_question import AskUserQuestionMiddleware
 from automation.agent.middlewares.file_system import READ_ONLY_PERMISSIONS, DAIVFilesystemMiddleware
 from automation.agent.middlewares.git_platform import GitPlatformMiddleware
@@ -282,19 +285,21 @@ class TestGeneralPurposeMiddleware:
         assert fs and all(isinstance(m, DAIVFilesystemMiddleware) for m in fs)
 
     def test_stacks_summarize_through_daivs_builder(self, mock_model, mock_backend, mock_runtime_ctx):
+        texts = HookTexts()
         with patch("automation.agent.subagents.build_summarization_middleware") as build:
-            detector = _build_detector_middleware(mock_model, FakeWorkspace(mock_backend))
+            detector = _build_detector_middleware(mock_model, FakeWorkspace(mock_backend), hook_texts=texts)
             general = _build_general_purpose_middleware(
                 mock_model,
                 _workspace(mock_backend, sandbox=False),
                 mock_runtime_ctx,
                 web_search_enabled=False,
                 web_fetch_enabled=False,
+                hook_texts=texts,
             )
 
         assert build.return_value in detector
         assert build.return_value in general
-        assert build.call_args_list == [call(mock_model, mock_backend), call(mock_model, mock_backend)]
+        assert build.call_args_list == [call(mock_model, mock_backend, texts)] * 2
 
     def test_subagents_loop_breaker_registered_before_prompt_caching(self):
         import inspect
@@ -1863,6 +1868,44 @@ class TestPluginSubagents:
         kinds = {type(middleware) for middleware in built["middleware"]}
         assert not kinds & {GitPlatformMiddleware, SandboxMiddleware, WebFetchMiddleware, WebSearchMiddleware}
         assert {DAIVFilesystemMiddleware, LoopBreakerMiddleware} <= kinds
+
+    @pytest.mark.parametrize("max_content", ["50000", "200000"])
+    async def test_reads_the_end_of_a_long_page_with_web_fetch_alone(self, httpx_mock, monkeypatch, max_content):
+        monkeypatch.setenv("DAIV_WEB_FETCH_MAX_CONTENT_CHARS", max_content)
+        cache.clear()
+        text = "".join(f"{position:09d}." for position in range(0, 120_000, 10))
+        httpx_mock.add_response(headers={"content-type": "text/html"}, text=f"<main>{text}</main>")
+        calls = [
+            {
+                "name": "web_fetch",
+                "args": {"url": "https://docs.test/", "prompt": "", "start_index": start},
+                "id": call_id,
+            }
+            for call_id, start in (("first", 0), ("last", 119_900))
+        ]
+        replies = [*(AIMessage("", tool_calls=[call]) for call in calls), AIMessage("Done")]
+        model = _Orchestrator(messages=iter(replies))
+        agent_file = b"---\nname: a\ndescription: Reads\ntools: WebFetch\n---\nYou read.\n"
+        files = plugin_json(name="fixture") | {"agents/a.md": agent_file.decode()}
+        plugin = RunPlugin("fixture", "a" * 96, read(files))
+        download = AsyncMock(return_value=[Mock(error=None, content=agent_file)])
+        backend = Mock(spec=BackendProtocol, adownload_files=download)
+
+        [subagent] = await load_plugin_subagents(
+            PluginSubagents([plugin]),
+            model,
+            _workspace(backend, sandbox=False),
+            Mock(git_platform=GitPlatform.GITLAB),
+            "/workspace/repo/",
+            configured_models=_configured({}),
+            models=AgentModels(),
+        )
+        result = await subagent["runnable"].ainvoke({"messages": [HumanMessage("Read it")]})
+
+        first, last = [message.content for message in result["messages"] if isinstance(message, ToolMessage)]
+        assert first.startswith("Note: This is only a part of the page: the first ") and text[:50_000] in first
+        assert last.endswith(f"\nContents of https://docs.test/:\n{text[-100:]}")
+        backend.awrite.assert_not_called()
 
     async def test_runs_on_the_model_its_alias_stands_for_else_on_the_runs(self):
         models = FakeModels("fake:default")

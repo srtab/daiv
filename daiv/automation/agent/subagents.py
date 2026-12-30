@@ -23,6 +23,7 @@ from automation.agent.constants import (
     EXPLORE_NAME,
     GENERAL_PURPOSE_NAME,
 )
+from automation.agent.hooks.texts import HookTexts
 from automation.agent.middlewares.deferred_tools import (
     deferred_tools_middleware,
     direct_mcp_tools,
@@ -40,6 +41,7 @@ from automation.agent.middlewares.git_platform import GitPlatformMiddleware
 from automation.agent.middlewares.logging import ToolCallLoggingMiddleware
 from automation.agent.middlewares.loop_breaker import LoopBreakerMiddleware
 from automation.agent.middlewares.model_fallback import LoggedModelFallbackMiddleware
+from automation.agent.middlewares.plugin_hooks import ToolHooksMiddleware
 from automation.agent.middlewares.prompt_cache import AnthropicPromptCachingMiddleware
 from automation.agent.middlewares.sandbox import BASH_TOOL_NAME, SandboxMiddleware
 from automation.agent.middlewares.step_budget import StepBudgetMiddleware
@@ -110,6 +112,7 @@ def _shared_subagent_middleware(
     backend: BackendProtocol,
     fallback_models: list[BaseChatModel] | None = None,
     *,
+    hook_texts: HookTexts | None = None,
     step_budget: StepBudgetMiddleware | None = None,
 ) -> list[AgentMiddleware[Any, Any, Any]]:
     """The middleware every subagent stack shares.
@@ -120,10 +123,11 @@ def _shared_subagent_middleware(
     reminder, and without tools on the last turn. Each stack adds
     ``AnthropicPromptCachingMiddleware`` after these, so the fallback wraps it and caching re-runs for
     each attempt's model, and after every middleware that rewrites the system prompt or the tools,
-    which would drop the cache breakpoints it tags them with.
+    which would drop the cache breakpoints it tags them with. ``ToolHooksMiddleware`` goes right before it, so that a
+    plugin's hook sees the arguments that will run.
     """
     return [
-        build_summarization_middleware(model, backend),
+        build_summarization_middleware(model, backend, hook_texts),
         LoopBreakerMiddleware(terminal="error"),
         *([LoggedModelFallbackMiddleware(*fallback_models)] if fallback_models else []),
         *([step_budget] if step_budget else []),
@@ -143,6 +147,7 @@ def _build_general_purpose_middleware(
     fallback_models: list[BaseChatModel] | None = None,
     mcp_tools: list[BaseTool] | None = None,
     *,
+    hook_texts: HookTexts | None = None,
     defers_tools: bool = True,
 ) -> list:
     """
@@ -163,10 +168,11 @@ def _build_general_purpose_middleware(
             custom_tool_descriptions=CUSTOM_TOOL_DESCRIPTIONS,
             tools=WORKSPACE_FS_TOOLS,
             skill_text=workspace.skills.text,
+            hook_texts=hook_texts,
             _permissions=workspace.fs_permissions,
         ),
         GitPlatformMiddleware(git_platform=runtime.git_platform, backend=workspace.backend),
-        *_shared_subagent_middleware(model, workspace.backend, fallback_models),
+        *_shared_subagent_middleware(model, workspace.backend, fallback_models, hook_texts=hook_texts),
     ]
 
     if web_search_enabled:
@@ -181,6 +187,7 @@ def _build_general_purpose_middleware(
     deferred_tools = deferred_tools_middleware(SUBAGENT_ALWAYS_LOADED_TOOLS, mcp_tools) if defers_tools else []
     middleware.extend([
         *deferred_tools,
+        ToolHooksMiddleware(workspace=workspace, texts=hook_texts or HookTexts()),
         AnthropicPromptCachingMiddleware(),
         *inline_tool_definitions_middleware(deferred_tools),
     ])
@@ -189,16 +196,20 @@ def _build_general_purpose_middleware(
 
 
 def _build_detector_middleware(
-    model: BaseChatModel, workspace: Workspace, fallback_models: list[BaseChatModel] | None = None
+    model: BaseChatModel,
+    workspace: Workspace,
+    fallback_models: list[BaseChatModel] | None = None,
+    *,
+    hook_texts: HookTexts | None = None,
 ) -> list:
     """Build the middleware stack for a code-review detector subagent.
 
     The narrowest stack DAIV builds: a read-only filesystem restricted to ``READ_ONLY_FS_TOOLS``
     (detectors only read the canonical diff and surrounding code for context) plus the shared
-    subagent middleware and a step budget that ends on a report. No sandbox, no git-platform middleware
-    (detectors never post), no web tools, and no ``TodoListMiddleware``.
+    subagent middleware, the plugins' hooks and a step budget that ends on a report. No sandbox tools, no
+    git-platform middleware (detectors never post), no web tools, and no ``TodoListMiddleware``.
 
-    Having no sandbox is what makes the read-only contract structural rather than prompt-level: with
+    Having no sandbox tools is what makes the read-only contract structural rather than prompt-level: with
     no shell reachable, a detector cannot mutate the shared workspace even if its charter is ignored
     or overridden by injected repository content. Each detector returns its markdown report as its
     final message directly to the review orchestrator.
@@ -209,11 +220,17 @@ def _build_detector_middleware(
             custom_tool_descriptions=CUSTOM_TOOL_DESCRIPTIONS,
             tools=READ_ONLY_FS_TOOLS,
             skill_text=workspace.skills.text,
+            hook_texts=hook_texts,
             _permissions=READ_ONLY_PERMISSIONS,
         ),
         *_shared_subagent_middleware(
-            model, workspace.backend, fallback_models, step_budget=StepBudgetMiddleware(final_report=True)
+            model,
+            workspace.backend,
+            fallback_models,
+            hook_texts=hook_texts,
+            step_budget=StepBudgetMiddleware(final_report=True),
         ),
+        ToolHooksMiddleware(workspace=workspace, texts=hook_texts or HookTexts()),
         AnthropicPromptCachingMiddleware(),
     ]
 
@@ -228,6 +245,7 @@ def load_builtin_code_review_detectors(
     expected_names: tuple[str, ...] = CODE_REVIEW_DETECTOR_NAMES,
     configured_models: ConfiguredModels | None = None,
     inherited: ModelChoice = EMPTY_CHOICE,
+    hook_texts: HookTexts | None = None,
 ) -> list[CompiledSubAgent]:
     """Compile the code-review detector subagents from their charter markdown files.
 
@@ -297,7 +315,7 @@ def load_builtin_code_review_detectors(
         detector_fallbacks = list(fallback_models or [])
         if detector_model is not model:
             detector_fallbacks.insert(0, model)
-        middleware = _build_detector_middleware(detector_model, workspace, detector_fallbacks)
+        middleware = _build_detector_middleware(detector_model, workspace, detector_fallbacks, hook_texts=hook_texts)
         detectors.append(
             _compile_subagent(
                 name=frontmatter["name"],
@@ -339,6 +357,7 @@ def create_general_purpose_subagent(
     web_fetch_enabled: bool = True,
     fallback_models: list[BaseChatModel] | None = None,
     mcp_tools: list[BaseTool] | None = None,
+    hook_texts: HookTexts | None = None,
 ) -> CompiledSubAgent:
     """
     Create the general purpose subagent for the DAIV agent.
@@ -348,7 +367,14 @@ def create_general_purpose_subagent(
         tools=direct_mcp_tools(mcp_tools),
         system_prompt=_general_purpose_system_prompt(working_directory),
         middleware=_build_general_purpose_middleware(
-            model, workspace, runtime, web_search_enabled, web_fetch_enabled, fallback_models, mcp_tools=mcp_tools
+            model,
+            workspace,
+            runtime,
+            web_search_enabled,
+            web_fetch_enabled,
+            fallback_models,
+            mcp_tools=mcp_tools,
+            hook_texts=hook_texts,
         ),
         name=GENERAL_PURPOSE_NAME,
     )
@@ -398,6 +424,7 @@ def create_explore_subagent(
     *,
     model: BaseChatModel,
     fallback_models: list[BaseChatModel] | None = None,
+    hook_texts: HookTexts | None = None,
 ) -> CompiledSubAgent:
     """
     Create the explore subagent on ``model``.
@@ -409,9 +436,11 @@ def create_explore_subagent(
             custom_tool_descriptions=CUSTOM_TOOL_DESCRIPTIONS,
             tools=READ_ONLY_FS_TOOLS,
             skill_text=workspace.skills.text,
+            hook_texts=hook_texts,
             _permissions=[*READ_ONLY_PERMISSIONS, *(workspace.fs_permissions or [])],
         ),
-        *_shared_subagent_middleware(model, workspace.backend, fallback_models),
+        *_shared_subagent_middleware(model, workspace.backend, fallback_models, hook_texts=hook_texts),
+        ToolHooksMiddleware(workspace=workspace, texts=hook_texts or HookTexts()),
         AnthropicPromptCachingMiddleware(),
     ]
 
@@ -620,6 +649,7 @@ async def load_plugin_subagents(
     *,
     configured_models: ConfiguredModels,
     models: AgentModels,
+    hook_texts: HookTexts | None = None,
 ) -> list[CompiledSubAgent]:
     """The run's plugin ``subagents``: a general-purpose one each, with its own prompt, on the model of ``models`` its
     file asks for and with only the tools its file allows.
@@ -640,6 +670,7 @@ async def load_plugin_subagents(
             web_fetch_enabled,
             fallback_models,
             mcp_tools=subagent_mcp_tools,
+            hook_texts=hook_texts,
             defers_tools=not tools.is_limited,
         )
         return _compile_subagent(
@@ -675,6 +706,7 @@ async def load_custom_subagents(
     *,
     configured_models: ConfiguredModels | None = None,
     plugin_names: Collection[str] = (),
+    hook_texts: HookTexts | None = None,
 ) -> list[CompiledSubAgent]:
     """
     Load custom subagents from markdown files in the given source paths.
@@ -697,6 +729,7 @@ async def load_custom_subagents(
         configured_models: The run's subagent models; an entry beats the file's ``model:`` (see
             ``ConfiguredModels.for_subagent``).
         plugin_names: The names of the run's plugin subagents, which win over a file's.
+        hook_texts: The run's hook text.
 
     Returns:
         List of CompiledSubAgent dicts for the loaded custom subagents; none from a workspace that is not ready (a turn
@@ -768,6 +801,7 @@ async def load_custom_subagents(
                 web_fetch_enabled,
                 fallback_models,
                 mcp_tools=mcp_tools,
+                hook_texts=hook_texts,
             )
             subagents.append(
                 _compile_subagent(

@@ -2086,7 +2086,7 @@
           console.debug("chat: ignored resolved_env (user picked %o)", this.selectedSandboxEnvId, v);
         }
       } else if (type === AGUI.CUSTOM && evt.name === TOOL_MEDIA_EVENT) {
-        // Follows the call's TOOL_CALL_RESULT, and on replay may target a row rendered from the checkpoint.
+        // Comes before or after the call's TOOL_CALL_RESULT; on replay may target a row rendered from the checkpoint.
         const seg = this._findToolSegment(evt.value?.tool_call_id);
         if (seg) seg.media = evt.value.media || [];
       } else if (type === AGUI.CUSTOM && evt.name === PUBLISH_RESULT_EVENT) {
@@ -2126,11 +2126,14 @@
       this.scrollToBottom();
     },
 
-    // A replay sends every list that led to the ended one; the page may already have that from the server.
+    // A replay sends every list that led to the ended one; the page may already have that from the server. An ended
+    // list only changes when the hooks of another plugin go off.
     _applySetup(turn, listing) {
-      if (turn.setup?.outcome || this.runBlocks[this.runBlocks.length - 1]?.setup?.outcome) return;
+      const shown = turn.setup?.outcome ? window.setupView(turn.setup) : this.runBlocks[this.runBlocks.length - 1]?.setup;
+      const view = window.setupView(listing);
+      if (shown?.outcome && !(view.outcome && view.hooksOff > shown.hooksOff)) return;
       turn.setup = listing;
-      this.setupSpoken = window.setupView(turn.setup).spoken;
+      this.setupSpoken = view.spoken;
     },
 
     _applyRepoState(value) {

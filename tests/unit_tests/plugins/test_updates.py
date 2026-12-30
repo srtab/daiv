@@ -603,6 +603,75 @@ class TestHolds:
         assert MCPServer.objects.get(plugin=plugin).status == LoadStatus.ACTIVE
 
 
+class TestHookNotice:
+    OLD = {"SessionStart": [{"hooks": [{"type": "command", "command": "old"}, {"type": "command", "command": "kept"}]}]}
+
+    @pytest.fixture
+    def updated(self, follow, repository, django_capture_on_commit_callbacks):
+        """Updates ``user``'s plugin with the hooks ``OLD`` to the ones of ``after``; gives the plugin and who was
+        told what."""
+
+        def update(user, after, *, store=install, text="Old", **manifest):
+            plugin = follow(user, files(hooks=self.OLD), store=store)
+            repository.commit(files(text, hooks=after, **manifest))
+            with django_capture_on_commit_callbacks(execute=True):
+                refresh()
+            plugin.refresh_from_db()
+            notices = Notification.objects.filter(event_type="plugin_hooks.changed").order_by("recipient__username")
+            return plugin, [(notice.recipient.username, notice.context["hooks"]) for notice in notices]
+
+        return update
+
+    @pytest.mark.parametrize(
+        ("command", "matcher"), [("new", ""), ("old", "startup"), ("kept", "")], ids=["command", "matcher", "a second"]
+    )
+    def test_tells_the_member_of_each_hook_an_update_adds_or_changes(self, updated, member_user, command, matcher):
+        group = {"matcher": matcher, "hooks": [{"type": "command", "command": command}]}
+        plugin, told = updated(member_user, {"SessionStart": [*self.OLD["SessionStart"], group]})
+
+        assert plugin.held_version is None
+        assert len(plugin.active_version.manifest.hooks) == 3
+        assert told == [(member_user.username, [{"event": "SessionStart", "command": command}])]
+
+    def test_tells_every_active_admin_of_a_global_plugins(self, updated, admin_user, second_admin, member_user):
+        after = {"SessionStart": [{"hooks": [{"type": "command", "command": "new"}]}]}
+        _plugin, told = updated(admin_user, after, store=install_for_everyone)
+        assert [username for username, _hooks in told] == sorted([admin_user.username, second_admin.username])
+
+    @pytest.mark.parametrize("left", [["old", "kept"], ["kept"]], ids=["hooks-alone", "drops-one"])
+    def test_lists_every_hook_of_an_update_that_changes_only_files(self, updated, member_user, left):
+        after = {"SessionStart": [{"hooks": [{"type": "command", "command": command} for command in left]}]}
+        plugin, told = updated(member_user, after, text="New")
+        assert text_of(plugin) == "New"
+        assert told == [(member_user.username, [{"event": "SessionStart", "command": command} for command in left])]
+        assert "changed the files" in Notification.objects.get().subject
+
+    def test_tells_no_one_of_an_update_that_leaves_no_hook(self, updated, member_user):
+        plugin, told = updated(member_user, {}, text="New")
+        assert (text_of(plugin), told) == ("New", [])
+
+    def test_one_that_waits_for_approval_keeps_the_installed_hooks_and_tells_no_one(
+        self, updated, member_user, django_capture_on_commit_callbacks
+    ):
+        after = {"SessionStart": [{"hooks": [{"type": "command", "command": "new"}]}]}
+        plugin, told = updated(member_user, after, mcpServers={"docs": server("https://docs.test/mcp")})
+        assert [hook.command for hook in plugin.active_version.manifest.hooks] == ["old", "kept"]
+        assert told == []
+
+        with django_capture_on_commit_callbacks(execute=True):
+            released = HeldUpdate(plugin.pk, plugin.held_version_id).release({}, approve=True)
+        assert [hook.command for hook in released.active_version.manifest.hooks] == ["new"]
+        assert not Notification.objects.exists()
+
+    def test_a_notice_that_fails_does_not_undo_the_update(self, updated, member_user, monkeypatch, caplog):
+        monkeypatch.setattr("notifications.signals.emit_plugin_hooks_changed", lambda *args: 1 / 0)
+        after = {"SessionStart": [{"hooks": [{"type": "command", "command": "new"}]}]}
+        plugin, told = updated(member_user, after)
+        assert [hook.command for hook in plugin.active_version.manifest.hooks] == ["new"]
+        assert told == []
+        assert f"on_plugin_hooks_changed: unexpected error for plugin={plugin.pk}" in caplog.text
+
+
 class TestCleanup:
     def _version(self, plugin, digest: str, days: int | None) -> PluginVersion:
         retired_at = timezone.now() - timedelta(days=days) if days is not None else None

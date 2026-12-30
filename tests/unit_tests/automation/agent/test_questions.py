@@ -2,10 +2,12 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from pydantic import ValidationError
 
+from automation.agent.hooks.replies import mark_reply
 from automation.agent.questions import (
     ASK_USER_QUESTION_TOOL_NAME,
     QUESTION_DELIVERED,
     AskUserQuestionInput,
+    closing_replies_start,
     delivered_question_call,
     is_question_close,
     pending_question,
@@ -119,6 +121,13 @@ class TestDerivation:
         messages = [*ask_user_question_messages(), HumanMessage(content="**Database** — SQLite")]
         assert pending_question(messages) is None
 
+    def test_a_plugins_reply_to_the_turn_is_no_question(self):
+        call, delivered, _close = ask_user_question_messages()
+        reply = AIMessage(content="`demo` ended this turn.")
+        mark_reply(reply, plugin_id=1, after_work=True)
+        messages = [call, delivered, reply]
+        assert (pending_question(messages), is_question_close(messages, 2)) == (None, False)
+
     def test_a_failed_delivery_is_not_pending(self):
         call, _delivered, close = ask_user_question_messages()
         failed = ToolMessage(content="boom", tool_call_id="ask-1", name=ASK_USER_QUESTION_TOOL_NAME, status="error")
@@ -169,3 +178,18 @@ class TestQuestionLines:
     def test_a_missing_header_leaves_the_bare_question_and_a_blank_question_is_skipped(self):
         payload = {"questions": [{"question": "Which modules should change?"}, {"header": "Empty", "question": "  "}]}
         assert question_lines(payload) == "Which modules should change?"
+
+
+def test_the_close_of_a_message_sent_again_starts_after_the_hooks_reply_to_the_first():
+    blocked = AIMessage("`demo` blocked this message.")
+    mark_reply(blocked, plugin_id=1)
+    messages = [HumanMessage("Go on"), blocked, AIMessage("Done."), AIMessage("I couldn't publish.")]
+
+    assert closing_replies_start(messages) == 2
+
+
+def test_a_hooks_reply_to_a_message_sent_again_does_not_repeat_the_answer_before_it():
+    blocked = AIMessage("`demo` blocked this message.")
+    mark_reply(blocked, plugin_id=1)
+
+    assert closing_replies_start([HumanMessage("Go on"), AIMessage("Done."), blocked]) == 2

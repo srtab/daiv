@@ -23,13 +23,17 @@ from deepagents.middleware.filesystem import (
 from langchain_core.messages import ToolMessage
 
 from automation.agent.constants import SKILL_RESULTS_PATH, SKILLS_TOOL_NAME
+from automation.agent.hooks.texts import REPLACED_KWARG, HookTexts
 from automation.agent.memory_marks import SkillMarks, is_left_out_of_memory
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from deepagents.backends.protocol import BackendProtocol
+    from langchain.agents.middleware import ModelRequest, ModelResponse
+    from langchain.agents.middleware.types import ExtendedModelResponse
     from langchain.tools import ToolRuntime
+    from langchain_core.messages import ToolCall
     from langgraph.prebuilt.tool_node import ToolCallRequest
     from langgraph.types import Command
     from pydantic import BaseModel
@@ -165,6 +169,8 @@ _GREP_MODE_REMEDIES = {"files_with_matches": 'Re-run with output_mode="content" 
 # flip label a content result "files_with_matches", telling the model to re-run a correct search.
 _GREP_DEFAULT_OUTPUT_MODE = GrepSchema.model_fields["output_mode"].default
 
+GREP_MODE_KWARG = "daiv_grep_mode"
+
 # Import-time parity guard: an unlabelled default would make every bare grep result mis-describe
 # itself, which is worse than not labelling at all.
 assert _GREP_DEFAULT_OUTPUT_MODE in _GREP_MODE_LABELS, (
@@ -173,11 +179,20 @@ assert _GREP_DEFAULT_OUTPUT_MODE in _GREP_MODE_LABELS, (
 )
 
 
+def note_grep_mode(tool_call: ToolCall, result: ToolMessage | Command) -> None:
+    """Tell :func:`_label_grep_result` the output mode of a ``grep`` that ran with other arguments than the agent's."""
+    if tool_call["name"] == "grep" and isinstance(result, ToolMessage) and result.status != "error":
+        result.additional_kwargs[GREP_MODE_KWARG] = tool_call["args"].get("output_mode") or _GREP_DEFAULT_OUTPUT_MODE
+
+
 def _label_grep_result(request: ToolCallRequest, result: ToolMessage | Command) -> ToolMessage | Command:
     """Prefix a grep result with the output mode that produced it."""
     if not isinstance(result, ToolMessage) or result.status == "error" or not isinstance(result.content, str):
         return result
-    mode = request.tool_call["args"].get("output_mode") or _GREP_DEFAULT_OUTPUT_MODE
+    if result.additional_kwargs.get(REPLACED_KWARG):
+        return result
+    ran_mode = result.additional_kwargs.pop(GREP_MODE_KWARG, None)
+    mode = ran_mode or request.tool_call["args"].get("output_mode") or _GREP_DEFAULT_OUTPUT_MODE
     if (label := _GREP_MODE_LABELS.get(mode)) is None:
         return result
     if (remedy := _GREP_MODE_REMEDIES.get(mode)) and not result.content.startswith(_NO_MATCHES_PREFIX):
@@ -198,10 +213,13 @@ class DAIVFilesystemMiddleware(FilesystemMiddleware):
 
     It also marks every result that holds a skill (``SkillMarks``), given ``skill_text``, and saves a long one in a
     folder of its own, by which repository memory knows it when it is read back once the skill is gone.
+
+    ``hook_texts``, the run's hook text, stays on a message this middleware replaces in the state.
     """
 
-    def __init__(self, *, skill_text: SkillText, **kwargs: Any) -> None:
+    def __init__(self, *, skill_text: SkillText, hook_texts: HookTexts | None = None, **kwargs: Any) -> None:
         super().__init__(**kwargs)
+        self._hook_texts = hook_texts or HookTexts()
         self._marks = SkillMarks(skill_text)
 
     @property
@@ -209,6 +227,11 @@ class DAIVFilesystemMiddleware(FilesystemMiddleware):
         # ``create_deep_agent`` merges custom middleware by ``.name`` (default: the class name), so
         # our own name would append beside upstream's slot instead of taking it — two fs stacks.
         return FilesystemMiddleware.__name__
+
+    async def awrap_model_call(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
+    ) -> ModelResponse | ExtendedModelResponse:
+        return self._hook_texts.keep(await super().awrap_model_call(request, handler))
 
     async def awrap_tool_call(
         self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]]

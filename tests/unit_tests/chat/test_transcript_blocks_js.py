@@ -744,6 +744,11 @@ def _setup(listing, *, turns=None, in_flight=False):
         (setup_step("wake"), "Wake the sandbox", ""),
         (setup_step("wake", "skipped", reason="gone"), "Wake the sandbox", "no longer there"),
         (setup_step("wake", "skipped", reason="env_changed"), "Wake the sandbox", "environment changed"),
+        (
+            setup_step("wake", "skipped", reason="plugin_gone"),
+            "Wake the sandbox",
+            "a plugin was turned off or belongs to someone else",
+        ),
         (setup_step("wake", "skipped", reason="egress_failed"), "Wake the sandbox", "couldn't be reused"),
         (setup_step("wake", "skipped", reason="something_new"), "Wake the sandbox", "couldn't be reused"),
         (setup_step("clone", repos=["shop"], ref="main"), "Clone shop", "main"),
@@ -760,6 +765,7 @@ def _setup(listing, *, turns=None, in_flight=False):
         (setup_step("update", ref="main", result="advanced"), "Update main", ""),
         (setup_step("update", ref="main", result="diverged"), "Update main", "kept unpublished changes"),
         (setup_step("update", "gap", ref="main", result="unreachable"), "Update main", "kept the sandbox's copy"),
+        (setup_step("hooks", "gap", missing=["acme", "tdd"]), "Run the plugins' hooks", "hooks are off for acme, tdd"),
     ],
 )
 def test_a_setup_step_says_what_it_did(step, label, detail):
@@ -775,6 +781,7 @@ def test_a_setup_step_says_what_it_did(step, label, detail):
         (setup_step("copy", took=65_000), "done", "1m 5s"),
         (setup_step("update", "gap", ref="main", result="unreachable"), "done with a gap", "2s"),
         (setup_step("wake", "skipped", reason="gone"), "not needed", ""),
+        (setup_step("hooks", "gap", started_at=None, ended_at=None, missing=["acme"]), "done with a gap", ""),
         (setup_step("copy", "failed"), "failed", "2s"),
         (setup_step("copy", "stopped"), "stopped", "2s"),
     ],
@@ -809,6 +816,18 @@ def test_a_setup_step_names_its_state_and_how_long_it_took(step, name, time):
             "Ready in 9s",
             "without Docker",
             "Ready in 9 seconds, without Docker",
+        ),
+        (
+            setup_listing(setup_step("hooks", "gap", missing=["acme"])),
+            "Ready in 9s",
+            "without acme’s hooks",
+            "Ready in 9 seconds, without acme’s hooks",
+        ),
+        (
+            setup_listing(setup_step("hooks", "gap", missing=["acme", "tdd"])),
+            "Ready in 9s",
+            "without the hooks of 2 plugins",
+            "Ready in 9 seconds, without the hooks of 2 plugins",
         ),
         (
             setup_listing(setup_step("start", "failed", env=""), outcome="failed"),

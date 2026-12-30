@@ -536,7 +536,7 @@ class SiteConfiguration(models.Model):
         blank=True,
         null=True,
         validators=[MinValueValidator(1)],
-        help_text=_("Maximum page content size (in characters) to analyze in one pass."),
+        help_text=_("Most characters of a page or file read at once. The agent reads a longer one in parts."),
     )
 
     # -- Internal networks --

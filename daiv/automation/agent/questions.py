@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING, Annotated, Any
 from langchain_core.messages import AIMessage, ToolMessage
 from pydantic import BaseModel, Field, field_validator
 
+from automation.agent.hooks.replies import hook_reply
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -130,22 +132,28 @@ def delivered_question_call(messages: Sequence[AnyMessage]) -> ToolCall | None:
 def _question_close_call(messages: Sequence[Any], index: int) -> ToolCall | None:
     """The ``ask_user_question`` call ``messages[index]`` closes the turn on, or ``None`` if it is no close message."""
     message = messages[index]
-    if index < 2 or not isinstance(message, AIMessage) or message.tool_calls:
+    if index < 2 or not _is_agent_prose(message):
         return None
     return delivered_question_call(messages[index - 2 : index])
 
 
-def _is_prose_reply(message: Any) -> bool:
-    return isinstance(message, AIMessage) and not message.tool_calls
+def _is_agent_prose(message: Any) -> bool:
+    return isinstance(message, AIMessage) and not message.tool_calls and hook_reply(message) is None
 
 
 def closing_replies_start(messages: Sequence[Any]) -> int:
     """The index of the first of the assistant replies without tool calls that end ``messages``: the agent's own
-    close, which notices a middleware mints after the agent loop (a publish failure, say) can follow."""
+    close, which notices a middleware mints after the agent loop (a publish failure, say) can follow. A reply DAIV
+    wrote for a plugin's hook stands for that close when the hook ended the agent's work. One for a message the hook
+    stopped ended a turn of its own, even when the same message was sent again under its old id."""
     index = len(messages) - 1
-    while index > 0 and _is_prose_reply(messages[index]) and _is_prose_reply(messages[index - 1]):
+    while index > 0 and _is_agent_prose(messages[index]) and _closes_work(messages[index - 1]):
         index -= 1
     return index
+
+
+def _closes_work(message: Any) -> bool:
+    return _is_agent_prose(message) or bool((hook_reply(message) or {}).get("after_work"))
 
 
 def pending_question(messages: Sequence[AnyMessage]) -> dict[str, Any] | None:

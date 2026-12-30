@@ -16,6 +16,9 @@ from tests.unit_tests.jsdriver import requires_node
 
 pytestmark = requires_node
 
+_LONG_PAGE = _Page("# Hi all", "", ["#a  A"])
+_LONG_FILE = _Page('{"a": 1}\n', "", [], is_file=True)
+
 
 def _row_seg(seg: dict, servers: list[str] | None = None) -> dict:
     values = {"seg": seg, "ctx": {"mcpRows": [mcp_server(name) for name in servers or []]}}
@@ -752,6 +755,13 @@ def test_web_fetch_answer_is_called_a_summary_of_the_page():
     assert "<strong>Yes</strong>" in html.split("Loaded into context")[1]
 
 
+def test_web_fetch_answer_about_a_long_page_is_called_a_summary():
+    result = _LONG_PAGE.part(0, 4).answered("**Yes**, it does.")
+    html = _body("web_fetch", {"url": "https://x.example/", "prompt": "p"}, result=result)
+    assert "a summary of the page" in html
+    assert "<strong>Yes</strong>" in html and "only a part of the page" in html
+
+
 @pytest.mark.parametrize(
     "result",
     [
@@ -760,7 +770,12 @@ def test_web_fetch_answer_is_called_a_summary_of_the_page():
             "Note: The page has no #a section. This is the whole page.\nContents of https://x.example/#a:\n# Hi",
             id="no-prompt-without-its-section",
         ),
-        pytest.param(_Page("# Hi", "", []).unanswered_text("https://x.example/"), id="unanswered"),
+        pytest.param(_LONG_PAGE.part(0, 4).contents("https://x.example/"), id="first-part-of-a-page"),
+        pytest.param(_LONG_PAGE.part(4, 4).contents("https://x.example/"), id="last-part-of-a-page"),
+        pytest.param(_LONG_PAGE.part(0, 4).contents("https://x.example/", unanswered=True), id="unanswered-long"),
+        pytest.param(_Page("# Hi", "", []).part(0, 9).contents("https://x.example/", unanswered=True), id="unanswered"),
+        pytest.param(_LONG_FILE.part(0, 9).contents("https://x.example/a.json"), id="file"),
+        pytest.param(_LONG_FILE.part(0, 4).contents("https://x.example/a.json"), id="first-part-of-a-file"),
         pytest.param(
             "Model processing failed (Boom\n\nSee the docs). Contents of https://x.example/:\n# Hi",
             id="stored-failure-of-several-lines",
@@ -773,6 +788,37 @@ def test_web_fetch_answer_is_called_a_summary_of_the_page():
 def test_web_fetch_page_contents_are_not_called_a_summary(result):
     html = _body("web_fetch", {"url": "https://x.example/", "prompt": ""}, result=result)
     assert "summary" not in html and "Loaded into context" in html
+
+
+@pytest.mark.parametrize(
+    ("url", "text"),
+    [
+        pytest.param("https://x.example/a.py?raw=1#top", "# setup\nx = '**b**'\n", id="known-language"),
+        pytest.param("https://x.example/index.html", "<p>**b**</p>\n", id="html-source"),
+        pytest.param("https://x.example/CHANGES.rst", "**b**\n", id="unknown-language"),
+        pytest.param("https://api.example/items", '{"a": "**b**"}\n', id="no-extension"),
+    ],
+)
+def test_web_fetch_draws_a_file_as_code(url, text):
+    result = _Page(text, "", [], is_file=True).part(0, 99).contents(url)
+    html = _body_with(tool_call("c1", "web_fetch", {"url": url}, result=result), FAKE_HLJS)
+    assert "body-code" in html and "**b**" in html
+    assert ('class="hljs-string"' in html) == (".py" in url)
+
+
+@pytest.mark.parametrize(
+    ("url", "is_file"),
+    [
+        pytest.param("https://x.example/guide", False, id="page"),
+        pytest.param("https://x.example/blob/main/a.py", False, id="page-named-as-a-file"),
+        pytest.param("https://x.example/README.md?raw=1", True, id="markdown-file"),
+    ],
+)
+def test_web_fetch_draws_a_page_or_a_markdown_file_as_markdown(url, is_file):
+    result = _Page("# Hi **b**", "", [], is_file=is_file).part(0, 99).contents(url)
+    assert "<strong>b</strong>" in _body("web_fetch", {"url": url}, result=result)
+    html = _body_with(tool_call("c1", "web_fetch", {"url": url}, result=result), FAKE_HLJS)
+    assert "body-code" not in html
 
 
 def test_web_fetch_redirect_says_where_it_went():
@@ -1236,6 +1282,13 @@ def _body_artifacts(seg: dict, latest: dict) -> str:
     expr = "toolBodyHTML(vars.seg, { latestArtifactsById: new Map(Object.entries(vars.latest)) })"
     values = {"seg": seg, "latest": latest}
     return run_transcript(expr, values, blocks=False, labels={"show_raw": False}, markdown=True)
+
+
+def test_a_bash_result_that_is_not_its_json_still_shows():
+    row = _row("bash", {"command": "cat own"}, result="hidden by a hook")
+
+    assert row["failed"] is False
+    assert "hidden by a hook" in _body("bash", {"command": "cat own"}, result="hidden by a hook")
 
 
 def test_publish_artifact_body_shows_the_artifact_then_status_and_url():

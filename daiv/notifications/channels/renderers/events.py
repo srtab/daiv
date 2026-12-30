@@ -107,6 +107,22 @@ def _key_rows(ctx: dict) -> list[Row]:
     return [Row(_("Account"), ctx.get("account") or "—"), Row(_("API key"), ctx.get("key") or "—")]
 
 
+def _plugin_hooks_changed(ctx: dict) -> list[Row]:
+    hooks = ctx.get("hooks") or []
+    return [
+        Row(_("Plugin"), ctx.get("plugin") or "—"),
+        Row(_("Hooks"), "\n".join(f"{hook['event']}: {hook['command']}" for hook in hooks), wide=True, code=True),
+    ]
+
+
+def _plugin_message_blocked(ctx: dict) -> list[Row]:
+    return [
+        Row(_("Plugin"), ctx.get("plugin") or "—"),
+        Row(_("Repository"), ctx.get("repo_id") or "—"),
+        Row(_("Trigger"), ctx.get("trigger") or "—"),
+    ]
+
+
 EVENT_ROWS: dict[str, Callable[[dict], list[Row]]] = {
     EventType.JOB_FINISHED: _job_finished,
     EventType.SCHEDULE_FINISHED: _schedule_finished,
@@ -117,6 +133,8 @@ EVENT_ROWS: dict[str, Callable[[dict], list[Row]]] = {
     EventType.SERVICE_ACCOUNT_MODEL_REFUSED: _service_account_model_refused,
     EventType.SERVICE_ACCOUNT_KEY_EXPIRING: _service_account_key_expiring,
     EventType.SERVICE_ACCOUNT_KEY_EXPIRED: _service_account_key_expired,
+    EventType.PLUGIN_HOOKS_CHANGED: _plugin_hooks_changed,
+    EventType.PLUGIN_MESSAGE_BLOCKED: _plugin_message_blocked,
 }
 
 

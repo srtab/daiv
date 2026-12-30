@@ -69,6 +69,18 @@ class Code(StrEnum):
     MCP_NO_TYPE = "mcp_no_type"
 
     HOOKS = "hooks"
+    HOOK_EVENT = "hook_event"
+    HOOK_TYPE = "hook_type"
+    HOOK_ASYNC = "hook_async"
+    HOOK_SHELL = "hook_shell"
+    HOOK_MATCHER_COST = "hook_matcher_cost"
+    HOOK_MATCHER = "hook_matcher"
+    HOOK_SHELL_OPTION = "hook_shell_option"
+    HOOK_SENSITIVE_OPTION = "hook_sensitive_option"
+    HOOK_CONDITION = "hook_condition"
+    HOOK_LIMIT = "hook_limit"
+    HOOK_FRONTMATTER = "hook_frontmatter"
+    HOOK_ENTRY = "hook_entry"
     MCP_TRANSPORT = "mcp_transport"
     MCP_SERVERS = "mcp_servers"
     MCP_VARIABLE = "mcp_variable"
@@ -181,6 +193,20 @@ _TEXTS = {
     Code.NAME_CLASH: _("Another part is already named %(name)s"),
     Code.MCP_NO_TYPE: _("It has a URL but no type"),
     Code.HOOKS: _("DAIV doesn’t run hooks"),
+    Code.HOOK_EVENT: _("DAIV doesn’t run %(event)s hooks"),
+    Code.HOOK_TYPE: _("DAIV runs only command hooks"),
+    Code.HOOK_ASYNC: _("DAIV doesn’t run hooks in the background"),
+    Code.HOOK_SHELL: _("DAIV doesn’t run a hook that asks for a shell other than Bash"),
+    Code.HOOK_MATCHER_COST: _(
+        "Its matcher is too long, repeats a part a set number of times, or repeats too many groups"
+    ),
+    Code.HOOK_MATCHER: _("Its matcher isn’t a valid pattern"),
+    Code.HOOK_SHELL_OPTION: _("It names an option in a shell command, which Claude Code refuses too"),
+    Code.HOOK_SENSITIVE_OPTION: _("It uses the sensitive option “%(option)s”, which DAIV gives no hook"),
+    Code.HOOK_CONDITION: _("It sets “if”, and Claude Code never runs a %(event)s hook that does"),
+    Code.HOOK_LIMIT: ngettext_lazy("A plugin may run only %(max)d hook", "A plugin may run only %(max)d hooks", "max"),
+    Code.HOOK_FRONTMATTER: _("DAIV doesn’t run hooks from the frontmatter of a skill, a command or an agent"),
+    Code.HOOK_ENTRY: _("Its marketplace entry declares it, and DAIV can’t use that entry now"),
     Code.MCP_TRANSPORT: _("Only HTTP and SSE MCP servers are supported"),
     Code.MCP_SERVERS: _("DAIV doesn’t load MCP servers from plugins yet"),
     Code.MCP_VARIABLE: _("Uses ${%(name)s}, which DAIV doesn’t fill"),

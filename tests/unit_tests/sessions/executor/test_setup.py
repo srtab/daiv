@@ -1,18 +1,26 @@
 import asyncio
 import uuid
 from contextlib import nullcontext
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from langchain_core.messages import HumanMessage
 from mcp_connectors.services import RuntimeServers
+from plugins.conf import settings as plugins_settings
+from plugins.runs import RunPlugin
 from sessions.executor.lock import Held
 from sessions.executor.run import RunStoppedError, execute_run
 from sessions.executor.spec import RunHooks
 from sessions.models import Run, SessionOrigin
 
+from automation.agent.hooks.answers import HookAnswer
+from automation.agent.hooks.events import PostToolUse, PreToolUse
+from automation.agent.hooks.tools import ToolCall
 from automation.agent.mcp.toolkits import McpListing
+from automation.agent.workspace.plugin_roots import PluginRoots
+from tests.unit_tests.automation.agent.hooks.container import hook_plugin, result_hook, tool_hook
 from tests.unit_tests.conftest import FakeSandboxClient, sandbox_spec
+from tests.unit_tests.plugins.helpers import plugin_json, read
 from tests.unit_tests.sessions.conftest import amake_job_session
 from tests.unit_tests.sessions.executor.conftest import (
     agent_stack,
@@ -22,6 +30,10 @@ from tests.unit_tests.sessions.executor.conftest import (
     stub_agent,
     stub_repo,
 )
+
+
+def _without_hooks() -> RunPlugin:
+    return RunPlugin("plain", "b" * 96, read(plugin_json(name="plain")), plugin_id=3)
 
 
 def _warm(client: FakeSandboxClient) -> dict:
@@ -194,6 +206,79 @@ class TestKeeping:
             await execute_run(make_spec(run_id=str(uuid.uuid4())))
 
         assert "failed to record the setup steps" in caplog.text
+
+
+class TestHooks:
+    """The **Hooks** step names the plugins whose hooks the run goes on without."""
+
+    PLUGINS = (hook_plugin("demo", "true"), hook_plugin("other", "true", plugin_id=2), _without_hooks())
+
+    async def _ended(self, watch, ctx, plugins=PLUGINS, unplaced=(), **spec) -> list[str] | None:
+        ctx.plugins = plugins
+        place = AsyncMock(side_effect=lambda self, plugins: setattr(self, "unplaced", unplaced))
+        with (
+            agent_stack(stub_agent(), ctx=ctx),
+            patch.object(PluginRoots, "aplace", lambda roots, plugins: place(roots, plugins)),
+        ):
+            await execute_run(make_spec(**spec), watch.hooks)
+        assert watch.outcome == "ready"
+        steps = {step["id"]: step for step in watch.lists[-1]["steps"]}
+        if "hooks" not in steps:
+            return None
+        assert (steps["hooks"]["state"], steps["hooks"]["started_at"]) == ("gap", None)
+        return steps["hooks"]["missing"]
+
+    async def test_a_run_without_a_sandbox_runs_none(self, watch):
+        assert await self._ended(watch, disk_ctx(repo=stub_repo())) == ["demo", "other"]
+
+    async def test_a_plugin_that_could_not_be_placed_is_named_alone(self, watch):
+        ctx = sandbox_ctx(FakeSandboxClient.opened())
+
+        assert await self._ended(watch, ctx, unplaced=(self.PLUGINS[1], self.PLUGINS[2])) == ["other"]
+
+    async def test_the_switch_turns_all_off(self, watch, monkeypatch):
+        monkeypatch.setattr(plugins_settings, "HOOKS_ENABLED", False)
+
+        assert await self._ended(watch, sandbox_ctx(FakeSandboxClient.opened())) == ["demo", "other"]
+
+    async def test_a_run_that_runs_them_has_no_step(self, watch):
+        assert await self._ended(watch, sandbox_ctx(FakeSandboxClient.opened())) is None
+
+    async def test_a_builtin_slash_command_has_no_step(self, watch):
+        command = (HumanMessage(content="/help"),)
+
+        assert await self._ended(watch, sandbox_ctx(FakeSandboxClient.opened()), input_messages=command) is None
+
+    @pytest.mark.django_db(transaction=True)
+    @pytest.mark.parametrize(
+        ("event", "hook"),
+        [(PreToolUse, tool_hook("true")), (PostToolUse, result_hook("true"))],
+        ids=["before", "after"],
+    )
+    async def test_a_plugin_whose_hook_keeps_timing_out_is_named_during_the_run(self, watch, monkeypatch, event, hook):
+        late = HookAnswer(143, timed_out=True)
+        monkeypatch.setattr("automation.agent.hooks.command.HookCommand.answers", lambda *_a, **_k: {0: late})
+        thread_id = await amake_job_session()
+        run = await Run.objects.acreate(session_id=thread_id, trigger_type=SessionOrigin.UI_JOB, repo_id="owner/repo")
+        agent, before = stub_agent(), []
+        call = ToolCall(MagicMock(), "ls", {"path": "/workspace"})
+
+        with agent_stack(agent, ctx=sandbox_ctx(FakeSandboxClient.opened())) as stack:
+
+            async def _invoke(*_args, **_kwargs):
+                before.extend(watch.ended)
+                hooks = stack.create_agent.call_args.kwargs["workspace"].hooks
+                for number in range(4):
+                    await hooks.arun(event(thread_id, call, f"call-{number}"), [hook_plugin("slow", hook)], run_id=None)
+                return {"messages": [MagicMock(content="done")]}
+
+            agent.ainvoke = _invoke
+            await execute_run(make_spec(thread_id=thread_id, run_id=str(run.pk)), watch.hooks)
+
+        await run.arefresh_from_db()
+        assert ("hooks", "gap") not in before
+        assert (watch.step("hooks")["missing"], watch.outcome) == (["slow"], "ready")
+        assert run.setup == watch.lists[-1]
 
 
 class TestEndings:

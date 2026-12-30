@@ -17,12 +17,13 @@ from redis.exceptions import RedisError
 from redisvl.exceptions import RedisSearchError
 
 from automation.agent.git_state import checkpointed_repo_publishes
+from automation.agent.hooks.replies import PromptHooksNeverStartedError
 from automation.agent.provider_errors import provider_failure_of
 from automation.agent.session_links import SessionLinks
 from automation.agent.setup_progress import SetupOutcome, SetupProgress
 from automation.agent.validators import is_usable_default
 from core import worker_shutdown
-from core.constants import INTERRUPTED_MESSAGE
+from core.constants import INTERRUPTED_MESSAGE, PROMPT_HOOKS_NEVER_STARTED_MESSAGE
 from core.utils import build_absolute_url
 from sessions.archive import aarchive_thread, arestore_thread
 from sessions.artifacts import RunArtifactStore, bind_active_run
@@ -356,13 +357,13 @@ async def stream_run(
                     except (GeneratorExit, asyncio.CancelledError) as exc:
                         interrupted = exc
                         raise
-                    except Exception:
-                        await _recover(spec, run, recovery)
+                    except Exception as exc:
+                        await _recover(spec, run, recovery, exc)
                         raise
                     outcome = await _after_run(spec, run)
             except Exception as exc:
                 if interrupted is None:
-                    await _arecord_provider_failure(spec.run_id, exc)
+                    await _arecord_failure(spec.run_id, exc)
                     await _notify_failure(
                         hooks, exc, draft_published=recovery.draft_published, snapshot=recovery.snapshot
                     )
@@ -479,7 +480,7 @@ async def _run_in_slot(
             invoke = partial(_invoke, spec, hooks, recovery, run_relay)
             outcome = await _until_stopped(invoke, spec.thread_id, should_stop)
         except Exception as exc:
-            await _arecord_provider_failure(spec.run_id, exc)
+            await _arecord_failure(spec.run_id, exc)
             await _notify_failure(hooks, exc, draft_published=recovery.draft_published, snapshot=recovery.snapshot)
             raise
         if hooks.on_success is not None:
@@ -574,8 +575,8 @@ async def _invoke(spec: RunSpec, hooks: RunHooks, recovery: _Recovery, run_relay
     async with _agent_run(spec, hooks, recovery) as run:
         try:
             result = await _ainvoke(run, spec, run_relay)
-        except Exception:
-            await _recover(spec, run, recovery)
+        except Exception as exc:
+            await _recover(spec, run, recovery, exc)
             raise
         messages = result.get("messages")
         if not messages:
@@ -601,10 +602,11 @@ async def _ainvoke(run: AgentRun, spec: RunSpec, run_relay: RunRelay | None) -> 
     )
 
 
-async def _recover(spec: RunSpec, run: AgentRun, recovery: _Recovery) -> None:
-    """Publish a draft from the checkpoint after the agent or its stream raises, if the spec asks for it, and re-read
-    the checkpoint for ``on_failure``. Runs while the clone and the sandbox are still open."""
-    if not spec.recover_draft:
+async def _recover(spec: RunSpec, run: AgentRun, recovery: _Recovery, exc: Exception) -> None:
+    """Publish a draft from the checkpoint after the agent or its stream raises ``exc``, if the spec asks for it, and
+    re-read the checkpoint for ``on_failure``. Runs while the clone and the sandbox are still open. A run whose agent
+    never read its message has no work to save."""
+    if not spec.recover_draft or PromptHooksNeverStartedError.ended(exc):
         return
     recovery.draft = await recover_draft(
         run.ctx,
@@ -704,7 +706,7 @@ async def _prepared_run(
     from automation.agent.context import ExtraRepo, set_runtime_ctx
     from automation.agent.events import record_publish_result
     from automation.agent.graph import create_daiv_agent
-    from automation.agent.middlewares.slash_commands import resets_thread, skips_sandbox
+    from automation.agent.middlewares.slash_commands import is_builtin_command, resets_thread, skips_sandbox
     from automation.agent.usage_tracking import track_usage_metadata
     from automation.agent.utils import build_langsmith_config
     from automation.agent.workspace.session import acquire_sandbox
@@ -767,6 +769,7 @@ async def _prepared_run(
                     run_id=spec.run_id,
                     references=spec.references,
                     defer_clone=reuses_sandbox,
+                    message_ids=frozenset(message.id for message in spec.input_messages if message.id),
                     **spec.context_options,
                 )
             )
@@ -796,6 +799,8 @@ async def _prepared_run(
                 await setup.without_sandbox()
             await workspace.aplace_skills()
             await workspace.aplace_plugins(ctx.plugins)
+            if not is_builtin_command(spec.input_messages, ctx, settings):
+                await setup.plugin_hooks(workspace, ctx.plugins)
             await workspace.aresolve_browser(site)
             fast_forward = await setup.update(partial(_fast_forward, spec, ctx, workspace))
             await _move_to_default_branch(
@@ -1204,17 +1209,21 @@ async def _record_measurements(run_id: str | None, ctx: RuntimeCtx, workspace: W
         logger.exception("executor: failed to record run measurements for run_id=%s", run_id)
 
 
-async def _arecord_provider_failure(run_id: str | None, exc: BaseException) -> None:
+async def _arecord_failure(run_id: str | None, exc: BaseException) -> None:
+    """Record on the run the reasons for ``exc`` that a person may read."""
     if run_id is None:
         return
     try:
+        if PromptHooksNeverStartedError.ended(exc):
+            await Run.objects.filter(pk=run_id).aupdate(error_message=PROMPT_HOOKS_NEVER_STARTED_MESSAGE)
+            return
         failure = provider_failure_of(exc)
         if failure is not None:
             await Run.objects.filter(pk=run_id).aupdate(
                 failure_kind=failure.kind, failure_provider=failure.provider_slug
             )
     except Exception:
-        logger.exception("executor: failed to record the provider failure for run_id=%s", run_id)
+        logger.exception("executor: failed to record why run_id=%s failed", run_id)
 
 
 async def _notify_failure(

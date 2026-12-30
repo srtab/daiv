@@ -277,6 +277,7 @@ async def eval_sandbox() -> AsyncGenerator[tuple[RuntimeCtx, SandboxSession]]:
         ref="main",
         sandbox_spec=spec,
         skills=await sync_to_async(SkillCatalog.for_user)(None),
+        plugins=eval_plugins(),
     ) as ctx:
         session = SandboxSession(ctx.sandbox_client, ctx.sandbox, credential_source=ctx.credential_source)
         try:
@@ -307,7 +308,7 @@ def eval_plugins() -> tuple[RunPlugin, ...]:
         archive = PluginArchive.build(files)
         archive.store()
         manifest = ManifestReader(files, folder_name=root.name).read()
-        loaded.append(RunPlugin(manifest.name, archive.digest, manifest))
+        loaded.append(RunPlugin(manifest.name, archive.digest, manifest, plugin_id=len(loaded) + 1))
     return tuple(loaded)
 
 

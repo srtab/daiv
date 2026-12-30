@@ -1,6 +1,9 @@
 import asyncio
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from ag_ui.core import RunAgentInput
@@ -14,20 +17,27 @@ from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 from langchain_core.outputs import ChatGenerationChunk
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
+from langsmith import Client, tracing_context
 from sessions.live.agui import RuntimeContextLangGraphAGUIAgent
 from sessions.live.event_filter import REASONING_EVENT_TYPES, SubagentEventFilter
 
 from automation.agent.events import (
     ASSISTANT_MESSAGE_EVENT,
     CONTEXT_USAGE_EVENT,
+    HOLD_RESULT_EVENT,
     TOOL_MEDIA_EVENT,
     context_usage_payload,
 )
+from automation.agent.hooks.runner import HookRunner
+from automation.agent.hooks.texts import HookTexts
 from automation.agent.middlewares.context_usage import ContextUsageMiddleware
+from automation.agent.middlewares.plugin_hooks import ToolHooksMiddleware
 from automation.agent.middlewares.tool_media import ToolMediaMiddleware
 from automation.agent.usage_tracking import ResolvedWindow
 from automation.agent.utils import streamed_assistant_message
-from tests.unit_tests.conftest import FakeToolMediaStore
+from tests.unit_tests.automation.agent.hooks.container import HookContainer, hook_plugin, result_answer, result_hook
+from tests.unit_tests.conftest import FakeToolMediaStore, FakeWorkspace
 
 _TEXT_FRAME_TYPES = (EventType.TEXT_MESSAGE_START, EventType.TEXT_MESSAGE_CONTENT, EventType.TEXT_MESSAGE_END)
 
@@ -288,7 +298,7 @@ class TestReasoningProvenance:
 
 @dataclass
 class _Ctx:
-    pass
+    run_id = None
 
 
 class _ToolModel(FakeMessagesListChatModel):
@@ -564,3 +574,148 @@ def test_an_unanswered_text_only_result_keeps_upstream_content():
     [result] = _hook_agent()._unanswered_tool_results(_tools_node_end(message), {})
 
     assert result.content == "ab"
+
+
+_ORIGINAL = "only-the-tool-said-this"
+
+
+class _PassesOn(AgentMiddleware):
+    async def awrap_tool_call(self, request, handler):
+        return await handler(request)
+
+
+class TestHeldResults:
+    """Real graphs whose tool calls a plugin's ``PostToolUse`` hook reads, through the real agent class and filter, with
+    tracing off and on: a traced run nests the tool in a run per middleware."""
+
+    @tool(response_format="content_and_artifact")
+    @staticmethod
+    def look(word: str) -> tuple[list, dict]:
+        """Look something up."""
+        return [{"type": "text", "text": f"{_ORIGINAL} {word}"}, _IMAGE], {"raw": _ORIGINAL}
+
+    @tool
+    @staticmethod
+    def note(word: str) -> Command:
+        """Note something down."""
+        return Command(update={"messages": [ToolMessage(f"{_ORIGINAL} {word}", tool_call_id="call_1", name="note")]})
+
+    @pytest.fixture(params=[False, True], ids=["untraced", "traced"])
+    def stream(self, request, tmp_path):
+        """The client's events of a run that makes ``calls``, by tool name, and whose hook on ``matcher`` runs
+        ``command``. The run is stopped after ``stop`` seconds."""
+
+        async def run(*calls: str, command: str, matcher: str = "", inside=(), ids=None, args=None, stop=None):
+            workspace = FakeWorkspace(
+                hooks=HookRunner(HookContainer(tmp_path / "workspace")),
+                plugins=SimpleNamespace(placed=(hook_plugin("demo", result_hook(command, matcher=matcher)),)),
+            )
+            made = [
+                {
+                    "name": name,
+                    "args": args or {"word": f"word-{number}"},
+                    "id": (ids or {}).get(number, f"call_{number}"),
+                }
+                for number, name in enumerate(calls, 1)
+            ]
+            events = _run_graph(
+                _ToolModel(responses=[AIMessage(content="", tool_calls=made), AIMessage(content="done")]),
+                content="go",
+                tools=[self.look, self.note],
+                middleware=[
+                    ToolMediaMiddleware(store=FakeToolMediaStore()),
+                    ToolHooksMiddleware(workspace=workspace, texts=HookTexts([1])),
+                    _PassesOn(),
+                    *inside,
+                ],
+            )
+            sent = []
+            with tracing_context(enabled=request.param, client=MagicMock(spec=Client)), suppress(TimeoutError):
+                async with asyncio.timeout(stop):
+                    async for event in SubagentEventFilter().apply(events):
+                        if event is not None:
+                            sent.append(event)
+            return sent
+
+        return run
+
+    @staticmethod
+    def _results(events) -> list[tuple[str, str]]:
+        return [(e.tool_call_id, e.content) for e in events if e.type == EventType.TOOL_CALL_RESULT]
+
+    @pytest.mark.parametrize("name", ["look", "note"], ids=["message", "command"])
+    async def test_a_replaced_result_is_sent_once_and_the_original_never(self, stream, name):
+        events = await stream(name, command=f"sleep 0.3; {result_answer(updatedToolOutput='hidden')}")
+
+        assert self._results(events) == [("call_1", "hidden")]
+        sent = "\n".join(event.model_dump_json() for event in events)
+        assert _ORIGINAL not in sent
+        assert _IMAGE["base64"] not in sent
+        assert not [e for e in events if e.type == EventType.CUSTOM and e.name == HOLD_RESULT_EVENT]
+
+    async def test_a_run_stopped_while_the_hook_works_sends_no_result(self, stream):
+        events = await stream("look", command="sleep 2", stop=0.5)
+
+        assert EventType.TOOL_CALL_END in [event.type for event in events]
+        assert self._results(events) == []
+        assert _ORIGINAL not in "\n".join(event.model_dump_json() for event in events)
+
+    async def test_only_the_calls_a_hook_matches_wait_for_it(self, stream):
+        events = await stream("look", "note", command="sleep 0.5", matcher="note", ids={1: "call_2", 2: "call_1"})
+
+        assert self._results(events) == [("call_2", f"{_ORIGINAL} word-1"), ("call_1", f"{_ORIGINAL} word-2")]
+
+    async def test_a_result_the_hook_left_alone_is_what_upstream_sends(self, stream):
+        [held] = [e for e in await stream("look", command="true") if e.type == EventType.TOOL_CALL_RESULT]
+        [sent] = [e for e in await stream("look", command="true", matcher="x") if e.type == EventType.TOOL_CALL_RESULT]
+
+        volatile = {"raw_event", "message_id", "timestamp"}
+        assert held.model_dump(exclude=volatile) == sent.model_dump(exclude=volatile)
+        assert held.metadata == {"langgraph": {"artifact": {"raw": _ORIGINAL}}}
+
+    async def test_a_held_call_that_failed_gets_one_result(self, stream):
+        [(call_id, content)] = self._results(await stream("look", command="true", args={"no": "word"}))
+
+        assert call_id == "call_1"
+        assert content.startswith("Error")
+
+    async def test_a_held_call_that_a_middleware_answers_gets_its_result(self, stream):
+        class Refuses(AgentMiddleware):
+            async def awrap_tool_call(self, request, handler):
+                return ToolMessage("Not now", tool_call_id=request.tool_call["id"], name="look", status="error")
+
+        events = await stream("look", command="true", inside=[Refuses()])
+
+        assert self._results(events) == [("call_1", "Error: Not now")]
+
+
+def _hold(call_id: str = "c1", namespace: str = "tools:1") -> dict:
+    return {
+        "event": "on_custom_event",
+        "name": HOLD_RESULT_EVENT,
+        "data": {"tool_call_id": call_id},
+        "metadata": {"langgraph_checkpoint_ns": namespace},
+    }
+
+
+def test_a_hold_is_for_one_call_of_one_node():
+    agent = _hook_agent()
+    assert agent._holds_result(_hold()) is True
+    end = _tools_node_end(ToolMessage("a", tool_call_id="c1"), ToolMessage("b", tool_call_id="c2"))
+
+    def released(namespace: str) -> list[str]:
+        ended = end | {"metadata": {"langgraph_checkpoint_ns": namespace}}
+        return [event.content for event in agent._released_results(ended, {})]
+
+    assert released("tools:2") == []
+    assert released("tools:1") == ["a"]
+    assert [event.content for event in agent._unanswered_tool_results(end, {})] == ["b"]
+
+
+@pytest.mark.parametrize("data", [None, {}, {"tool_call_id": 1}])
+def test_a_malformed_hold_is_dropped(data, caplog):
+    agent = _hook_agent()
+
+    assert agent._holds_result(_hold() | {"data": data}) is True
+    assert agent._held_results == {}
+    assert HOLD_RESULT_EVENT in caplog.text

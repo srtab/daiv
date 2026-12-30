@@ -75,7 +75,7 @@ class AskUserQuestionMiddleware(AgentMiddleware):
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
     ) -> ModelCallResult:
-        if (call := delivered_question_call(request.messages)) is not None:
+        if (call := delivered_question_call(request.state["messages"])) is not None:
             return AIMessage(content=render_questions(call["args"]))
         if not self._enabled and self._stable_prompt.kept(request) is None:
             tools = [tool for tool in request.tools if getattr(tool, "name", None) != ASK_USER_QUESTION_TOOL_NAME]
@@ -87,7 +87,7 @@ class AskUserQuestionMiddleware(AgentMiddleware):
     async def awrap_tool_call(
         self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]]
     ) -> ToolMessage | Command:
-        if self._enabled or request.tool_call["name"] != ASK_USER_QUESTION_TOOL_NAME:
+        if not self.refuses(request):
             return await handler(request)
         return ToolMessage(
             content=f"Nothing was asked. {NOBODY_CAN_ANSWER}",
@@ -95,6 +95,10 @@ class AskUserQuestionMiddleware(AgentMiddleware):
             name=ASK_USER_QUESTION_TOOL_NAME,
             status="error",
         )
+
+    def refuses(self, request: ToolCallRequest) -> bool:
+        """Whether the call asks a question that nobody can answer."""
+        return not self._enabled and request.tool_call["name"] == ASK_USER_QUESTION_TOOL_NAME
 
     async def prompt_facts(self, request: ModelRequest) -> list[Fact]:
         if self._enabled:

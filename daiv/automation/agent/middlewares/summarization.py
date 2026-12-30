@@ -1,25 +1,28 @@
 from __future__ import annotations
 
-from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from deepagents.backends.utils import sanitize_tool_call_id
 from deepagents.middleware import SummarizationMiddleware, _overflow_clip
 from deepagents.middleware._message_eviction import _TOO_LARGE_TOOL_MSG, _build_evicted_content, _visible_tool_call_id
 from deepagents.middleware.summarization import _resolve_cutoff_index, compute_summarization_defaults
 from langchain_core.messages.utils import count_tokens_approximately
+from langchain_core.runnables.config import ensure_config
 
 from automation.agent.constants import SKILL_RESULTS_PATH
+from automation.agent.hooks.texts import HookTexts
 from automation.agent.memory_marks import is_left_out_of_memory
 from automation.agent.synthetic import CHANGED_FACTS_KIND, synthetic_kind
 from automation.agent.tool_media import MEDIA_BLOCK_TYPES, ToolContent
 from automation.agent.usage_tracking import chat_model_name, resolve_window_by_name
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Sequence
+    from collections.abc import Awaitable, Callable, Collection, Iterable, Sequence
 
     from deepagents.backends import BackendProtocol
     from deepagents.middleware.summarization import SummarizationEvent
+    from langchain.agents.middleware import ModelRequest, ModelResponse
+    from langchain.agents.middleware.types import ExtendedModelResponse
     from langchain.chat_models import BaseChatModel
     from langchain_core.messages import AnyMessage, ToolMessage
 
@@ -65,15 +68,38 @@ class SharedHistoryMiddleware(SummarizationMiddleware):
     A later run of the session can read that file, and a reminder may name the skills and MCP tools of the person who
     ran the one before. ``StablePromptMiddleware`` announces again the facts that still differ. The summary call keeps
     the reminders: it repeats the agent's own request, and without them it would miss the prompt cache.
+
+    The text of plugins' hooks counts towards the context and is in what a summary is written from, but not in that
+    file, which also leaves out the messages a hook kept from the agent and what any plugin said when it ended a turn.
+
+    Args:
+        texts: The run's hook text.
     """
+
+    def __init__(self, *, texts: HookTexts, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._texts = texts
+
+    async def awrap_model_call(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
+    ) -> ModelResponse | ExtendedModelResponse:
+        return self._texts.keep(await super().awrap_model_call(request, handler))
+
+    async def _acreate_summary(self, messages_to_summarize: list[AnyMessage]) -> str:
+        return await super()._acreate_summary(self._texts.render(messages_to_summarize))
 
     @property
     def name(self) -> str:
         """deepagents' own name, by which ``create_deep_agent`` replaces its default instance with this one."""
         return SummarizationMiddleware.serialized_name
 
+    @staticmethod
+    def is_summary_call() -> bool:
+        """Whether compaction makes the current model call, to summarize a history that nothing would join."""
+        return ensure_config()["metadata"].get("lc_source") == "summarization"
+
     def _filter_summary_messages(self, messages: list[AnyMessage]) -> list[AnyMessage]:
-        kept = super()._filter_summary_messages(messages)
+        kept = HookTexts().render(super()._filter_summary_messages(messages))
         return [
             message.model_copy(update={"content": SKILL_TEXT_LEFT_OUT}) if is_left_out_of_memory(message) else message
             for message in kept
@@ -94,7 +120,9 @@ class SharedHistoryMiddleware(SummarizationMiddleware):
         return message.model_copy(update={"content": blocks})
 
 
-def build_summarization_middleware(model: BaseChatModel, backend: BackendProtocol) -> SummarizationMiddleware:
+def build_summarization_middleware(
+    model: BaseChatModel, backend: BackendProtocol, texts: HookTexts | None = None
+) -> SummarizationMiddleware:
     """deepagents' summarization, without tool-argument truncation whenever the model's context window is known.
 
     Truncation clips large tool-call arguments in messages already sent, one message at a time as each
@@ -115,6 +143,8 @@ def build_summarization_middleware(model: BaseChatModel, backend: BackendProtoco
     counts at least ``SCREENSHOT_TOKENS``, near what a screenshot costs, rather than langchain's 85. The count decides
     only when compaction runs and how much it keeps, never what a request holds, so the prompt cache is unaffected.
 
+    ``texts``, the run's hook text, is counted as it will be sent.
+
     Passing the instance to ``create_deep_agent`` replaces the default one in place.
     """
     defaults = compute_summarization_defaults(model)
@@ -130,14 +160,20 @@ def build_summarization_middleware(model: BaseChatModel, backend: BackendProtoco
     trigger_tokens = trigger[1] if trigger[0] == "tokens" else int(profile_window * trigger[1])
     tokens_per_image = max(SCREENSHOT_TOKENS, int(trigger_tokens // MAX_IMAGES_BEFORE_COMPACTION))
 
+    texts = texts or HookTexts()
+
+    def count_tokens(messages: Iterable[AnyMessage], *, tools: list[Any] | None = None) -> int:
+        return count_tokens_approximately(texts.render(list(messages)), tools=tools, tokens_per_image=tokens_per_image)
+
     return SharedHistoryMiddleware(
+        texts=texts,
         model=model,
         backend=backend,
         trigger=trigger,
         keep=defaults["keep"],
         trim_tokens_to_summarize=None,
         truncate_args_settings=truncate_args_settings,
-        token_counter=partial(count_tokens_approximately, tokens_per_image=tokens_per_image),
+        token_counter=count_tokens,
     )
 
 

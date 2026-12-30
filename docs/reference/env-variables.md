@@ -362,7 +362,34 @@ DAIV logs one line for each search, at level `INFO`, in the `daiv.tools` logger:
 
 ### Web fetch
 
-The native `web_fetch` tool fetches a URL, converts HTML to markdown, and has a small model answer a prompt about the page. Each model gets one try, with a 60-second timeout. When the first model fails or gives no answer, the fallback model answers. When both fail, the agent gets the first 10,000 characters of the page, marked as not answered. DAIV logs an error for each model that fails. A `#fragment` on an HTML page's URL limits it to the section that anchor names. A page over the maximum content size is rejected with a list of its section anchors. A response over 10 MiB, counted after decompression, or compressed with anything but gzip or deflate is refused.
+The native `web_fetch` tool fetches a URL. What the agent gets depends on what the URL serves:
+
+- **A web page**: a small model answers the agent's prompt about it. DAIV asks the site for Markdown and converts HTML when the site has none. Of an HTML page it reads the main content, without the menus and footer, when the page marks it with `<main>` or a single `<article>`. When it reads only a single `<article>`, it tells the agent how much other text it left out.
+- **A text file**, such as source code, JSON or a Markdown file: the agent gets the text unchanged, without a model.
+- **A binary file**, such as a PDF, an archive or an image: the agent is told the file's type and that `web_fetch` can't read it.
+
+Each model gets one try, with a 60-second timeout. When the first model fails or gives no answer, the fallback model answers. When both fail, the agent gets at most 10,000 characters of the page's text, marked as not answered. DAIV logs an error for each model that fails.
+
+A page or file over the maximum content size is read in parts. The agent gets the first part, or an answer from it, with both lengths and how to read the rest. A long page also comes with a list of its section anchors, and a `#fragment` on the URL of an HTML page or a Markdown text limits it to that section. DAIV keeps every page and file it fetches, and every answer, for the cache time, so another part or another question makes no new request to the site.
+
+A response over 10 MiB, counted after decompression, or compressed with anything but gzip or deflate is refused.
+
+DAIV logs one line for each fetch, at level `INFO`, in the `daiv.tools` logger. When a fetch gives no text, the line ends with the reason, and the HTTP status if the site answered:
+
+```text
+[web_fetch] Tool result (outcome=fetch_error, chars=86, url=https://example.com/gone, reason=http_status, status=404)
+```
+
+| Outcome | Meaning |
+|---------|---------|
+| `summarised`, `summarised_by_fallback` | The first model, or the fallback model, answered |
+| `cached` | The agent got an answer DAIV had kept |
+| `raw` | The agent got the text itself, because it is a file or the prompt was empty |
+| `unanswered` | No model answered, so the agent got at most 10,000 characters of the page's text |
+| `unreadable` | A binary file. `reason=` holds its type |
+| `fetch_error` | The site gave no page. `reason=` says why, such as `http_status`, `timeout`, `connection_failed`, `blocked_address` or `response_too_large` |
+| `redirect` | The URL leads to another host, which the agent has to fetch itself |
+| `past_end`, `invalid_url` | The agent asked for a part after the end of the text, or gave no complete `http` or `https` URL |
 
 `web_fetch` runs on the worker, outside the sandbox, so it refuses any host that does not resolve or that is or resolves to a private, loopback, link-local or otherwise non-public address, and names reserved for local use, such as `localhost`, `.local` or `.internal`. Only the [internal networks](#internal-networks) an admin allows let it reach an internal host. Without a proxy it resolves the host itself and connects to the address it checked, on every redirect hop. Through a proxy, `AUTOMATION_WEB_FETCH_PROXY_URL` or the `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` environment variables, the proxy resolves the host: DAIV resolves it first and refuses it on the same terms, even when only the proxy could resolve it, but only the proxy's own rules can stop a DNS answer that changes between that check and the request. When only the environment variables set a proxy, a host listed in `NO_PROXY` is fetched directly, as without one.
 
@@ -371,10 +398,10 @@ The native `web_fetch` tool fetches a URL, converts HTML to markdown, and has a 
 | `DAIV_WEB_FETCH_ENABLED`  | Enable/disable the native `web_fetch` tool                     | `true`         | `false` |
 | `DAIV_WEB_FETCH_MODEL_NAME` | Model used by `web_fetch` to process page content with the prompt | `openrouter:anthropic/claude-haiku-5.5` | `openrouter:openai/gpt-4.1-mini` |
 | `DAIV_WEB_FETCH_FALLBACK_MODEL_NAME` | Fallback model when the web fetch model fails or gives no answer. Pick one from another provider, so that one account's spending limit can't stop both. It receives the page's content, as the first model does. To turn the fallback off, which keeps pages with the first model's provider, set the variable to `off` or to an empty value, or pick **Off** in **Configuration** → **Web Fetch** | `openrouter:openai/gpt-6-luna` | `openai:gpt-6-luna` |
-| `DAIV_WEB_FETCH_CACHE_TTL_SECONDS` | Cache TTL (seconds) for repeated fetches                | `900`          | `1800` |
+| `DAIV_WEB_FETCH_CACHE_TTL_SECONDS` | How long (seconds) DAIV keeps the pages and files it fetches, and the answers about them. `0` keeps none | `900`          | `1800` |
 | `DAIV_WEB_FETCH_TIMEOUT_SECONDS` | HTTP timeout for fetching (seconds)                      | `15`           | `30` |
 | `AUTOMATION_WEB_FETCH_PROXY_URL` | Optional proxy URL for web fetch HTTP requests (env-only)      | *(none)*       | `http://proxy:8080` |
-| `DAIV_WEB_FETCH_MAX_CONTENT_CHARS` | Max page content size (characters) to analyze in one pass | `50000` | `80000` |
+| `DAIV_WEB_FETCH_MAX_CONTENT_CHARS` | Most characters of a page or file read at once. The agent reads a longer one in parts. When the agent gets the text itself instead of an answer, a part has at most 70,000 characters, even if you set more | `50000` | `80000` |
 | `DAIV_WEB_FETCH_AUTH_HEADERS` | Domain-to-headers mapping for authenticated fetches (JSON). When set, it replaces the **Per-domain auth headers** rows of the **Web Fetch** group, which then show a lock badge | `{}` | `{"example.com": {"X-API-Key": "sk-abc"}}` |
 
 ### Artifacts
@@ -417,6 +444,15 @@ These variables limit the Claude Code plugins that people install, and set how o
 | `PLUGINS_MARKETPLACE_MAX_BYTES` | Maximum size, in bytes, of what fetching one marketplace receives | `104857600` (100 MiB) | `209715200` |
 | `PLUGINS_MARKETPLACE_MAX_FILES` | Maximum number of files one marketplace's repository may hold  | `10000`        | `20000` |
 | `PLUGINS_MAX_MARKETPLACES`      | Maximum number of marketplaces on the site                     | `10`           | `20` |
+| `PLUGINS_HOOKS_ENABLED`         | Whether runs start the [hooks of plugins](../customization/plugins.md#use-a-plugins-hooks) and give the agent the text of hooks that ran before | `true`         | `false` |
+| `PLUGINS_MAX_HOOKS`             | Maximum number of hooks one plugin may run                     | `50`           | `10` |
+| `PLUGINS_SESSION_START_HOOK_TIMEOUT_SECONDS` | Time, in seconds, that a `SessionStart` hook without a `timeout` of its own may take | `60`           | `30` |
+| `PLUGINS_SESSION_START_HOOK_MAX_SECONDS` | Longest time, in seconds, that any `SessionStart` hook may take, at most 180 | `180`          | `90` |
+| `PLUGINS_PROMPT_HOOK_MAX_SECONDS` | Longest time, in seconds, that any `UserPromptSubmit` hook may take, at most 30 | `30`           | `10` |
+| `PLUGINS_TOOL_HOOK_MAX_SECONDS` | Longest time, in seconds, that any hook around a tool call may take, at most 25 | `25`           | `10` |
+| `PLUGINS_HOOK_TEXT_MAX_CHARACTERS` | Maximum number of characters one hook may give the agent    | `10000`        | `5000` |
+| `PLUGINS_HOOK_EVENT_TEXT_MAX_CHARACTERS` | Maximum number of characters that all hooks together may give the agent for one event | `30000`        | `15000` |
+| `PLUGINS_HOOK_RESPONSE_MAX_CHARACTERS` | Maximum number of characters of each text in a tool call's result that a `PostToolUse` hook gets | `100000`       | `50000` |
 
 ### Deferred tools
 

@@ -173,6 +173,14 @@
       detail: result === "diverged" || result === "unreachable" ? T.t(`setup_update_${result}`) : "",
       gap: T.t("setup_not_updated", { branch: ref }),
     }),
+    hooks: ({ missing = [] }, T) => ({
+      label: T.t("setup_hooks"),
+      detail: T.t("setup_hooks_missing", { names: missing.join(", ") }),
+      gap:
+        missing.length === 1
+          ? T.t("setup_without_hooks_one", { name: missing[0] })
+          : T.tn("setup_without_hooks", missing.length),
+    }),
   };
 
   const setupStepOf = (step) => {
@@ -194,7 +202,8 @@
   const buildSetupView = (listing) => {
     const T = window.TranscriptLabels;
     const steps = listing.steps.filter((step) => Object.hasOwn(SETUP_STEPS, step.id)).map(setupStepOf);
-    const view = { outcome: listing.outcome, steps, gap: "", label: "", spoken: T.t("setup_say_preparing") };
+    const hooksOff = listing.steps.find((step) => step.id === "hooks")?.missing?.length ?? 0;
+    const view = { outcome: listing.outcome, steps, hooksOff, gap: "", label: "", spoken: T.t("setup_say_preparing") };
     if (listing.outcome === "ready") {
       const seconds = T.wholeSeconds(listing.started_at, listing.ended_at);
       view.label = T.t("setup_ready", { duration: T.duration(seconds) });

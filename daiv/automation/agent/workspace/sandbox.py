@@ -8,6 +8,8 @@ from asgiref.sync import sync_to_async
 from deepagents.backends.composite import CompositeBackend
 
 from automation.agent.constants import REPO_PATH, WORKSPACE_PATH
+from automation.agent.hooks.runner import HookRunner
+from automation.agent.setup_progress import SetupStep
 from automation.agent.workspace.backends import PLUGIN_ROOTS_READ_ONLY
 from automation.agent.workspace.git_manager import GitManager
 from automation.agent.workspace.git_runners import SandboxGitRunner
@@ -54,7 +56,11 @@ class SandboxWorkspace:
         self.backend = CompositeBackend(default=self.bash, routes={}, artifacts_root=WORKSPACE_PATH)
         self.git = GitManager(SandboxGitRunner(self.bash))
         self.plugins = SandboxPluginRoots(session, self.bash)
+        self.hooks = HookRunner(self.bash, self._name_in_setup)
         self.browser: SandboxBrowser | None = None
+
+    async def _name_in_setup(self, plugin: RunPlugin) -> None:
+        await self.session.progress.add_missing(SetupStep.HOOKS, [plugin.name])
 
     @property
     def is_ready(self) -> bool:

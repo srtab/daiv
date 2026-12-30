@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 19:52+0000\n"
+"POT-Creation-Date: 2026-12-30 01:30+0000\n"
 "PO-Revision-Date: 2026-12-20 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -629,6 +629,9 @@ msgstr "já não existe"
 msgid "environment changed"
 msgstr "o ambiente mudou"
 
+msgid "a plugin was turned off or belongs to someone else"
+msgstr "um plugin foi desligado ou pertence a outra pessoa"
+
 msgid "couldn't be reused"
 msgstr "não pôde ser reutilizada"
 
@@ -654,6 +657,20 @@ msgstr "sem Docker"
 
 msgid "%(branch)s not updated"
 msgstr "%(branch)s não atualizado"
+
+msgid "Run the plugins' hooks"
+msgstr "Executar os hooks dos plugins"
+
+msgid "hooks are off for %(names)s"
+msgstr "hooks desligados de %(names)s"
+
+msgid "without %(name)s’s hooks"
+msgstr "sem os hooks de %(name)s"
+
+msgid "without the hooks of %(count)s plugin"
+msgid_plural "without the hooks of %(count)s plugins"
+msgstr[0] "sem os hooks de %(count)s plugin"
+msgstr[1] "sem os hooks de %(count)s plugins"
 
 msgctxt "setup step state"
 msgid "to come"

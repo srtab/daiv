@@ -481,6 +481,7 @@ class FakeWorkspace:
     bash: Any = None
     session: Any = None
     browser: Any = None
+    hooks: Any = None
     fs_permissions: Any = None
     skills: SkillBundle = field(default_factory=SkillBundle)
     skills_provisioning_errors: Any = ()

@@ -114,6 +114,20 @@ def context_usage_payload(*, model: str, usage: Mapping[str, Any], window: Resol
     }
 
 
+HOLD_RESULT_EVENT = "daiv_hold_tool_result"
+
+
+def hold_result_payload(tool_call_id: str) -> dict[str, str]:
+    """Build the payload of a :data:`HOLD_RESULT_EVENT`."""
+    return {"tool_call_id": tool_call_id}
+
+
+def parse_hold_result(data: Any) -> str | None:
+    """The call a :data:`HOLD_RESULT_EVENT` payload names, or ``None`` if it is not well-formed."""
+    call_id = data.get("tool_call_id") if isinstance(data, dict) else None
+    return call_id if isinstance(call_id, str) else None
+
+
 PUBLISH_RESULT_EVENT = "daiv_publish_result"
 TOOL_MEDIA_EVENT = "daiv_tool_media"
 

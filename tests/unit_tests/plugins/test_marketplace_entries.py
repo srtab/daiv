@@ -341,7 +341,7 @@ class TestSinceTheReview:
         "changed",
         [
             entry(description="Another text"),
-            entry(hooks={"Stop": []}),
+            entry(hooks={"Stop": [{"hooks": [{"type": "command", "command": "x"}]}]}),
             entry(source="./plugins/other"),
             entry(source={"source": "url", "url": "https://git.example.com/other.git"}),
         ],

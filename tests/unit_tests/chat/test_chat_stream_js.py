@@ -1831,6 +1831,15 @@ def test_a_media_event_attaches_items_to_its_row():
     assert _drive(LIVE, script=[f"custom:daiv_tool_media:{value}", "media:c1"]) == [[MEDIA_ITEM]]
 
 
+def test_a_media_event_may_come_before_the_calls_result():
+    value = json.dumps({"tool_call_id": "t-shot", "media": [MEDIA_ITEM]})
+    script = ["toolStart:shot", f"custom:daiv_tool_media:{value}", "toolResult:shot", "media:t-shot", "segmentStatuses"]
+
+    media, statuses = _drive(LIVE, script=script)
+
+    assert (media, statuses[-1]) == ([MEDIA_ITEM], "done")
+
+
 def test_a_media_event_for_an_unknown_row_is_ignored():
     value = json.dumps({"tool_call_id": "nope", "media": [MEDIA_ITEM]})
 
@@ -2023,6 +2032,22 @@ def test_a_run_gets_ready_before_it_thinks():
     done = {"unready": False, "line": "Ready in 9s", "steps": ["done"], "open": False, "spoken": "Ready in 9 seconds"}
     assert [ready, thinking_] == [{"status": "Thinking…", **done}] * 2
     assert ended == {"status": "idle", **done}
+
+
+def _hooks_off(*names, outcome="ready"):
+    return _setup_event(setup_step("copy"), setup_step("hooks", "gap", missing=[*names]), outcome=outcome)
+
+
+def test_a_plugin_whose_hooks_go_off_during_the_run_joins_the_ended_list():
+    later = [_hooks_off("a"), _hooks_off("a", "b"), _hooks_off("a"), GOT_READY, _hooks_off("a", "b", "c", outcome=None)]
+    *_, ready, began, one, two, fewer, replayed, unfinished, _ended = _setup_run(GOT_READY, RUN_BEGAN, *later)
+
+    ready_in = "Ready in 9 seconds"
+    assert [seen["spoken"] for seen in (ready, began)] == [ready_in] * 2
+    assert one["spoken"] == f"{ready_in}, without a’s hooks"
+    assert [seen["spoken"] for seen in (two, fewer, replayed, unfinished)] == [
+        f"{ready_in}, without the hooks of 2 plugins"
+    ] * 4
 
 
 def test_a_list_that_failed_stays_open():

@@ -28,6 +28,8 @@ class EventType(models.TextChoices):
     # "expiring", not a past participle: "expired" names the key's second stage.
     SERVICE_ACCOUNT_KEY_EXPIRING = "service_account_key.expiring", _("Service account key expiring")
     SERVICE_ACCOUNT_KEY_EXPIRED = "service_account_key.expired", _("Service account key expired")
+    PLUGIN_HOOKS_CHANGED = "plugin_hooks.changed", _("Plugin hooks changed")
+    PLUGIN_MESSAGE_BLOCKED = "plugin_message.blocked", _("Message blocked")
 
 
 class EnvelopeStatus(models.TextChoices):

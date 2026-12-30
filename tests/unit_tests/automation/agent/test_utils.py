@@ -3,6 +3,7 @@ from unittest.mock import Mock
 from langchain_core.messages import AIMessage, HumanMessage
 
 from automation.agent.events import ASSISTANT_MESSAGE_EVENT
+from automation.agent.hooks.replies import mark_reply
 from automation.agent.synthetic import PUBLISH_FAILURES_KIND, synthetic_ai_message
 from automation.agent.utils import (
     FINAL_ASSISTANT_TEXT_MAX_CHARS,
@@ -135,6 +136,13 @@ class TestClosingReplyText:
 
         assert closing_reply_text(messages) == "Fixed both.\n\nI couldn't publish g/mod."
 
+    def test_keeps_the_reply_for_a_hook_that_ended_the_work_when_a_notice_follows_it(self):
+        ended = AIMessage("`quota` ended this turn.")
+        mark_reply(ended, plugin_id=1, after_work=True)
+        messages = [HumanMessage("fix it"), AIMessage("Working on it."), ended, AIMessage("I couldn't publish g/mod.")]
+
+        assert closing_reply_text(messages) == "`quota` ended this turn.\n\nI couldn't publish g/mod."
+
     def test_leaves_out_the_progress_updates(self):
         messages = [HumanMessage("fix it"), *progress_update_messages(), AIMessage("Done.")]
 
@@ -166,6 +174,14 @@ class TestFinalAssistantText:
         messages = [AIMessage("Refactored the client."), AIMessage("ERROR: exceeded the step budget")]
 
         assert final_assistant_text(messages) == "Refactored the client."
+
+    def test_skips_what_a_plugins_hook_said(self):
+        reply = AIMessage("`demo` blocked this message.")
+        mark_reply(reply, plugin_id=1)
+
+        assert final_assistant_text([AIMessage("Refactored the client."), HumanMessage("go"), reply]) == (
+            "Refactored the client."
+        )
 
     def test_returns_none_when_the_agent_wrote_no_prose(self):
         messages = [HumanMessage("go"), AIMessage("", tool_calls=[{"name": "bash", "args": {}, "id": "c1"}])]

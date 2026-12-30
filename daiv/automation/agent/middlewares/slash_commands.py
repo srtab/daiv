@@ -14,6 +14,7 @@ from langgraph.runtime import Runtime  # noqa: TC002
 from automation.agent.context import RuntimeCtx, message_language  # noqa: TC001
 from automation.agent.deferred.state import LOADED_TOOL_NAMES_KEY
 from automation.agent.memory_marks import leave_out_of_memory
+from automation.agent.middlewares.plugin_hooks import CLEARED_SESSION_HOOKS, SESSION_HOOKS_KEY
 from automation.agent.middlewares.skills import ACTIVE_SKILL_KEYS, DAIVSkillsState
 from automation.agent.sent_prompt import SENT_PROMPT_KEY
 from automation.agent.synthetic import is_person_message
@@ -106,6 +107,7 @@ class SlashCommandMiddleware(AgentMiddleware):
                 # tool would stay refused. SkillsMiddleware's clear-on-followup never runs here
                 # (we jump to end), so reset it, and the skill's model and level, explicitly.
                 update.update(dict.fromkeys((*ACTIVE_SKILL_KEYS, SENT_PROMPT_KEY, LOADED_TOOL_NAMES_KEY)))
+                update[SESSION_HOOKS_KEY] = CLEARED_SESSION_HOOKS
             return update
 
     @staticmethod
@@ -134,6 +136,12 @@ def skips_sandbox(messages: Sequence[BaseMessage], context: RuntimeCtx, settings
     repository (``SlashCommand.reads_repository``). The run executor then acquires none."""
     command_class = _invoked_builtin_command(messages, context, settings)
     return command_class is not None and not command_class.reads_repository
+
+
+def is_builtin_command(messages: Sequence[BaseMessage], context: RuntimeCtx, settings: AgentSettings) -> bool:
+    """Whether ``SlashCommandMiddleware``, enabled by ``settings``, answers the latest of ``messages`` without the
+    agent loop."""
+    return _invoked_builtin_command(messages, context, settings) is not None
 
 
 def resets_thread(messages: Sequence[BaseMessage], context: RuntimeCtx, settings: AgentSettings) -> bool:

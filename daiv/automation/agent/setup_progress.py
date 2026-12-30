@@ -40,6 +40,8 @@ class SetupStep(StrEnum):
     """Seed the new sandbox."""
     UPDATE = "update"
     """Bring a reused sandbox's checkout up to ``ref``; ``result`` is the ``FastForward``."""
+    HOOKS = "hooks"
+    """Only listed when the hooks of some plugins can't run; ``missing`` names those plugins."""
 
 
 class StepState(StrEnum):
@@ -79,12 +81,12 @@ class SetupProgress:
     """One run's list of setup steps.
 
     Nothing is sent before the first ``plan``, so a step that starts ahead of it takes its place in the list instead of
-    showing alone. Once the list has ended, reports are ignored. Sending is best-effort: the first failure is logged
-    and stops it, and the run goes on.
+    showing alone. Once the list has ended, reports are ignored, all but :meth:`add_missing`. Sending is best-effort:
+    the first failure is logged and stops it, and the run goes on.
 
     Args:
         on_change: Gets the whole list after each change.
-        on_end: Gets the finished list, once; it handles its own errors.
+        on_end: Gets the finished list, again when it changes after that; it handles its own errors.
     """
 
     def __init__(self, on_change: SetupListener | None = None, *, on_end: SetupListener | None = None) -> None:
@@ -164,6 +166,19 @@ class SetupProgress:
             return
         self._entries = {step: _Entry(StepState.DONE, since, now_ms(), values)} | self._entries
         await self._send()
+
+    async def add_missing(self, step: SetupStep, names: Iterable[str]) -> None:
+        """Add ``names`` to what the gap ``step`` names as missing, listing it if it is not yet, as one
+        that took no time. A run can lose some of
+        what it started with, so this also changes a list that has ended."""
+        entry = self._entries.setdefault(step, _Entry(StepState.GAP))
+        listed = entry.values.get("missing", [])
+        if not (added := [name for name in names if name not in listed]):
+            return
+        entry.values["missing"] = [*listed, *added]
+        await self._send()
+        if self._outcome is not None and self._on_end is not None:
+            await self._on_end(self.as_dict())
 
     async def drop(self, *steps: SetupStep) -> None:
         """Take out ``steps`` the run turned out not to need."""

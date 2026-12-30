@@ -18,6 +18,11 @@ plugin_changed = Signal()
 # undoes the rename. Arguments: plugin (Plugin, under its new name), old_name (str).
 plugin_renamed = Signal()
 
+# Sent with ``send_robust`` once a version nobody approved is committed, when its hooks may do something new. Arguments:
+# plugin (Plugin, on that version), hooks (list[PluginHook], the new and the changed ones, or all of them for
+# ``HookChange.FILES``), change (HookChange).
+plugin_hooks_changed = Signal()
+
 
 @receiver(post_delete, sender=PluginVersion, dispatch_uid="plugins.delete_unused_archive")
 def delete_unused_archive(sender: type, instance: PluginVersion, **kwargs: Any) -> None:

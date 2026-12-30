@@ -29,6 +29,7 @@ from core.encryption import DecryptionError
 from core.models import LoadStatus, SiteConfiguration
 from core.site_settings import MODEL_MAP_FIELDS
 from plugins.conf import settings
+from plugins.hook_announcements import HookAnnouncement
 from plugins.locks import OwnerLock
 from plugins.manifest import ManifestReader
 from plugins.models import ChangeReason, MarketplaceChange, Plugin, PluginScope, PluginVersion, RefreshState
@@ -141,7 +142,8 @@ class PluginUpdate:
         """Store the plugin, with its held update activated if nothing holds that anymore; return whether it was. The
         update may rename the plugin, unless another one of its owner has the name."""
         plugin = self.plugin
-        old_name, old_entry = plugin.name, plugin.marketplace_entry
+        old_name, old_entry, old_version = plugin.name, plugin.marketplace_entry, plugin.active_version
+        is_approved = by_admin or plugin.held_is_approved
         is_released = plugin.held_version is not None and plugin.holds.is_clear and not plugin.is_held_name_taken
         if is_released:
             self._keep_values()
@@ -173,6 +175,8 @@ class PluginUpdate:
             PluginRename(plugin, old_name).apply(reason, by_admin=by_admin)
         if is_released:
             plugin_changed.send(sender=Plugin, plugin=plugin, new_server_status=LoadStatus.ACTIVE, server_statuses={})
+            if not is_approved:
+                HookAnnouncement(plugin, old_version).of_update()
         return is_released
 
     def _drop_held(self) -> None:

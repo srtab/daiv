@@ -1,7 +1,8 @@
-"""The mark on messages repository memory must not read: those that hold a skill's text, and command replies.
+"""The messages repository memory must not read: marked here, those that hold a skill's text, and command replies;
+marked in :mod:`automation.agent.hooks.replies`, those a hook kept from the agent, and DAIV's replies for hooks.
 
-Unlike the synthetic mark, it hides nothing from people. ``memory`` reads it once the run is over, when the skills the
-run had may be gone. The mark also decides where a long result is saved, and what the history that compaction saves
+Unlike the synthetic mark, these hide nothing from people. ``memory`` reads them once the run is over, when the skills
+the run had may be gone. They also decide where a long result is saved, and what the history that compaction saves
 leaves out.
 """
 
@@ -15,6 +16,7 @@ from plugins.runs import PLUGINS_PATH
 from skills.constants import SKILLS_PATH
 
 from automation.agent.constants import SKILL_RESULTS_PATH, SKILLS_TOOL_NAME
+from automation.agent.hooks.replies import hook_reply, is_kept_from_agent
 from automation.agent.tool_media import ToolContent
 from automation.agent.utils import extract_text_content
 
@@ -36,7 +38,8 @@ def leave_out_of_memory(result: BaseMessage | Command) -> None:
 
 
 def is_left_out_of_memory(message: Any) -> bool:
-    return bool((getattr(message, "additional_kwargs", None) or {}).get(LEFT_OUT_KWARG))
+    marked = bool((getattr(message, "additional_kwargs", None) or {}).get(LEFT_OUT_KWARG))
+    return marked or is_kept_from_agent(message) or hook_reply(message) is not None
 
 
 def result_messages(result: BaseMessage | Command) -> list[BaseMessage]:

@@ -275,6 +275,34 @@ class TestSandbox:
         assert _tree(repo) == {"main.py"}
         assert not container.plugins.is_symlink()
 
+    async def test_a_plugin_keeps_its_hooks_data_while_every_run_has_it(self, container):
+        kept, gone = (dataclasses.replace(_plugin(name), plugin_id=number) for name, number in (("a", 1), ("b", 2)))
+        await container.start_run(kept, gone, acquisition=SandboxAcquisition.NEW)
+        hooks = container.workspace / ".plugins"
+        for path in ("data/1/count", "data/2/count", "event-ab/event.json"):
+            (hooks / path).parent.mkdir(parents=True)
+            (hooks / path).write_text("1")
+
+        await container.start_run(kept)
+
+        assert _tree(hooks) == {f"{kept.archive_digest}.tar.gz", "data/1/count"}
+
+    @pytest.mark.parametrize("linked", ["data", "data/1"])
+    async def test_a_link_in_place_of_a_hooks_data_is_not_followed(self, container, linked):
+        plugin = dataclasses.replace(_plugin(), plugin_id=1)
+        await container.start_run(plugin, acquisition=SandboxAcquisition.NEW)
+        repo = container.workspace / "repo"
+        (repo / "1").mkdir(parents=True)
+        (repo / "2").mkdir()
+        (container.workspace / ".plugins" / linked).parent.mkdir(exist_ok=True)
+        (container.workspace / ".plugins" / linked).symlink_to(repo)
+
+        roots = await container.start_run(plugin)
+
+        assert roots.placed == (plugin,)
+        assert not (container.workspace / ".plugins" / linked).exists()
+        assert {path.name for path in repo.iterdir()} == {"1", "2"}
+
     async def test_a_plugin_that_does_not_upload_is_left_out(self, container, caplog):
         upload = container.aupload_files
 

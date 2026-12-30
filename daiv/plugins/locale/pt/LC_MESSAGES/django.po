@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 10:10+0000\n"
+"POT-Creation-Date: 2026-12-30 01:30+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -267,9 +267,6 @@ msgstr "atualização retida aprovada"
 msgid "held update's name in the marketplace"
 msgstr "nome da atualização retida no marketplace"
 
-msgid "name in the marketplace at the last check"
-msgstr "nome no marketplace na última verificação"
-
 msgid "marketplace name"
 msgstr "nome do marketplace"
 
@@ -284,6 +281,9 @@ msgstr "id do repositório do marketplace na plataforma"
 
 msgid "name in the marketplace"
 msgstr "nome no marketplace"
+
+msgid "name in the marketplace at the last check"
+msgstr "nome no marketplace na última verificação"
 
 msgid "commit of the last check"
 msgstr "commit da última verificação"
@@ -425,6 +425,12 @@ msgid "%(count)d agent"
 msgid_plural "%(count)d agents"
 msgstr[0] "%(count)d agente"
 msgstr[1] "%(count)d agentes"
+
+#, python-format
+msgid "%(count)d hook"
+msgid_plural "%(count)d hooks"
+msgstr[0] "%(count)d hook"
+msgstr[1] "%(count)d hooks"
 
 #, python-format
 msgid "%(count)d MCP server"
@@ -798,6 +804,48 @@ msgstr "Tem um URL mas não tem tipo"
 
 msgid "DAIV doesn’t run hooks"
 msgstr "O DAIV não executa hooks"
+
+#, python-format
+msgid "DAIV doesn’t run %(event)s hooks"
+msgstr "O DAIV não executa hooks %(event)s"
+
+msgid "DAIV runs only command hooks"
+msgstr "O DAIV só executa hooks do tipo comando"
+
+msgid "DAIV doesn’t run hooks in the background"
+msgstr "O DAIV não executa hooks em segundo plano"
+
+msgid "DAIV doesn’t run a hook that asks for a shell other than Bash"
+msgstr "O DAIV não executa um hook que peça uma shell diferente do Bash"
+
+msgid "Its matcher is too long, repeats a part a set number of times, or repeats too many groups"
+msgstr "O seu matcher é demasiado longo, repete uma parte um número fixo de vezes ou repete demasiados grupos"
+
+msgid "Its matcher isn’t a valid pattern"
+msgstr "O seu matcher não é um padrão válido"
+
+msgid "It names an option in a shell command, which Claude Code refuses too"
+msgstr "Indica uma opção num comando de shell, o que o Claude Code também recusa"
+
+#, python-format
+msgid "It uses the sensitive option “%(option)s”, which DAIV gives no hook"
+msgstr "Usa a opção sensível “%(option)s”, que o DAIV não dá a nenhum hook"
+
+#, python-format
+msgid "It sets “if”, and Claude Code never runs a %(event)s hook that does"
+msgstr "Define “if”, e o Claude Code nunca executa um hook %(event)s que o faça"
+
+#, python-format
+msgid "A plugin may run only %(max)d hook"
+msgid_plural "A plugin may run only %(max)d hooks"
+msgstr[0] "Um plugin só pode executar %(max)d hook"
+msgstr[1] "Um plugin só pode executar %(max)d hooks"
+
+msgid "DAIV doesn’t run hooks from the frontmatter of a skill, a command or an agent"
+msgstr "O DAIV não executa hooks do frontmatter de uma competência, de um comando ou de um agente"
+
+msgid "Its marketplace entry declares it, and DAIV can’t use that entry now"
+msgstr "É declarado pela sua entrada no marketplace, e o DAIV não pode usar essa entrada agora"
 
 msgid "Only HTTP and SSE MCP servers are supported"
 msgstr "Só são suportados servidores MCP HTTP e SSE"
@@ -1262,6 +1310,12 @@ msgstr "O agente pode ler este valor."
 
 msgid "Options"
 msgstr "Opções"
+
+msgid "Matcher"
+msgstr "Matcher"
+
+msgid "Condition"
+msgstr "Condição"
 
 msgid "Model"
 msgstr "Modelo"

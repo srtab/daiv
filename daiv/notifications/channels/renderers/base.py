@@ -34,12 +34,14 @@ class Row:
     Rocket Chat gives it a full-width field, Telegram fits it into the budget its other rows leave.
     ``whole_lines`` marks a wide value Telegram must not cut inside a line, as a URL would break: it keeps each
     line whole or drops it with everything after it.
+    ``code`` marks text from outside DAIV that no channel may read as its own markup.
     """
 
     label: str
     value: str
     wide: bool = False
     whole_lines: bool = False
+    code: bool = False
 
 
 def compose_plain_text(notification: Notification) -> str:
