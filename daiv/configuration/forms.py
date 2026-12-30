@@ -24,8 +24,7 @@ from core.languages import LanguageSelect, is_shipped, language_choices
 from core.model_choice import EMPTY_CHOICE, ModelChoice, parse_model_choices
 from core.models import (
     OFF,
-    THINKING_OFF,
-    THINKING_OFF_LABEL,
+    OFF_LABEL,
     Provider,
     ProviderType,
     SiteConfiguration,
@@ -347,7 +346,7 @@ class SiteConfigurationForm(forms.ModelForm):
                 continue
 
             if name in SiteConfiguration.THINKING_OFF_FIELDS:
-                field_obj.choices = [("", ""), (THINKING_OFF, THINKING_OFF_LABEL), *ThinkingLevelChoices.choices]  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
+                field_obj.choices = [("", ""), (OFF, OFF_LABEL), *ThinkingLevelChoices.choices]  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
 
             widget = field_obj.widget
             if isinstance(widget, (forms.TextInput, forms.NumberInput)) and name in SiteConfiguration.MODEL_NAME_FIELDS:

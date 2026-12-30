@@ -70,8 +70,6 @@ class ThinkingLevelChoices(models.TextChoices):
 
 OFF = "off"
 OFF_LABEL = pgettext_lazy("switch", "Off")
-THINKING_OFF = OFF
-THINKING_OFF_LABEL = OFF_LABEL
 
 
 class LoadStatus(models.TextChoices):

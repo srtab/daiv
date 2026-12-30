@@ -440,7 +440,7 @@ class SiteSettings:
 
     def _resolve_value(self, name: str, get_config: Callable[[], SiteConfiguration | None]) -> Any:
         from core.model_choice import parse_model_choices
-        from core.models import OFF, THINKING_OFF, SiteConfiguration
+        from core.models import OFF, SiteConfiguration
 
         # 1. Docker secret / environment variable wins
         env_value = _get_docker_secret_cached(self.get_env_var_name(name))
@@ -449,7 +449,7 @@ class SiteSettings:
                 return SecretStr(env_value)
             if name in SiteConfiguration.THINKING_LEVEL_FIELDS:
                 level = env_value.strip().lower()
-                return "" if level == THINKING_OFF else level
+                return "" if level == OFF else level
             if name in SiteConfiguration.OFF_FIELDS and env_value.strip().lower() == OFF:
                 return ""
             if name in MODEL_MAP_FIELDS:
