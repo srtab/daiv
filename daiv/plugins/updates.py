@@ -11,8 +11,10 @@ import hashlib
 import logging
 import re
 from abc import ABC, abstractmethod
+from collections import Counter
 from dataclasses import asdict, dataclass, replace
 from datetime import timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from django.apps import apps
@@ -34,7 +36,7 @@ from plugins.manifest import ManifestReader
 from plugins.models import ChangeReason, MarketplaceChange, Plugin, PluginScope, PluginVersion, RefreshState
 from plugins.platform import RecordedRepository, RefreshAccess
 from plugins.reasons import Code, PluginRefusedError, Reason
-from plugins.signals import plugin_changed, plugin_renamed
+from plugins.signals import plugin_changed, plugin_hooks_changed, plugin_renamed
 from plugins.sources import GitSource, PluginFetcher, SourceUnchangedError
 from plugins.storage import PluginArchive
 
@@ -141,7 +143,7 @@ class PluginUpdate:
         """Store the plugin, with its held update activated if nothing holds that anymore; return whether it was. The
         update may rename the plugin, unless another one of its owner has the name."""
         plugin = self.plugin
-        old_name, old_entry = plugin.name, plugin.marketplace_entry
+        old_name, old_entry, old_version = plugin.name, plugin.marketplace_entry, plugin.active_version
         is_released = plugin.held_version is not None and plugin.holds.is_clear and not plugin.is_held_name_taken
         if is_released:
             self._keep_values()
@@ -173,7 +175,19 @@ class PluginUpdate:
             PluginRename(plugin, old_name).apply(reason, by_admin=by_admin)
         if is_released:
             plugin_changed.send(sender=Plugin, plugin=plugin, new_server_status=LoadStatus.ACTIVE, server_statuses={})
+            if not by_admin:
+                self._announce_hooks(old_version)
         return is_released
+
+    def _announce_hooks(self, old_version: PluginVersion) -> None:
+        """Tell, once the update is stored, which hooks it adds or changes."""
+        plugin = self.plugin
+        added = Counter(plugin.active_version.manifest.hooks) - Counter(old_version.manifest.hooks)
+        if added:
+            announce = partial(
+                plugin_hooks_changed.send_robust, sender=Plugin, plugin=plugin, hooks=list(added.elements())
+            )
+            transaction.on_commit(announce, robust=True)
 
     def _drop_held(self) -> None:
         self.plugin.held_version = None

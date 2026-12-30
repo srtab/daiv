@@ -23,7 +23,12 @@ FOOTER = "DAIV"
 
 
 def _field(row: Row) -> dict:
-    return {"title": row.label, "value": row.value, "short": not row.wide}
+    return {"title": row.label, "value": _code_block(row.value) if row.code else row.value, "short": not row.wide}
+
+
+def _code_block(text: str) -> str:
+    """``text`` as a code block that it can't end: a zero-width space keeps its backticks apart."""
+    return f"```\n{text.replace('`', '`\u200b')}\n```"
 
 
 def _list_field(title: str, items: list[dict] | None, overflow: int, *, mono: bool = True) -> dict | None:

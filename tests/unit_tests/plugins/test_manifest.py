@@ -18,6 +18,7 @@ from plugins.reasons import Code, PluginRefusedError
 
 from tests.unit_tests.plugins.helpers import FULL_PLUGIN, plugin_json, read, skill
 
+COMMAND = {"type": "command", "command": "echo hi"}
 OPTION = {"type": "string", "title": "API key", "description": "The key"}
 
 
@@ -255,9 +256,13 @@ class TestSkippedParts:
 
     def test_lists_every_kind_daiv_does_not_load(self):
         manifest = read(
-            plugin_json(hooks={"PreToolUse": []}, channels=[{"server": "chat"}], experimental={"themes": "./looks"})
+            plugin_json(
+                hooks={"Stop": [{"hooks": [COMMAND]}]},
+                channels=[{"server": "chat"}],
+                experimental={"themes": "./looks"},
+            )
             | {
-                "hooks/hooks.json": "{}",
+                "hooks/hooks.json": json.dumps({"hooks": {"PreToolUse": [{"hooks": [COMMAND]}]}}),
                 ".mcp.json": json.dumps({
                     "mcpServers": {
                         "implicit": {"command": "x"},
@@ -275,8 +280,8 @@ class TestSkippedParts:
             }
         )
         assert skipped(manifest) == [
-            ("hooks", "", MANIFEST_PATH, "DAIV doesn’t run hooks"),
-            ("hooks", "", "hooks/hooks.json", "DAIV doesn’t run hooks"),
+            ("hooks", "Stop", MANIFEST_PATH, "DAIV doesn’t run Stop hooks"),
+            ("hooks", "PreToolUse", "hooks/hooks.json", "DAIV doesn’t run PreToolUse hooks"),
             ("mcp_server", "implicit", ".mcp.json", "Only HTTP and SSE MCP servers are supported"),
             ("mcp_server", "untyped", ".mcp.json", "It has a URL but no type"),
             ("mcp_server", "ws", ".mcp.json", "Only HTTP and SSE MCP servers are supported"),
@@ -303,7 +308,7 @@ class TestCaps:
         "fields",
         [
             {"mcpServers": {str(number): {} for number in range(11)}},
-            {"hooks": [{}] * 11},
+            {"hooks": [{"Stop": [{"hooks": [COMMAND]}]}] * 11},
             {"commands": {str(number): {"content": "x"} for number in range(11)}},
         ],
     )
@@ -377,7 +382,7 @@ COMPONENTS = {
     "commands": "./extra/go.md",
     "agents": "./extra/helper.md",
     "skills": ["./more/deploy"],
-    "hooks": {"Stop": []},
+    "hooks": {"Stop": [{"hooks": [COMMAND]}]},
     "outputStyles": "./styles",
     "themes": "./colors",
 }

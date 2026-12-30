@@ -71,6 +71,7 @@ PARTIAL_MAPS = {
     "notifications.views._CHANNEL_CONNECT": "email needs no connecting",
     "plugins.pages.PartGroup.TITLES": "the parts DAIV doesn't run are listed with the reason",
     "plugins.reasons._FAILURES": "any other code reads as an interrupted fetch",
+    "plugins.upgrades.SkippedPartsUpgrade.KINDS": "the other reasons still hold",
     "sessions.delegation._LEG_STATES": "read only once the leg has started",
     "sessions.header._CI_STATUS_BY_KIND": "read only for CI events",
     "sessions.inbox.kinds.PRECEDENCE": "read only for events that wake a session",
@@ -129,8 +130,9 @@ WRITTEN_BY_ONE_HOOK = {
     },
     "GitPlatformState": {"github_token", "github_token_expires_at"},
     "StablePromptState": {"sent_prompt"},
+    "PluginHooksState": {"session_hooks"},
     "DAIVSkillsState": {"_skill_tools_disclosed"},
-    "SandboxState": {"session_id", "sandbox_fingerprint", "sandbox_person"},
+    "SandboxState": {"session_id", "sandbox_fingerprint", "sandbox_person", "sandbox_hook_plugins"},
 }
 
 

@@ -20,7 +20,7 @@ A run is **needs-input** when the agent stopped to ask you a question instead of
 
 Runs that webhooks start, such as [issue addressing](issue-addressing.md) and the [pull request assistant](pull-request-assistant.md), report back in the issue or request thread. Like runs you start from the dashboard, the [jobs API](jobs-api.md) or the [MCP endpoint](mcp-endpoint.md), they also notify their initiator when the outcome notifies. To silence a run you start through the API or MCP, pass the `muted` flag.
 
-These events cover runs and schedules:
+These events cover runs, schedules, service accounts and plugins:
 
 | Event | When it fires | Recipients |
 |-------|---------------|------------|
@@ -31,6 +31,7 @@ These events cover runs and schedules:
 | **Service account can't run** (`service_account_model.refused`) | DAIV refuses a [service account](../getting-started/accounts.md#a-service-account-that-cant-run)'s job because its default model can't be used. DAIV sends it once until the service account can run again. | Every active admin. |
 | **Service account key expiring** (`service_account_key.expiring`) | An active [service account](../getting-started/accounts.md#when-a-service-accounts-key-is-about-to-expire)'s API key enters its last 14 days. DAIV sends it once per key. | Every active admin. |
 | **Service account key expired** (`service_account_key.expired`) | An active service account's API key expires. DAIV sends it once per key, also for a key that had already expired when DAIV first found it. | Every active admin. |
+| **Plugin hooks changed** (`plugin_hooks.changed`) | An update that DAIV installed by itself adds or changes [hooks of a plugin](../customization/plugins.md#use-a-plugins-hooks). The notification lists each one's event and command. DAIV sends none for an update someone approved. | The plugin's owner, or every active admin for a global plugin. |
 
 A batch is a group of runs that share a batch ID, for example a scheduled job that fans out across several repositories. For a multi-run batch, DAIV suppresses the per-run notifications and sends one **Job batch finished** rollup once the last run has finished. The rollup says how many runs notified and how many were all-clear. A run waiting for an answer counts as notifying, and the rollup lists it right after the failures.
 

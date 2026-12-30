@@ -38,6 +38,8 @@ from sessions.live.relay import RunRelay
 from sessions.models import EventKind, EventState, InboxEvent, Run, RunStatus, Session, SessionOrigin
 
 from automation.agent.agent_settings import resolve_agent_settings
+from automation.agent.hooks.texts import HookText, HookTexts
+from automation.agent.middlewares.plugin_hooks import PluginHooksState
 from automation.agent.provider_errors import tag_provider_failure
 from automation.agent.questions import render_questions
 from automation.agent.references import ExternalRef
@@ -389,6 +391,15 @@ class TestWithdrawingAStoppedTurn:
         started = asyncio.Event()
 
         class Hang(AgentMiddleware):
+            state_schema = PluginHooksState
+
+            async def abefore_agent(self, state, runtime):
+                message = HookTexts().attach(
+                    state["messages"][-1],
+                    [HookText(plugin_id=1, plugin="demo", digest="a", source="startup", text="Hi")],
+                )
+                return {"messages": [message], "session_hooks": {"cleared": False, "plugins": {"1": "", "2": ""}}}
+
             async def abefore_model(self, state, runtime):
                 started.set()
                 await asyncio.Event().wait()
@@ -410,6 +421,7 @@ class TestWithdrawingAStoppedTurn:
 
         state = await agent.aget_state(config)
         assert [message.id for message in state.values["messages"]] == ["h1", "a1"]
+        assert state.values["session_hooks"] == {"cleared": False, "plugins": {"2": ""}}
         assert not await Run.objects.filter(session=session).aexists()
         remembered = await InboxEvent.objects.aget(pk=remembered.pk)
         assert (remembered.state, remembered.run_id, remembered.claim_token) == (EventState.PENDING, None, "")

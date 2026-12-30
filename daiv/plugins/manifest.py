@@ -27,6 +27,7 @@ import yaml
 
 from plugins.agents import PluginAgent
 from plugins.conf import settings
+from plugins.hooks import HooksFile, PluginHook
 from plugins.mcp_servers import PluginMcpServer
 from plugins.reasons import Code, PartSkippedError, PluginRefusedError, Reason
 
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
 
     from django.utils.functional import _StrPromise
 
+    from plugins.hooks import DeclaredHook
     from plugins.sources import PluginFile
 
 MANIFEST_PATH = ".claude-plugin/plugin.json"
@@ -87,10 +89,11 @@ _KIND_LABELS = {
 
 @dataclass(frozen=True)
 class Part:
-    """A skill, a command, an agent or an MCP server the plugin adds.
+    """A skill, a command, an agent, a hook or an MCP server the plugin adds.
 
     Args:
-        name: Its full name, ``<plugin>:<name>``; an MCP server's is the name the plugin gives it.
+        name: Its full name, ``<plugin>:<name>``; an MCP server's is the name the plugin gives it, and a hook's its
+            event.
         path: Its file in the plugin; empty for a command whose text is in ``plugin.json``, and
             :data:`MARKETPLACE_PATH` for one whose text is in the marketplace's entry.
         content: That text.
@@ -98,6 +101,7 @@ class Part:
         hidden_from_people: Its frontmatter sets ``user-invocable: false``.
         server: How to reach it, for an MCP server.
         agent: The model and the tools it asks for, for an agent.
+        hook: What it runs and when, for a hook.
     """
 
     kind: PartKind
@@ -109,6 +113,7 @@ class Part:
     hidden_from_people: bool = False
     server: PluginMcpServer | None = None
     agent: PluginAgent | None = None
+    hook: PluginHook | None = None
 
     @property
     def file(self) -> str:
@@ -127,12 +132,14 @@ class Part:
             fields["server"] = PluginMcpServer(**data["server"])
         if "agent" in data:
             fields["agent"] = PluginAgent.from_dict(data["agent"])
+        if "hook" in data:
+            fields["hook"] = PluginHook.from_dict(data["hook"])
         return cls(**fields)
 
     def as_dict(self) -> dict[str, Any]:
         data = {**asdict(self), "kind": self.kind.value}
         # A part without one leaves the key out: with it, every manifest stored before would change its digest.
-        for name in ("server", "agent"):
+        for name in ("server", "agent", "hook"):
             if data[name] is None:
                 del data[name]
         return data
@@ -211,6 +218,11 @@ class Manifest:
     def servers(self) -> dict[str, PluginMcpServer]:
         """The MCP servers, by the name the plugin gives them."""
         return {part.name: part.server for part in self.parts if part.server is not None}
+
+    @property
+    def hooks(self) -> list[PluginHook]:
+        """The hooks, in the order the plugin declares them."""
+        return [part.hook for part in self.parts if part.hook is not None]
 
     @property
     def homepage_url(self) -> str:
@@ -687,8 +699,7 @@ class ManifestReader:
         name = self._plugin_name()
         ManifestFields.check(self._data)
         homepage = ManifestFields.homepage(listed) or ManifestFields.homepage(self._data)
-        parts = [*self._named_parts(name), *self._mcp_servers()]
-        self._skip_hooks()
+        parts = [*self._named_parts(name), *self._mcp_servers(), *self._hooks()]
         self._skip_lsp_servers()
         self._skip_unsupported()
         if not self._has_plugin_json and self._listed is None and not parts and not self._skipped:
@@ -699,12 +710,23 @@ class ManifestReader:
             description=self._shown(listed, "description") or self._shown(self._data, "description"),
             author=self._author(listed) or self._author(self._data),
             homepage=homepage,
-            parts=tuple(sorted(parts, key=lambda part: (self.KIND_ORDER.index(part.kind), part.name))),
-            skipped=tuple(
-                sorted(self._skipped, key=lambda part: (self.KIND_ORDER.index(part.kind), part.path, part.name))
-            ),
+            parts=self.in_order(parts),
+            skipped=self.skipped_in_order(self._skipped),
             options=self._clean_options(),
         )
+
+    @classmethod
+    def in_order(cls, parts: Iterable[Part]) -> tuple[Part, ...]:
+        """``parts`` as a manifest keeps them: hooks stay in the order they were read, which gives their position."""
+
+        def key(part: Part) -> tuple[int, str]:
+            return cls.KIND_ORDER.index(part.kind), "" if part.kind == PartKind.HOOKS else part.name
+
+        return tuple(sorted(parts, key=key))
+
+    @classmethod
+    def skipped_in_order(cls, skipped: Iterable[SkippedPart]) -> tuple[SkippedPart, ...]:
+        return tuple(sorted(skipped, key=lambda part: (cls.KIND_ORDER.index(part.kind), part.path, part.name)))
 
     @staticmethod
     def _shown(data: Mapping[str, Any], name: str, limit: int = DESCRIPTION_MAX_LENGTH) -> str:
@@ -950,6 +972,7 @@ class ManifestReader:
             if not SafeText.is_name(segment):
                 raise PartSkippedError(Code.BAD_NAME, name=SafeText.clean(segment, 200))
         full_name = ":".join([plugin, *segments])
+        self._skip_frontmatter_hooks(item.path or MANIFEST_PATH, frontmatter)
         if item.kind == PartKind.AGENT:
             return self._agent(full_name, item.path, frontmatter)
         return Part(
@@ -1083,9 +1106,50 @@ class ManifestReader:
     def _is_bundle(path: str) -> bool:
         return path.endswith((".mcpb", ".dxt"))
 
-    def _skip_hooks(self) -> None:
-        for path, _inline in self._merged("hooks", "hooks/hooks.json", PartKind.HOOKS):
-            self._skip(PartKind.HOOKS, path, Reason.of(Code.HOOKS))
+    def _hooks(self) -> Iterator[Part]:
+        options = self._base.get("userConfig") or {}
+        count = 0
+        for path, declared in self._declared_hooks():
+            self._check()
+            try:
+                hook = PluginHook.read(declared, options, SafeText.safe)
+                if count == settings.MAX_HOOKS:
+                    raise PartSkippedError(Code.HOOK_LIMIT, max=settings.MAX_HOOKS)
+            except PartSkippedError as problem:
+                self._skip(PartKind.HOOKS, path, problem.reason, declared.event)
+                continue
+            count += 1
+            yield Part(PartKind.HOOKS, hook.event, path, hook=hook)
+
+    def _declared_hooks(self) -> Iterator[tuple[str, DeclaredHook]]:
+        """Each handler with the file that declares it. A file that isn't valid is one skipped part."""
+        for path, inline in self._merged("hooks", "hooks/hooks.json", PartKind.HOOKS):
+            try:
+                if inline is None:
+                    handlers = HooksFile.declared(self._files.json_object(path))
+                else:
+                    handlers = HooksFile.inline(inline)
+            except PartSkippedError as problem:
+                self._skip(PartKind.HOOKS, path, problem.reason)
+                continue
+            for handler in handlers:
+                yield path, handler
+
+    def _skip_frontmatter_hooks(self, path: str, frontmatter: Mapping[str, Any]) -> None:
+        if (hooks := frontmatter.get("hooks")) is None:
+            return
+        try:
+            events = [declared.event for declared in HooksFile.handlers(hooks)]
+        except PartSkippedError:
+            events = [""]
+        for event in events:
+            self._skip(PartKind.HOOKS, path, Reason.of(Code.HOOK_FRONTMATTER), event)
+
+    @property
+    def own_hook_paths(self) -> frozenset[str]:
+        """The files that the plugin's own fields read hooks from, once :meth:`read` has read ``plugin.json``."""
+        declared = (path for path, _inline in self._declared("hooks", set()))
+        return frozenset({"hooks/hooks.json", *declared})
 
     def _mcp_servers(self) -> Iterator[Part]:
         servers: dict[str, tuple[str, Any]] = {}

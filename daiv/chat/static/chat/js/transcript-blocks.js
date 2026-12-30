@@ -170,6 +170,14 @@
       detail: result === "diverged" || result === "unreachable" ? T.t(`setup_update_${result}`) : "",
       gap: T.t("setup_not_updated", { branch: ref }),
     }),
+    hooks: ({ missing = [] }, T) => ({
+      label: T.t("setup_hooks"),
+      detail: T.t("setup_hooks_missing", { names: missing.join(", ") }),
+      gap:
+        missing.length === 1
+          ? T.t("setup_without_hooks_one", { name: missing[0] })
+          : T.tn("setup_without_hooks", missing.length),
+    }),
   };
 
   const setupStepOf = (step) => {

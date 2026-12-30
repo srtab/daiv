@@ -3,7 +3,7 @@ from __future__ import annotations
 from contextlib import ExitStack
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
 from django.utils import timezone
@@ -31,6 +31,7 @@ from automation.agent.middlewares.ensure_response import ensure_non_empty_respon
 from automation.agent.middlewares.file_system import DAIVFilesystemMiddleware
 from automation.agent.middlewares.loop_breaker import LoopBreakerMiddleware
 from automation.agent.middlewares.memory import AgentsMemoryMiddleware
+from automation.agent.middlewares.plugin_hooks import PluginHooksMiddleware
 from automation.agent.middlewares.sandbox import BASH_TOOL_NAME, SandboxMiddleware
 from automation.agent.middlewares.step_budget import StepBudgetMiddleware
 from automation.agent.middlewares.summarization import build_summarization_middleware
@@ -233,7 +234,26 @@ async def test_main_agent_summarizes_through_daivs_builder():
     built = await _build(workspace)
 
     assert built.summarization.return_value in _middleware(built)
-    built.summarization.assert_called_once_with(built.get_model.return_value, workspace.backend)
+    built.summarization.assert_called_once_with(built.get_model.return_value, workspace.backend, ANY)
+
+
+async def test_the_hooks_run_after_the_sandbox_is_recorded_and_inside_the_deferred_tools():
+    """A stopped run must leave on record which plugins' hooks may have changed the sandbox."""
+    workspace, _client = _sandbox_workspace()
+    names = [middleware.name for middleware in _middleware(await _build(workspace))]
+
+    hooks = names.index("PluginHooksMiddleware")
+    assert names.index("SandboxMiddleware") < hooks
+    assert names[hooks + 1] == "AskUserQuestionMiddleware"
+
+
+async def test_what_counts_keeps_and_renders_hook_text_shares_it():
+    workspace, _client = _sandbox_workspace()
+    built = await _build(workspace)
+    [hooks] = [m for m in _middleware(built) if isinstance(m, PluginHooksMiddleware)]
+
+    assert built.summarization.call_args.args[2] is hooks._texts
+    assert _filesystem_middleware(built)._hook_texts is hooks._texts
 
 
 def _final_stack(**deep_agent_kwargs) -> list:

@@ -704,7 +704,7 @@ async def _prepared_run(
     from automation.agent.context import ExtraRepo, set_runtime_ctx
     from automation.agent.events import record_publish_result
     from automation.agent.graph import create_daiv_agent
-    from automation.agent.middlewares.slash_commands import resets_thread, skips_sandbox
+    from automation.agent.middlewares.slash_commands import is_builtin_command, resets_thread, skips_sandbox
     from automation.agent.usage_tracking import track_usage_metadata
     from automation.agent.utils import build_langsmith_config
     from automation.agent.workspace.session import acquire_sandbox
@@ -796,6 +796,8 @@ async def _prepared_run(
                 await setup.without_sandbox()
             await workspace.aplace_skills()
             await workspace.aplace_plugins(ctx.plugins)
+            if not is_builtin_command(spec.input_messages, ctx, settings):
+                await setup.plugin_hooks(workspace, ctx.plugins)
             await workspace.aresolve_browser(site)
             fast_forward = await setup.update(partial(_fast_forward, spec, ctx, workspace))
             await _move_to_default_branch(

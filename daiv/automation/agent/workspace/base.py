@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from skills.bundle import SkillBundle
 
     from automation.agent.context import RepoHandle
+    from automation.agent.hooks.runner import HookRunner
     from automation.agent.workspace.browser import SandboxBrowser
     from automation.agent.workspace.git_manager import GitManager
     from automation.agent.workspace.plugin_roots import PluginRoots
@@ -87,6 +88,11 @@ class Workspace(PublishWorkspace, Protocol):
     @property
     def plugins(self) -> PluginRoots:
         """The roots of the run's plugins under ``/workspace/plugins``; empty until ``aplace_plugins``."""
+        ...
+
+    @property
+    def hooks(self) -> HookRunner | None:
+        """Runs the plugins' hooks; ``None`` when the run has no sandbox, so none of them run."""
         ...
 
     @property

@@ -9,6 +9,7 @@ from django.db.models.signals import m2m_changed, post_delete, post_save, pre_de
 from django.dispatch import receiver
 from django.utils import timezone
 
+from plugins.signals import plugin_hooks_changed
 from sessions.models import Run, RunStatus, SessionOrigin
 from sessions.signal_defs import (
     batch_viewed,
@@ -26,6 +27,7 @@ from notifications.audience import poke_question_holders, resolve_audience
 from notifications.choices import ChannelType
 from notifications.inbox_notifiers import emit_inbox_paused
 from notifications.models import Notification, RunAudience, UserChannelBinding, publish_unread_changed
+from notifications.plugin_notifiers import emit_plugin_hooks_changed
 from notifications.policy import about_batch, about_schedule, about_session, woke_on_ci_failure
 from notifications.schedule_notifiers import emit_schedule_dispatch_failed
 from notifications.service_account_notifiers import emit_default_model_refused
@@ -148,6 +150,15 @@ def on_default_model_refused(sender, account, model, **kwargs) -> None:
         emit_default_model_refused(account.pk, model)
     except Exception:
         logger.exception("on_default_model_refused: unexpected error for account=%s", account.pk)
+
+
+@receiver(plugin_hooks_changed, dispatch_uid="notifications.on_plugin_hooks_changed")
+def on_plugin_hooks_changed(sender, plugin, hooks, **kwargs) -> None:
+    """Tell a plugin's owner which hooks an update brought; swallow errors, since the update is already in place."""
+    try:
+        emit_plugin_hooks_changed(plugin, hooks)
+    except Exception:
+        logger.exception("on_plugin_hooks_changed: unexpected error for plugin=%s", plugin.pk)
 
 
 @receiver(post_save, sender=ScheduledJob, dispatch_uid="notifications.schedule_saved_needs_you")
