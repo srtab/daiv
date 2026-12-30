@@ -474,6 +474,29 @@ class TestDuckDuckGoSearch:
 
         assert [row["link"] for row in result] == ["https://xn--ls8h.la/x", "https://example.com"]
 
+    async def test_link_to_a_wikipedia_entry_stays_encoded(self, engines):
+        link = "https://en.wikipedia.org/wiki/Who%27s_Afraid%3F"
+        entry = json.dumps(["q", ["Who's Afraid?"], [""], [link]])
+        extract = json.dumps({"query": {"pages": {"1": {"extract": "A play"}}}})
+        pages = iter([entry, extract])
+        engines.pages["wikipedia"] = lambda: (200, next(pages))
+
+        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
+
+        assert [(row["title"], row["link"]) for row in result] == [("Who's Afraid?", link)]
+        assert result[0]["content"].endswith("A play")
+
+    @pytest.mark.parametrize(
+        "slug, path", [("AC/DC", "AC%2FDC"), ("100%_(song)", "100%25_%28song%29"), ("Quo_Vadis?", "Quo_Vadis%3F")]
+    )
+    async def test_name_of_a_grokipedia_entry_is_encoded_in_its_link(self, engines, slug, path):
+        entry = {"title": "Zzqx", "slug": slug, "snippet": "An entry"}
+        engines.pages["grokipedia"] = (200, json.dumps({"results": [entry]}))
+
+        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
+
+        assert [row["link"] for row in result] == [f"https://grokipedia.com/page/{path}"]
+
     async def test_yahoo_phone_page_is_read(self, engines):
         engines.pages["yahoo"] = (
             200,

@@ -9,6 +9,7 @@ from abc import ABC, abstractmethod
 from functools import cached_property
 from itertools import batched
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Self
+from urllib.parse import quote
 
 from django.core.exceptions import ValidationError
 from django.utils import timezone
@@ -280,6 +281,30 @@ class RawLinkResult(TextResult):
     _normalizers: ClassVar[Mapping[str, Callable[[Any], str]]] = {**TextResult._normalizers, "href": str}
 
 
+class WikipediaRawLink(Wikipedia):
+    """Keep the entry's link as Wikipedia gives it: ddgs builds the result itself, and decodes it."""
+
+    def extract_results(self, html_text: str) -> list[TextResult]:
+        return [
+            RawLinkResult(title=result.title, href=json.loads(html_text)[3][0], body=result.body)
+            for result in super().extract_results(html_text)
+        ]
+
+
+class GrokipediaEncodedLink(Grokipedia):
+    """Encode the entry's name in its link: ddgs doesn't, and `AC/DC` then leads to no page."""
+
+    def extract_results(self, html_text: str) -> list[TextResult]:
+        return [
+            RawLinkResult(
+                title=result.title,
+                href=f"https://grokipedia.com/page/{quote(json.loads(html_text)['results'][0]['slug'], safe='')}",
+                body=result.body,
+            )
+            for result in super().extract_results(html_text)
+        ]
+
+
 class YahooAnyLayout(Yahoo):
     """Read Yahoo's phone page too: ddgs asks as a random device but only reads the desktop page."""
 
@@ -435,7 +460,7 @@ class DuckDuckGoSearch(SearchService):
             SearchEngine(YahooAnyLayout, no_match_text="We did not find results for"),
         ]
         random.shuffle(web)
-        return [SearchEngine(Wikipedia), SearchEngine(Grokipedia), *web]
+        return [SearchEngine(WikipediaRawLink), SearchEngine(GrokipediaEncodedLink), *web]
 
     async def _ask(self, engine: SearchEngine, query: str) -> list[TextResult] | EngineFailedError:
         try:
