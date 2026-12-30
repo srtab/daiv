@@ -70,6 +70,7 @@ class ThinkingLevelChoices(models.TextChoices):
 
 THINKING_OFF = "off"
 THINKING_OFF_LABEL = pgettext_lazy("switch", "Off")
+MODEL_OFF = "off"
 
 
 class LoadStatus(models.TextChoices):
@@ -741,6 +742,9 @@ class SiteConfiguration(models.Model):
 
     THINKING_OFF_FIELDS: ClassVar[frozenset[str]] = frozenset({"agent_thinking_level", "agent_max_thinking_level"})
     THINKING_LEVEL_FIELDS: ClassVar[frozenset[str]] = THINKING_OFF_FIELDS | {"agent_fallback_thinking_level"}
+    MODEL_OFF_FIELDS: ClassVar[frozenset[str]] = frozenset({"web_fetch_fallback_model_name"})
+    # Saved empty, these are off; any other field is unset and gets its default.
+    OFF_FIELDS: ClassVar[frozenset[str]] = THINKING_OFF_FIELDS | MODEL_OFF_FIELDS
 
     FIELD_GROUPS: ClassVar[tuple[FieldGroup, ...]] = (
         FieldGroup(

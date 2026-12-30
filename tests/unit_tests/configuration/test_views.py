@@ -1589,6 +1589,33 @@ class TestWebFetchFallbackModel:
         assert site_settings.web_fetch_fallback_model_name == "openai:from-env"
         assert self._form(admin_client, group_url).fields[self.FIELD].is_env_locked is True
 
+    @pytest.mark.parametrize(
+        ("submitted", "stored", "used"), [("off", "", ""), ("", None, "openrouter:openai/gpt-6-luna")]
+    )
+    def test_off_leaves_no_fallback_and_an_unset_field_the_default(
+        self, admin_client, group_url, django_capture_on_commit_callbacks, submitted, stored, used
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            saved = admin_client.post(group_url("web_fetch"), {**_management(total=0), self.FIELD: submitted})
+
+        assert saved.status_code == 302
+        assert getattr(SiteConfiguration.objects.get_instance(), self.FIELD) == stored
+        assert site_settings.web_fetch_fallback_model_name == used
+        assert (self._form(admin_client, group_url)[self.FIELD].value() or "") == submitted
+
+    def test_a_variable_set_empty_shows_as_off(self, admin_client, group_url, monkeypatch):
+        monkeypatch.setenv("DAIV_WEB_FETCH_FALLBACK_MODEL_NAME", "")
+
+        field = BeautifulSoup(str(self._form(admin_client, group_url)[self.FIELD]), "html.parser")
+
+        assert field.select_one(".agent-pill__name").get_text() == "Off"
+
+    def test_no_other_model_takes_off(self, admin_client, group_url):
+        page = admin_client.post(group_url("web_fetch"), {**_management(total=0), "web_fetch_model_name": "off"})
+
+        assert page.status_code == 200
+        assert "web_fetch_model_name" in page.context["form"].errors
+
     def test_its_page_names_it_and_its_default(self, admin_client, group_url):
         response = admin_client.get(group_url("web_fetch"))
 

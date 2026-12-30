@@ -12,7 +12,7 @@ from django.utils.translation import gettext as _
 from automation.agent.model_spec import canonical_model_spec, parse_model_spec
 from automation.picker.defaults import AgentDefault
 from automation.picker.display import display_model_name, display_thinking_level
-from core.models import THINKING_OFF, THINKING_OFF_LABEL, Provider, ThinkingLevelChoices
+from core.models import MODEL_OFF, THINKING_OFF, THINKING_OFF_LABEL, Provider, ThinkingLevelChoices
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -47,6 +47,7 @@ class AgentPicker:
     where no one model does ("Run's model"), and ``default_label`` is its wording on the trigger when that differs.
     ``unset_label`` is what the option that leaves an optional field unset reads, "Use default" when empty.
     ``level_varies`` says that the level an unset field gets can differ from one repository to the next.
+    ``allow_off`` offers no thinking as a level, and ``allow_model_off`` no model at all, which posts ``MODEL_OFF``.
     """
 
     model: str = ""
@@ -64,6 +65,7 @@ class AgentPicker:
     field_name_thinking: str = "agent_thinking_level"
     with_effort: bool = True
     allow_off: bool = False
+    allow_model_off: bool = False
 
     @classmethod
     def for_form(cls, form: Any, **kwargs: Any) -> AgentPicker:
@@ -79,12 +81,16 @@ class AgentPicker:
         return canonical_model_spec(self.model)
 
     @property
+    def is_off(self) -> bool:
+        return self.allow_model_off and self.model == MODEL_OFF
+
+    @property
     def is_stale(self) -> bool:
         """Whether the stored model can no longer be used: ``stale`` when the page knows, else no enabled provider
         serves it."""
         if self.stale is not None:
             return self.stale
-        if not self.model:
+        if not self.model or self.is_off:
             return False
         try:
             return not parse_model_spec(self.model).row.is_enabled
@@ -103,6 +109,8 @@ class AgentPicker:
     @property
     def name(self) -> str:
         """The name on the trigger; the component keeps it current from there."""
+        if self.is_off:
+            return str(THINKING_OFF_LABEL)
         name = display_model_name(self.model or self.default.model)
         if self.model:
             return name
@@ -142,6 +150,7 @@ class AgentPicker:
                 "option": self.unset_label,
             },
             "account": self._default_config(self.account) if self.account else None,
+            "off": {"spec": MODEL_OFF, "name": str(THINKING_OFF_LABEL)} if self.allow_model_off else None,
             "levelVaries": self.level_varies,
             "required": not self.is_optional,
             "recent": self._usable_recent({provider["slug"] for provider in providers}),

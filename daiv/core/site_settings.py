@@ -461,7 +461,7 @@ class SiteSettings:
         config = get_config()
         if config is not None:
             db_value = getattr(config, name, None)
-            if db_value is not None and (db_value != "" or name in SiteConfiguration.THINKING_OFF_FIELDS):
+            if db_value is not None and (db_value != "" or name in SiteConfiguration.OFF_FIELDS):
                 if name in SiteConfiguration.ENCRYPTED_FIELDS:
                     return SecretStr(db_value)
                 if name in MODEL_MAP_FIELDS:

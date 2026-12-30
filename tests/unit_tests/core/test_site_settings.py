@@ -120,9 +120,9 @@ class TestEnvOverride:
             assert result.get_secret_value() == "sk-test-env"
 
 
-@pytest.mark.parametrize("field", ["agent_thinking_level", "agent_max_thinking_level"])
-class TestThinkingLevelOff:
-    def test_an_empty_value_in_the_database_disables_thinking(self, ss, field):
+@pytest.mark.parametrize("field", ["agent_thinking_level", "agent_max_thinking_level", "web_fetch_fallback_model_name"])
+class TestSavedOff:
+    def test_an_empty_value_in_the_database_is_off(self, ss, field):
         with patch.object(SiteConfiguration, "get_cached", return_value=MagicMock(**{field: ""})):
             assert getattr(ss, field) == ""
 
