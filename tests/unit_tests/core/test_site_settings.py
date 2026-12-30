@@ -141,6 +141,12 @@ def test_an_environment_thinking_level_ignores_case_and_off_disables_thinking(ss
         assert getattr(ss, field) == level
 
 
+@pytest.mark.parametrize("env_value", ["", "off", " OFF "])
+def test_an_environment_off_leaves_web_fetch_without_a_fallback(ss, env_value, monkeypatch):
+    monkeypatch.setenv("DAIV_WEB_FETCH_FALLBACK_MODEL_NAME", env_value)
+    assert ss.web_fetch_fallback_model_name == ""
+
+
 def test_an_empty_fallback_thinking_level_still_uses_the_default(ss):
     with patch.object(SiteConfiguration, "get_cached", return_value=MagicMock(agent_fallback_thinking_level="")):
         assert ss.agent_fallback_thinking_level == ss.FIELD_DEFAULTS["agent_fallback_thinking_level"]

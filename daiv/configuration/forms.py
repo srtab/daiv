@@ -23,7 +23,7 @@ from automation.picker.forms import AgentPickerWidget, model_spec_error, thinkin
 from core.languages import LanguageSelect, is_shipped, language_choices
 from core.model_choice import EMPTY_CHOICE, ModelChoice, parse_model_choices
 from core.models import (
-    MODEL_OFF,
+    OFF,
     THINKING_OFF,
     THINKING_OFF_LABEL,
     Provider,
@@ -348,7 +348,6 @@ class SiteConfigurationForm(forms.ModelForm):
 
             if name in SiteConfiguration.THINKING_OFF_FIELDS:
                 field_obj.choices = [("", ""), (THINKING_OFF, THINKING_OFF_LABEL), *ThinkingLevelChoices.choices]  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
-                field_obj.coerce = lambda value: "" if value == THINKING_OFF else value  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
 
             widget = field_obj.widget
             if isinstance(widget, (forms.TextInput, forms.NumberInput)) and name in SiteConfiguration.MODEL_NAME_FIELDS:
@@ -356,7 +355,7 @@ class SiteConfigurationForm(forms.ModelForm):
                 field_obj.widget = AgentPickerWidget(
                     paired_thinking_field=paired,
                     allow_off=paired in SiteConfiguration.THINKING_OFF_FIELDS,
-                    allow_model_off=name in SiteConfiguration.MODEL_OFF_FIELDS,
+                    allow_model_off=name in SiteConfiguration.OFF_FIELDS,
                 )
                 field_obj.widget.recent_models = self._recent_models
             elif isinstance(widget, forms.NumberInput):
@@ -416,7 +415,7 @@ class SiteConfigurationForm(forms.ModelForm):
         """Show a stored or env-locked ``""`` as Off where it means that; ``None`` stays the unset default."""
         for name in SiteConfiguration.OFF_FIELDS:
             if self.initial.get(name) == "":
-                self.initial[name] = MODEL_OFF if name in SiteConfiguration.MODEL_OFF_FIELDS else THINKING_OFF
+                self.initial[name] = OFF
 
     def _apply_defaults(self, field_defaults: dict[str, str]) -> None:
         """Set effective defaults as placeholders, empty-choice labels, or checkbox initial values."""
@@ -505,8 +504,8 @@ class SiteConfigurationForm(forms.ModelForm):
         cleaned_data = super().clean() or {}
         for name in self.cleared_secrets & cleaned_data.keys():
             cleaned_data[name] = ""
-        for name in SiteConfiguration.MODEL_OFF_FIELDS & cleaned_data.keys():
-            if cleaned_data[name] == MODEL_OFF:
+        for name in SiteConfiguration.OFF_FIELDS & cleaned_data.keys():
+            if cleaned_data[name] == OFF:
                 cleaned_data[name] = ""
         self._validate_model_api_keys(cleaned_data)
         self._validate_web_search_api_key(cleaned_data)

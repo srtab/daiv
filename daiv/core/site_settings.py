@@ -330,7 +330,7 @@ class SiteSettings:
 
     Priority chain (highest to lowest):
         1. Docker secret or environment variable (hard override — UI shows field as locked)
-        2. Database value (non-null and non-empty, except that ``""`` is Off for a thinking level)
+        2. Database value (non-null and non-empty, except that ``""`` is Off in ``OFF_FIELDS``)
         3. Field defaults (hardcoded fallback)
     """
 
@@ -440,7 +440,7 @@ class SiteSettings:
 
     def _resolve_value(self, name: str, get_config: Callable[[], SiteConfiguration | None]) -> Any:
         from core.model_choice import parse_model_choices
-        from core.models import THINKING_OFF, SiteConfiguration
+        from core.models import OFF, THINKING_OFF, SiteConfiguration
 
         # 1. Docker secret / environment variable wins
         env_value = _get_docker_secret_cached(self.get_env_var_name(name))
@@ -450,6 +450,8 @@ class SiteSettings:
             if name in SiteConfiguration.THINKING_LEVEL_FIELDS:
                 level = env_value.strip().lower()
                 return "" if level == THINKING_OFF else level
+            if name in SiteConfiguration.OFF_FIELDS and env_value.strip().lower() == OFF:
+                return ""
             if name in MODEL_MAP_FIELDS:
                 return _parse_model_map_json(env_value, self.get_env_var_name(name))
             if name in NETWORK_LIST_FIELDS:

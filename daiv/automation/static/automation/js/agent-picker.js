@@ -195,13 +195,11 @@
       },
 
       get isOff() {
-        return Boolean(config.off) && this.spec === config.off.spec;
+        return this.spec === config.off?.spec;
       },
 
-      // The rows ahead of any model: the default, and Off where the field can go without a model.
       get fixedRows() {
-        const off = config.off && { ...config.off, key: "off", picked: this.isOff };
-        return [this.defaultRow, off].filter(Boolean);
+        return [this.defaultRow, config.off && this._option(config.off)].filter(Boolean);
       },
 
       // ---------- The trigger ----------
@@ -324,8 +322,7 @@
       },
 
       get shortRows() {
-        const listed = !this.spec || this.isOff || this.stale || this.recent.includes(this.spec);
-        const picked = listed ? [] : [this.spec];
+        const picked = this.spec && !this.isOff && !this.stale && !this.recent.includes(this.spec) ? [this.spec] : [];
         return [...picked, ...this.recent].map((spec) => this._row(spec));
       },
 

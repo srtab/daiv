@@ -427,17 +427,16 @@ def test_a_setting_that_can_go_without_a_model_offers_off_after_its_default():
         picker.toggleAll();
         const full = list()[0];
         picker.pick(picker.rows[1]);
-        const row = ({ name, picked }) => [name, picked];
-        return [short, full, picker.spec, picker.name, picker.triggerLabel, picker.rows.slice(0, 2).map(row)];
+        const picked = picker.rows.filter((row) => row.picked).map(({ name }) => name);
+        picker.show();
+        return [short, full, picker.spec, picker.triggerLabel, picked, list()[0][1]];
         """,
         default={**USE, "thinking_level": ""},
         off={"spec": "off", "name": "Off"},
     )
 
-    recent = ["z-ai/glm-5.4", "claude-opus-5-5"]
-    assert out[:2] == [["Use default", "Off", *recent], ["", ["Use default", "Off"]]]
-    assert out[2:5] == ["off", "Off", "Model, Off"]
-    assert out[5] == [["Use default", False], ["Off", True]]
+    short = ["Use default", "Off", "z-ai/glm-5.4", "claude-opus-5-5"]
+    assert out == [short, ["", ["Use default", "Off"]], "off", "Model, Off", ["Off"], short]
 
 
 def test_opening_again_goes_back_to_the_short_list():

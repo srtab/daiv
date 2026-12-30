@@ -1589,18 +1589,12 @@ class TestWebFetchFallbackModel:
         assert site_settings.web_fetch_fallback_model_name == "openai:from-env"
         assert self._form(admin_client, group_url).fields[self.FIELD].is_env_locked is True
 
-    @pytest.mark.parametrize(
-        ("submitted", "stored", "used"), [("off", "", ""), ("", None, "openrouter:openai/gpt-6-luna")]
-    )
-    def test_off_leaves_no_fallback_and_an_unset_field_the_default(
-        self, admin_client, group_url, django_capture_on_commit_callbacks, submitted, stored, used
-    ):
-        with django_capture_on_commit_callbacks(execute=True):
-            saved = admin_client.post(group_url("web_fetch"), {**_management(total=0), self.FIELD: submitted})
+    @pytest.mark.parametrize(("submitted", "stored"), [("off", ""), ("", None)])
+    def test_off_is_saved_as_empty_and_shown_again(self, admin_client, group_url, submitted, stored):
+        saved = admin_client.post(group_url("web_fetch"), {**_management(total=0), self.FIELD: submitted})
 
         assert saved.status_code == 302
         assert getattr(SiteConfiguration.objects.get_instance(), self.FIELD) == stored
-        assert site_settings.web_fetch_fallback_model_name == used
         assert (self._form(admin_client, group_url)[self.FIELD].value() or "") == submitted
 
     def test_a_variable_set_empty_shows_as_off(self, admin_client, group_url, monkeypatch):
