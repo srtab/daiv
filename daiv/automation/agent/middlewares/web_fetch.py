@@ -17,7 +17,7 @@ from django.core.cache import cache
 
 import filetype
 import markdownify
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup, NavigableString, Tag
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import tool
@@ -53,6 +53,10 @@ _MAX_UNANSWERED_CHARS = 10_000
 _MAX_TEXT_CHARS = 70_000
 _MAX_LISTED_ANCHORS_CHARS = 6_000
 _SELF_LINK = re.compile(r"^#.+")
+_AROUND_CONTENT = (
+    "head, title, noscript, nav, header, footer, aside, "
+    "[role~=navigation], [role~=banner], [role~=contentinfo], [role~=complementary]"
+)
 
 # HTML isn't named: an API that has both then answers with a web page instead of its data.
 _ACCEPT_MARKDOWN = "text/markdown, */*;q=0.9"
@@ -439,12 +443,25 @@ class _Page(NamedTuple):
     """The fragment ``content`` was narrowed to."""
     is_file: bool = False
     """Whether the agent gets ``content`` as it is, whatever it asks."""
+    left_out: int = 0
+    """The characters of the page's text outside the lone ``<article>`` that ``content`` was taken from."""
 
     @property
     def subject(self) -> str:
         if self.section:
             return f"#{self.section} section"
+        if self.left_out:
+            return "article"
         return "file" if self.is_file else "page"
+
+    @property
+    def note(self) -> str:
+        """What the agent is told about how ``content`` was picked, or an empty string."""
+        left_out = (
+            f"Only the page's <article> was read: {self.left_out:,} characters of text outside it, besides menus, "
+            "sidebars, header and footer, were left out."
+        )
+        return " ".join(filter(None, [self.fragment_note, left_out if self.left_out else ""]))
 
     def part(self, start: int, limit: int) -> _Part:
         return _Part(self, start, self.content[start : start + limit])
@@ -471,8 +488,8 @@ class _Part(NamedTuple):
         lead = "No model answered your prompt. " if unanswered else ""
         if not self._is_whole:
             lead += self._note("This is", " and an empty prompt" if unanswered else "")
-        elif unanswered or self.page.fragment_note:
-            lead += f"{self._fragment_note}This is the whole {self.page.subject}."
+        elif unanswered or self.page.note:
+            lead += f"{self._page_note}This is the whole {self.page.subject}."
         if lead and not unanswered:
             lead = f"Note: {lead}"
         return f"{lead}{'\n' if lead else ''}Contents of {url}:\n{self.text}{self._sections}"
@@ -482,7 +499,7 @@ class _Part(NamedTuple):
         if not self._is_whole:
             how = "; an empty prompt gives the text itself"
             return f"Note: {self._note('This answer covers', how)}\n{answer}{self._sections}"
-        notice = f"Note: {self._fragment_note}This is the whole page.\n" if self.page.fragment_note else ""
+        notice = f"Note: {self._page_note}This is the whole {self.page.subject}.\n" if self.page.note else ""
         return notice + answer
 
     def _note(self, opening: str, how: str) -> str:
@@ -497,11 +514,11 @@ class _Part(NamedTuple):
             if self._end < len(self.page.content)
             else f"It ends there; to read what comes before, call {WEB_FETCH_NAME} again with a lower start_index"
         )
-        return f"{self._fragment_note}{opening} only a part of the {self.page.subject}: {extent}. {onward}{how}."
+        return f"{self._page_note}{opening} only a part of the {self.page.subject}: {extent}. {onward}{how}."
 
     @property
-    def _fragment_note(self) -> str:
-        return f"{self.page.fragment_note} " if self.page.fragment_note else ""
+    def _page_note(self) -> str:
+        return f"{self.page.note} " if self.page.note else ""
 
     @property
     def _sections(self) -> str:
@@ -732,7 +749,7 @@ class _MarkdownText:
 
 def _html_page(html: str, fragment: str, limit: int) -> _Page:
     soup = BeautifulSoup(html, "html.parser")
-    main = _main_content(soup)
+    main, left_out = _main_content(soup)
     if fragment:
         # The copy ends where the main content does, so its last section doesn't run on into the footer.
         nodes = _section_nodes(copy.copy(main), fragment) if main is not soup else []
@@ -745,15 +762,38 @@ def _html_page(html: str, fragment: str, limit: int) -> _Page:
         content=content,
         fragment_note=f"The page has no #{fragment} section." if fragment else "",
         anchors=_section_anchors(main.find_all(_LISTED_HEADING_TAGS)) if len(content) > limit else [],
+        left_out=left_out,
     )
 
 
-def _main_content(soup: BeautifulSoup) -> Tag:
-    """The element that holds the page's main content, or the whole page when none does."""
-    main = soup.select_one("main, [role~=main]")
-    if main is None and len(articles := soup.find_all("article", limit=2)) == 1:
-        main = articles[0]
-    return main if main is not None and _has_text(main) else soup
+def _main_content(soup: BeautifulSoup) -> tuple[Tag, int]:
+    """
+    The element that holds the page's main content, or the whole page when none does, and how many characters of text
+    are left out with it: a lone ``<article>`` can be a small part of a page, while ``<main>`` is all of its content.
+    """
+    if (main := soup.select_one("main, [role~=main]")) is not None:
+        return (main if _has_text(main) else soup), 0
+    articles = soup.find_all("article", limit=2)
+    if len(articles) == 1 and _has_text(articles[0]):
+        return articles[0], _text_size_outside(soup, articles[0])
+    return soup, 0
+
+
+def _text_size_outside(soup: BeautifulSoup, content: Tag) -> int:
+    """The characters of the page's text outside ``content``, less its menus, header, footer and sidebars."""
+    skipped = {id(content), *(id(node) for node in soup.select(_AROUND_CONTENT))}
+    size = 0
+    pending: list[PageElement] = [soup]
+    while pending:
+        node = pending.pop()
+        if id(node) in skipped:
+            continue
+        if isinstance(node, Tag):
+            pending.extend(node.children)
+        # Its subclasses hold comments, scripts and styles.
+        elif type(node) is NavigableString:
+            size += len(node.strip())
+    return size
 
 
 def _to_markdown(node: Tag) -> str:

@@ -364,7 +364,7 @@ DAIV logs one line for each search, at level `INFO`, in the `daiv.tools` logger:
 
 The native `web_fetch` tool fetches a URL. What the agent gets depends on what the URL serves:
 
-- **A web page**: a small model answers the agent's prompt about it. DAIV asks the site for Markdown and converts HTML when the site has none. Of an HTML page it reads the main content, without the menus and footer, when the page marks it with `<main>` or a single `<article>`.
+- **A web page**: a small model answers the agent's prompt about it. DAIV asks the site for Markdown and converts HTML when the site has none. Of an HTML page it reads the main content, without the menus and footer, when the page marks it with `<main>` or a single `<article>`. When it reads only a single `<article>`, it tells the agent how much other text it left out.
 - **A text file**, such as source code, JSON or a Markdown file: the agent gets the text unchanged, without a model.
 - **A binary file**, such as a PDF, an archive or an image: the agent is told the file's type and that `web_fetch` can't read it.
 

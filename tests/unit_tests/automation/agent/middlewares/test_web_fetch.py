@@ -710,6 +710,53 @@ async def test_an_html_page_is_read_by_its_main_content(serve_page, body, kept, 
     assert [text for text in [*kept, *dropped] if text in result] == kept
 
 
+LONE_ARTICLE_NOTE = (
+    "Only the page's <article> was read: 5 characters of text outside it, besides menus, sidebars, header and "
+    "footer, were left out. "
+)
+TEASER_PAGE = "<body><article>TEASER</article><div>OTHER</div></body>"
+
+
+async def test_text_left_out_around_a_lone_article_is_said_so(page_models, serve_page):
+    serve_page(TEASER_PAGE, content_type="text/html")
+
+    whole = f"Note: {LONE_ARTICLE_NOTE}This is the whole article.\n"
+    assert await _ask_about_page() == f"{whole}FIRST ANSWER"
+    assert (await _ask_about_page("")).split() == f"{whole}Contents of {PAGE_URL}:\nTEASER".split()
+    assert (await _ask_about_page("", fragment="#gone")).startswith(
+        f"Note: The page has no #gone section. {LONE_ARTICLE_NOTE}This is the whole article.\n"
+    )
+
+
+async def test_a_part_of_a_lone_article_says_what_was_left_out_around_it(serve_page, max_content):
+    max_content(3)
+    serve_page(TEASER_PAGE, content_type="text/html")
+
+    assert (await _ask_about_page("")).startswith(
+        f"Note: {LONE_ARTICLE_NOTE}This is only a part of the article: the first 3 of its "
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            "<head><title>TITLE</title><style>a{}</style></head><header>TOP</header><nav>MENU</nav><!-- NOTE -->"
+            "<article>BODY</article><aside>SIDE</aside><div role='navigation'>MORE</div><script>run()</script>"
+            "<noscript>ENABLE</noscript><footer>FOOT</footer>",
+            id="only-page-furniture",
+        ),
+        pytest.param("<main>BODY</main><div>OTHER</div>", id="main"),
+        pytest.param("<article role='main'>BODY</article><div>OTHER</div>", id="article-marked-as-main"),
+        pytest.param("<article> </article><div>BODY</div>", id="empty-article"),
+    ],
+)
+async def test_nothing_is_said_when_no_content_was_left_out(serve_page, body):
+    serve_page(f"<html>{body}</html>", content_type="text/html")
+
+    assert (await _ask_about_page("")).split() == ["Contents", "of", f"{PAGE_URL}:", "BODY"]
+
+
 async def test_a_long_html_page_lists_the_sections_of_its_main_content(page_models, serve_page, max_content):
     max_content(10)
     serve_page(
