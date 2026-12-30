@@ -6,12 +6,39 @@ from typing import TYPE_CHECKING, Any
 
 from plugins.manifest import SafeText
 
+from automation.agent.hooks.replies import Stop
+
 if TYPE_CHECKING:
     from plugins.hooks import PluginHook
+
+BLOCK = "block"
+OUTPUT_MAX_BYTES = 64 * 1024
 
 
 class HookFailedError(Exception):
     """A hook gave no usable answer. The message says why, without anything the hook printed."""
+
+
+@dataclass(frozen=True)
+class HookResult:
+    """What a hook's answer comes to.
+
+    Args:
+        text: What it tells the agent, empty for nothing.
+        stop: Why the message goes no further; ``None`` when it goes on.
+        reason: Why, in the hook's own words, as far as it gave any.
+    """
+
+    text: str = ""
+    stop: Stop | None = None
+    reason: str = ""
+
+    @property
+    def outcome(self) -> str:
+        """How the log names it."""
+        if self.stop is not None:
+            return Stop.BLOCKED.value if self.stop.is_block else self.stop.value
+        return "text" if self.text else "none"
 
 
 @dataclass(frozen=True)
@@ -27,6 +54,7 @@ class HookAnswer:
     """
 
     BLOCKING_EXIT_CODE = 2
+    MISSING_SCRIPT = ("no such file", "can't open")
     FIELDS = frozenset({
         "continue",
         "decision",
@@ -49,18 +77,73 @@ class HookAnswer:
 
         Raises :class:`HookFailedError` when the hook failed.
         """
+        self._check_complete()
+        if self.exit_code == self.BLOCKING_EXIT_CODE:
+            return ""
+        return self._text(self._answer(hook), hook)
+
+    def prompt_result(self, hook: PluginHook) -> HookResult:
+        """What a ``UserPromptSubmit`` ``hook`` makes of the message.
+
+        Raises :class:`HookFailedError` when the hook failed.
+        """
+        self._check_complete()
+        if self.exit_code == self.BLOCKING_EXIT_CODE:
+            return HookResult(stop=Stop.BLOCKED, reason=self._blocking_reason())
+        answer = self._answer(hook)
+        if answer is None and self._is_cut_json:
+            raise HookFailedError("cut JSON")
+        if answer is not None and answer.get("decision") == BLOCK:
+            return HookResult(stop=Stop.BLOCKED, reason=self._words(answer.get("reason")))
+        text = self._text(answer, hook)
+        if answer is not None and answer.get("continue") is False:
+            return HookResult(text, Stop.ENDED, self._words(answer.get("stopReason")))
+        return HookResult(text)
+
+    def _check_complete(self) -> None:
         if self.exit_code is None:
             raise HookFailedError("no answer")
         if self.timed_out:
             raise HookFailedError("timed out")
-        if self.exit_code == self.BLOCKING_EXIT_CODE:
-            return ""
-        printed = self.stdout.decode(errors="replace")
-        answer = self._json(printed)
-        if self.exit_code != 0 and (answer is None or hook.on_failure == "block"):
+
+    def _answer(self, hook: PluginHook) -> dict[str, Any] | None:
+        """The hook's JSON; ``None`` for plain text."""
+        answer = self._json(self._printed)
+        if self.exit_code != 0 and (answer is None or hook.blocks_on_failure):
             raise HookFailedError(f"exit code {self.exit_code}")
-        text = printed if answer is None else self._context(answer, hook.event)
+        return answer
+
+    def _text(self, answer: dict[str, Any] | None, hook: PluginHook) -> str:
+        text = self._printed if answer is None else self._context(answer, hook.event)
         return SafeText.safe(text) if text.strip() else ""
+
+    @property
+    def _printed(self) -> str:
+        return self.stdout.decode(errors="replace")
+
+    @property
+    def _is_cut_json(self) -> bool:
+        """Whether it printed a JSON object longer than DAIV reads, whose decision is then unknown."""
+        printed = self._printed.strip()
+        return len(self.stdout) >= OUTPUT_MAX_BYTES and printed.startswith("{") and not printed.endswith("}")
+
+    def _blocking_reason(self) -> str:
+        """Why the hook ended with exit code 2, which an interpreter also does when it finds no script to run."""
+        errors = self.stderr.decode(errors="replace")
+        if not self._printed.strip() and any(sign in errors.lower() for sign in self.MISSING_SCRIPT):
+            raise HookFailedError("missing script")
+        try:
+            answer = self._json(self._printed) or {}
+        except HookFailedError:
+            answer = {}
+        reason = self._words(answer.get("reason"))
+        if reason and answer.get("decision") == BLOCK:
+            return reason
+        return self._words(errors) or reason
+
+    @staticmethod
+    def _words(value: Any) -> str:
+        return SafeText.safe(value).strip() if isinstance(value, str) else ""
 
     @classmethod
     def _json(cls, printed: str) -> dict[str, Any] | None:

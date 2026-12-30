@@ -14,11 +14,13 @@ import httpx
 import pytest
 from plugins.conf import settings
 
-from automation.agent.hooks.events import SessionSource, SessionStart
+from automation.agent.hooks.events import SessionSource, SessionStart, UserPromptSubmit
+from automation.agent.hooks.replies import Stop
 from automation.agent.hooks.runner import HookRunner
-from tests.unit_tests.automation.agent.hooks.container import HookContainer, hook_plugin, status_error
+from tests.unit_tests.automation.agent.hooks.container import HookContainer, hook_plugin, prompt_hook, status_error
 
-STARTUP = SessionStart(SessionSource.STARTUP, "thread-1")
+STARTUP = SessionStart("thread-1", SessionSource.STARTUP)
+MESSAGE = UserPromptSubmit("thread-1", "Use AKIA-secret")
 PRINT_VARIABLES = 'env | grep "^CLAUDE_" | sort'
 
 
@@ -191,7 +193,7 @@ class TestInParallel:
             "demo", {"command": "echo a", "matcher": "startup|clear"}, {"command": "echo b", "matcher": "compact"}
         )
 
-        [text] = await _texts(container, plugin, event=SessionStart(SessionSource.COMPACT, "t"))
+        [text] = await _texts(container, plugin, event=SessionStart("t", SessionSource.COMPACT))
 
         assert text == "b\n"
 
@@ -334,3 +336,87 @@ class TestNeverStarted:
 
         assert (outcome.texts, outcome.asked) == ([], [])
         assert len(_lines(caplog, logging.ERROR)) == 1
+
+
+def _stops(outcome) -> list[tuple[str, Stop, str]]:
+    return [(stop.plugin.name, stop.stop, stop.reason) for stop in outcome.stops]
+
+
+class TestPrompt:
+    async def test_the_message_arrives_on_stdin_and_only_prompt_hooks_run(self, container):
+        plugin = hook_plugin("demo", "echo session", prompt_hook("printf 'got '; cat", matcher="("))
+
+        [text] = await _texts(container, plugin, event=MESSAGE)
+
+        assert json.loads(text.removeprefix("got ")) == {
+            "session_id": "thread-1",
+            "transcript_path": "",
+            "cwd": "/workspace/repo",
+            "permission_mode": "default",
+            "hook_event_name": "UserPromptSubmit",
+            "prompt": "Use AKIA-secret",
+        }
+
+    async def test_text_has_no_source(self, container):
+        [text] = (await _run(container, hook_plugin("demo", prompt_hook("echo hi")), event=MESSAGE)).texts
+
+        assert (text["source"], text["text"]) == ("", "hi\n")
+
+    async def test_each_stop_is_kept_and_logged_without_what_was_said(self, container, caplog):
+        plugins = [
+            hook_plugin("ends", prompt_hook("""echo '{"continue": false, "stopReason": "enough"}'""")),
+            hook_plugin("blocks", prompt_hook("echo secret-reason >&2; exit 2"), plugin_id=2),
+            hook_plugin("talks", prompt_hook("echo secret-text"), plugin_id=3),
+            hook_plugin("fails", prompt_hook("exit 1", onFailure="block"), plugin_id=4),
+        ]
+
+        with caplog.at_level(logging.INFO, logger="daiv.agent"):
+            outcome = await _run(container, *plugins, event=MESSAGE)
+
+        assert _stops(outcome) == [
+            ("ends", Stop.ENDED, "enough"),
+            ("blocks", Stop.BLOCKED, "secret-reason"),
+            ("fails", Stop.FAILED, ""),
+        ]
+        assert (outcome.decisive, outcome.blocks) == (outcome.stops[1], outcome.stops[1:])
+        assert len(container.commands) == 1
+        lines = _lines(caplog, logging.INFO)
+        assert [line.rpartition("outcome=")[2] for line in lines] == ["ended", "blocked", "text", "blocked"]
+        assert all(word not in caplog.text for word in ("secret", "enough"))
+
+    @pytest.mark.parametrize("fields", [{}, {"onFailure": "block"}], ids=["goes-on", "blocks"])
+    @pytest.mark.parametrize(
+        "command",
+        ["sleep 5", "exit 1", "echo '{not json}'", 'python3 "$CLAUDE_PLUGIN_ROOT/gone.py"', "sh /gone/check.sh"],
+        ids=["timeout", "exit-1", "invalid-json", "python-no-script", "sh-no-script"],
+    )
+    async def test_a_hook_that_failed_blocks_only_when_it_asks_to(self, container, command, fields):
+        outcome = await _run(container, hook_plugin("demo", prompt_hook(command, timeout=1, **fields)), event=MESSAGE)
+
+        assert outcome.texts == []
+        assert _stops(outcome) == ([("demo", Stop.FAILED, "")] if fields else [])
+
+    async def test_a_lost_answer_is_a_failed_hook(self, container):
+        container.error = httpx.ReadTimeout("slow")
+        plugins = [
+            hook_plugin("lenient", prompt_hook("true")),
+            hook_plugin("strict", prompt_hook("true", onFailure="block"), plugin_id=2),
+        ]
+
+        outcome = await _run(container, *plugins, event=MESSAGE)
+
+        assert (outcome.asked, _stops(outcome)) == (plugins, [("strict", Stop.FAILED, "")])
+
+    @pytest.mark.parametrize(("own", "limit"), [(None, 30), (5, 5), (600, 30)], ids=["none", "its-own", "too-long"])
+    async def test_a_hooks_time_limit(self, container, own, limit):
+        await _run(container, hook_plugin("demo", prompt_hook("true", timeout=own)), event=MESSAGE)
+
+        assert f"\nhook 0 {limit} " in container.uploads[-1][1].decode()
+
+    @pytest.mark.parametrize("own", [None, 600])
+    async def test_a_lowered_time_limit_applies(self, container, monkeypatch, own):
+        monkeypatch.setattr(settings, "PROMPT_HOOK_MAX_SECONDS", 7)
+
+        await _run(container, hook_plugin("demo", prompt_hook("true", timeout=own)), event=MESSAGE)
+
+        assert "\nhook 0 7 " in container.uploads[-1][1].decode()

@@ -5,10 +5,12 @@ from typing import Any
 from django.core.cache import cache
 from django.db import transaction
 from django.db.models.signals import post_delete, post_save
-from django.dispatch import receiver
+from django.dispatch import Signal, receiver
 
 from automation.picker.model_catalog.cache_keys import MODEL_CATALOG_CACHE_KEY_FMT
 from core.models import Provider
+
+message_blocked = Signal()
 
 
 @receiver([post_save, post_delete], sender=Provider, dispatch_uid="automation.clear_model_catalog")

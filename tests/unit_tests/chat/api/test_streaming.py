@@ -50,7 +50,7 @@ from core.provider_failures import ProviderFailure, failure_message
 from core.site_settings import site_settings
 from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD, ask_user_question_messages, site_snapshot
 from tests.unit_tests.sessions.conftest import amake_job_session, claim_recorder
-from tests.unit_tests.sessions.executor.conftest import agent_stack, disk_ctx
+from tests.unit_tests.sessions.executor.conftest import GUARD_REPLIES, agent_stack, disk_ctx, guarded_agent
 from tests.unit_tests.sessions.inbox.conftest import amake_event
 
 
@@ -345,6 +345,26 @@ async def test_a_turn_hands_the_graph_only_its_new_message_whatever_the_client_e
     assert seen == [["h1", "a1", "h2"]]
 
 
+@pytest.mark.parametrize(("command", "reply"), GUARD_REPLIES.items(), ids=["blocked", "ended"])
+async def test_a_message_a_prompt_hook_stops_ends_the_turn_done_with_the_reply(
+    _executor_stack, tmp_path, command, reply
+):
+    _executor_stack.create_agent.return_value = guarded_agent(tmp_path, command)
+    _executor_stack.langsmith.return_value = {"configurable": {"thread_id": "t-stream"}}
+    finalize = AsyncMock()
+    streamer = _streamer(_run_input({"id": "h1", "role": "user", "content": "hi"}))
+
+    with (
+        patch("chat.api.streaming.finalize_chat_run", finalize),
+        patch("chat.api.streaming.SessionLock.release", new=AsyncMock()),
+        patch("chat.api.streaming.SessionLock.heartbeat", new=AsyncMock()),
+    ):
+        events = [event async for event in streamer.events()]
+
+    assert "".join(e.delta for e in events if e.type == EventType.TEXT_MESSAGE_CONTENT) == reply
+    assert (finalize.await_args.kwargs["success"], finalize.await_args.kwargs["response_text"]) == (True, reply)
+
+
 class TestWithdrawingAStoppedTurn:
     """The turn's ``Run`` is a real row, and the real ``RunEnd.awithdraw`` runs here, against the DB."""
 
@@ -530,11 +550,11 @@ async def test_a_provider_failure_streams_and_persists_the_provider_message(_exe
     )
     await amake_job_session("t-stream")
     run = await _arecord_run()
-    record_failure = AsyncMock(wraps=executor_run._arecord_provider_failure)
+    record_failure = AsyncMock(wraps=executor_run._arecord_failure)
 
     with (
         patch("chat.api.streaming.finalize_chat_run", new=finalize_chat_run),
-        patch("sessions.executor.run._arecord_provider_failure", new=record_failure),
+        patch("sessions.executor.run._arecord_failure", new=record_failure),
         patch("chat.api.streaming.SessionLock.release", new=AsyncMock()),
         patch("chat.api.streaming.SessionLock.heartbeat", new=AsyncMock()),
     ):
@@ -601,7 +621,7 @@ async def test_a_root_error_that_is_not_an_exception_is_not_the_reported_errors_
 
     with (
         patch("chat.api.streaming.RuntimeContextLangGraphAGUIAgent", side_effect=_agui),
-        patch("sessions.executor.run._arecord_provider_failure", new=record_failure),
+        patch("sessions.executor.run._arecord_failure", new=record_failure),
         patch("chat.api.streaming.SessionLock.release", new=AsyncMock()),
         patch("chat.api.streaming.SessionLock.heartbeat", new=AsyncMock()),
     ):

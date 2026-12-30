@@ -85,6 +85,7 @@ class Notification(TimeStampedModel):
                         EventType.SERVICE_ACCOUNT_MODEL_REFUSED,
                         EventType.SERVICE_ACCOUNT_KEY_EXPIRING,
                         EventType.SERVICE_ACCOUNT_KEY_EXPIRED,
+                        EventType.PLUGIN_MESSAGE_BLOCKED,
                     ]
                 ),
                 name="notif_unique_per_source_recipient",

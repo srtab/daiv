@@ -5,7 +5,10 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Self, TypedDict
 
 from langchain.agents.middleware.types import ExtendedModelResponse
+from langchain_core.messages import AIMessage
 from plugins.conf import settings
+
+from automation.agent.hooks.replies import ENDED_BY_ANOTHER, hook_reply, is_kept_from_agent
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Sequence
@@ -18,7 +21,8 @@ HOOK_TEXT_KWARG = "daiv_hook_text"
 
 
 class HookText(TypedDict):
-    """What one hook told the agent, with the plugin that declares it and the ``SessionSource`` it ran for."""
+    """What one hook told the agent, with the plugin that declares it and the ``SessionSource`` it ran for, empty for a
+    hook that ran for a message."""
 
     plugin_id: int | None
     plugin: str
@@ -32,6 +36,9 @@ class HookTexts:
 
     Each text is stored beside the message it belongs to, never in its content, so whatever else reads the session finds
     none. A model request gets it in a copy, and only the text of ``plugin_ids``, the plugins of this run.
+
+    That copy also leaves out the messages a hook kept from the agent, and what a plugin outside ``plugin_ids`` said
+    when it ended a turn (:mod:`automation.agent.hooks.replies`).
     """
 
     CUT = "\n[A plugin's hook printed more than DAIV passes on. The rest was left out.]"
@@ -90,13 +97,15 @@ class HookTexts:
         )
 
     def render(self, messages: list[AnyMessage]) -> list[AnyMessage]:
-        """``messages`` as the model is sent them, the same list when there is no text to add."""
-        if not self._plugin_ids:
+        """``messages`` as the model is sent them, the same list when nothing changes."""
+        rendered = [self._rendered(message) for message in messages if not is_kept_from_agent(message)]
+        if len(rendered) == len(messages) and all(new is old for new, old in zip(rendered, messages, strict=True)):
             return messages
-        rendered = [self._rendered(message) for message in messages]
-        return messages if all(new is old for new, old in zip(rendered, messages, strict=True)) else rendered
+        return rendered
 
     def _rendered(self, message: AnyMessage) -> AnyMessage:
+        if (reply := hook_reply(message)) is not None and reply["plugin_id"] not in self._plugin_ids:
+            return AIMessage(ENDED_BY_ANOTHER, id=message.id)
         texts = [
             text for text in message.additional_kwargs.get(HOOK_TEXT_KWARG, ()) if text["plugin_id"] in self._plugin_ids
         ]

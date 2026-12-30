@@ -21,6 +21,7 @@ from skills.files import SkillFolder
 from automation.agent.agent_settings import ModelChain
 from automation.agent.configured_models import ConfiguredModels
 from automation.agent.constants import AGENTS_SKILLS_PATH, CLAUDE_CODE_SKILLS_PATH, CURSOR_SKILLS_PATH, SKILLS_SOURCES
+from automation.agent.hooks.replies import keep_from_agent
 from automation.agent.middlewares.skills import (
     SKILL_MODE_READ_ONLY,
     SKILLS_SYSTEM_PROMPT,
@@ -542,6 +543,18 @@ class TestHasUserFollowup:
         ]
 
         assert SkillsMiddleware._has_user_followup(messages) is False
+
+    def test_looks_past_the_reply_to_a_message_sent_again_after_its_hooks_never_started(self):
+        asked_again = AIMessage(content="Please send it again.")
+        keep_from_agent(asked_again)
+        messages = [
+            HumanMessage(content="/plan issue 1"),
+            AIMessage(content="the plan"),
+            HumanMessage(content="proceed"),
+            asked_again,
+        ]
+
+        assert SkillsMiddleware._has_user_followup(messages) is True
 
 
 class TestSkillToolRecordsInvocation:

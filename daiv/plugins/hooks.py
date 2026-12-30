@@ -22,7 +22,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 SESSION_START = "SessionStart"
-SUPPORTED_EVENTS = frozenset({SESSION_START})
+USER_PROMPT_SUBMIT = "UserPromptSubmit"
+SUPPORTED_EVENTS = frozenset({SESSION_START, USER_PROMPT_SUBMIT})
 
 
 class HookMatcher:
@@ -93,7 +94,7 @@ class PluginHook:
     Args:
         event: The event, as Claude Code names it.
         command: The shell command, or the program to start when ``args`` is set.
-        matcher: Which of the event's names it runs for (:class:`HookMatcher`).
+        matcher: Which of the event's names it runs for (:class:`HookMatcher`); empty for ``UserPromptSubmit``.
         condition: Its ``if``, a permission rule that narrows the matcher.
         args: The program's arguments; ``None`` when a shell runs ``command``.
         timeout: How many seconds it may take; ``None`` for DAIV's own limit.
@@ -125,6 +126,9 @@ class PluginHook:
             raise PartSkippedError(Code.HOOK_SHELL)
         if handler.get("if"):
             raise PartSkippedError(Code.HOOK_CONDITION, event=event)
+        if event == USER_PROMPT_SUBMIT:
+            # Claude Code runs these hooks whatever their matcher says, an invalid one included.
+            matcher = ""
         args = handler.get("args")
         hook = cls(
             event=event,
@@ -153,6 +157,10 @@ class PluginHook:
         args = data["args"]
         values: dict[str, Any] = {**data, "args": None if args is None else tuple(args)}
         return cls(**values)
+
+    @property
+    def blocks_on_failure(self) -> bool:
+        return self.on_failure == "block"
 
     @property
     def shown_command(self) -> str:

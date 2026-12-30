@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 09:48+0000\n"
+"POT-Creation-Date: 2026-12-30 04:18+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -16,6 +16,26 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#, python-format
+msgid "`%(plugin)s` blocked this message because its hook failed."
+msgstr "`%(plugin)s` bloqueou esta mensagem porque o seu hook falhou."
+
+#, python-format
+msgid "`%(plugin)s` blocked this message."
+msgstr "`%(plugin)s` bloqueou esta mensagem."
+
+#, python-format
+msgid "`%(plugin)s` blocked this message:"
+msgstr "`%(plugin)s` bloqueou esta mensagem:"
+
+#, python-format
+msgid "`%(plugin)s` ended this turn."
+msgstr "`%(plugin)s` terminou este turno."
+
+#, python-format
+msgid "`%(plugin)s` ended this turn:"
+msgstr "`%(plugin)s` terminou este turno:"
 
 msgid "I couldn't publish the changes in these repositories:"
 msgstr "Não consegui publicar as alterações nestes repositórios:"

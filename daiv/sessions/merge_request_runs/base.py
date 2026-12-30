@@ -5,11 +5,13 @@ from typing import TYPE_CHECKING
 from django.template.loader import render_to_string
 from django.utils.translation import gettext as _
 
+from automation.agent.hooks.replies import PromptHooksNeverStartedError
 from automation.agent.provider_errors import provider_failure_of
 from automation.agent.validators import AgentConfigurationError
 from codebase.base import GitPlatform
 from codebase.clients import RepoClient
 from codebase.exceptions import CloneCredentialUnavailableError
+from core.constants import PROMPT_HOOKS_NEVER_STARTED_MESSAGE
 from core.site_settings import site_settings
 from sessions.executor.lock import RunStoppedError, WorkerShutdownError, wait_for_slot
 from sessions.inbox.merge_request_jobs import restarted_note
@@ -136,10 +138,13 @@ class BaseManager:
     @staticmethod
     def _failure_message(exc: Exception, noun: str) -> str | None:
         """What replaces the generic first line of the unable note, in the instance default: that DAIV was restarted
-        while working on this ``noun``, a key of ``RESTARTED_NOTES``, or the provider's failure."""
+        while working on this ``noun``, a key of ``RESTARTED_NOTES``, that no plugin hook could check the message, or
+        the provider's failure."""
         with site_settings.in_instance_default():
             if isinstance(exc, WorkerShutdownError):
                 return restarted_note(noun)
+            if PromptHooksNeverStartedError.ended(exc):
+                return _(PROMPT_HOOKS_NEVER_STARTED_MESSAGE)
             failure = provider_failure_of(exc)
             return failure.message() if failure else None
 

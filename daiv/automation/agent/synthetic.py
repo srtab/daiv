@@ -13,6 +13,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage
 
 SYNTHETIC_KWARG = "daiv_synthetic"
+UNSIGNED_KWARG = "daiv_unsigned"
 ISSUE_CONTEXT_KIND = "issue_context"
 PUBLISH_FAILURES_KIND = "publish_failures"
 TOOL_MEDIA_KIND = "tool_media"
@@ -52,3 +53,14 @@ def is_synthetic(message: Any) -> bool:
 def is_person_message(message: Any) -> bool:
     """Whether ``message`` is a human message a person wrote, rather than one DAIV added."""
     return getattr(message, "type", None) == "human" and not is_synthetic(message)
+
+
+def request_message(content: str, *, unsigned: str, message_id: str | None = None) -> HumanMessage:
+    """A run's request, which holds its words without who sent them, ``unsigned``, when ``content`` says more."""
+    kwargs = {UNSIGNED_KWARG: unsigned} if unsigned != content else {}
+    return HumanMessage(content=content, id=message_id, additional_kwargs=kwargs)
+
+
+def unsigned_words(message: HumanMessage) -> str:
+    """What ``message`` says, without the lines in which DAIV names who sent it."""
+    return message.additional_kwargs.get(UNSIGNED_KWARG, message.text)

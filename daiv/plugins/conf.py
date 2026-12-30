@@ -52,6 +52,9 @@ class PluginsSettings(BaseSettings):
     SESSION_START_HOOK_MAX_SECONDS: float = Field(
         default=180, gt=0, le=180, description="Longest time, in seconds, any SessionStart hook may take; at most 180."
     )
+    PROMPT_HOOK_MAX_SECONDS: float = Field(
+        default=30, gt=0, le=30, description="Longest time, in seconds, any UserPromptSubmit hook may take; at most 30."
+    )
     HOOK_TEXT_MAX_CHARACTERS: int = Field(
         default=10_000, gt=0, description="Maximum number of characters one hook may give the agent."
     )
