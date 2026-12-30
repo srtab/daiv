@@ -197,7 +197,9 @@ _TEXTS = {
     Code.HOOK_TYPE: _("DAIV runs only command hooks"),
     Code.HOOK_ASYNC: _("DAIV doesn’t run hooks in the background"),
     Code.HOOK_SHELL: _("DAIV doesn’t run a hook that asks for a shell other than Bash"),
-    Code.HOOK_MATCHER_COST: _("Its matcher is too long, or repeats a part a set number of times"),
+    Code.HOOK_MATCHER_COST: _(
+        "Its matcher is too long, repeats a part a set number of times, or repeats too many groups"
+    ),
     Code.HOOK_MATCHER: _("Its matcher isn’t a valid pattern"),
     Code.HOOK_SHELL_OPTION: _("It names an option in a shell command, which Claude Code refuses too"),
     Code.HOOK_SENSITIVE_OPTION: _("It uses the sensitive option “%(option)s”, which DAIV gives no hook"),

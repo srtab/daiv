@@ -718,7 +718,7 @@ DAIV lists these parts under **Skipped** and installs the rest of the plugin:
 - Hooks for any event but `SessionStart`, `UserPromptSubmit`, `PreToolUse` and `PostToolUse`, and hooks of any type but `command`
 - A `SessionStart` or `UserPromptSubmit` hook that sets `if`
 - A hook that sets `async` or a `shell` other than Bash, whose shell command names an option as `${user_config.<option>}`, or whose arguments use a `sensitive` option
-- A `SessionStart`, `PreToolUse` or `PostToolUse` hook whose `matcher` is not a valid pattern, is longer than 1,000 characters, or repeats a part a set number of times, such as `a{3}`
+- A `SessionStart`, `PreToolUse` or `PostToolUse` hook whose `matcher` is not a valid pattern, is longer than 1,000 characters, repeats a part a set number of times, such as `a{3}`, or puts a `+` after more than four groups, such as `(a|b)+`. A pattern in verbose mode, `(?x)`, can hold no `{` and at most four `+`
 - Hooks in the frontmatter of a skill, a command or an agent
 - MCP servers of any type but `http`, `streamable-http` and `sse`, such as the ones that run a command
 - An MCP server that sets `headersHelper`, that uses a variable other than `${CLAUDE_PLUGIN_ROOT}` and the plugin's own options, or whose URL names `localhost` or an address that is neither public nor in an allowed internal network

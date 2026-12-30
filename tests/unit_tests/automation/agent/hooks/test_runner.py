@@ -9,6 +9,7 @@ import os
 import signal
 import time
 from pathlib import Path
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -195,7 +196,7 @@ class TestInParallel:
             os.kill(child, signal.SIGKILL)
 
     async def test_a_matcher_that_stalls_counts_as_a_match(self, container, monkeypatch):
-        monkeypatch.setattr("plugins.hooks.regex.search", _stall)
+        monkeypatch.setattr("plugins.hooks.regex.compile", lambda *args, **kwargs: Mock(search=_stall))
 
         assert await _texts(container, hook_plugin("demo", {"command": "echo ran", "matcher": "^x$"})) == ["ran\n"]
 
