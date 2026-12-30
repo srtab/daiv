@@ -36,7 +36,12 @@ from tests.unit_tests.conftest import (
     sandbox_spec,
 )
 from tests.unit_tests.sessions.conftest import active_holder
-from tests.unit_tests.sessions.executor.conftest import cancelling_invoke, publisher_through_workspace
+from tests.unit_tests.sessions.executor.conftest import (
+    GUARD_REPLIES,
+    cancelling_invoke,
+    guarded_agent,
+    publisher_through_workspace,
+)
 from tests.unit_tests.sessions.merge_request_runs.conftest import addressor_agent, addressor_run, clone_raising
 from tests.unit_tests.translation_stub import catalog, shipped
 
@@ -262,6 +267,19 @@ class TestIssueAfterRunMatrix:
 
         [reply] = captured_client.create_issue_comment.call_args_list
         assert reply.kwargs["reply_to_id"] is None
+
+    @pytest.mark.parametrize(("command", "reply"), GUARD_REPLIES.items(), ids=["blocked", "ended"])
+    async def test_a_message_a_prompt_hook_stops_is_answered_with_the_hooks_reply(
+        self, captured_client, tmp_path, command, reply
+    ):
+        ctx = SimpleNamespace(**vars(_ctx()), run_id=None, message_ids=frozenset(), has_public_reply=True)
+
+        with addressor_run(guarded_agent(tmp_path, command), ctx=ctx) as run:
+            run.langsmith.return_value = {"configurable": {"thread_id": "t"}}
+            result = await _address()
+
+        [comment] = captured_client.create_issue_comment.call_args_list
+        assert (comment.args[2], result["response"]) == (reply, reply)
 
     async def test_an_agent_error_recovers_a_draft_says_so_and_re_raises(self, captured_client):
         with (

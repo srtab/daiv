@@ -15,7 +15,7 @@ from sessions.inbox.render import (
 from sessions.models import EventKind, EventState, InboxEvent, QuietReason, Run, SessionOrigin
 
 from accounts.models import User
-from automation.agent.synthetic import synthetic_kind
+from automation.agent.synthetic import synthetic_kind, unsigned_words
 from tests.unit_tests.sessions.inbox.conftest import amake_event, amake_session, ci_payload, submodule_merged_payload
 
 _START = timezone.now() - timedelta(hours=1)
@@ -491,3 +491,25 @@ class TestSubmoduleMerged:
 
         assert sections[0].startswith("CI failed on this merge request.")
         assert sections[-1].startswith("The merge request `group/core!12` for the submodule")
+
+
+class TestUnsigned:
+    def test_the_request_carries_the_words_of_each_event_without_a_sender(self):
+        events = [
+            _event(EventKind.MENTION, {"note_id": 1, "body": "@daiv fix it", "web_url": "u"}, author_username="bob"),
+            _event(EventKind.MERGE_REQUEST_JOB, {"prompt": "/code-review"}, minute=1, author_username="pusher"),
+            _event(EventKind.CHAT_MESSAGE, {"text": "one"}, minute=2),
+            _event(EventKind.CHAT_MESSAGE, {"text": "two"}, minute=3),
+            _comment("just talking"),
+        ]
+
+        request = RunInput(events).render(Run(ref="main")).request
+
+        assert unsigned_words(request) == "one\n\ntwo\n\n@daiv fix it\n\n/code-review"
+        assert "bob" in request.content
+
+    def test_a_request_daiv_words_carries_nothing_more(self):
+        request = RunInput([_event(EventKind.CI_FAILED, ci_payload())]).render(Run(ref="main")).request
+
+        assert request.additional_kwargs == {}
+        assert unsigned_words(request).startswith("CI failed on this merge request.")

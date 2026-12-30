@@ -127,12 +127,23 @@ class TestSkipped:
         manifest = read(plugin_json(userConfig=options, hooks=events(*handlers)))
         assert (len(manifest.hooks), skipped(manifest)) == (4, [])
 
-    @pytest.mark.parametrize("event", ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"])
+    @pytest.mark.parametrize("event", ["PreToolUse", "PostToolUse", "Stop"])
     def test_an_event_daiv_does_not_run_keeps_its_name_whatever_else_is_wrong(self, event):
         manifest = read({DEFAULT: hooks_file(events(command(**{"async": True}), matcher="(", event=event))})
         assert skipped(manifest) == [(event, DEFAULT, Code.HOOK_EVENT)]
         assert manifest.skipped[0].reason.params == {"event": event}
         assert str(manifest.skipped[0].reason) == f"DAIV doesn’t run {event} hooks"
+
+    @pytest.mark.parametrize("matcher", ["Bash", "(", CATASTROPHIC])
+    def test_a_prompt_hook_is_kept_without_its_matcher(self, matcher):
+        manifest = read({DEFAULT: hooks_file(events(command(), matcher=matcher, event="UserPromptSubmit"))})
+        assert manifest.hooks == [PluginHook("UserPromptSubmit", "echo hi")]
+        assert (HookMatcher(manifest.hooks[0].matcher).matches(""), skipped(manifest)) == (True, [])
+
+    def test_a_prompt_hook_with_a_condition_is_skipped(self):
+        handler = command(**{"if": "Bash(git *)"})
+        manifest = read({DEFAULT: hooks_file(events(handler, matcher="Bash", event="UserPromptSubmit"))})
+        assert skipped(manifest) == [("UserPromptSubmit", DEFAULT, Code.HOOK_CONDITION)]
 
     def test_the_hooks_past_the_limit(self, limits):
         limits(MAX_HOOKS=2)

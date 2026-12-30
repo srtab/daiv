@@ -49,6 +49,7 @@ from skills.models import Skill, SkillScope
 from automation.agent.agent_settings import RunOverrides, resolve_agent_settings
 from automation.agent.events import PUBLISH_RESULT_EVENT, publish_result_payload, repo_publish_payload
 from automation.agent.git_state import RepoPublish
+from automation.agent.hooks.replies import PromptHooksNeverStartedError
 from automation.agent.mcp.toolkits import McpListing
 from automation.agent.provider_errors import tag_provider_failure
 from automation.agent.publishers import PublishOutcome
@@ -65,7 +66,7 @@ from automation.agent.workspace.session import SandboxSession
 from codebase.base import MergeRequest, MergeRequestDiffStats, Scope, User
 from codebase.clients.base import GitEgressCredential
 from codebase.repo_config import RepositoryConfig
-from core.constants import INTERRUPTED_MESSAGE
+from core.constants import INTERRUPTED_MESSAGE, PROMPT_HOOKS_NEVER_STARTED_MESSAGE
 from core.provider_failures import ProviderFailure, failure_message
 from core.redis import SOCKET_TIMEOUT_S
 from core.sandbox.schemas import SandboxCapabilities
@@ -149,6 +150,7 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         references=refs,
         extra_metadata={"ref": "feat/x"},
         run_id=run_id,
+        input_messages=(HumanMessage(content="hi", id="m"),),
     )
 
     with agent_stack(agent) as stack:
@@ -171,6 +173,7 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         "run_id": run_id,
         "references": refs,
         "defer_clone": False,
+        "message_ids": frozenset({"m"}),
     }
     assert isinstance(access, PersonRepoAccess)
     stack.build_spec.assert_awaited_once_with("env-1")
@@ -1069,6 +1072,26 @@ async def test_a_provider_failure_is_recorded_on_the_run():
     await run.arefresh_from_db()
     assert (run.failure_kind, run.failure_provider) == ("out_of_credits", "openrouter")
     assert run.provider_failure_message() == failure_message("out_of_credits", "openrouter")
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("streamed", [False, True])
+async def test_a_message_no_hook_could_check_is_recorded_and_recovers_no_draft(streamed):
+    session, run = await _job_run()
+    agent = _agent()
+    agent.ainvoke.side_effect = PromptHooksNeverStartedError()
+    spec = make_spec(thread_id=session.thread_id, run_id=str(run.pk), recover_draft=True)
+
+    with (
+        agent_stack(agent),
+        patch("sessions.executor.run.recover_draft", AsyncMock()) as recover,
+        pytest.raises(PromptHooksNeverStartedError),
+    ):
+        await (_drain(spec, _stream(error=PromptHooksNeverStartedError())) if streamed else execute_run(spec))
+
+    recover.assert_not_awaited()
+    await run.arefresh_from_db()
+    assert (run.error_message, run.failure_kind) == (PROMPT_HOOKS_NEVER_STARTED_MESSAGE, "")
 
 
 @pytest.mark.django_db(transaction=True)

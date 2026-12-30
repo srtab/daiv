@@ -29,6 +29,7 @@ from automation.agent.git_state import (
     effective_merge_request,
     lenient_effective_merge_request,
 )
+from automation.agent.hooks.replies import hook_reply
 from automation.agent.publish_errors import publish_error_kind
 from automation.agent.publishers import (
     ForkMergeRequestError,
@@ -886,8 +887,13 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         bound to a sandbox session``), so this no-ops. A disk workspace is always ready and correctly
         reports a clean tree. The short-circuit also skipped ``abefore_agent``, as does the reply to a request for a
         disabled skill, whose workspace is ready, so this clears the turn's publish results itself: the executor would
-        otherwise report, persist and re-arm the previous turn's.
+        otherwise report, persist and re-arm the previous turn's. A run that a plugin's hook ended publishes nothing
+        either, whatever is in the workspace.
         """
+        blank = {**_turn_publish_reset(), "protected_branch_fallback_source": None}
+        messages = state.get("messages")
+        if isinstance(messages, list) and messages and hook_reply(messages[-1]) is not None:
+            return blank
         if not self._workspace.is_ready:
             logger.debug(
                 "Workspace not ready at turn end (run short-circuited before the agent loop); "
@@ -911,7 +917,6 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         if not self.auto_commit_changes:
             return update or None
 
-        blank = {**_turn_publish_reset(), "protected_branch_fallback_source": None}
         update |= {key: value for key, value in blank.items() if state.get(key)}
 
         try:

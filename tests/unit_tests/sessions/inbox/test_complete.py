@@ -23,7 +23,7 @@ from sessions.queue import ENQUEUE_FAILED_PREFIX
 
 from codebase.base import GitPlatform
 from codebase.clients.base import CommentThread
-from core.constants import INTERRUPTED_MESSAGE
+from core.constants import INTERRUPTED_MESSAGE, PROMPT_HOOKS_NEVER_STARTED_MESSAGE
 from tests.unit_tests.sessions.conftest import make_task_result
 from tests.unit_tests.sessions.inbox.conftest import (
     amake_event,
@@ -479,6 +479,16 @@ class TestMentionReplies:
         await RunEnd(run).aon_run_ended()
 
         assert "An unexpected error occurred" in client.create_merge_request_comment.call_args.args[2]
+
+    async def test_a_mention_no_plugin_hook_could_check_is_asked_for_again(self, drain, client):
+        run = await self._run(status=RunStatus.FAILED)
+        await Run.objects.filter(pk=run.pk).aupdate(error_message=PROMPT_HOOKS_NEVER_STARTED_MESSAGE)
+        event = await self._mention(run, 5521)
+        await InboxEvent.objects.filter(pk=event.pk).aupdate(attempts=MAX_EVENT_ATTEMPTS - 1)
+
+        await RunEnd(run).aon_run_ended()
+
+        assert PROMPT_HOOKS_NEVER_STARTED_MESSAGE in client.create_merge_request_comment.call_args.args[2]
 
     @pytest.mark.parametrize(
         ("attempts", "acted_at", "failure"),

@@ -70,7 +70,7 @@ class SharedHistoryMiddleware(SummarizationMiddleware):
     the reminders: it repeats the agent's own request, and without them it would miss the prompt cache.
 
     The text of plugins' hooks counts towards the context and is in what a summary is written from, but not in that
-    file.
+    file, which also leaves out the messages a hook kept from the agent and what any plugin said when it ended a turn.
 
     Args:
         texts: The run's hook text.
@@ -99,7 +99,7 @@ class SharedHistoryMiddleware(SummarizationMiddleware):
         return ensure_config()["metadata"].get("lc_source") == "summarization"
 
     def _filter_summary_messages(self, messages: list[AnyMessage]) -> list[AnyMessage]:
-        kept = super()._filter_summary_messages(messages)
+        kept = HookTexts().render(super()._filter_summary_messages(messages))
         return [
             message.model_copy(update={"content": SKILL_TEXT_LEFT_OUT}) if is_left_out_of_memory(message) else message
             for message in kept

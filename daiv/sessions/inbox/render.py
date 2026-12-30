@@ -142,14 +142,12 @@ class RunInput:
         """The input for ``run`` from its events, and what bringing its checkout up to the remote ``branch`` did:
         ``run.ref`` unless given, blank when the checkout left its branch for the default one."""
         # Deferred: ``sessions.signals`` imports this module at app load, and the agent stack must not load with it.
-        from langchain_core.messages import HumanMessage
-
-        from automation.agent.synthetic import synthetic_message
+        from automation.agent.synthetic import request_message, synthetic_message
 
         context = self.context(fast_forward=fast_forward, branch=run.ref if branch is None else branch)
         return RenderedInput(
             context=synthetic_message(context, kind=INBOX_CONTEXT_KIND) if context else None,
-            request=HumanMessage(content=self.request(), id=run.message_id or None),
+            request=request_message(self.request(), unsigned=self.unsigned, message_id=run.message_id or None),
         )
 
     @property
@@ -164,6 +162,15 @@ class RunInput:
     def requests(self) -> tuple[str, ...]:
         """What each waking event asks for in someone's own words; blank for one that DAIV words."""
         return tuple(event.payload.get(_WORDS_KEY.get(event.kind, ""), "") for event in self._waking)
+
+    @property
+    def unsigned(self) -> str:
+        """The request without who sent it: each waking event's own words, or its section when DAIV words it."""
+        texts = (
+            event.payload[_WORDS_KEY[event.kind]] if event.kind in _WORDS_KEY else self._section(event.kind, [event])
+            for event in self._waking
+        )
+        return "\n\n".join(text for text in texts if text)
 
     def request(self) -> str:
         """The request sections for the waking events, in precedence order."""

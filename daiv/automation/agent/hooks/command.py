@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from automation.agent.constants import REPO_PATH, WORKSPACE_PATH
-from automation.agent.hooks.answers import HookAnswer
+from automation.agent.hooks.answers import OUTPUT_MAX_BYTES, HookAnswer
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -24,8 +24,6 @@ if TYPE_CHECKING:
 
 HOOK_FILES_PATH = f"{WORKSPACE_PATH}/.plugins"
 HOOK_DATA_PATH = f"{HOOK_FILES_PATH}/data"
-
-_OUTPUT_MAX_BYTES = 64 * 1024
 
 _START = """\
 rm -f "$d/run.sh"
@@ -155,7 +153,7 @@ class HookCommand:
     def script(self) -> str:
         plugins: dict[int | None, HookCall] = {call.plugin.plugin_id: call for call in self.calls}
         return "\n".join([
-            f"d={self.folder}; f={self._nonce}; count={len(self.calls)}; bytes={_OUTPUT_MAX_BYTES}",
+            f"d={self.folder}; f={self._nonce}; count={len(self.calls)}; bytes={OUTPUT_MAX_BYTES}",
             _START,
             f"folder {HOOK_DATA_PATH}",
             *(f"folder {call.data_path}" for call in plugins.values()),

@@ -14,6 +14,7 @@ from core.constants import FRONTMATTER_RE
 
 from .constants import REPO_PATH
 from .events import ASSISTANT_MESSAGE_EVENT, assistant_message_payload
+from .hooks.replies import hook_reply
 from .questions import closing_replies_start
 
 logger = logging.getLogger("daiv.agent")
@@ -76,10 +77,11 @@ def final_assistant_text(messages: Sequence[BaseMessage]) -> str | None:
 
     Walks back to the last ``AIMessage`` carrying prose: a turn can end on tool calls alone, and a
     trailing ``HumanMessage`` (a manager appending the user's follow-up) is never the agent's own
-    summary. Truncated because callers feed it to a model alongside a diff.
+    summary, and neither is a reply DAIV wrote for a plugin's hook. Truncated because callers feed it
+    to a model alongside a diff.
     """
     for message in reversed(messages):
-        if not isinstance(message, AIMessage):
+        if not isinstance(message, AIMessage) or hook_reply(message) is not None:
             continue
         text = extract_text_content(message.content).strip()
         if not text or text.startswith(_PARENT_AGENT_PREFIX):

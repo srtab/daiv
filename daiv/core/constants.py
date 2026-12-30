@@ -50,6 +50,10 @@ RUN_FAILED_MESSAGE = gettext_noop("Run failed. Check server logs for details.")
 # The "aborted" marker's message for a run its delegating session cancelled (``Run.is_cancelled``).
 CANCELLED_BY_COORDINATOR_MESSAGE = gettext_noop("Stopped by the session that delegated it.")
 
+PROMPT_HOOKS_NEVER_STARTED_MESSAGE = gettext_noop(
+    "I couldn't start the plugin hooks that check each message, so I didn't read yours. Please send it again."
+)
+
 # A worker runs one task to completion before claiming the next, so short user-visible work
 # needs its own queue — priority alone cannot get it past an agent run already running.
 TASK_QUEUE_DEFAULT = "default"

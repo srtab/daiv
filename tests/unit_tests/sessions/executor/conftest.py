@@ -13,7 +13,10 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
 from asgiref.sync import sync_to_async
+from langchain.agents import create_agent
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.checkpoint.memory import InMemorySaver
 from mcp_connectors.services import RuntimeServers
 from plugins.runs import RunPlugin
 from sandbox_envs.spec import SandboxSpec
@@ -26,14 +29,22 @@ from sessions.models import Run
 from skills.catalog import SkillCatalog
 
 from automation.agent.agent_settings import RunOverrides
+from automation.agent.hooks.runner import HookRunner
+from automation.agent.hooks.texts import HookTexts
 from automation.agent.mcp.toolkits import McpListing
+from automation.agent.middlewares.plugin_hooks import PluginHooksMiddleware
 from automation.agent.workspace.session import SessionSeed
 from codebase.base import Scope
 from core.site_settings import site_settings
-from tests.unit_tests.conftest import agent_settings, sandbox_spec, site_snapshot, stub_sandbox_spec
+from tests.unit_tests.automation.agent.hooks.container import HookContainer, hook_plugin, prompt_hook
+from tests.unit_tests.conftest import FakeWorkspace, agent_settings, sandbox_spec, site_snapshot, stub_sandbox_spec
 from tests.unit_tests.sessions.conftest import claim_recorder
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
+    from langgraph.graph.state import CompiledStateGraph
+
     from automation.agent.agent_settings import AgentSettings
     from codebase.base import MergeRequest
     from core.site_settings import SiteSnapshot
@@ -323,3 +334,26 @@ def publisher_through_workspace(created: list, *, publishes: MergeRequest):
             )
 
     return _Publisher
+
+
+GUARD_REPLIES = {
+    "echo 'Not today' >&2; exit 2": "`guard` blocked this message:\n\n```text\nNot today\n```",
+    """echo '{"continue": false, "stopReason": "Not today"}'""": (
+        "`guard` ended this turn:\n\n```text\nNot today\n```"
+    ),
+}
+"""What a run replies, by the prompt hook of its plugin ``guard``."""
+
+
+def guarded_agent(root: Path, command: str) -> CompiledStateGraph:
+    """A real agent whose plugin ``guard`` has the prompt hook ``command``; its model says ``unguarded``."""
+    plugins = (hook_plugin("guard", prompt_hook(command)),)
+    workspace = FakeWorkspace(
+        hooks=HookRunner(HookContainer(root)), plugins=SimpleNamespace(placed=plugins, unplaced=())
+    )
+    return create_agent(
+        FakeListChatModel(responses=["unguarded"]),
+        middleware=[PluginHooksMiddleware(workspace=workspace, texts=HookTexts.of(plugins))],
+        checkpointer=InMemorySaver(),
+        name="daiv",
+    )

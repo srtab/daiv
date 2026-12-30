@@ -4,9 +4,10 @@ import pytest
 from sessions.executor.lock import Wait, WorkerShutdownError
 from sessions.merge_request_runs.addressor import CommentsAddressorManager
 
+from automation.agent.hooks.replies import PromptHooksNeverStartedError
 from automation.agent.validators import AgentConfigurationError
 from codebase.base import MergeRequest, User
-from core.constants import BOT_NAME
+from core.constants import BOT_NAME, PROMPT_HOOKS_NEVER_STARTED_MESSAGE
 from tests.unit_tests.translation_stub import catalog, shipped
 
 
@@ -67,6 +68,12 @@ class TestPostsInTheInstanceDefault:
 
         restarted = f"%(bot_name)s was restarted while working on this {noun}, so it stopped before it finished."
         assert message == self.PT[restarted] % {"bot_name": BOT_NAME}
+
+    def test_a_message_no_hook_could_check_is_asked_for_again(self, stub_base_init):
+        with catalog(self.PT, code="pt"):
+            message = _manager("t-1")._failure_message(PromptHooksNeverStartedError(), "issue")
+
+        assert message == self.PT[PROMPT_HOOKS_NEVER_STARTED_MESSAGE]
 
     def test_the_question_footer(self, captured_client):
         outcome = SimpleNamespace(agent_result={"question": object()}, response_text="Which one?")

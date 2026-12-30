@@ -5,6 +5,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 from plugins.conf import settings
 
+from automation.agent.hooks.replies import ENDED_BY_ANOTHER, keep_from_agent, mark_reply
 from automation.agent.hooks.texts import HOOK_TEXT_KWARG, HookText, HookTexts
 from tests.unit_tests.automation.agent.hooks.container import hook_plugin
 
@@ -70,3 +71,22 @@ def test_a_message_replaced_during_the_call_keeps_its_text(held):
     assert [message.content for message in kept["messages"]] == ["clipped", "other"]
     assert kept["messages"][0].additional_kwargs[HOOK_TEXT_KWARG] == [*held, _text()]
     assert (kept["messages"][1].additional_kwargs, kept["x"]) == ({}, 1)
+
+
+@pytest.mark.parametrize("plugin_ids", [[], [1]])
+def test_a_message_kept_from_the_agent_is_left_out_whatever_the_runs_plugins(plugin_ids):
+    kept, reply, after = HumanMessage("AKIA", id="1"), AIMessage("blocked", id="2"), HumanMessage("Hi", id="3")
+    keep_from_agent(kept)
+    keep_from_agent(reply)
+
+    assert HookTexts(plugin_ids).render([kept, reply, after]) == [after]
+
+
+def test_only_a_run_with_the_plugin_reads_why_it_ended_a_turn():
+    reply = AIMessage("because", id="1")
+    mark_reply(reply, plugin_id=1)
+    messages = [HumanMessage("Hi"), reply]
+
+    assert HookTexts([1]).render(messages) is messages
+    [_, other] = HookTexts([2]).render(messages)
+    assert (other.content, other.id, other.additional_kwargs) == (ENDED_BY_ANOTHER, "1", {})
