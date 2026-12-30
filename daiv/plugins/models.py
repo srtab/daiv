@@ -18,7 +18,7 @@ from django_extensions.db.models import CreationDateTimeField, TimeStampedModel
 from codebase.models import PlatformType
 from core.encryption import DecryptionError
 from core.model_choice import ModelChoice
-from core.models import THINKING_OFF, THINKING_OFF_LABEL, EncryptedJSONFieldDescriptor, LoadStatus, ThinkingLevelChoices
+from core.models import OFF, OFF_LABEL, EncryptedJSONFieldDescriptor, LoadStatus, ThinkingLevelChoices
 from plugins.holds import UpdateHolds
 from plugins.manifest import PLUGIN_NAME_MAX_LENGTH, Manifest
 from plugins.platform import RecordedRepository
@@ -548,7 +548,7 @@ class PluginSkillModel(TimeStampedModel):
         blank=True,
         default="",
         db_default="",
-        choices=[*ThinkingLevelChoices.choices, (THINKING_OFF, THINKING_OFF_LABEL)],
+        choices=[*ThinkingLevelChoices.choices, (OFF, OFF_LABEL)],
     )
 
     class Meta:

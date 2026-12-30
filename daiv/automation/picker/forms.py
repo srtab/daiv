@@ -25,10 +25,18 @@ class AgentPickerWidget(forms.Widget):
 
     template_name = "automation/_agent_picker_widget.html"
 
-    def __init__(self, *, paired_thinking_field: str | None = None, allow_off: bool = False, attrs: dict | None = None):
+    def __init__(
+        self,
+        *,
+        paired_thinking_field: str | None = None,
+        allow_off: bool = False,
+        allow_model_off: bool = False,
+        attrs: dict | None = None,
+    ):
         super().__init__(attrs)
         self.paired_thinking_field = paired_thinking_field
         self.allow_off = allow_off
+        self.allow_model_off = allow_model_off
         # What serves while the field is unset: a model, or a name where no one model does.
         self.default_model: str = ""
         self.default_name: str = ""
@@ -57,6 +65,7 @@ class AgentPickerWidget(forms.Widget):
             field_name_thinking=self.paired_thinking_field or "",
             with_effort=self.paired_thinking_field is not None,
             allow_off=self.allow_off,
+            allow_model_off=self.allow_model_off,
         )
         widget_ctx["subtitle"] = self.subtitle
         widget_ctx["locked"] = bool(merged_attrs.get("disabled"))

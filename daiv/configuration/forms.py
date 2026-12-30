@@ -23,8 +23,8 @@ from automation.picker.forms import AgentPickerWidget, model_spec_error, thinkin
 from core.languages import LanguageSelect, is_shipped, language_choices
 from core.model_choice import EMPTY_CHOICE, ModelChoice, parse_model_choices
 from core.models import (
-    THINKING_OFF,
-    THINKING_OFF_LABEL,
+    OFF,
+    OFF_LABEL,
     Provider,
     ProviderType,
     SiteConfiguration,
@@ -237,6 +237,7 @@ class SiteConfigurationForm(forms.ModelForm):
             "web_search_searxng_timeout_seconds",
             "web_fetch_enabled",
             "web_fetch_model_name",
+            "web_fetch_fallback_model_name",
             "web_fetch_cache_ttl_seconds",
             "web_fetch_timeout_seconds",
             "web_fetch_max_content_chars",
@@ -298,7 +299,7 @@ class SiteConfigurationForm(forms.ModelForm):
         # env-locked fields; _apply_defaults must run after and skip them.
         self._apply_env_locks()
         self._offer_shipped_languages()
-        self._show_stored_thinking_off()
+        self._show_stored_off()
         self._apply_defaults(field_defaults or {})
         self._seed_paired_thinking_initials()
         self._mark_paired_thinking_fields()
@@ -345,14 +346,15 @@ class SiteConfigurationForm(forms.ModelForm):
                 continue
 
             if name in SiteConfiguration.THINKING_OFF_FIELDS:
-                field_obj.choices = [("", ""), (THINKING_OFF, THINKING_OFF_LABEL), *ThinkingLevelChoices.choices]  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
-                field_obj.coerce = lambda value: "" if value == THINKING_OFF else value  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
+                field_obj.choices = [("", ""), (OFF, OFF_LABEL), *ThinkingLevelChoices.choices]  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
 
             widget = field_obj.widget
             if isinstance(widget, (forms.TextInput, forms.NumberInput)) and name in SiteConfiguration.MODEL_NAME_FIELDS:
                 paired = _PAIRED_THINKING_FIELDS.get(name)
                 field_obj.widget = AgentPickerWidget(
-                    paired_thinking_field=paired, allow_off=paired in SiteConfiguration.THINKING_OFF_FIELDS
+                    paired_thinking_field=paired,
+                    allow_off=paired in SiteConfiguration.THINKING_OFF_FIELDS,
+                    allow_model_off=name in SiteConfiguration.OFF_FIELDS,
                 )
                 field_obj.widget.recent_models = self._recent_models
             elif isinstance(widget, forms.NumberInput):
@@ -408,11 +410,11 @@ class SiteConfigurationForm(forms.ModelForm):
         if not is_shipped(self.initial.get("language")):
             self.initial["language"] = settings.LANGUAGE_CODE
 
-    def _show_stored_thinking_off(self) -> None:
-        """Show a stored or env-locked ``""`` thinking level as Off; ``None`` stays the unset default."""
-        for name in SiteConfiguration.THINKING_OFF_FIELDS:
+    def _show_stored_off(self) -> None:
+        """Show a stored or env-locked ``""`` as Off where it means that; ``None`` stays the unset default."""
+        for name in SiteConfiguration.OFF_FIELDS:
             if self.initial.get(name) == "":
-                self.initial[name] = THINKING_OFF
+                self.initial[name] = OFF
 
     def _apply_defaults(self, field_defaults: dict[str, str]) -> None:
         """Set effective defaults as placeholders, empty-choice labels, or checkbox initial values."""
@@ -501,6 +503,9 @@ class SiteConfigurationForm(forms.ModelForm):
         cleaned_data = super().clean() or {}
         for name in self.cleared_secrets & cleaned_data.keys():
             cleaned_data[name] = ""
+        for name in SiteConfiguration.OFF_FIELDS & cleaned_data.keys():
+            if cleaned_data[name] == OFF:
+                cleaned_data[name] = ""
         self._validate_model_api_keys(cleaned_data)
         self._validate_web_search_api_key(cleaned_data)
         self._validate_searxng_url(cleaned_data)

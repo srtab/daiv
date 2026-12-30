@@ -59,6 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Let admins choose a fallback model for `web_fetch`, which answers when the first model fails or gives no answer, or turn it off, in **Configuration** → **Web Fetch** or with `DAIV_WEB_FETCH_FALLBACK_MODEL_NAME` (default `openrouter:openai/gpt-6-luna`) ([#2072](https://github.com/srtab/daiv/pull/2072))
 - Let members upload skills of their own on **Settings → Skills**, which load only in the runs that act for them, on a model of their own when the owner or an admin picks one on the skill's page ([#2053](https://github.com/srtab/daiv/pull/2053), [#2055](https://github.com/srtab/daiv/pull/2055))
 - Disable a skill so that no run loads it: admins any skill for everyone but the built-in `/plan`, members their own; the **Skills** page also gets a search and filters by status and owner ([#2054](https://github.com/srtab/daiv/pull/2054))
 - Show the steps that prepare a run while they happen, such as cloning the repository and starting the sandbox, and name an MCP server that didn't connect or a branch that couldn't be updated ([#2037](https://github.com/srtab/daiv/pull/2037))
@@ -90,6 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** Fix members reaching DAIV's internal network through personal MCP servers: a server whose host does not resolve, or resolves to a non-public address, is refused when it is saved, tested or loaded into a run ([#1914](https://github.com/srtab/daiv/pull/1914))
 - **Breaking:** Fix `web_fetch` reaching internal services through names, numeric addresses or redirects that lead to them: it now refuses every internal host, a host the worker can't resolve and a response over 10 MiB ([#1914](https://github.com/srtab/daiv/pull/1914))
+- Fix `web_fetch` failing silently when no model can answer: the agent gets at most 10,000 characters of the page instead of all of it, without the provider's error text, and Sentry records an error for each model that failed ([#2072](https://github.com/srtab/daiv/pull/2072))
 - Fix the agent's `web_search` returning links that don't open, and leaving out pages older than a year with DuckDuckGo ([#2073](https://github.com/srtab/daiv/pull/2073))
 - Fix a failed DuckDuckGo search telling the agent that nothing was found; the log now says whether each search got results, found nothing or failed ([#2073](https://github.com/srtab/daiv/pull/2073))
 - Fix a DuckDuckGo search holding up every other request and run of the same process until it ended ([#2073](https://github.com/srtab/daiv/pull/2073))

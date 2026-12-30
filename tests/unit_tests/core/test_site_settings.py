@@ -34,6 +34,11 @@ class TestDefaults:
             assert ss.web_search_searxng_url is None
             assert ss.web_search_searxng_timeout_seconds == 15
 
+    def test_the_web_fetch_fallback_is_from_another_model_family_by_default(self, ss):
+        with patch.object(SiteConfiguration, "get_cached", return_value=SiteConfiguration()):
+            assert ss.web_fetch_model_name.startswith("openrouter:anthropic/")
+            assert ss.web_fetch_fallback_model_name.startswith("openrouter:openai/")
+
     def test_a_shared_session_holds_five_repositories_by_default(self, ss):
         with patch.object(SiteConfiguration, "get_cached", return_value=MagicMock(jobs_max_session_repositories=None)):
             assert ss.jobs_max_session_repositories == 5
@@ -115,9 +120,9 @@ class TestEnvOverride:
             assert result.get_secret_value() == "sk-test-env"
 
 
-@pytest.mark.parametrize("field", ["agent_thinking_level", "agent_max_thinking_level"])
-class TestThinkingLevelOff:
-    def test_an_empty_value_in_the_database_disables_thinking(self, ss, field):
+@pytest.mark.parametrize("field", ["agent_thinking_level", "agent_max_thinking_level", "web_fetch_fallback_model_name"])
+class TestSavedOff:
+    def test_an_empty_value_in_the_database_is_off(self, ss, field):
         with patch.object(SiteConfiguration, "get_cached", return_value=MagicMock(**{field: ""})):
             assert getattr(ss, field) == ""
 
@@ -134,6 +139,12 @@ def test_an_environment_thinking_level_ignores_case_and_off_disables_thinking(ss
     monkeypatch.setenv(ss.get_env_var_name(field), env_value)
     with patch.object(SiteConfiguration, "get_cached", return_value=MagicMock(**{field: "low"})):
         assert getattr(ss, field) == level
+
+
+@pytest.mark.parametrize("env_value", ["", "off", " OFF "])
+def test_an_environment_off_leaves_web_fetch_without_a_fallback(ss, env_value, monkeypatch):
+    monkeypatch.setenv("DAIV_WEB_FETCH_FALLBACK_MODEL_NAME", env_value)
+    assert ss.web_fetch_fallback_model_name == ""
 
 
 def test_an_empty_fallback_thinking_level_still_uses_the_default(ss):
