@@ -90,6 +90,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** Fix members reaching DAIV's internal network through personal MCP servers: a server whose host does not resolve, or resolves to a non-public address, is refused when it is saved, tested or loaded into a run ([#1914](https://github.com/srtab/daiv/pull/1914))
 - **Breaking:** Fix `web_fetch` reaching internal services through names, numeric addresses or redirects that lead to them: it now refuses every internal host, a host the worker can't resolve and a response over 10 MiB ([#1914](https://github.com/srtab/daiv/pull/1914))
+- Fix every run failing on a GitLab merge request created through the API without a description ([#2076](https://github.com/srtab/daiv/pull/2076))
 - Fix commit messages and merge request titles and descriptions being written from a diff whose quotes, `<`, `>` and `&` were HTML-escaped ([#2050](https://github.com/srtab/daiv/pull/2050))
 - Fix **Configuration** accepting 0 for the web search results and for the web fetch timeout and size limit, which left those tools unable to work; each is now at least 1 ([#2050](https://github.com/srtab/daiv/pull/2050))
 - Fix the **More actions** menu and the **Artifacts** filters opening off the screen, and a schedule's next run being cut off, on a phone ([#2050](https://github.com/srtab/daiv/pull/2050))

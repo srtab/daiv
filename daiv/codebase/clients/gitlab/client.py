@@ -1476,7 +1476,7 @@ class GitLabClient(RepoClient):
             source_branch=merge_request.source_branch,
             target_branch=merge_request.target_branch,
             title=merge_request.title,
-            description=merge_request.description,
+            description=merge_request.description or "",
             labels=merge_request.labels,
             web_url=merge_request.web_url,
             sha=merge_request.sha,
