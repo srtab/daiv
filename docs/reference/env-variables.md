@@ -344,9 +344,9 @@ DAIV judges the addresses a host resolves to, not its name. Without a proxy it c
 
 To use SearXNG, see [Set up SearXNG](site-configuration.md#set-up-searxng).
 
-With `duckduckgo`, DAIV asks Wikipedia, Grokipedia and then Brave, DuckDuckGo, Mojeek, Startpage and Yahoo, two at a time in random order, until it has the maximum number of results. These search engines refuse requests from many servers. A search fails when none of the five answers and the two reference works have no entry; it finds nothing when at least one of the five says it has no match. If your searches often fail, choose `tavily` or `searxng`: DAIV never switches to another service by itself.
+With `duckduckgo`, DAIV asks Wikipedia, Grokipedia and then Brave, DuckDuckGo, Mojeek, Startpage and Yahoo, two at a time in random order, until it has the maximum number of results. These search engines refuse requests from many servers. A search fails when none of the five answers and the two reference works have no entry; it finds nothing when at least one of the five says it has no match. When only a reference work answers, the agent gets its entry marked as a partial result, and DAIV logs an `ERROR` line that names the engines that failed. If your searches often fail, choose `tavily` or `searxng`: DAIV never switches to another service by itself.
 
-Whichever service you choose, DAIV leaves out a result whose link is not a complete `http` or `https` address. With `duckduckgo` it also leaves out Brave's redirect links, which do not say where they lead.
+Whichever service you choose, DAIV leaves out a result whose link is not a complete `http` or `https` address. With `duckduckgo` it also leaves out ads, and Brave's redirect links, which do not say where they lead.
 
 DAIV logs one line for each search, at level `INFO`, in the `daiv.tools` logger:
 

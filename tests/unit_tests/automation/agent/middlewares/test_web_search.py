@@ -448,6 +448,28 @@ class TestDuckDuckGoSearch:
 
         assert [row["link"] for row in result] == [target]
 
+    @pytest.mark.parametrize(
+        "name, ad",
+        [
+            ("duckduckgo", "//duckduckgo.com/y.js?ad_domain=shop.example"),
+            ("duckduckgo", f"//duckduckgo.com/l/?uddg={quote('https://duckduckgo.com/y.js?ad_domain=x', safe='')}"),
+            ("yahoo", f"https://r.search.yahoo.com/RU={quote('https://www.bing.com/aclick?ld=x', safe='')}/RK=0"),
+        ],
+    )
+    async def test_ad_is_left_out(self, engines, name, ad):
+        engines.pages[name] = engines.results(ad, "https://example.com")
+
+        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
+
+        assert [row["link"] for row in result] == ["https://example.com"]
+
+    async def test_emoji_domain_is_a_link(self, engines):
+        engines.pages["mojeek"] = engines.results("https://xn--ls8h.la/x", "https://example.com")
+
+        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
+
+        assert [row["link"] for row in result] == ["https://xn--ls8h.la/x", "https://example.com"]
+
     async def test_yahoo_redirect_gives_the_address_it_holds(self, engines):
         target = "https://example.com/my%20file.pdf?a=1&b=2"
         engines.pages["yahoo"] = engines.results(
@@ -507,6 +529,26 @@ class TestDuckDuckGoSearch:
         assert {"wikipedia", "grokipedia"} <= engines.asked()
         assert result == NO_ANSWER
         assert outcome_lines(caplog) == ["[web_search] Tool result (outcome=failed, results=0, service=duckduckgo)"]
+
+    async def test_entry_of_a_reference_work_alone_is_flagged_as_partial(self, engines, caplog):
+        engines.pages["grokipedia"] = (200, '{"results":[{"title":"Zzqx","slug":"zzqx","snippet":"An entry"}]}')
+
+        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
+
+        assert [row["link"] for row in result] == ["https://grokipedia.com/page/zzqx"]
+        assert result[0]["content"].startswith("[Partial search results:")
+        assert result[0]["content"].endswith("An entry")
+        record = next(record for record in caplog.records if record.levelname == "ERROR")
+        assert "yahoo: HTTP 403" in record.getMessage()
+
+    async def test_entry_of_a_reference_work_is_not_partial_when_a_web_engine_answered(self, engines, caplog):
+        engines.pages["grokipedia"] = (200, '{"results":[{"title":"Zzqx","slug":"zzqx","snippet":"An entry"}]}')
+        engines.pages["mojeek"] = engines.no_match("mojeek")
+
+        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
+
+        assert [row["content"] for row in result] == ["An entry"]
+        assert not any(record.levelname == "ERROR" for record in caplog.records)
 
     @pytest.mark.parametrize("page", [FakeEngines.ROBOT_CHECK, FakeEngines.OUT_OF_ORDER])
     async def test_page_without_results_or_no_match_text_is_a_failure(self, engines, page):

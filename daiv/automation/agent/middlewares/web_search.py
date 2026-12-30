@@ -74,7 +74,8 @@ class SearchService(ABC):
             url = httpx.URL(href)
         except httpx.InvalidURL:
             return None
-        if url.scheme not in {"http", "https"} or not url.host or url.userinfo:
+        # `host` decodes an `xn--` name, and raises on one with an emoji.
+        if url.scheme not in {"http", "https"} or not url.raw_host or url.userinfo:
             return None
         return str(url)
 
@@ -284,8 +285,10 @@ class SearchEngine:
         "yahoo": "We did not find results for",
     }
 
-    # Redirects whose address doesn't hold their target.
-    _CLOSED_REDIRECT = re.compile(r"https?://(search\.brave\.com/go/|rd?\.search\.yahoo\.com/)")
+    # Redirects whose address doesn't hold their target, and ads: ddgs misses an ad in a redirect.
+    _UNUSABLE_LINK = re.compile(
+        r"https?://(search\.brave\.com/go/|rd?\.search\.yahoo\.com/|duckduckgo\.com/y\.js\?|www\.bing\.com/aclick\?)"
+    )
 
     _TIMEOUT_SECONDS = 5
 
@@ -348,10 +351,10 @@ class SearchEngine:
 
     def _open_link(self, href: str) -> str | None:
         link = SearchService.complete_link(f"https:{href}" if href.startswith("//") else href)
-        if link is None or self._CLOSED_REDIRECT.match(link):
+        if link is None or self._UNUSABLE_LINK.match(link):
             return None
         url = httpx.URL(link)
-        if url.host == "duckduckgo.com" and url.path == "/l/":
+        if url.raw_host == b"duckduckgo.com" and url.path == "/l/":
             return self._open_link(url.params.get("uddg", ""))
         return link
 
@@ -385,29 +388,41 @@ class DuckDuckGoSearch(SearchService):
         found: ResultsAggregator[TextResult] = ResultsAggregator({"href"})
         providers: set[str] = set()
         failures: list[EngineFailedError] = []
-        nothing_matches = False
+        web_answered = web_failed = False
         for batch in batched(self._engines(), self._ENGINES_AT_ONCE, strict=False):
             engines = [engine for engine in batch if engine.provider not in providers]
             answers = await asyncio.gather(*(self._ask(engine, query) for engine in engines))
             for engine, answer in zip(engines, answers, strict=True):
                 if isinstance(answer, EngineFailedError):
                     failures.append(answer)
-                elif answer:
+                    web_failed |= not engine.is_reference_work
+                    continue
+                web_answered |= not engine.is_reference_work
+                if answer:
                     found.extend(answer)
                     providers.add(engine.provider)
-                elif not engine.is_reference_work:
-                    nothing_matches = True
             if len(found) >= self.max_results:
                 break
-        if not len(found) and not nothing_matches:
+        if not len(found) and not web_answered:
             raise ExceptionGroup("No search engine answered", failures)
+        only_reference_works = web_failed and not web_answered
         if failures:
-            logger.warning("Search engines without an answer: %s", "; ".join(str(failure) for failure in failures))
+            logger.log(
+                logging.ERROR if only_reference_works else logging.WARNING,
+                "Search engines without an answer: %s",
+                "; ".join(str(failure) for failure in failures),
+            )
         ranked = SimpleFilterRanker().rank(found.extract_dicts(), query)
-        return [
+        results = [
             {"title": result["title"], "link": result["href"], "content": result["body"]}
             for result in ranked[: self.max_results]
         ]
+        if results and only_reference_works:
+            results[0]["content"] = (
+                "[Partial search results: only encyclopedias answered, no web search engine did.] "
+                + results[0]["content"]
+            )
+        return results
 
     def _engines(self) -> list[SearchEngine]:
         web = [name for name in SearchEngine.READERS if name not in SearchEngine.REFERENCE_WORKS]
