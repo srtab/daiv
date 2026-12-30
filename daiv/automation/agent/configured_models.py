@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Literal
 
 from automation.agent.base import get_model
 from core.model_choice import EMPTY_CHOICE, ModelChoice
-from core.models import THINKING_OFF
+from core.models import OFF
 from core.models import ThinkingLevelChoices as ThinkingLevel
 
 if TYPE_CHECKING:
@@ -56,7 +56,7 @@ class ConfiguredModels:
         """The level to build with: ``""`` is the run's, ``"off"`` is none."""
         if not thinking_level:
             return self.chain.thinking_level if self.chain else None
-        return None if thinking_level == THINKING_OFF else ThinkingLevel(thinking_level)
+        return None if thinking_level == OFF else ThinkingLevel(thinking_level)
 
     def build(self, spec: str, thinking_level: str = "", name: str = "the active skill") -> BaseChatModel | None:
         """``spec``'s model at ``thinking_level``, or ``None`` when it cannot be used; ``name`` is whose it is."""
@@ -74,7 +74,7 @@ class ConfiguredModels:
         """``chain``'s fallback models at its fallback level, without those that cannot be built."""
         if self.chain is None:
             return []
-        level = self.chain.fallback_thinking_level or THINKING_OFF
+        level = self.chain.fallback_thinking_level or OFF
         built = [self.build(spec, level, "the run") for spec in self.chain.names[1:]]
         return [model for model in built if model is not None]
 

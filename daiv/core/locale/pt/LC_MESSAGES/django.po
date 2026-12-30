@@ -305,6 +305,12 @@ msgstr "modelo de obtenção web"
 msgid "Model used to process fetched page content."
 msgstr "Modelo usado para processar o conteúdo das páginas obtidas."
 
+msgid "web fetch fallback model"
+msgstr "modelo de recurso de obtenção web"
+
+msgid "Fallback model when the web fetch model fails or gives no answer."
+msgstr "Modelo de recurso quando o modelo de obtenção web falha ou não dá resposta."
+
 msgid "web fetch cache TTL"
 msgstr "TTL da cache de obtenção web"
 
@@ -320,8 +326,8 @@ msgstr "Tempo limite HTTP para pedidos de obtenção web, em segundos."
 msgid "web fetch max content"
 msgstr "máximo de conteúdo de obtenção web"
 
-msgid "Maximum page content size (in characters) to analyze in one pass."
-msgstr "Tamanho máximo do conteúdo da página (em caracteres) a analisar numa só passagem."
+msgid "Most characters of a page or file read at once. The agent reads a longer one in parts."
+msgstr "Máximo de caracteres de uma página ou ficheiro lidos de uma só vez. O agente lê os mais longos por partes."
 
 msgid "allowed internal networks"
 msgstr "redes internas permitidas"

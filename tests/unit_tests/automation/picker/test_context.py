@@ -62,8 +62,19 @@ def test_a_form_s_picker_holds_what_was_posted_else_what_is_stored(form, expecte
         ({"model": "removed:some-model"}, True),
         ({"model": MODEL, "stale": True}, True),
         ({"model": "off:some-model", "stale": False}, False),
+        ({"model": "off", "allow_model_off": True}, False),
+        ({"model": "off"}, True),
     ],
-    ids=["no-model", "served", "a-disabled-provider", "a-removed-provider", "the-page-says-so", "the-page-denies-it"],
+    ids=[
+        "no-model",
+        "served",
+        "a-disabled-provider",
+        "a-removed-provider",
+        "the-page-says-so",
+        "the-page-denies-it",
+        "off",
+        "off-where-it-is-no-option",
+    ],
 )
 def test_a_stored_model_is_stale_when_no_enabled_provider_serves_it(kwargs, expected):
     assert AgentPicker(default=SITE, **kwargs).is_stale is expected
@@ -82,8 +93,9 @@ def test_a_stored_model_is_stale_when_no_enabled_provider_serves_it(kwargs, expe
             "Either default",
             "",
         ),
+        ({"model": "off", "allow_model_off": True}, "Off", "Medium"),
     ],
-    ids=["a-pick", "a-default", "no-default", "each-repository", "a-named-default", "a-labelled-default"],
+    ids=["a-pick", "a-default", "no-default", "each-repository", "a-named-default", "a-labelled-default", "off"],
 )
 def test_the_trigger_names_the_pick_else_the_default(kwargs, name, level):
     picker = AgentPicker(**{"default": SITE, **kwargs})
@@ -198,6 +210,11 @@ def test_with_no_enabled_provider_the_menu_says_who_can_enable_one(is_admin, tex
 
     assert words(empty) == text
     assert [link["href"] for link in empty.select("a")] == links
+
+
+@pytest.mark.parametrize(("allowed", "off"), [(True, {"spec": "off", "name": "Off"}), (False, None)])
+def test_the_script_offers_off_only_where_the_field_can_go_without_a_model(allowed, off):
+    assert config(default=UNSET, allow_model_off=allowed)["off"] == off
 
 
 @pytest.mark.parametrize("label", ["", "Use the run’s model"])

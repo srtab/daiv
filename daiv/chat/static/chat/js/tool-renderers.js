@@ -230,8 +230,16 @@
     }
   };
 
+  const urlPart = (url, part) => {
+    try {
+      return new URL(url)[part];
+    } catch {
+      return "";
+    }
+  };
+
   // Tools signal failures with `error: ...` (web_fetch / gitlab / gh). Soft
-  // fallbacks like "Model processing failed (...). Contents of <url>:..."
+  // fallbacks like "No model answered your prompt. ... Contents of <url>:..."
   // intentionally do NOT use the prefix — they still carry useful content.
   const ERROR_PREFIX_RE = /^error\b/i;
   const REDIRECT_TAG_RE = /<redirect_url>([^<]+)<\/redirect_url>/;
@@ -1254,8 +1262,18 @@
 
   const webLink = (url) => externalLink(url, truncate(url, VALUE_CHARS));
 
-  // Not the model's answer: no prompt (or no model) returns the page itself, a failed model call returns it too.
-  const PAGE_DUMP_RE = /^(?:Contents of \S+:\n|Model processing failed \()/;
+  // Not a model's answer but the page itself, after at most one line of notes. Stored transcripts can hold an error
+  // of several lines there instead.
+  const PAGE_DUMP_RE = /^(?:(?:.*\n)?.*Contents of (the file )?\S+:\n|Model processing failed \()/;
+
+  const MARKDOWN_PATH_RE = /\.(?:md|markdown)$/i;
+
+  const webFetchHTML = (url) => (text) => {
+    const [head, isFile] = text.match(PAGE_DUMP_RE) ?? [];
+    const path = urlPart(url, "pathname");
+    if (!isFile || MARKDOWN_PATH_RE.test(path)) return markdownHTML(text);
+    return textHTML(head.trimEnd()) + codeHTML(path)(text.slice(head.length));
+  };
 
   const webFetchSize = (text) => {
     const summary = text.trim() && !PAGE_DUMP_RE.test(text) && !parseOffload(text);
@@ -1995,7 +2013,7 @@
       const input = section("body_input", items.length ? definitionsHTML(items) : "");
       const text = String(result ?? "");
       const redirect = text.match(REDIRECT_TAG_RE)?.[1].trim();
-      if (!redirect) return input + contextSection(text, markdownHTML, webFetchSize(text));
+      if (!redirect) return input + contextSection(text, webFetchHTML(url), webFetchSize(text));
       return input + contextSection(text, () => definitionsHTML([[t("redirected_to"), webLink(redirect)]]));
     },
     web_search: ({ result }) => contextSection(result, webSearchHTML),
@@ -2038,14 +2056,6 @@
   // A server-built URL is same-origin; anything else must be plain http(s), never a script or data URL.
   const safeMediaUrl = (url) => (/^\/(?![\/\\])/.test(url) || /^https?:\/\//i.test(url) ? url : null);
 
-  const urlHost = (url) => {
-    try {
-      return new URL(url).host;
-    } catch {
-      return "";
-    }
-  };
-
   const newTabLink = (url, cls, inner) =>
     `<a class="${cls}" href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
 
@@ -2058,7 +2068,7 @@
     }
     const { iconHTML } = window.TranscriptLabels;
     if (item.external) {
-      const text = escapeHtml(`${label} · ${urlHost(url)}`);
+      const text = escapeHtml(`${label} · ${urlPart(url, "host")}`);
       return newTabLink(url, "body-media-chip", text + iconHTML("arrow-top-right-on-square"));
     }
     if (item.kind === "image") {
