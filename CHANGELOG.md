@@ -161,6 +161,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix anyone who could open a merge or pull request from a fork and mention DAIV being able to change your repository's branch of the same name: DAIV no longer pushes for a fork ([#1915](https://github.com/srtab/daiv/pull/1915))
 - Fix DAIV pushing to a merge request's branch when it could not check whether the branch is protected: it now opens a new merge request instead ([#1915](https://github.com/srtab/daiv/pull/1915))
 - Fix a session staying on its branch after the merge request merged, where its next changes could be pushed, whether the session stayed listed or you unarchive it: it now continues from the default branch and opens a new merge request ([#1972](https://github.com/srtab/daiv/pull/1972), [#1975](https://github.com/srtab/daiv/pull/1975))
+- Fix token counts just under a million showing as `1,000.0k` instead of `1.0M` on the **Spend** and **Insights** pages ([#2070](https://github.com/srtab/daiv/pull/2070))
 
 ## [3.0.0] - 2026-11-24
 
