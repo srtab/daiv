@@ -93,6 +93,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix the agent's `web_search` returning links that don't open, and leaving out pages older than a year with DuckDuckGo ([#2073](https://github.com/srtab/daiv/pull/2073))
 - Fix a failed DuckDuckGo search telling the agent that nothing was found; the log now says whether each search got results, found nothing or failed ([#2073](https://github.com/srtab/daiv/pull/2073))
 - Fix a DuckDuckGo search holding up every other request and run of the same process until it ended ([#2073](https://github.com/srtab/daiv/pull/2073))
+- Fix every run failing on a GitLab merge request created through the API without a description ([#2076](https://github.com/srtab/daiv/pull/2076))
 - Fix commit messages and merge request titles and descriptions being written from a diff whose quotes, `<`, `>` and `&` were HTML-escaped ([#2050](https://github.com/srtab/daiv/pull/2050))
 - Fix **Configuration** accepting 0 for the web search results and for the web fetch timeout and size limit, which left those tools unable to work; each is now at least 1 ([#2050](https://github.com/srtab/daiv/pull/2050))
 - Fix the **More actions** menu and the **Artifacts** filters opening off the screen, and a schedule's next run being cut off, on a phone ([#2050](https://github.com/srtab/daiv/pull/2050))
