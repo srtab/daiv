@@ -15,7 +15,12 @@ from django.utils import timezone
 
 import httpx
 from ddgs import DDGS
-from ddgs.engines import ENGINES
+from ddgs.engines.brave import Brave
+from ddgs.engines.duckduckgo import Duckduckgo
+from ddgs.engines.grokipedia import Grokipedia
+from ddgs.engines.mojeek import Mojeek
+from ddgs.engines.startpage import Startpage
+from ddgs.engines.wikipedia import Wikipedia
 from ddgs.engines.yahoo import Yahoo
 from ddgs.results import ResultsAggregator, TextResult
 from ddgs.similarity import SimpleFilterRanker
@@ -79,6 +84,11 @@ class SearchService(ABC):
             return None
         return str(url)
 
+    @staticmethod
+    def flag_partial(results: list[dict[str, str]], reason: str) -> None:
+        """Tell the agent, in the first result, why the results are incomplete."""
+        results[0]["content"] = f"[Partial search results: {reason}] {results[0]['content']}"
+
 
 class SearXNGSearch(SearchService):
     """Own the configured SearXNG endpoint, transport and result normalization."""
@@ -117,6 +127,23 @@ class SearXNGSearch(SearchService):
 
     async def search(self, query: str) -> list[dict[str, str]]:
         try:
+            return self._results(await self._payload(query))
+        except SearXNGSearchError as exc:
+            # Keep transport evidence operator-side while the model sees only the
+            # sanitized message. HTTP failures never attach response bodies/headers.
+            error_type = "HTTPStatusError" if exc.http_status else type(exc.__cause__ or exc).__name__
+            logger.error(
+                "SearXNG web search failed (%s): %s; HTTP status=%s; unavailable engines=%s.",
+                error_type,
+                exc,
+                exc.http_status,
+                exc.engine_names,
+                exc_info=exc.__cause__,
+            )
+            raise
+
+    async def _payload(self, query: str) -> object:
+        try:
             # An external search bang can redirect to a result site. Keep requests
             # scoped to the operator's endpoint; never follow that redirect.
             async with httpx.AsyncClient(timeout=self.timeout_seconds, follow_redirects=False) as client:
@@ -145,12 +172,11 @@ class SearXNGSearch(SearchService):
                 "SearXNG transport configuration failed. Check the endpoint, proxy and CA bundle."
             ) from None
         try:
-            payload = response.json()
+            return response.json()
         except ValueError:
             raise SearXNGSearchError(
                 "SearXNG returned invalid JSON. Check JSON output and proxy configuration."
             ) from None
-        return self._results(payload)
 
     def _http_error(self, status: int) -> str:
         if status == 403:
@@ -197,9 +223,7 @@ class SearXNGSearch(SearchService):
                 engine_names,
                 invalid_results,
             )
-            results[0]["content"] = (
-                "[Partial search results: some engines or result entries failed.] " + results[0]["content"]
-            )
+            self.flag_partial(results, "some engines or result entries failed.")
         return results
 
     def _result(self, result: object) -> dict[str, str] | None:
@@ -253,9 +277,7 @@ class EngineFailedError(RuntimeError):
 class RawLinkResult(TextResult):
     """A result with its link as the page has it: ddgs decodes it, which breaks `my%20file.pdf`."""
 
-    _normalizers: ClassVar[Mapping[str, Callable[[Any], str]]] = {
-        name: normalize for name, normalize in TextResult._normalizers.items() if name != "href"
-    }
+    _normalizers: ClassVar[Mapping[str, Callable[[Any], str]]] = {**TextResult._normalizers, "href": str}
 
 
 class YahooAnyLayout(Yahoo):
@@ -270,20 +292,11 @@ class YahooAnyLayout(Yahoo):
 
 
 class SearchEngine:
-    """One engine that the DuckDuckGo service asks, through ddgs's reader for that engine's page."""
+    """One engine that the DuckDuckGo service asks, through ddgs's reader for that engine's page.
 
-    REFERENCE_WORKS = ("wikipedia", "grokipedia")
-    READERS: ClassVar[Mapping[str, type[BaseSearchEngine[Any]]]] = {**ENGINES["text"], "yahoo": YahooAnyLayout}
-
-    # What an engine's page says when nothing matches. A robot check can come with HTTP 200 too, so
-    # a page with neither results nor this text is a failure.
-    _NO_MATCH_TEXTS: ClassVar[Mapping[str, str]] = {
-        "brave": "Not many great matches came back for your search",
-        "duckduckgo": "No results found for",
-        "mojeek": "No pages found matching",
-        "startpage": "there are no results for this search",
-        "yahoo": "We did not find results for",
-    }
+    A reference work looks up one entry, so that finding none says nothing about the web: it has no
+    `no_match_text`, which is what any other engine's page says when nothing matches.
+    """
 
     # Redirects whose address doesn't hold their target, and ads: ddgs misses an ad in a redirect.
     _UNUSABLE_LINK = re.compile(
@@ -292,26 +305,19 @@ class SearchEngine:
 
     _TIMEOUT_SECONDS = 5
 
-    def __init__(self, name: str):
-        self.name = name
-
-    @property
-    def provider(self) -> str:
-        """Whose index the engine searches; two engines can share one."""
-        return self.READERS[self.name].provider
-
-    @property
-    def is_reference_work(self) -> bool:
-        """Whether it looks up one entry, so that finding none says nothing about the web."""
-        return self.name in self.REFERENCE_WORKS
+    def __init__(self, reader_class: type[BaseSearchEngine[Any]], *, no_match_text: str | None = None):
+        self.name = reader_class.name
+        # Whose index the engine searches; two engines can share one.
+        self.provider = reader_class.provider
+        self.is_reference_work = no_match_text is None
+        self._reader_class = reader_class
+        self._no_match_text = no_match_text
 
     @cached_property
     def _reader(self) -> BaseSearchEngine[Any]:
-        reader = self.READERS[self.name]
+        reader_class = type(self._reader_class.__name__, (self._reader_class,), {"result_type": RawLinkResult})
         # `DDGS` is where ddgs reads an operator's `DDGS_PROXY`.
-        return type(reader.__name__, (reader,), {"result_type": RawLinkResult})(
-            proxy=DDGS()._proxy, timeout=self._TIMEOUT_SECONDS
-        )
+        return reader_class(proxy=DDGS()._proxy, timeout=self._TIMEOUT_SECONDS)
 
     def ask(self, query: str) -> list[TextResult]:
         """Return the results whose link opens, or none when the engine says that nothing matches."""
@@ -345,6 +351,7 @@ class SearchEngine:
             return results
         if any(result.href for result in found):
             raise EngineFailedError(f"{self.name}: only links that do not open")
+        # A robot check can come with HTTP 200 too.
         if not self._says_no_match(page):
             raise EngineFailedError(f"{self.name}: a page with neither results nor its 'no match' text")
         return []
@@ -359,11 +366,10 @@ class SearchEngine:
         return link
 
     def _says_no_match(self, page: str) -> bool:
-        text = self._NO_MATCH_TEXTS.get(self.name)
         # A script can hold the text on any page, as one of the interface's messages.
-        return text is not None and bool(
+        return bool(
             self._reader.extract_tree(page).xpath(
-                "//*[not(self::script or self::style)]/text()[contains(., $text)]", text=text
+                "//*[not(self::script or self::style)]/text()[contains(., $text)]", text=self._no_match_text
             )
         )
 
@@ -387,47 +393,49 @@ class DuckDuckGoSearch(SearchService):
     async def search(self, query: str) -> list[dict[str, str]]:
         found: ResultsAggregator[TextResult] = ResultsAggregator({"href"})
         providers: set[str] = set()
-        failures: list[EngineFailedError] = []
-        web_answered = web_failed = False
+        asked: list[SearchEngine] = []
+        failures: dict[SearchEngine, EngineFailedError] = {}
         for batch in batched(self._engines(), self._ENGINES_AT_ONCE, strict=False):
             engines = [engine for engine in batch if engine.provider not in providers]
             answers = await asyncio.gather(*(self._ask(engine, query) for engine in engines))
+            asked += engines
             for engine, answer in zip(engines, answers, strict=True):
                 if isinstance(answer, EngineFailedError):
-                    failures.append(answer)
-                    web_failed |= not engine.is_reference_work
-                    continue
-                web_answered |= not engine.is_reference_work
-                if answer:
+                    failures[engine] = answer
+                elif answer:
                     found.extend(answer)
                     providers.add(engine.provider)
             if len(found) >= self.max_results:
                 break
-        if not len(found) and not web_answered:
-            raise ExceptionGroup("No search engine answered", failures)
-        only_reference_works = web_failed and not web_answered
+        web = [engine for engine in asked if not engine.is_reference_work]
+        web_failed = bool(web) and all(engine in failures for engine in web)
+        if web_failed and not len(found):
+            raise ExceptionGroup("No search engine answered", list(failures.values()))
         if failures:
             logger.log(
-                logging.ERROR if only_reference_works else logging.WARNING,
+                logging.ERROR if web_failed else logging.WARNING,
                 "Search engines without an answer: %s",
-                "; ".join(str(failure) for failure in failures),
+                "; ".join(str(failure) for failure in failures.values()),
             )
         ranked = SimpleFilterRanker().rank(found.extract_dicts(), query)
         results = [
             {"title": result["title"], "link": result["href"], "content": result["body"]}
             for result in ranked[: self.max_results]
         ]
-        if results and only_reference_works:
-            results[0]["content"] = (
-                "[Partial search results: only encyclopedias answered, no web search engine did.] "
-                + results[0]["content"]
-            )
+        if results and web_failed:
+            self.flag_partial(results, "only encyclopedias answered, no web search engine did.")
         return results
 
     def _engines(self) -> list[SearchEngine]:
-        web = [name for name in SearchEngine.READERS if name not in SearchEngine.REFERENCE_WORKS]
+        web = [
+            SearchEngine(Brave, no_match_text="Not many great matches came back for your search"),
+            SearchEngine(Duckduckgo, no_match_text="No results found for"),
+            SearchEngine(Mojeek, no_match_text="No pages found matching"),
+            SearchEngine(Startpage, no_match_text="there are no results for this search"),
+            SearchEngine(YahooAnyLayout, no_match_text="We did not find results for"),
+        ]
         random.shuffle(web)
-        return [SearchEngine(name) for name in (*SearchEngine.REFERENCE_WORKS, *web)]
+        return [SearchEngine(Wikipedia), SearchEngine(Grokipedia), *web]
 
     async def _ask(self, engine: SearchEngine, query: str) -> list[TextResult] | EngineFailedError:
         try:
@@ -459,34 +467,18 @@ class WebSearch:
         except WebSearchConfigurationError:
             raise
         except SearXNGSearchError as exc:
-            # Keep transport evidence operator-side while the model sees only the
-            # sanitized message. HTTP failures never attach response bodies/headers.
-            error_type = (
-                type(exc.__cause__).__name__
-                if exc.__cause__
-                else "HTTPStatusError"
-                if exc.http_status
-                else type(exc).__name__
-            )
-            logger.error(
-                "SearXNG web search failed (%s): %s; HTTP status=%s; unavailable engines=%s.",
-                error_type,
-                exc,
-                exc.http_status,
-                exc.engine_names,
-                exc_info=exc.__cause__,
-            )
-            self._log_outcome("failed")
-            return f"error: Web search failed. Details: {exc}"
+            reason = f"Details: {exc}"
         except Exception:
             # Returned, not raised: the ToolNode's default handler re-raises anything that is not a
             # ToolInvocationError, which aborts the whole run and discards every completed step.
             logger.exception("Web search failed for query %r", self.query)
-            self._log_outcome("failed")
-            return "error: Web search failed. The search service gave no answer."
-        self._log_outcome("results" if results else "nothing_found", count=sum(bool(row["link"]) for row in results))
-        # `ensure_ascii=False` keeps non-ASCII text readable for the model, in fewer tokens.
-        return json.dumps(results, ensure_ascii=False)
+            reason = "The search service gave no answer."
+        else:
+            count = sum(bool(row["link"]) for row in results)
+            self._log_outcome("results" if results else "nothing_found", count=count)
+            return json.dumps(results, ensure_ascii=False)
+        self._log_outcome("failed")
+        return f"error: Web search failed. {reason}"
 
     def _log_outcome(self, outcome: str, *, count: int = 0) -> None:
         logger.info("[web_search] Tool result (outcome=%s, results=%d, service=%s)", outcome, count, self.service_name)

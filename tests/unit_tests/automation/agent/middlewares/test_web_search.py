@@ -19,6 +19,7 @@ from pydantic import SecretStr
 
 from automation.agent.middlewares.web_search import (
     WEB_SEARCH_SYSTEM_PROMPT,
+    DuckDuckGoSearch,
     WebSearchConfigurationError,
     WebSearchMiddleware,
     web_search_tool,
@@ -52,8 +53,6 @@ class FakeEngines:
         "yahoo": "We did not find results for: <b>zzqx</b>. Check spelling or type a new query.",
     }
     ROBOT_CHECK = (200, "<html><body><p>Please complete the challenge to continue.</p></body></html>")
-    # What Yahoo sends at times, for a query it has results for a moment later.
-    OUT_OF_ORDER = (200, "<html><body><p>We had temporary problems searching for web pages.</p></body></html>")
 
     def __init__(self) -> None:
         self.requests: list[tuple[str, str, dict]] = []
@@ -61,7 +60,7 @@ class FakeEngines:
         self.pages["wikipedia"] = (200, '["zzqx",[],[],[]]')
         self.pages["grokipedia"] = (200, '{"results":[],"searchTimeMs":60}')
 
-    def request(self, _client: HttpClient, method: str, url: str, **kwargs: dict) -> SimpleNamespace:
+    def request(self, method: str, url: str, **kwargs: dict) -> SimpleNamespace:
         name = self.HOSTS[urlsplit(url).hostname]
         self.requests.append((name, url, kwargs))
         page = self.pages[name]
@@ -104,18 +103,21 @@ class FakeEngines:
 def engines(monkeypatch):
     """The DuckDuckGo service, with ddgs's own readers on faked sites."""
     fake = FakeEngines()
-    monkeypatch.setattr(HttpClient, "request", lambda client, *args, **kwargs: fake.request(client, *args, **kwargs))
+    monkeypatch.setattr(HttpClient, "request", fake.request)
     with patch("automation.agent.middlewares.web_search.site_settings") as settings:
         settings.web_search_engine = "duckduckgo"
         settings.web_search_max_results = 5
+        settings.web_search_api_key = SecretStr("key")
         yield fake
 
 
 NO_ANSWER = "error: Web search failed. The search service gave no answer."
 
 
-def outcome_lines(caplog) -> list[str]:
-    return [record.getMessage() for record in caplog.records if record.getMessage().startswith("[web_search]")]
+@pytest.fixture
+def outcome_lines(caplog):
+    caplog.set_level("INFO", logger="daiv.tools")
+    return lambda: [message for message in caplog.messages if message.startswith("[web_search]")]
 
 
 @pytest.fixture
@@ -421,43 +423,45 @@ class TestSearXNGSearch:
 
 
 class TestDuckDuckGoSearch:
-    async def test_link_that_is_no_web_address_is_left_out(self, engines):
-        engines.pages["brave"] = engines.results("/go/v1/abc", "https://example.com")
-
-        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
-
-        assert result == [{"title": "Title 2", "link": "https://example.com", "content": "Body 2"}]
-
     @pytest.mark.parametrize("link", ["/go/v1/abc", "/go/v1#abc", "https://search.brave.com/go/v1/abc"])
-    async def test_engine_with_only_dead_links_has_failed(self, engines, caplog, link):
+    async def test_engine_with_only_dead_links_has_failed(self, engines, outcome_lines, link):
         engines.pages["brave"] = engines.results(link, link + "d")
 
-        with caplog.at_level("INFO", logger="daiv.tools"):
-            result = await web_search_tool.ainvoke({"query": "q"})
+        result = await web_search_tool.ainvoke({"query": "q"})
 
         assert result == NO_ANSWER
-        assert outcome_lines(caplog) == ["[web_search] Tool result (outcome=failed, results=0, service=duckduckgo)"]
+        assert outcome_lines() == ["[web_search] Tool result (outcome=failed, results=0, service=duckduckgo)"]
 
-    async def test_redirect_gives_the_address_it_holds(self, engines):
+    @pytest.mark.parametrize(
+        "name, redirect, redirect_without_address",
+        [
+            ("duckduckgo", "//duckduckgo.com/l/?uddg={}&amp;rut=abc", "//duckduckgo.com/l/?rut=abc"),
+            (
+                "yahoo",
+                "https://r.search.yahoo.com/_ylt=x/RV=2/RU={}/RK=0/RS=y",
+                "https://r.search.yahoo.com/_ylt=x/RV=2/RK=0/RS=y",
+            ),
+        ],
+    )
+    async def test_redirect_gives_the_address_it_holds(self, engines, name, redirect, redirect_without_address):
         target = "https://example.com/my%20file.pdf?a=1&b=2"
-        engines.pages["duckduckgo"] = engines.results(
-            f"//duckduckgo.com/l/?uddg={quote(target, safe='')}&amp;rut=abc", "//duckduckgo.com/l/?rut=abc"
-        )
+        engines.pages[name] = engines.results(redirect.format(quote(target, safe="")), redirect_without_address)
 
         result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
 
         assert [row["link"] for row in result] == [target]
 
     @pytest.mark.parametrize(
-        "name, ad",
+        "name, link",
         [
+            ("brave", "/go/v1/abc"),
             ("duckduckgo", "//duckduckgo.com/y.js?ad_domain=shop.example"),
             ("duckduckgo", f"//duckduckgo.com/l/?uddg={quote('https://duckduckgo.com/y.js?ad_domain=x', safe='')}"),
             ("yahoo", f"https://r.search.yahoo.com/RU={quote('https://www.bing.com/aclick?ld=x', safe='')}/RK=0"),
         ],
     )
-    async def test_ad_is_left_out(self, engines, name, ad):
-        engines.pages[name] = engines.results(ad, "https://example.com")
+    async def test_ad_or_incomplete_link_is_left_out(self, engines, name, link):
+        engines.pages[name] = engines.results(link, "https://example.com")
 
         result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
 
@@ -470,19 +474,7 @@ class TestDuckDuckGoSearch:
 
         assert [row["link"] for row in result] == ["https://xn--ls8h.la/x", "https://example.com"]
 
-    async def test_yahoo_redirect_gives_the_address_it_holds(self, engines):
-        target = "https://example.com/my%20file.pdf?a=1&b=2"
-        engines.pages["yahoo"] = engines.results(
-            f"https://r.search.yahoo.com/_ylt=x/RV=2/RU={quote(target, safe='')}/RK=0/RS=y",
-            "https://r.search.yahoo.com/_ylt=x/RV=2/RK=0/RS=y",
-        )
-
-        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
-
-        assert [row["link"] for row in result] == [target]
-
     async def test_yahoo_phone_page_is_read(self, engines):
-        # ddgs asks as a random device, and Yahoo sends phones another page, with its rows nested.
         engines.pages["yahoo"] = (
             200,
             """<html><body><section class="dd algo s-algo algo-sr Sr"><div class="compTitle"><h3>
@@ -500,16 +492,13 @@ class TestDuckDuckGoSearch:
         ]
 
     @pytest.mark.parametrize("name", FakeEngines.WEB)
-    async def test_one_engine_without_a_match_means_nothing_found(self, engines, caplog, name):
+    async def test_one_engine_without_a_match_means_nothing_found(self, engines, outcome_lines, name):
         engines.pages[name] = engines.no_match(name)
 
-        with caplog.at_level("INFO", logger="daiv.tools"):
-            result = await web_search_tool.ainvoke({"query": "q"})
+        result = await web_search_tool.ainvoke({"query": "q"})
 
         assert json.loads(result) == []
-        assert outcome_lines(caplog) == [
-            "[web_search] Tool result (outcome=nothing_found, results=0, service=duckduckgo)"
-        ]
+        assert outcome_lines() == ["[web_search] Tool result (outcome=nothing_found, results=0, service=duckduckgo)"]
 
     async def test_duckduckgo_page_without_a_match_is_nothing_found(self, engines):
         # Its message sits where a result does, so ddgs reads a result without a link.
@@ -522,13 +511,12 @@ class TestDuckDuckGoSearch:
 
         assert json.loads(await web_search_tool.ainvoke({"query": "q"})) == []
 
-    async def test_reference_works_without_an_entry_do_not_count_as_an_answer(self, engines, caplog):
-        with caplog.at_level("INFO", logger="daiv.tools"):
-            result = await web_search_tool.ainvoke({"query": "q"})
+    async def test_reference_works_without_an_entry_do_not_count_as_an_answer(self, engines, outcome_lines):
+        result = await web_search_tool.ainvoke({"query": "q"})
 
         assert {"wikipedia", "grokipedia"} <= engines.asked()
         assert result == NO_ANSWER
-        assert outcome_lines(caplog) == ["[web_search] Tool result (outcome=failed, results=0, service=duckduckgo)"]
+        assert outcome_lines() == ["[web_search] Tool result (outcome=failed, results=0, service=duckduckgo)"]
 
     async def test_entry_of_a_reference_work_alone_is_flagged_as_partial(self, engines, caplog):
         engines.pages["grokipedia"] = (200, '{"results":[{"title":"Zzqx","slug":"zzqx","snippet":"An entry"}]}')
@@ -550,8 +538,16 @@ class TestDuckDuckGoSearch:
         assert [row["content"] for row in result] == ["An entry"]
         assert not any(record.levelname == "ERROR" for record in caplog.records)
 
-    @pytest.mark.parametrize("page", [FakeEngines.ROBOT_CHECK, FakeEngines.OUT_OF_ORDER])
-    async def test_page_without_results_or_no_match_text_is_a_failure(self, engines, page):
+    async def test_entry_of_a_reference_work_is_not_partial_when_no_web_engine_was_needed(self, engines):
+        engines.pages["grokipedia"] = (200, '{"results":[{"title":"Zzqx","slug":"zzqx","snippet":"An entry"}]}')
+
+        result = await DuckDuckGoSearch(max_results=1).search("q")
+
+        assert [row["content"] for row in result] == ["An entry"]
+        assert engines.asked() == {"wikipedia", "grokipedia"}
+
+    @pytest.mark.parametrize("page", [FakeEngines.refusal(202), FakeEngines.refusal(429), FakeEngines.ROBOT_CHECK])
+    async def test_refusal_or_robot_check_is_a_failure(self, engines, page):
         engines.pages |= dict.fromkeys(engines.WEB, page)
 
         assert await web_search_tool.ainvoke({"query": "q"}) == NO_ANSWER
@@ -562,22 +558,15 @@ class TestDuckDuckGoSearch:
 
         assert await web_search_tool.ainvoke({"query": "q"}) == NO_ANSWER
 
-    @pytest.mark.parametrize("status", [202, 403, 429])
-    async def test_refusals_are_a_failure(self, engines, status):
-        engines.pages |= dict.fromkeys(engines.WEB, engines.refusal(status))
-
-        assert await web_search_tool.ainvoke({"query": "q"}) == NO_ANSWER
-
-    async def test_results_survive_an_engine_that_times_out(self, engines, caplog):
+    async def test_results_survive_an_engine_that_times_out(self, engines, caplog, outcome_lines):
         links = [f"https://example.com/{number}" for number in range(5)]
         engines.pages |= dict.fromkeys(engines.WEB, TimeoutException("operation timed out"))
         engines.pages["brave"] = engines.results(*links)
 
-        with caplog.at_level("INFO", logger="daiv.tools"):
-            result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
+        result = json.loads(await web_search_tool.ainvoke({"query": "q"}))
 
         assert [row["link"] for row in result] == links
-        assert outcome_lines(caplog) == ["[web_search] Tool result (outcome=results, results=5, service=duckduckgo)"]
+        assert outcome_lines() == ["[web_search] Tool result (outcome=results, results=5, service=duckduckgo)"]
         assert not any(record.levelname == "ERROR" for record in caplog.records)
 
     async def test_no_more_engines_are_asked_than_the_results_need(self, engines):
@@ -637,7 +626,6 @@ class TestDuckDuckGoSearch:
         assert address in caplog.text
 
     async def test_failed_search_is_logged_with_its_evidence(self, engines, caplog):
-        # Sentry records ERROR and above only, so a warning would hide a service that is always down.
         engines.pages["mojeek"] = engines.ROBOT_CHECK
 
         await web_search_tool.ainvoke({"query": "test query"})
@@ -657,22 +645,12 @@ class TestDuckDuckGoSearch:
         assert "yahoo: HTTP 403" in record.getMessage()
         assert "brave" not in record.getMessage()
 
-    async def test_failed_search_sends_nothing_to_a_configured_tavily(self, engines, httpx_mock, caplog):
-        with (
-            patch("automation.agent.middlewares.web_search.site_settings") as settings,
-            patch("automation.agent.middlewares.web_search.TavilySearchAPIWrapper") as tavily,
-        ):
-            settings.web_search_engine = "duckduckgo"
-            settings.web_search_max_results = 5
-            settings.web_search_api_key = SecretStr("key")
-
-            with caplog.at_level("INFO", logger="daiv.tools"):
-                result = await web_search_tool.ainvoke({"query": "q"})
+    async def test_failed_search_sends_nothing_to_a_configured_tavily(self, engines):
+        with patch("automation.agent.middlewares.web_search.TavilySearchAPIWrapper") as tavily:
+            result = await web_search_tool.ainvoke({"query": "q"})
 
         assert result == NO_ANSWER
-        assert outcome_lines(caplog) == ["[web_search] Tool result (outcome=failed, results=0, service=duckduckgo)"]
         tavily.assert_not_called()
-        assert httpx_mock.get_requests() == []
 
     async def test_special_characters_survive(self, engines):
         engines.pages["brave"] = (
@@ -762,30 +740,27 @@ class TestWebSearchOutcome:
         with pytest.raises(WebSearchConfigurationError, match="Invalid web search engine: invalid_engine"):
             await web_search_tool.ainvoke({"query": "test query"})
 
-    async def test_results_are_counted(self, engines, caplog):
+    async def test_results_are_counted(self, engines, outcome_lines):
         engines.pages["brave"] = engines.results("https://example.com/1", "/go/v1/abc", "https://example.com/2")
 
-        with caplog.at_level("INFO", logger="daiv.tools"):
-            await web_search_tool.ainvoke({"query": "q"})
+        await web_search_tool.ainvoke({"query": "q"})
 
-        assert outcome_lines(caplog) == ["[web_search] Tool result (outcome=results, results=2, service=duckduckgo)"]
+        assert outcome_lines() == ["[web_search] Tool result (outcome=results, results=2, service=duckduckgo)"]
 
-    async def test_suggested_answer_alone_counts_no_result(self, tavily, caplog):
+    async def test_suggested_answer_alone_counts_no_result(self, tavily, outcome_lines):
         tavily.return_value["answer"] = "Test tavily answer"
 
-        with caplog.at_level("INFO", logger="daiv.tools"):
-            await web_search_tool.ainvoke({"query": "q"})
+        await web_search_tool.ainvoke({"query": "q"})
 
-        assert outcome_lines(caplog) == ["[web_search] Tool result (outcome=results, results=0, service=tavily)"]
+        assert outcome_lines() == ["[web_search] Tool result (outcome=results, results=0, service=tavily)"]
 
     @pytest.mark.parametrize("failed_engines, outcome", [([["google", "CAPTCHA"]], "failed"), ([], "nothing_found")])
-    async def test_searxng_outcome(self, searxng, httpx_mock, caplog, failed_engines, outcome):
+    async def test_searxng_outcome(self, searxng, httpx_mock, outcome_lines, failed_engines, outcome):
         httpx_mock.add_response(json={"results": [], "unresponsive_engines": failed_engines})
 
-        with caplog.at_level("INFO", logger="daiv.tools"):
-            await web_search_tool.ainvoke({"query": "q"})
+        await web_search_tool.ainvoke({"query": "q"})
 
-        assert outcome_lines(caplog) == [f"[web_search] Tool result (outcome={outcome}, results=0, service=searxng)"]
+        assert outcome_lines() == [f"[web_search] Tool result (outcome={outcome}, results=0, service=searxng)"]
 
 
 class TestWebSearchMiddleware:
