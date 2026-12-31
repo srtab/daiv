@@ -136,7 +136,7 @@ Team statistics are on **Insights**, linked as **Team insights** at the top of H
 
 ## Insights
 
-**Insights** has two tabs. **Activity** (`/dashboard/insights/`) shows how DAIV is used across the repositories you can see, and **Spend** shows what it spent; [Spend](https://docs.daivagent.com/dev/features/spend/index.md) describes that tab. On **Activity**, choose a period: **Today**, **7 days** (the default), **30 days**, **90 days** or **All time**.
+**Insights** has two tabs, and a third for admins. **Activity** (`/dashboard/insights/`) shows how DAIV is used across the repositories you can see, and **Spend** shows what it spent; [Spend](https://docs.daivagent.com/dev/features/spend/index.md) describes that tab. **Impact**, for admins, shows whether delivery changed since DAIV started, what became of DAIV's merge requests and what a merged change cost; [Impact](https://docs.daivagent.com/dev/features/impact/index.md) describes it. On **Activity**, choose a period: **Today**, **7 days** (the default), **30 days**, **90 days** or **All time**.
 
 - **Agent activity**: runs, success rate, runs that changed code and average duration, each compared with the period of the same length immediately before, up to the same time of day (the page names both periods). The success rate is the share of runs that succeeded among those that succeeded or failed.
 - **Runs over time**: a column per day (per week for 30 and 90 days, per month for all time), stacked by outcome: changed code, done without changes, needs input, failed. A column opens the sessions active in its days. The chart is hidden for **Today**.

@@ -56,6 +56,14 @@ DAIV identifies its own commits by matching the commit author email against its 
 
 A merge request can hold commits from both DAIV and people. When a person opens one and then asks DAIV for follow-up changes with `@daiv`, DAIV splits the lines by each commit's author.
 
+### Difference from the impact figures
+
+**Code velocity** and [Impact](https://docs.daivagent.com/dev/features/impact/index.md) count merges separately, so the two pages can show different numbers for the same weeks:
+
+- **Code velocity** counts the merges DAIV received an event for. **Impact** reads the history from the git platform, including the merges from before DAIV, and only in repositories DAIV worked in.
+- **Code velocity** counts the merges of every account. Delivery on **Impact** leaves out those of [automated accounts](https://docs.daivagent.com/dev/features/impact/#accounts-that-count).
+- **Code velocity** recognizes DAIV's commits by the bot user's current commit email alone. **Impact** also recognizes them by the author name DAIV commits under, so it still finds them after that email changed.
+
 ### Commit limits
 
 On GitLab, DAIV attributes the first 100 commits of a merge request. On GitHub, the platform lists at most 250 commits per pull request.
@@ -75,5 +83,6 @@ Merge metrics need no configuration: DAIV records merges as soon as it receives 
 
 ## Related pages
 
+- [Impact](https://docs.daivagent.com/dev/features/impact/index.md) — whether each active developer merges more since DAIV started, what became of DAIV's merge requests and what a merged change cost
 - [Sessions](https://docs.daivagent.com/dev/features/sessions/index.md) — the run history behind the DAIV-authored commits these metrics attribute
 - [Issue addressing](https://docs.daivagent.com/dev/features/issue-addressing/index.md) — the workflow that produces most DAIV-authored merges

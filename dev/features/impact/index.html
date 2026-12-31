@@ -1,0 +1,2446 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="See whether your developers merge more since DAIV started, what became of DAIV's merge requests, what a merged change cost, where its merge requests are closed or left open, and how DAIV counts each.">
+      
+      
+        <meta name="author" content="Sandro Rodrigues">
+      
+      
+        <link rel="canonical" href="https://docs.daivagent.com/dev/features/impact/">
+      
+      
+        <link rel="prev" href="../merge-metrics/">
+      
+      
+        <link rel="next" href="../spend/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+  
+    
+      
+        <title>Impact - DAIV</title>
+      
+    
+  
+
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+  
+
+
+  
+
+  <script defer src="https://cloud.umami.is/script.js" data-website-id="f2d8b948-0c1b-48e7-b0ca-e296f9d48863" data-domains="docs.daivagent.com" data-do-not-track="true" data-exclude-hash="true"></script>
+  <script type="module" src="../../assets/javascripts/analytics.js"></script>
+
+  
+    <script>"undefined"!=typeof __md_analytics&&__md_analytics()</script>
+  
+
+    
+    
+  <meta name="theme-color" content="#0d1117">
+  <link rel="preload" href="../../assets/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  
+    <meta name="robots" content="noindex">
+  
+
+  </head>
+  
+  
+    
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#impact" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="DAIV" class="md-header__button md-logo" aria-label="DAIV" data-md-component="logo">
+      
+  <img src="../../assets/mark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            DAIV
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Impact
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+    
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/srtab/daiv" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="DAIV" class="md-nav__button md-logo" aria-label="DAIV" data-md-component="logo">
+      
+  <img src="../../assets/mark.svg" alt="logo">
+
+    </a>
+    DAIV
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/srtab/daiv" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting Started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deployment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/platform-setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Platform setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/accounts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Accounts and roles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/llm-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    LLM providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Features
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Features
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../issue-addressing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Issue addressing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pull-request-assistant/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pull request assistant
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pipeline-watch/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pipeline watch
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../memory/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Repository memory
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sessions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sessions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../jobs-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Jobs API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scheduled-jobs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scheduled jobs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../orchestration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Orchestration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcp-endpoint/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCP endpoint
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../notifications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Notifications
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../merge-metrics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Merge metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Impact
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Impact
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#change-in-delivery" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Change in delivery
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Change in delivery">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-delivery-is-counted" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How delivery is counted
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-there-is-no-comparison" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When there is no comparison
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#outcome-of-daivs-merge-requests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Outcome of DAIV's merge requests
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cost-of-a-merged-change" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cost of a merged change
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Cost of a merged change">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-the-cost-says-at-least" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the cost says "at least"
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-there-is-no-cost" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When there is no cost
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#why-the-counts-differ" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why the counts differ
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#difference-from-the-spend-figures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Difference from the spend figures
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#figures-per-repository" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Figures per repository
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Figures per repository">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#order-of-the-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Order of the rows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#each-repository-compares-from-its-own-start" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Each repository compares from its own start
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cost-in-a-row" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cost in a row
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#who-counts-as-using-daiv" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Who counts as using DAIV
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-figures-leave-out" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the figures leave out
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#accounts-that-count" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Accounts that count
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#related-pages" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Related pages
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../spend/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Spend
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../slash-commands/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Slash commands and skills
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../subagents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Subagents
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sandbox/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sandbox
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sandbox-environments/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sandbox environments
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../browser/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Browser
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Integrations
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Integrations
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../integrations/rt/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Request Tracker triage
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customization
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Customization
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../customization/repository-config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Repository configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../customization/agent-skills/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent skills
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../customization/mcp-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCP tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../customization/plugins/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Plugins
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/env-variables/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Environment variables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/site-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Site configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/agent-architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/monitoring/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Monitoring
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/management-commands/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Management commands
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../community/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Community
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#change-in-delivery" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Change in delivery
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Change in delivery">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-delivery-is-counted" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How delivery is counted
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-there-is-no-comparison" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When there is no comparison
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#outcome-of-daivs-merge-requests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Outcome of DAIV's merge requests
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cost-of-a-merged-change" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cost of a merged change
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Cost of a merged change">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-the-cost-says-at-least" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the cost says "at least"
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-there-is-no-cost" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When there is no cost
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#why-the-counts-differ" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why the counts differ
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#difference-from-the-spend-figures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Difference from the spend figures
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#figures-per-repository" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Figures per repository
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Figures per repository">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#order-of-the-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Order of the rows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#each-repository-compares-from-its-own-start" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Each repository compares from its own start
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cost-in-a-row" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cost in a row
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#who-counts-as-using-daiv" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Who counts as using DAIV
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-figures-leave-out" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the figures leave out
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#accounts-that-count" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Accounts that count
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#related-pages" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Related pages
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Navigation" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href="../.." class="md-path__link">
+        
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      <li class="md-path__item">
+        <a href="../issue-addressing/" class="md-path__link">
+          
+  <span class="md-ellipsis">
+    Features
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/srtab/daiv/edit/main/docs/features/impact.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="impact">Impact</h1>
+<p><strong>Insights → Impact</strong> (<code>/dashboard/insights/impact/</code>) shows administrators what they need to decide whether DAIV is worth its cost. It names no person, and answers three questions about the 12 most recent full weeks:</p>
+<ul>
+<li><a href="#change-in-delivery">Has delivery changed since DAIV?</a> How many merge requests (GitLab) or pull requests (GitHub) each active developer merges a week, now and in the year before DAIV.</li>
+<li><a href="#outcome-of-daivs-merge-requests">What became of DAIV's merge requests?</a> How many were merged, with or without commits from people, and how many were closed.</li>
+<li><a href="#cost-of-a-merged-change">What did a merged change cost?</a> The model spend on code for each merged change with DAIV's code.</li>
+</ul>
+<p>Under the answers, a table gives the <a href="#figures-per-repository">same figures for each repository</a>, so you can see where DAIV's merge requests are closed or left open.</p>
+<p>DAIV works the figures out from a history it keeps of every merge request in the repositories it worked in, from 52 weeks before the week it opened its first one. Below, a merge request is also a GitHub pull request.</p>
+<hr />
+<h2 id="change-in-delivery">Change in delivery</h2>
+<p>The two figures compare the 12 most recent full weeks with the year before DAIV:</p>
+<table>
+<thead>
+<tr>
+<th>On the page</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The large figure</td>
+<td>Merge requests merged per active developer per week, in the last 12 full weeks</td>
+</tr>
+<tr>
+<td>The figure before it</td>
+<td>The same for the 52 weeks before the week DAIV opened its first merge request, or for as many as the history holds, from 12</td>
+</tr>
+<tr>
+<td>The two lines below them</td>
+<td>How many merge requests were merged in each period, and how many developers were active in an average week</td>
+</tr>
+<tr>
+<td>The chart</td>
+<td>The same figure from the first of those weeks to the last, one bar for every 4 weeks, or for every 12 when there would be more than 40 bars. A line marks DAIV's start, and dashed lines mark the average of each period</td>
+</tr>
+<tr>
+<td><strong>With DAIV's code</strong> and <strong>Without DAIV's code</strong></td>
+<td>The figure in two parts. A merge request is with DAIV's code when DAIV wrote at least one of its commits</td>
+</tr>
+</tbody>
+</table>
+<p>The comparison shows what changed since DAIV, not what changed because of it. New people, new projects and other AI tools change the figure too. With fewer than 5 developers active a week, the page warns that one person's week can move it.</p>
+<h3 id="how-delivery-is-counted">How delivery is counted</h3>
+<ul>
+<li><strong>Merges</strong>: every merge request merged into the repository's default branch, or into a branch that was its default earlier. <code>main</code> and <code>master</code> count as one name.</li>
+<li><strong>Active developers</strong>: the people with at least one merge that week. A person who linked their account to DAIV counts once, whichever account they used.</li>
+<li><strong>DAIV's merge requests</strong>: each counts for the person who asked for it, whose run first published it. When no person is known, as for a <a href="../../getting-started/accounts/#service-accounts">service account's</a> run, it counts for the assignee. Without an assignee, the merge counts and adds no developer.</li>
+<li><strong>Weeks</strong>: Monday to Sunday, in the instance's <a href="../../reference/env-variables/#core">time zone</a>. A week that ended counts once DAIV has fetched every repository again, or after a day.</li>
+</ul>
+<h3 id="when-there-is-no-comparison">When there is no comparison</h3>
+<table>
+<thead>
+<tr>
+<th>The page says</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>DAIV hasn't opened a merge request yet</strong></td>
+<td>Impact begins with DAIV's first merge request</td>
+</tr>
+<tr>
+<td><strong>DAIV is fetching the merge history</strong></td>
+<td>No repository's history is complete. The page checks again every minute</td>
+</tr>
+<tr>
+<td><strong>The comparison needs 12 full weeks with DAIV</strong></td>
+<td>DAIV started less than 12 full weeks ago. The page says from which date the comparison shows</td>
+</tr>
+<tr>
+<td><strong>No comparison is possible</strong></td>
+<td>DAIV started less than 12 full weeks ago, and the history holds fewer than 12 full weeks before its start</td>
+</tr>
+<tr>
+<td><strong>No comparison.</strong></td>
+<td>The history holds fewer than 12 full weeks before DAIV's start, or no developer was active in them. The page shows the figure for the last 12 weeks alone</td>
+</tr>
+<tr>
+<td><strong>No delivery figure</strong></td>
+<td>No developer was active in the last 12 weeks</td>
+</tr>
+<tr>
+<td><strong>DAIV can no longer reach any repository it worked in</strong></td>
+<td>They were deleted, or DAIV's access was removed</td>
+</tr>
+</tbody>
+</table>
+<p>When GitLab or GitHub hasn't answered DAIV for an hour, the page says since when, and the figures stay on the last 12 weeks DAIV holds in full.</p>
+<hr />
+<h2 id="outcome-of-daivs-merge-requests">Outcome of DAIV's merge requests</h2>
+<p>The outcome covers the merge requests the bot user opened, into any branch. A merge request is finished when it was merged or closed in the 12 weeks:</p>
+<table>
+<thead>
+<tr>
+<th>On the page</th>
+<th>What it counts</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Merged as DAIV wrote them</strong></td>
+<td>Merged, and no person added commits. It doesn't mean that the first attempt was accepted: people can have asked DAIV for changes</td>
+</tr>
+<tr>
+<td><strong>Merged after people added commits</strong></td>
+<td>Merged, with at least one commit from a person. Merge commits don't count, nor do the commits of <a href="#accounts-that-count">automated accounts and authors</a></td>
+</tr>
+<tr>
+<td><strong>Closed without merging</strong></td>
+<td>Closed in the 12 weeks</td>
+</tr>
+<tr>
+<td><strong>Still open today after 30 days</strong></td>
+<td>Open now, and opened more than 30 days ago, however long ago. It is not part of the finished ones</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="cost-of-a-merged-change">Cost of a merged change</h2>
+<p>The figure is the model spend on code of the 12 weeks, divided by the changes with DAIV's code merged in the same weeks.</p>
+<ul>
+<li><strong>Spend on code</strong>: every model call of the runs that worked on code, whether or not the run succeeded. A run worked on code when it had changes to publish, or when the agent edited a file in a repository. It includes runs in repositories where DAIV never opened a merge request. An attempt that edited files only through shell commands and then failed counts as other spend.</li>
+<li><strong>Merged changes</strong>: the merges that brought in a commit of DAIV's that no earlier merge in the same repository had, into any branch and by anyone's merge request. Work merged into a development branch and later released into the default branch counts once, in the week of the first merge. A change that is squashed when it is merged and then cherry-picked to another branch through a merge request of its own counts twice, which makes the cost per change look lower. Changes in the merge requests of automated accounts count as opened by people.</li>
+<li><strong>Other model spend</strong>: the rest, such as reviews, questions, session titles and repository memory. It is never divided by changes.</li>
+</ul>
+<p>The cost is model spend only. Servers and people's time are not in it.</p>
+<h3 id="when-the-cost-says-at-least">When the cost says "at least"</h3>
+<table>
+<thead>
+<tr>
+<th>Reason</th>
+<th>What the page shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Some models have no price</td>
+<td><strong>At least</strong> before the amounts, and the names of those models</td>
+</tr>
+<tr>
+<td>Some runs in the 12 weeks are from before DAIV recorded edits</td>
+<td><strong>At least</strong> before the cost and <strong>up to</strong> before other spend, because some failed attempts count as other spend. A note says when this ends</td>
+</tr>
+</tbody>
+</table>
+<p>With both reasons, other spend has neither word, because it can be too low or too high. "At least" amounts are rounded down and "up to" amounts up.</p>
+<h3 id="when-there-is-no-cost">When there is no cost</h3>
+<table>
+<thead>
+<tr>
+<th>The page says</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>No cost to show</strong></td>
+<td>No model used in the weeks has a price, no model that worked on code has one, or DAIV didn't work on code. The line under it says which</td>
+</tr>
+<tr>
+<td><strong>No cost per merged change</strong></td>
+<td>Changes were merged, but there was no spend on code in the same weeks</td>
+</tr>
+<tr>
+<td>An amount "of model spend on code, and no merged change"</td>
+<td>There was spend on code, and nothing with DAIV's code was merged</td>
+</tr>
+</tbody>
+</table>
+<h3 id="why-the-counts-differ">Why the counts differ</h3>
+<p>The three parts count different things, so their numbers can differ for the same weeks:</p>
+<ul>
+<li><strong>Outcome</strong> counts every merged merge request the bot user opened. The cost counts only those that bring in work no earlier merge had, and adds the merge requests of people that hold DAIV's commits.</li>
+<li><strong>Delivery</strong> counts merges with DAIV's code into default branches, whether or not the work was merged elsewhere before, and leaves out those of automated accounts. When its number differs from the merged changes, a line under the cost says so and gives the number of delivery.</li>
+</ul>
+<h3 id="difference-from-the-spend-figures">Difference from the spend figures</h3>
+<p>The cost of a merged change isn't <strong>per run that changed code</strong> on <a href="../spend/#read-the-summary">Spend</a>. That figure divides the spend of successful runs that changed code by those runs. <strong>Impact</strong> adds the attempts that failed, and divides by what was merged: several runs can work on one change, and some changes are never merged. Spend on code in a repository that <strong>Impact</strong> leaves out is in neither of its two amounts.</p>
+<hr />
+<h2 id="figures-per-repository">Figures per repository</h2>
+<p><strong>Per repository</strong> has one row for each repository DAIV worked in, also when none of its merge requests was merged. It covers the same 12 weeks as the figures above it:</p>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>What it shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Repository</strong></td>
+<td>Its path, which opens its sessions</td>
+</tr>
+<tr>
+<td><strong>DAIV's merge requests</strong></td>
+<td>How many of the bot user's merge requests were not merged: closed in the 12 weeks, or open now after more than 30 days. Then a bar of all of them, how many were merged, and how many of those after people added commits</td>
+</tr>
+<tr>
+<td><strong>Cost per merged change</strong></td>
+<td>The model spend on code in the repository for each <a href="#cost-of-a-merged-change">merged change</a> there, and how many changes that is</td>
+</tr>
+<tr>
+<td><strong>Delivery per developer per week</strong></td>
+<td>The <a href="#change-in-delivery">delivery figure</a> before and since DAIV started in the repository, its part with and without DAIV's code, and the merges and developers behind each period</td>
+</tr>
+<tr>
+<td><strong>People using DAIV</strong></td>
+<td>How many people started a run in the repository themselves in the 12 weeks</td>
+</tr>
+</tbody>
+</table>
+<p>A repository whose history is still being fetched, or that DAIV can no longer reach, has a row that says so and no figures.</p>
+<h3 id="order-of-the-rows">Order of the rows</h3>
+<p>The repositories with the most merge requests that were not merged come first. Select a column heading to sort by it, or use the <strong>Order</strong> menu that replaces the headings on a narrow page. Each column sorts in one direction: highest cost, lowest delivery now, most people, or name from A to Z. The order is in the page's address, so you can bookmark or share it.</p>
+<p>Repositories without the figure you sort by come after those that have it, then those whose history is being fetched, then those DAIV can no longer reach. With more than 10 repositories, the table shows the first 10 and a button that shows all.</p>
+<h3 id="each-repository-compares-from-its-own-start">Each repository compares from its own start</h3>
+<p>DAIV can start in one repository months after another, so each row compares from DAIV's start in that repository: its first merge request there, or its first commit when that is earlier. A row can therefore show no comparison yet while the figure for all repositories has one. The row then says from which date it shows, or how much history there is before DAIV's start.</p>
+<p>Rows don't add up to the delivery figure above them. A developer active in two repositories in one week counts once there, and once in each row.</p>
+<h3 id="cost-in-a-row">Cost in a row</h3>
+<p>A row holds only the repository's own spend on code. It says <strong>at least</strong> when one of the models that worked on code there has no price, or when a run there is from before DAIV recorded edits. A row has no cost when nothing was merged, there was no spend on code, or none of the models that worked on code has a price.</p>
+<h3 id="who-counts-as-using-daiv">Who counts as using DAIV</h3>
+<p>A person counts once in a repository, however many runs they started, from the chat, an issue, a merge request, the <a href="../jobs-api/">jobs API</a> or <a href="../mcp-endpoint/">MCP</a>. A person who linked their platform account to DAIV is one person, whichever of the two started the run.</p>
+<p>Service accounts and automated accounts don't count, nor do runs that nobody started: those of schedules, delegated work, pipelines and submodule merges.</p>
+<hr />
+<h2 id="what-the-figures-leave-out">What the figures leave out</h2>
+<p>The last lines of the block say what is left out, with the numbers:</p>
+<ul>
+<li>From delivery, the merge requests of <a href="#accounts-that-count">automated accounts</a>, except the bot user's, and the repositories DAIV never worked in.</li>
+<li>From all three measures, repositories whose history is still being fetched, and those DAIV can no longer reach. The spend on code there is left out too.</li>
+<li>From the outcome and the merged changes, merge requests whose commits DAIV can't read. Delivery counts those as without DAIV's code. Closed and open ones stay in the outcome, which doesn't need their commits.</li>
+</ul>
+<hr />
+<h2 id="accounts-that-count">Accounts that count</h2>
+<p>In the merge history, DAIV tells the work of people from the work of tools, such as a dependency bot. Administrators correct what it got wrong on <strong>Accounts that count</strong> (<code>/dashboard/insights/impact/accounts/</code>), which opens from the number of automated accounts at the end of <strong>Impact</strong>. It lists the accounts in the merge history:</p>
+<table>
+<thead>
+<tr>
+<th>List</th>
+<th>What it holds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Left out</strong></td>
+<td>Automated accounts. Their merge requests and commits don't count as a person's</td>
+</tr>
+<tr>
+<td><strong>Counted</strong></td>
+<td>Every other account, in alphabetical order, 50 to a page</td>
+</tr>
+<tr>
+<td><strong>Commit authors without an account</strong></td>
+<td>People and tools who added commits to DAIV's merge requests, and whose name and email match no account. DAIV shows this list only when it holds someone</td>
+</tr>
+</tbody>
+</table>
+<p>Beside each account is how many of its merge requests were merged, into any branch, since the history starts. DAIV reads the history in the background, so the page fills by itself. It checks each repository again about every six hours, or later while runs keep the worker busy.</p>
+<p>DAIV leaves an account out when one of these is true:</p>
+<ul>
+<li>The git platform marks it as a bot.</li>
+<li>It belongs to a GitLab project or group access token.</li>
+<li>Its username is a known dependency bot's, such as <code>renovate</code> or <code>dependabot[bot]</code>.</li>
+</ul>
+<p>The bot user, the account DAIV works with on the git platform, isn't listed, because its merge requests count for the person who asked for them.</p>
+<p>To correct an account, turn its switch off or on. The change applies to the whole history, before and since DAIV, so on <strong>Impact</strong> it changes delivery in both periods, and whose commits count as added by people in the <a href="#outcome-of-daivs-merge-requests">outcome</a>. The row then says that an administrator left the account out or counted it, with the date. Your choice replaces what DAIV detected, and it stays when DAIV reads the account again.</p>
+<p>A switch in <strong>Commit authors without an account</strong> applies to that author only. While it is off, their commits don't count as added by people in the <a href="#outcome-of-daivs-merge-requests">outcome</a>.</p>
+<h2 id="related-pages">Related pages</h2>
+<ul>
+<li><a href="../merge-metrics/">Merge metrics</a> — the lines and commits DAIV counts for each merge into a default branch, and <a href="../merge-metrics/#difference-from-the-impact-figures">why they can differ from Impact</a></li>
+<li><a href="../../getting-started/accounts/">Accounts and roles</a> — who is an administrator</li>
+</ul>
+
+
+
+
+
+
+
+  
+    
+  
+  
+    
+  
+
+
+  <aside class="md-source-file">
+    
+      
+  <span class="md-source-file__fact">
+    <span class="md-icon" title="Last update">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
+    </span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 08:30:04 UTC">December 31, 2026</span>
+  </span>
+
+    
+    
+      
+  <span class="md-source-file__fact">
+    <span class="md-icon" title="Created">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.47 15.08 11 13V7h1.5v5.25l3.08 1.83c-.41.28-.79.62-1.11 1m-1.39 4.84c-.36.05-.71.08-1.08.08-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8c0 .37-.03.72-.08 1.08.69.1 1.33.32 1.92.64.1-.56.16-1.13.16-1.72 0-5.5-4.5-10-10-10S2 6.5 2 12s4.47 10 10 10c.59 0 1.16-.06 1.72-.16-.32-.59-.54-1.23-.64-1.92M18 15v3h-3v2h3v3h2v-3h3v-2h-3v-3z"/></svg>
+    </span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 02:12:38 UTC">December 31, 2026</span>
+  </span>
+
+    
+    
+    
+  </aside>
+
+
+  
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      <a href="https://daivagent.com/">DAIV website</a> · <a href="https://daivagent.com/blog/">Blog</a> · <a href="https://github.com/srtab/daiv">GitHub</a> · <a href="https://daivagent.com/privacy/">Privacy</a>
+    </div>
+  
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["search.highlight", "navigation.instant", "navigation.instant.prefetch", "navigation.instant.preview", "navigation.instant.progress", "navigation.tracking", "navigation.path", "content.code.annotate", "content.code.copy", "content.action.edit"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
