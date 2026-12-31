@@ -73,17 +73,22 @@ def use_per_thread_connections() -> None:
         setattr(Requester, name, connection_class)
 
 
-def get_github_integration() -> GithubIntegration:
+def get_github_integration(*, no_wait: bool = False) -> GithubIntegration:
     """
     Get the GitHub integration for the current installation.
+
+    Args:
+        no_wait: Give up on a call after 10 seconds, and never retry or wait for a rate limit.
     """
     use_per_thread_connections()
     base_url = Consts.DEFAULT_BASE_URL
     if settings.GITHUB_URL:
         base_url = str(settings.GITHUB_URL)
 
+    no_wait_options: dict[str, Any] = {"timeout": 10, "retry": 0} if no_wait else {}
     return GithubIntegration(
         auth=Auth.AppAuth(settings.GITHUB_APP_ID, settings.GITHUB_PRIVATE_KEY.get_secret_value()),  # ty: ignore[invalid-argument-type, missing-union-attribute]
         base_url=base_url,
         user_agent=USER_AGENT,
+        **no_wait_options,
     )

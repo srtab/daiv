@@ -61,3 +61,15 @@ class SubscriptionRefusedError(ValueError):
     def __init__(self, reason: str) -> None:
         super().__init__(f"Subscription refused: {reason}.")
         self.reason = reason
+
+
+class RepositoryCodeHiddenError(Exception):
+    """The platform shows the repository but hides its code from the bot user."""
+
+
+class TurnOver(Exception):  # noqa: N818
+    """A turn of the merge history sync has no time left to start another platform call."""
+
+
+class PlatformRateLimitedError(RuntimeError):
+    """The git platform's rate limit is reached, or so little of it is left that runs need the rest."""

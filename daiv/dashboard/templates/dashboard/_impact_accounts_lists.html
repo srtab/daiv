@@ -1,0 +1,56 @@
+{% load i18n %}
+{% comment %}
+The lists of "Accounts that count", swapped by a search, a page and a switch. Context: `accounts`, a
+`dashboard.impact_accounts.ImpactAccounts`, and its `page_obj` and `is_paginated` for the pagination.
+{% endcomment %}
+{% if not accounts.has_history %}
+<div class="empty-state mt-5">
+    <h2 class="empty-state__title">{% translate "No accounts yet" %}</h2>
+    <p class="empty-state__body">{% translate "Accounts show here once DAIV has fetched the merge history." %}</p>
+</div>
+{% elif not accounts.total %}
+<div class="empty-state empty-state--compact mt-5">
+    <h2 class="empty-state__title wrap-anywhere" data-matches>{% blocktranslate with query=accounts.query %}No account matches “{{ query }}”{% endblocktranslate %}</h2>
+</div>
+{% else %}
+{% if accounts.query %}
+<span class="hidden" data-matches>{% blocktranslate count counter=accounts.total %}{{ counter }} match{% plural %}{{ counter }} matches{% endblocktranslate %}</span>
+{% endif %}
+{% if accounts.left_out or not accounts.query %}
+<section class="accounts-section" aria-labelledby="left-out-heading">
+    <h2 id="left-out-heading" class="accounts-section__title">{% translate "Left out" context "accounts list" %} <span class="accounts-section__count">{{ accounts.left_out|length }}</span></h2>
+    <p class="accounts-note">{% if git_platform == "github" %}{% translate "Automated accounts. Their pull requests and commits don’t count." %}{% else %}{% translate "Automated accounts. Their merge requests and commits don’t count." %}{% endif %}</p>
+    {% if accounts.left_out %}
+    <div class="panel-list mt-2.5 divide-y divide-border">
+        {% for row in accounts.left_out %}{% include "dashboard/_impact_account_row.html" %}{% endfor %}
+    </div>
+    {% else %}
+    <p class="accounts-none">{% translate "No account is left out." %}</p>
+    {% endif %}
+</section>
+{% endif %}
+{% if accounts.counted or not accounts.query %}
+<section class="accounts-section" aria-labelledby="counted-heading">
+    <h2 id="counted-heading" class="accounts-section__title">{% translate "Counted" context "accounts list" %} <span class="accounts-section__count">{{ accounts.counted_total }}</span></h2>
+    <p class="accounts-note">{% translate "In alphabetical order. Look for accounts that a tool uses." %}</p>
+    {% if accounts.counted %}
+    <div class="panel-list mt-2.5 divide-y divide-border">
+        {% for row in accounts.counted %}{% include "dashboard/_impact_account_row.html" %}{% endfor %}
+    </div>
+    {% include "core/_pagination.html" with paginate_swap=True %}
+    {% else %}
+    <p class="accounts-none">{% if accounts.left_out %}{% translate "Every account is left out." %}{% else %}{% translate "No account counts yet." %}{% endif %}</p>
+    {% endif %}
+</section>
+{% endif %}
+{% if accounts.authors %}
+<section class="accounts-section" aria-labelledby="authors-heading">
+    <h2 id="authors-heading" class="accounts-section__title">{% translate "Commit authors without an account" %} <span class="accounts-section__count">{{ accounts.authors|length }}</span></h2>
+    <p class="accounts-note">{% if git_platform == "github" %}{% translate "They added commits to DAIV’s pull requests, but match no account. Switch off a tool, and its commits no longer count as added by people." %}{% else %}{% translate "They added commits to DAIV’s merge requests, but match no account. Switch off a tool, and its commits no longer count as added by people." %}{% endif %}</p>
+    <div class="panel-list mt-2.5 divide-y divide-border">
+        {% for row in accounts.authors %}{% include "dashboard/_impact_account_row.html" %}{% endfor %}
+    </div>
+</section>
+{% endif %}
+<p class="accounts-note mt-3.5">{% if git_platform == "github" %}{% translate "The bot user isn’t listed: its pull requests count for the person who asked for them." %}{% else %}{% translate "The bot user isn’t listed: its merge requests count for the person who asked for them." %}{% endif %}</p>
+{% endif %}

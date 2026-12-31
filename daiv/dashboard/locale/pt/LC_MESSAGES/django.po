@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 19:51+0000\n"
+"POT-Creation-Date: 2026-12-31 00:52+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -76,6 +76,14 @@ msgstr "Planeia e implementa sem esperar"
 
 msgid "Uses a more capable model; combine with either"
 msgstr "Usa um modelo mais capaz; combine com qualquer uma das anteriores"
+
+#, python-format
+msgid "Left out by an administrator, %(date)s"
+msgstr "Deixada de fora por um administrador, %(date)s"
+
+#, python-format
+msgid "Counted by an administrator, %(date)s"
+msgstr "Contada por um administrador, %(date)s"
 
 msgid "Today"
 msgstr "Hoje"
@@ -524,6 +532,91 @@ msgstr "Copiar"
 msgid "Copied"
 msgstr "Copiado"
 
+#, python-format
+msgid "%(counter)s <span>commit</span>"
+msgid_plural "%(counter)s <span>commits</span>"
+msgstr[0] "%(counter)s <span>commit</span>"
+msgstr[1] "%(counter)s <span>commits</span>"
+
+#, python-format
+msgid "%(counter)s <span>merged</span>"
+msgid_plural "%(counter)s <span>merged</span>"
+msgstr[0] "%(counter)s <span>fundido</span>"
+msgstr[1] "%(counter)s <span>fundidos</span>"
+
+msgctxt "account state"
+msgid "Counts"
+msgstr "Conta"
+
+msgctxt "account state"
+msgid "Left out"
+msgstr "De fora"
+
+#, python-format
+msgid "Commits by %(name)s count as a person’s"
+msgstr "Os commits de %(name)s contam como os de uma pessoa"
+
+#, python-format
+msgid "%(name)s counts as a developer"
+msgstr "%(name)s conta como programador"
+
+msgid "No accounts yet"
+msgstr "Ainda sem contas"
+
+msgid "Accounts show here once DAIV has fetched the merge history."
+msgstr "As contas aparecem aqui quando o DAIV tiver obtido o histórico de merges."
+
+#, python-format
+msgid "No account matches “%(query)s”"
+msgstr "Nenhuma conta corresponde a “%(query)s”"
+
+#, python-format
+msgid "%(counter)s match"
+msgid_plural "%(counter)s matches"
+msgstr[0] "%(counter)s resultado"
+msgstr[1] "%(counter)s resultados"
+
+msgctxt "accounts list"
+msgid "Left out"
+msgstr "Deixadas de fora"
+
+msgid "Automated accounts. Their pull requests and commits don’t count."
+msgstr "Contas automatizadas. Os seus pull requests e commits não contam."
+
+msgid "Automated accounts. Their merge requests and commits don’t count."
+msgstr "Contas automatizadas. Os seus merge requests e commits não contam."
+
+msgid "No account is left out."
+msgstr "Nenhuma conta é deixada de fora."
+
+msgctxt "accounts list"
+msgid "Counted"
+msgstr "Contadas"
+
+msgid "In alphabetical order. Look for accounts that a tool uses."
+msgstr "Por ordem alfabética. Procure contas usadas por uma ferramenta."
+
+msgid "Every account is left out."
+msgstr "Todas as contas são deixadas de fora."
+
+msgid "No account counts yet."
+msgstr "Ainda nenhuma conta conta."
+
+msgid "Commit authors without an account"
+msgstr "Autores de commits sem conta"
+
+msgid "They added commits to DAIV’s pull requests, but match no account. Switch off a tool, and its commits no longer count as added by people."
+msgstr "Acrescentaram commits aos pull requests do DAIV, mas não correspondem a nenhuma conta. Desligue uma ferramenta, e os seus commits deixam de contar como acrescentados por pessoas."
+
+msgid "They added commits to DAIV’s merge requests, but match no account. Switch off a tool, and its commits no longer count as added by people."
+msgstr "Acrescentaram commits aos merge requests do DAIV, mas não correspondem a nenhuma conta. Desligue uma ferramenta, e os seus commits deixam de contar como acrescentados por pessoas."
+
+msgid "The bot user isn’t listed: its pull requests count for the person who asked for them."
+msgstr "O utilizador bot não está na lista: os seus pull requests contam para a pessoa que os pediu."
+
+msgid "The bot user isn’t listed: its merge requests count for the person who asked for them."
+msgstr "O utilizador bot não está na lista: os seus merge requests contam para a pessoa que os pediu."
+
 msgid "Insights"
 msgstr "Estatísticas"
 
@@ -968,6 +1061,18 @@ msgstr "Bem-vindo de volta, %(name)s"
 
 msgid "Team insights"
 msgstr "Estatísticas da equipa"
+
+msgid "Accounts that count"
+msgstr "Contas que contam"
+
+msgid "Switch off an account that a tool uses."
+msgstr "Desligue uma conta usada por uma ferramenta."
+
+msgid "Find an account"
+msgstr "Procurar uma conta"
+
+msgid "Accounts"
+msgstr "Contas"
 
 msgid "How DAIV is used across the repositories you can see."
 msgstr "Como o DAIV é usado nos repositórios que pode ver."

@@ -12,11 +12,12 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from urllib.parse import urlparse
 
 from asgiref.sync import sync_to_async
-from github import GithubException
+from github import GithubException, RateLimitExceededException
 from gitlab.exceptions import GitlabError
 from pydantic import SecretStr
 
 from codebase.base import (
+    BotIdentity,
     GitPlatform,
     Issue,
     MergeRequest,
@@ -32,15 +33,18 @@ from codebase.base import (
     User,
 )
 from codebase.conf import settings
+from codebase.exceptions import PlatformRateLimitedError
 from core.sandbox.egress import PlatformCredential
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Iterator
+    from datetime import datetime
 
     from git import Repo
     from github import Github
     from gitlab import Gitlab
 
+    from codebase.base import Authorship, Deadline, HistoryAccount, HistoryPage
     from codebase.clients.checkout import CheckoutOptions, CheckoutReport, RunRepoAccess
 
 logger = logging.getLogger("daiv.clients")
@@ -80,6 +84,21 @@ def is_not_found(err: Exception) -> bool:
     """Whether the platform answered that what was asked for doesn't exist: GitLab's ``response_code`` and GitHub's
     ``status`` are both 404."""
     return 404 in (getattr(err, "response_code", None), getattr(err, "status", None))
+
+
+def is_refused(err: Exception) -> bool:
+    """Whether the platform answered that what was asked for doesn't exist or isn't DAIV's to read (403 or 404), its
+    rate limit aside."""
+    return not is_rate_limited(err) and bool(
+        {403, 404} & {getattr(err, "response_code", None), getattr(err, "status", None)}
+    )
+
+
+def is_rate_limited(err: Exception) -> bool:
+    """Whether the platform refused the call for its rate limit; GitHub does so with a 403 as well as a 429."""
+    if isinstance(err, PlatformRateLimitedError | RateLimitExceededException):
+        return True
+    return 429 in (getattr(err, "response_code", None), getattr(err, "status", None))
 
 
 def is_transient_platform_error(exc: BaseException) -> bool:
@@ -699,6 +718,47 @@ class RepoClient(abc.ABC):
         """
         raise NotImplementedError(f"{self.__class__.__name__} does not support inline MR diff discussions")
 
+    # Merge history
+    @abc.abstractmethod
+    def iter_merge_request_history(
+        self, repo_id: str, *, updated_since: datetime, resume: str = ""
+    ) -> Iterator[HistoryPage]:
+        """The repository's merge requests in every state updated since ``updated_since``, one platform call a page.
+
+        Args:
+            repo_id: The repository's path.
+            updated_since: Where a new walk starts.
+            resume: The last saved page's ``resume``, to go on with its walk; opaque to the caller.
+        """
+
+    @abc.abstractmethod
+    def get_merge_request_authorship(self, repo_id: str, merge_request_id: int, *, deadline: Deadline) -> Authorship:
+        """Who committed to a merge request, from all of its commits.
+
+        Raises:
+            TurnOver: ``deadline`` passed before the last call.
+        """
+
+    @abc.abstractmethod
+    def bot_commit_names(self) -> frozenset[str]:
+        """The author names DAIV commits under."""
+
+    @abc.abstractmethod
+    def iter_bot_merge_requests(self, *, opened_since: datetime | None = None) -> Iterator[list[tuple[str, datetime]]]:
+        """Pages of the repository path and opening time of each merge request the bot user opened, oldest first, one
+        platform call a page."""
+
+    @abc.abstractmethod
+    def get_platform_account(self, uid: str) -> HistoryAccount | None:
+        """The account ``uid`` with its bot flag and public email, or ``None`` when it is gone."""
+
+    @cached_property
+    def bot_identity(self) -> BotIdentity:
+        """How the merge history recognizes the bot user; read from the platform once per client."""
+        return BotIdentity(
+            uid=str(self.current_user.id), email=self.get_bot_commit_email(), names=self.bot_commit_names()
+        )
+
     # User
     @abc.abstractmethod
     @cached_property
@@ -717,6 +777,18 @@ class RepoClient(abc.ABC):
         Returns:
             The repository client instance.
         """
+        return RepoClient._build_instance()
+
+    @staticmethod
+    def create_no_wait_instance() -> RepoClient:
+        """
+        Get a new client of the configured git platform whose calls give up after 10 seconds, and never retry or wait
+        for a rate limit.
+        """
+        return RepoClient._build_instance(no_wait=True)
+
+    @staticmethod
+    def _build_instance(*, no_wait: bool = False) -> RepoClient:
         from .github import GitHubClient
         from .github.utils import get_github_integration
         from .gitlab import GitLabClient
@@ -727,13 +799,16 @@ class RepoClient(abc.ABC):
             return GitLabClient(
                 auth_token=settings.GITLAB_AUTH_TOKEN.get_secret_value(),
                 url=settings.GITLAB_URL and str(settings.GITLAB_URL) or None,  # ty: ignore[invalid-argument-type]
+                no_wait=no_wait,
             )
 
         assert settings.GITHUB_PRIVATE_KEY is not None, "GitHub private key is not set"
         assert settings.GITHUB_APP_ID is not None, "GitHub app ID is not set"
         assert settings.GITHUB_INSTALLATION_ID is not None, "GitHub installation ID is not set"
 
-        return GitHubClient(integration=get_github_integration(), installation_id=settings.GITHUB_INSTALLATION_ID)
+        return GitHubClient(
+            integration=get_github_integration(no_wait=no_wait), installation_id=settings.GITHUB_INSTALLATION_ID
+        )
 
 
 async def aget_open_merge_request(

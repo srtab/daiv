@@ -379,3 +379,33 @@ def test_only_sessions_archived_as_their_merge_request_merged_are_marked():
 
     marked = set(Session.objects.filter(archived_by_merge=True).values_list("pk", flat=True))
     assert marked == {"opened-for-it", "owner", "ran-on-it"}
+
+
+@pytest.mark.django_db
+def test_the_merge_history_tracks_the_repositories_runs_already_published_in():
+    from django.apps import apps as global_apps
+
+    from codebase.models import MergeHistorySync
+
+    def run(repo_id, **fields):
+        session = Session.objects.create(thread_id=str(uuid.uuid4()), origin=SessionOrigin.API_JOB, repo_id=repo_id)
+        Run.objects.create(session=session, trigger_type=SessionOrigin.API_JOB, repo_id=repo_id, **fields)
+
+    run("g/opened", publish_status="opened")
+    run("g/pushed", publish_status="pushed")
+    run("g/legacy", code_changes=True, merge_request_iid=4)
+    run("g/failed", publish_status="failed")
+    run("g/read", publish_status="not_published", repo_publishes=[{"repository": "g/lib", "status": "opened"}])
+    run("g/read", repo_publishes=[{"repository": "g/refused", "status": "failed"}])
+    MergeHistorySync.objects.create(provider="gitlab", repo_id="g/opened", platform_id=9)
+
+    import_module("sessions.migrations.0057_track_published_repositories").track_published_repositories(
+        global_apps, None
+    )
+
+    assert set(MergeHistorySync.objects.values_list("provider", "repo_id", "platform_id")) == {
+        ("gitlab", "g/opened", 9),
+        ("gitlab", "g/pushed", None),
+        ("gitlab", "g/legacy", None),
+        ("gitlab", "g/lib", None),
+    }

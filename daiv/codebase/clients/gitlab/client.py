@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import json
 import logging
 import re
 import shutil
 import tempfile
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from functools import cached_property
 from itertools import islice
 from pathlib import Path
@@ -15,9 +18,16 @@ from git import Git, GitCommandError, Repo
 from gitlab import Gitlab, GitlabCreateError, GitlabOperationError
 from gitlab.const import AccessLevel
 from gitlab.exceptions import GitlabDeleteError, GitlabError, GitlabGetError
+from gitlab.utils import EncodedId
 
 from codebase.base import (
+    Authorship,
     GitPlatform,
+    HistoryAccount,
+    HistoryCommit,
+    HistoryItem,
+    HistoryPage,
+    HistoryState,
     Issue,
     Job,
     MergeRequest,
@@ -34,7 +44,7 @@ from codebase.base import (
     User,
 )
 from codebase.clients import RepoClient
-from codebase.clients.base import Emoji, GitAuthEnv, T
+from codebase.clients.base import Emoji, GitAuthEnv, T, is_refused
 from codebase.clients.gitlab.clone_tokens import get_ephemeral_clone_token, invalidate_clone_token
 from codebase.clients.gitlab.utils import CHILD_PIPELINE_SOURCE, title_in_draft_state
 from codebase.conf import settings as codebase_settings
@@ -43,6 +53,7 @@ from codebase.exceptions import (
     CloneRefNotFoundError,
     MergeRequestBranchNotVisibleError,
     PipelineRefusedError,
+    RepositoryCodeHiddenError,
     ReviewCheckRefused,
 )
 from codebase.utils import is_git_auth_error_text, is_git_ref_not_found_text
@@ -52,6 +63,7 @@ from daiv import USER_AGENT
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Generator, Iterator
 
+    import requests
     from gitlab.base import RESTObject
     from gitlab.v4.objects import (
         Project,
@@ -63,6 +75,7 @@ if TYPE_CHECKING:
         ProjectMergeRequestNote,
     )
 
+    from codebase.base import Deadline
     from codebase.clients.base import CommentThread, WebhookSetupResult
 
     AwardEmojiTarget = ProjectIssue | ProjectIssueNote | ProjectMergeRequest | ProjectMergeRequestNote
@@ -70,6 +83,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger("daiv.clients")
 
 MERGE_REQUEST_COMMITS_CAP = 100
+HISTORY_PAGE_SIZE = 100
 
 # A just-pushed branch may not be visible to `POST /merge_requests` immediately (async post-receive lag,
 # observed ~37s on GitLab 19.x); the budget must cover that tail, and exhaustion while the branch is
@@ -196,6 +210,24 @@ def _delete_award_emoji(target: AwardEmojiTarget, emoji: Emoji, user_id: int, **
         return
 
 
+@dataclass(frozen=True)
+class _ListedPage:
+    """A page of GitLab's merge request list, where the walk goes on (``None`` on the last one), and when it was
+    asked for."""
+
+    rows: list[dict[str, Any]]
+    next: dict[str, Any] | None
+    asked_at: datetime
+
+
+class NoWaitGitlab(Gitlab):
+    """A ``Gitlab`` whose calls never retry and never wait for a rate limit."""
+
+    def http_request(self, *args: Any, **kwargs: Any) -> requests.Response:
+        kwargs |= {"obey_rate_limit": False, "retry_transient_errors": False, "max_retries": 0}
+        return super().http_request(*args, **kwargs)
+
+
 class GitLabClient(RepoClient):
     """
     GitLab client to interact with GitLab repositories.
@@ -206,8 +238,8 @@ class GitLabClient(RepoClient):
     reacts_while_reviewing = True
     _skips_unsupported: ClassVar[bool] = False
 
-    def __init__(self, auth_token: str, url: str | None = None):
-        self.client = Gitlab(
+    def __init__(self, auth_token: str, url: str | None = None, *, no_wait: bool = False):
+        self.client = (NoWaitGitlab if no_wait else Gitlab)(
             url=url,
             private_token=auth_token,
             timeout=10,
@@ -250,15 +282,22 @@ class GitLabClient(RepoClient):
 
         Returns:
             The repository object.
+
+        Raises:
+            RepositoryCodeHiddenError: the bot user can't read the project's code.
         """
         project = self.client.projects.get(repo_id)
+        try:
+            default_branch = project.default_branch
+        except AttributeError as err:
+            raise RepositoryCodeHiddenError(repo_id) from err
         return Repository(
             pk=cast("int", project.get_id()),
             slug=project.path_with_namespace,
             name=project.name,
             clone_url=f"{self.client.url}/{project.path_with_namespace}.git",
             html_url=project.web_url,
-            default_branch=project.default_branch,
+            default_branch=default_branch,
             git_platform=self.git_platform,
             topics=project.topics,
             activity_at=project.last_activity_at,
@@ -1452,6 +1491,126 @@ class GitLabClient(RepoClient):
         merge_request = project.mergerequests.get(merge_request_id, lazy=True)
         discussion = merge_request.discussions.create({"body": body, "position": position})
         return discussion.id
+
+    # Merge history
+    def bot_commit_names(self) -> frozenset[str]:
+        return frozenset({self.current_user.username})
+
+    def get_platform_account(self, uid: str) -> HistoryAccount | None:
+        try:
+            user = self.client.users.get(uid)
+        except GitlabGetError as err:
+            if is_refused(err):
+                return None
+            raise
+        return HistoryAccount(
+            uid=uid,
+            username=user.username,
+            name=user.name or "",
+            email=getattr(user, "public_email", None) or "",
+            is_bot=bool(getattr(user, "bot", False)),
+        )
+
+    def iter_merge_request_history(
+        self, repo_id: str, *, updated_since: datetime, resume: str = ""
+    ) -> Iterator[HistoryPage]:
+        """Oldest update first. A walk goes on from the last update it saw, so no page is deep."""
+        start: dict[str, Any] = json.loads(resume) if resume else {"after": updated_since.isoformat(), "page": 1}
+        path = f"/projects/{EncodedId(repo_id)}/merge_requests"
+        for page in self._walk_merge_requests(path, {}, time_field="updated_at", **start):
+            items = [self._to_history_item(row) for row in page.rows]
+            yield HistoryPage(
+                items=items,
+                resume=json.dumps(page.next) if page.next else "",
+                updated_through=items[-1].updated_at if items else None,
+                as_of=None if page.next else page.asked_at,
+            )
+
+    def iter_bot_merge_requests(self, *, opened_since: datetime | None = None) -> Iterator[list[tuple[str, datetime]]]:
+        after = opened_since.isoformat() if opened_since else None
+        query = {"author_id": self.current_user.id}
+        for page in self._walk_merge_requests("/merge_requests", query, time_field="created_at", after=after, page=1):
+            yield [
+                (row["references"]["full"].rpartition("!")[0], datetime.fromisoformat(row["created_at"]))
+                for row in page.rows
+            ]
+
+    def _walk_merge_requests(
+        self, path: str, query: dict[str, Any], *, time_field: str, after: str | None, page: int
+    ) -> Iterator[_ListedPage]:
+        """The merge requests at ``path``, oldest ``time_field`` first. Each page starts again from the last time seen;
+        when a whole page has one time, the walk reads the following pages of the same query first."""
+        after_param = time_field.replace("_at", "_after")
+        position: dict[str, Any] | None = {"after": after, "page": page}
+        while position:
+            asked_at = datetime.now(UTC)
+            response = self.client.http_request(
+                "get",
+                path,
+                query_data={
+                    **query,
+                    "scope": "all",
+                    "state": "all",
+                    "order_by": time_field,
+                    "sort": "asc",
+                    "per_page": HISTORY_PAGE_SIZE,
+                    "page": position["page"],
+                    **({after_param: position["after"]} if position["after"] else {}),
+                },
+            )
+            rows = response.json()
+            if not rows or not response.headers.get("X-Next-Page"):
+                position = None
+            else:
+                last, since = rows[-1][time_field], position["after"]
+                moved = since is None or datetime.fromisoformat(last) > datetime.fromisoformat(since)
+                position = {"after": last, "page": 1} if moved else {"after": since, "page": position["page"] + 1}
+            yield _ListedPage(rows=rows, next=position, asked_at=asked_at)
+
+    def _to_history_item(self, row: dict[str, Any]) -> HistoryItem:
+        state = HistoryState(row["state"]) if row["state"] in ("merged", "closed") else HistoryState.OPEN
+        merged = state == HistoryState.MERGED
+        assignees = [self._to_history_account(user) for user in row.get("assignees") or []]
+        return HistoryItem(
+            iid=row["iid"],
+            title=row["title"],
+            state=state,
+            author=self._to_history_account(row["author"]) if row.get("author") else None,
+            assignee=next((account for account in assignees if account.uid != self.bot_identity.uid), None),
+            source_branch=row["source_branch"],
+            target_branch=row["target_branch"],
+            head_sha=row.get("sha") or "",
+            merge_commit_sha=(merged and row.get("merge_commit_sha")) or "",
+            squash_commit_sha=(merged and row.get("squash_commit_sha")) or "",
+            opened_at=row["created_at"],
+            merged_at=row.get("merged_at"),
+            closed_at=row.get("closed_at"),
+            updated_at=row["updated_at"],
+        )
+
+    @staticmethod
+    def _to_history_account(user: dict[str, Any]) -> HistoryAccount:
+        return HistoryAccount(uid=str(user["id"]), username=user["username"], name=user.get("name") or "")
+
+    def get_merge_request_authorship(self, repo_id: str, merge_request_id: int, *, deadline: Deadline) -> Authorship:
+        path = f"/projects/{EncodedId(repo_id)}/merge_requests/{merge_request_id}/commits"
+        commits: list[HistoryCommit] = []
+        page: str | None = "1"
+        while page:
+            deadline.check()
+            response = self.client.http_request("get", path, query_data={"per_page": HISTORY_PAGE_SIZE, "page": page})
+            commits += [
+                HistoryCommit(
+                    sha=row["id"],
+                    name=row.get("author_name") or "",
+                    email=row.get("author_email") or "",
+                    authored_at=row["authored_date"],
+                    is_merge=len(row.get("parent_ids") or []) > 1,
+                )
+                for row in response.json()
+            ]
+            page = response.headers.get("X-Next-Page")
+        return Authorship.of(commits, self.bot_identity)
 
     # User
     @cached_property

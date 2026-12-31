@@ -6927,6 +6927,28 @@ html {
   .empty-state__body { @apply mx-auto mt-1.5 max-w-sm text-[14px] font-light text-text-muted; }
 }
 
+/* -- Accounts that count ------------------------------------------------- */
+
+@layer components {
+  .accounts-section { @apply mt-6; }
+  .accounts-section__title { @apply text-[15px] font-semibold tracking-tight text-text; }
+  .accounts-section__count { @apply font-normal text-text-muted; }
+  .accounts-note { @apply text-[13px] leading-normal text-text-muted; }
+  .accounts-none {
+    @apply mt-3.5 rounded-xl border border-dashed border-border p-5 text-[14px] text-text-muted;
+  }
+  .account-row { @apply flex flex-wrap items-center gap-x-4.5 gap-y-1.5 px-6 py-[13px]; }
+  .account-row__body { @apply min-w-0 flex-[1_1_15rem] wrap-anywhere; }
+  .account-row__name { @apply text-[14px] font-semibold text-text; }
+  .account-row__username { @apply ml-1.5 font-mono text-[12px] text-text-faint; }
+  .account-row__reason { @apply mt-0.5 text-[12px] text-text-muted; }
+  .account-row__count { @apply min-w-[5.5rem] font-mono text-[13px] text-text sm:text-right; }
+  .account-row__count span { @apply text-text-faint; }
+  .account-row__switch {
+    @apply ml-auto flex min-w-[7.6rem] items-center justify-end gap-2.5 text-[13px] text-text-muted sm:ml-0;
+  }
+}
+
 /* -- Session list & filter bar ------------------------------------------- */
 
 @layer components {

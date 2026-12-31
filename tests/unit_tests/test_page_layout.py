@@ -9,9 +9,13 @@ import os
 import re
 from functools import cache
 
+from django.urls import reverse
+
 import httpx
 import pytest
 
+from codebase.models import MergeHistorySync
+from tests.unit_tests.codebase.history import START, account, author, commits_by, mail, merge_request
 from tests.unit_tests.page_browser import measure
 from tests.unit_tests.page_crawl import pages
 
@@ -31,6 +35,11 @@ def download(url: str) -> bytes:
         return client.get(url).raise_for_status().content
 
 
+def page_files(client, html: str, known=frozenset()) -> dict[str, bytes]:
+    files = {path: client.get(path).content for path in set(VIEW_SCRIPT.findall(html)) - known}
+    return files | {url: download(url) for url in set(FROM_ANOTHER_HOST.findall(html))}
+
+
 def test_every_page_fits_a_phone(page_visitors, page_objects):
     shown, files = {}, {}
     for page in pages(page_objects):
@@ -39,15 +48,33 @@ def test_every_page_fits_a_phone(page_visitors, page_objects):
             if response.status_code == 200 and not response.streaming and b"<html" in response.content[:2000]:
                 shown[f"{page.url} as {visitor}"] = response.content
                 html = response.content.decode()
-                for path in set(VIEW_SCRIPT.findall(html)) - files.keys():
-                    files[path] = page_visitors[visitor].get(path).content
-                files |= {url: download(url) for url in FROM_ANOTHER_HOST.findall(html)}
+                files |= page_files(page_visitors[visitor], html, files.keys())
 
     found = measure(shown, files, width=PHONE_WIDTH)
 
     assert found.keys() == shown.keys()
     problems = [f"{page} {problem}" for page, page_problems in found.items() for problem in page_problems]
     assert not problems, "\n".join(problems)
+
+
+def test_the_filled_accounts_page_fits_a_phone(page_visitors):
+    sync = MergeHistorySync.objects.create(provider="gitlab", repo_id="g/a", history_since=START)
+    long = "a-very-long-account-name-without-a-break-in-it"
+    ada = account("7", f"{long}-username", name=long)
+    account("8", "scanner", name="Scanner", is_platform_bot=True)
+    account("9", "bo", name="Bo Left Out", automated_override=True, override_at=START)
+    merge_request(sync, 1, ada)
+    opened = merge_request(sync, 2, account("1", "daiv-bot", is_bot_user=True))
+    commits_by(opened, [(author(f"{long}-too", mail("x")), f"{long}-too", mail("x"), 12345, 0)])
+    url = reverse("insights_impact_accounts")
+    addresses = {"filled": url, "no match": f"{url}?q={long * 3}"}
+
+    shown = {state: page_visitors["admin"].get(address).content for state, address in addresses.items()}
+    html = "".join(page.decode() for page in shown.values())
+    files = page_files(page_visitors["admin"], html)
+
+    assert html.count("account-row__name") == 4
+    assert measure(shown, files, width=PHONE_WIDTH) == {"filled": [], "no match": []}
 
 
 PAGE = "<!doctype html><html><head></head><script>window.Alpine = {}</script><body style='margin: 0'>%s</body></html>"

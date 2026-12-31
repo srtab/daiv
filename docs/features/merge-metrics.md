@@ -79,5 +79,6 @@ Merge metrics need no configuration: DAIV records merges as soon as it receives 
 
 ## Related pages
 
+- [Impact](impact.md) — the accounts that count as people in the history of every merge request
 - [Sessions](sessions.md) — the run history behind the DAIV-authored commits these metrics attribute
 - [Issue addressing](issue-addressing.md) — the workflow that produces most DAIV-authored merges

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 19:38+0000\n"
+"POT-Creation-Date: 2026-12-31 00:52+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -172,6 +172,205 @@ msgstr "Repositório de Conta de Serviço"
 
 msgid "Service Account Repositories"
 msgstr "Repositórios de Contas de Serviço"
+
+msgid "DAIV's start"
+msgstr "início do DAIV"
+
+msgid "When the bot user opened its first merge request."
+msgstr "Quando o utilizador bot abriu o seu primeiro merge request."
+
+msgid "listing began at"
+msgstr "listagem iniciada em"
+
+msgid "listing finished at"
+msgstr "listagem terminada em"
+
+msgid "Empty while the full listing runs."
+msgstr "Vazio enquanto a listagem completa decorre."
+
+msgid "listed through"
+msgstr "listado até"
+
+msgid "When the last merge request listed was opened."
+msgstr "Quando foi aberto o último merge request listado."
+
+msgid "ever listed"
+msgstr "alguma vez listado"
+
+msgid "reached at"
+msgstr "contactada em"
+
+msgid "When the git platform last answered the sync."
+msgstr "Quando a plataforma git respondeu à sincronização pela última vez."
+
+msgid "Merge History State"
+msgstr "Estado do Histórico de Merges"
+
+msgid "Merge History States"
+msgstr "Estados do Histórico de Merges"
+
+msgid "platform repository ID"
+msgstr "ID do repositório na plataforma"
+
+msgid "former repository IDs"
+msgstr "IDs anteriores do repositório"
+
+msgid "history since"
+msgstr "histórico desde"
+
+msgid "updated through"
+msgstr "atualizado até"
+
+msgid "resume position"
+msgstr "posição de retoma"
+
+msgid "backfilled at"
+msgstr "histórico completo em"
+
+msgid "due at"
+msgstr "previsto para"
+
+msgid "unreachable since"
+msgstr "inacessível desde"
+
+msgid "counted branches"
+msgstr "ramos que contam"
+
+msgid "Merge History Sync"
+msgstr "Sincronização do Histórico de Merges"
+
+msgid "Merge History Syncs"
+msgstr "Sincronizações do Histórico de Merges"
+
+msgid "It belongs to a project or group access token"
+msgstr "Pertence a um token de acesso de projeto ou de grupo"
+
+msgid "The platform marks it as a bot"
+msgstr "A plataforma marca-a como um bot"
+
+msgid "Its username is a known dependency bot’s"
+msgstr "O nome de utilizador é o de um bot de dependências conhecido"
+
+msgid "username"
+msgstr "nome de utilizador"
+
+msgid "email"
+msgstr "email"
+
+msgid "is the bot user"
+msgstr "é o utilizador bot"
+
+msgid "marked as a bot by the platform"
+msgstr "marcada como bot pela plataforma"
+
+msgid "Empty until DAIV has read it from the platform."
+msgstr "Vazio até o DAIV o ler na plataforma."
+
+msgid "detected reason"
+msgstr "motivo detetado"
+
+msgid "automated, says an administrator"
+msgstr "automatizada, segundo um administrador"
+
+msgid "Empty follows the detection."
+msgstr "Vazio segue a deteção."
+
+msgid "corrected by"
+msgstr "corrigida por"
+
+msgid "corrected at"
+msgstr "corrigida em"
+
+msgid "Platform Account"
+msgstr "Conta na Plataforma"
+
+msgid "Platform Accounts"
+msgstr "Contas na Plataforma"
+
+msgctxt "merge request state"
+msgid "Open"
+msgstr "Aberto"
+
+msgid "Merged"
+msgstr "Fundido"
+
+msgid "Closed"
+msgstr "Fechado"
+
+msgid "state"
+msgstr "estado"
+
+msgid "author"
+msgstr "autor"
+
+msgid "Empty when GitHub has deleted the account."
+msgstr "Vazio quando o GitHub eliminou a conta."
+
+msgid "assignee"
+msgstr "responsável"
+
+msgid "opened at"
+msgstr "aberto em"
+
+msgid "closed at"
+msgstr "fechado em"
+
+msgid "updated at"
+msgstr "atualizado em"
+
+msgid "latest commit"
+msgstr "último commit"
+
+msgid "commits read at"
+msgstr "commits lidos em"
+
+msgid "merge commit"
+msgstr "commit de merge"
+
+msgid "squash commit"
+msgstr "commit de squash"
+
+msgid "failed tries to read the commits"
+msgstr "tentativas falhadas de ler os commits"
+
+msgid "History Merge Request"
+msgstr "Merge Request do Histórico"
+
+msgid "History Merge Requests"
+msgstr "Merge Requests do Histórico"
+
+msgid "account"
+msgstr "conta"
+
+msgid "Empty for the commits of the bot user."
+msgstr "Vazio para os commits do utilizador bot."
+
+msgid "is DAIV"
+msgstr "é o DAIV"
+
+msgid "commits"
+msgstr "commits"
+
+msgid "merge commits"
+msgstr "commits de merge"
+
+msgid "Merge Request Authorship"
+msgstr "Autoria de Merge Request"
+
+msgid "Merge Request Authorships"
+msgstr "Autorias de Merge Requests"
+
+msgid "commit"
+msgstr "commit"
+
+msgid "authored at"
+msgstr "escrito em"
+
+msgid "DAIV Commit"
+msgstr "Commit do DAIV"
+
+msgid "DAIV Commits"
+msgstr "Commits do DAIV"
 
 msgid "Could not load branches."
 msgstr "Não foi possível carregar os ramos."
