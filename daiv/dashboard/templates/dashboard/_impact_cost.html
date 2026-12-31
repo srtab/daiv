@@ -1,0 +1,84 @@
+{% load i18n icon_tags %}
+{% comment %}
+"What did a merged change cost?": the figure and what is behind it, or a box that says why there is none, then the rest
+of the model spend and the notes that limit the amounts.
+Context: `cost`, a `dashboard.impact_cost.Cost`.
+{% endcomment %}
+{% with changes=cost.changes on_code=cost.on_code on_other=cost.on_other %}
+<h3 class="impact-question">{% translate "What did a merged change cost?" %}</h3>
+{% if cost.state == "no_price" %}
+<div class="missing-figure">
+    <p class="missing-figure__title">{% translate "No cost to show" %}</p>
+    <p>{% blocktranslate with models=cost.unpriced_models|join:", " %}None of the models used in these weeks has a price: {{ models }}.{% endblocktranslate %}</p>
+</div>
+{% else %}
+{% if cost.state == "no_price_for_code" %}
+<div class="missing-figure">
+    <p class="missing-figure__title">{% translate "No cost to show" %}</p>
+    <p>{% blocktranslate with models=cost.unpriced_code_models|join:", " %}None of the models that worked on code in these weeks has a price: {{ models }}.{% endblocktranslate %}</p>
+</div>
+{% elif cost.state == "per_change" %}
+{% with per_change=cost.per_change %}
+<p class="impact-figure">
+    {% if per_change.bound %}<span class="impact-figure__bound">{% translate "At least" %}</span>{% endif %}
+    <span class="impact-figure__now">{{ per_change.figure|capfirst }}</span>
+    <span class="impact-figure__unit">{% translate "of model spend per merged change" %}</span>
+</p>
+{% endwith %}
+<p class="impact-counts">
+    {% if not changes.by_people %}
+    {% blocktranslate count counter=changes.total with spend=on_code|capfirst %}{{ spend }} on code, failed attempts included, over {{ counter }} merged change with DAIV’s code, opened by DAIV.{% plural %}{{ spend }} on code, failed attempts included, over {{ counter }} merged changes with DAIV’s code, all opened by DAIV.{% endblocktranslate %}
+    {% elif not changes.by_daiv %}
+    {% blocktranslate count counter=changes.total with spend=on_code|capfirst %}{{ spend }} on code, failed attempts included, over {{ counter }} merged change with DAIV’s code, opened by people.{% plural %}{{ spend }} on code, failed attempts included, over {{ counter }} merged changes with DAIV’s code, all opened by people.{% endblocktranslate %}
+    {% else %}
+    {% blocktranslate with total=changes.total by_daiv=changes.by_daiv by_people=changes.by_people spend=on_code|capfirst %}{{ spend }} on code, failed attempts included, over {{ total }} merged changes with DAIV’s code: {{ by_daiv }} opened by DAIV and {{ by_people }} by people.{% endblocktranslate %}
+    {% endif %}
+</p>
+{% elif cost.state == "nothing_merged" %}
+<p class="impact-figure">
+    {% if on_code.bound %}<span class="impact-figure__bound">{% translate "At least" %}</span>{% endif %}
+    <span class="impact-figure__now">{{ on_code.figure|capfirst }}</span>
+    <span class="impact-figure__unit">{% translate "of model spend on code, and no merged change" %}</span>
+</p>
+<p class="impact-counts">{% translate "There is no cost per merged change until one is merged." %}</p>
+{% elif cost.state == "no_spend" %}
+<div class="missing-figure">
+    <p class="missing-figure__title">{% translate "No cost per merged change" %}</p>
+    <p>
+        {% if not changes.by_people %}
+        {% blocktranslate count counter=changes.total %}{{ counter }} change with DAIV’s code was merged in these weeks, opened by DAIV.{% plural %}{{ counter }} changes with DAIV’s code were merged in these weeks, all opened by DAIV.{% endblocktranslate %}
+        {% elif not changes.by_daiv %}
+        {% blocktranslate count counter=changes.total %}{{ counter }} change with DAIV’s code was merged in these weeks, opened by people.{% plural %}{{ counter }} changes with DAIV’s code were merged in these weeks, all opened by people.{% endblocktranslate %}
+        {% else %}
+        {% blocktranslate with total=changes.total by_daiv=changes.by_daiv by_people=changes.by_people %}{{ total }} changes with DAIV’s code were merged in these weeks: {{ by_daiv }} opened by DAIV and {{ by_people }} by people.{% endblocktranslate %}
+        {% endif %}
+        {% translate "There was no model spend on code in the same weeks." %}
+    </p>
+</div>
+{% else %}
+<div class="missing-figure">
+    <p class="missing-figure__title">{% translate "No cost to show" %}</p>
+    <p>{% translate "DAIV didn’t work on code in these weeks." %}</p>
+</div>
+{% endif %}
+{% if cost.explains_delivery_count %}
+<p class="impact-counts">
+    {% translate "Each change counts once here, on any branch." %}
+    {% if cost.merges_in_delivery %}{% blocktranslate count counter=cost.merges_in_delivery %}Delivery counts merges into default branches instead: {{ counter }} of them holds DAIV’s code.{% plural %}Delivery counts merges into default branches instead: {{ counter }} of them hold DAIV’s code.{% endblocktranslate %}{% else %}{% translate "Delivery counts merges into default branches instead: none of them holds DAIV’s code." %}{% endif %}
+</p>
+{% endif %}
+<ul class="impact-list">
+    <li>{% translate "Other model spend: reviews, questions, schedules and the rest" %}<b>{{ on_other }}</b></li>
+</ul>
+{% if cost.attempts_incomplete %}
+<p class="caveat-note">{% icon "exclamation-triangle" "caveat-note__icon" %}<span>
+    {% if cost.attempts_recorded_later %}{% blocktranslate with when=cost.attempts_recorded_from|date:"DATE_FORMAT" %}DAIV records all failed attempts at code from {{ when }}.{% endblocktranslate %}{% else %}{% blocktranslate with when=cost.attempts_recorded_from|date:"DATE_FORMAT" %}DAIV has recorded failed attempts at code since {{ when }}.{% endblocktranslate %}{% endif %}
+    {% if cost.shows_spend_on_code %}{% translate "Some earlier ones count as other spend, so the real cost can be higher." %}{% else %}{% translate "Some earlier ones count as other spend." %}{% endif %}
+    {% blocktranslate with when=cost.attempts_complete_from|date:"DATE_FORMAT" %}This gap ends on {{ when }}.{% endblocktranslate %}
+</span></p>
+{% endif %}
+{% if cost.unpriced_models %}
+<p class="caveat-note">{% icon "exclamation-triangle" "caveat-note__icon" %}<span>{% blocktranslate count counter=cost.unpriced_models|length with models=cost.unpriced_models|join:", " %}One model has no price, so the real cost is higher: {{ models }}.{% plural %}Some models have no price, so the real cost is higher: {{ models }}.{% endblocktranslate %}</span></p>
+{% endif %}
+{% endif %}
+{% endwith %}

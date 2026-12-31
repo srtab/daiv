@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import re
 from datetime import timedelta
-from functools import cache, partial
+from functools import cache
 from unittest.mock import patch
 
 from django.urls import reverse
@@ -16,10 +16,12 @@ from django.urls import reverse
 import httpx
 import pytest
 from dashboard.impact import DeliveryState, ImpactReport, ReportState
+from dashboard.impact_cost import CostState
+from sessions.models import SpendRecord
 
 from codebase.models import MergeHistoryState, MergeHistorySync, PlatformAccount
 from tests.unit_tests.codebase.history import START, account, author, commits_by, mail, merge_request
-from tests.unit_tests.dashboard.factories import NOW, History
+from tests.unit_tests.dashboard.factories import NOW, History, open_impact
 from tests.unit_tests.page_browser import measure
 from tests.unit_tests.page_crawl import pages
 
@@ -85,8 +87,7 @@ def test_every_state_of_the_impact_page_fits_a_phone(page_visitors):
     shown, states = {}, {}
 
     def show(name: str, now=NOW) -> None:
-        with patch("dashboard.views.ImpactReport", partial(ImpactReport, now)):
-            response = page_visitors["admin"].get(reverse("insights_impact"))
+        response = open_impact(page_visitors["admin"], now)
         report = response.context["report"]
         states[name] = (report.state, report.delivery and report.delivery.state) if report else (None, None)
         shown[name] = response.content
@@ -135,6 +136,43 @@ def test_every_state_of_the_impact_page_fits_a_phone(page_visitors):
 
     assert {state for state, _ in states.values()} == {None, *ReportState}
     assert {delivery for _, delivery in states.values()} == {None, *DeliveryState}
+    assert found == dict.fromkeys(shown, [])
+
+
+def test_every_outcome_and_cost_fits_a_phone(page_visitors):
+    shown, costs = {}, set()
+    local = [f"accounts/some-company/models/a-local-coder-with-a-very-long-name-{number}" for number in range(2)]
+
+    def show(name: str) -> None:
+        response = open_impact(page_visitors["admin"])
+        costs.add(response.context["report"].cost.state)
+        shown[name] = response.content
+
+    history = History()
+    history.reach_back_to(history.started - timedelta(weeks=54))
+    last_week = NOW - timedelta(weeks=1)
+    history.merge(last_week)
+    show("neither")
+    history.merge(last_week, history.bot, authorship_sha="", authorship_failures=5)
+    show("commits unread")
+    history.spend(last_week, "0", model=local[0], unpriced=110)
+    show("no price")
+    history.spend(last_week, "1234", edited_files=None)
+    show("no price for code")
+    history.spend(last_week, "98765")
+    show("nothing merged, both reasons")
+    history.merge(last_week, history.bot, times=1200, daiv=True)
+    history.merge(last_week, history.ada, times=300, daiv=True, target_branch="develop")
+    history.merge(last_week, history.bot, times=100, state="closed", merged_at=None, closed_at=last_week)
+    history.spend(last_week, "0", model=local[1], unpriced=110)
+    show("cost per change, every note")
+    SpendRecord.objects.filter(run__edited_files=True).delete()
+    show("merged without spend")
+
+    html = "".join(page.decode() for page in shown.values())
+    found = measure(shown, page_files(page_visitors["admin"], html), width=PHONE_WIDTH)
+
+    assert costs == set(CostState)
     assert found == dict.fromkeys(shown, [])
 
 

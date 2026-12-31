@@ -1,10 +1,14 @@
 ---
-description: "See whether your developers merge more since DAIV started, how DAIV counts it, and which accounts it leaves out as automated tools."
+description: "See whether your developers merge more since DAIV started, what became of DAIV's merge requests, what a merged change cost, and how DAIV counts each."
 ---
 
 # Impact
 
-**Insights → Impact** (`/dashboard/insights/impact/`) shows administrators whether delivery changed since DAIV started: how many merge requests (GitLab) or pull requests (GitHub) each active developer merges a week, now and in the year before DAIV. It names no person.
+**Insights → Impact** (`/dashboard/insights/impact/`) shows administrators what they need to decide whether DAIV is worth its cost. It names no person, and answers three questions about the 12 most recent full weeks:
+
+- [Has delivery changed since DAIV?](#change-in-delivery) How many merge requests (GitLab) or pull requests (GitHub) each active developer merges a week, now and in the year before DAIV.
+- [What became of DAIV's merge requests?](#outcome-of-daivs-merge-requests) How many were merged, with or without commits from people, and how many were closed.
+- [What did a merged change cost?](#cost-of-a-merged-change) The model spend on code for each merged change with DAIV's code.
 
 DAIV works the figures out from a history it keeps of every merge request in the repositories it worked in, from 52 weeks before the week it opened its first one. Below, a merge request is also a GitHub pull request.
 
@@ -31,16 +35,6 @@ The comparison shows what changed since DAIV, not what changed because of it. Ne
 - **DAIV's merge requests**: each counts for the person who asked for it, whose run first published it. When no person is known, as for a [service account's](../getting-started/accounts.md#service-accounts) run, it counts for the assignee. Without an assignee, the merge counts and adds no developer.
 - **Weeks**: Monday to Sunday, in the instance's [time zone](../reference/env-variables.md#core). A week that ended counts once DAIV has fetched every repository again, or after a day.
 
-### What the figures leave out
-
-The last lines of the block say what is left out, with the numbers:
-
-- Merge requests of [automated accounts](#accounts-that-count), except the bot user's.
-- Repositories DAIV never worked in.
-- Repositories whose history is still being fetched, and those DAIV can no longer reach.
-
-When DAIV can't read a merge request's commits, the merge counts as without DAIV's code, and the page says how many there are.
-
 ### When there is no comparison
 
 | The page says | Why |
@@ -54,6 +48,69 @@ When DAIV can't read a merge request's commits, the merge counts as without DAIV
 | **DAIV can no longer reach any repository it worked in** | They were deleted, or DAIV's access was removed |
 
 When GitLab or GitHub hasn't answered DAIV for an hour, the page says since when, and the figures stay on the last 12 weeks DAIV holds in full.
+
+---
+
+## Outcome of DAIV's merge requests
+
+The outcome covers the merge requests the bot user opened, into any branch. A merge request is finished when it was merged or closed in the 12 weeks:
+
+| On the page | What it counts |
+|-------------|----------------|
+| **Merged as DAIV wrote them** | Merged, and no person added commits. It doesn't mean that the first attempt was accepted: people can have asked DAIV for changes |
+| **Merged after people added commits** | Merged, with at least one commit from a person. Merge commits don't count, nor do the commits of [automated accounts and authors](#accounts-that-count) |
+| **Closed without merging** | Closed in the 12 weeks |
+| **Still open today after 30 days** | Open now, and opened more than 30 days ago, however long ago. It is not part of the finished ones |
+
+---
+
+## Cost of a merged change
+
+The figure is the model spend on code of the 12 weeks, divided by the changes with DAIV's code merged in the same weeks.
+
+- **Spend on code**: every model call of the runs that worked on code, whether or not the run succeeded. A run worked on code when it had changes to publish, or when the agent edited a file in a repository. It includes runs in repositories where DAIV never opened a merge request. An attempt that edited files only through shell commands and then failed counts as other spend.
+- **Merged changes**: the merges that brought in a commit of DAIV's that no earlier merge in the same repository had, into any branch and by anyone's merge request. Work merged into a development branch and later released into the default branch counts once, in the week of the first merge. Changes in the merge requests of automated accounts count as opened by people.
+- **Other model spend**: the rest, such as reviews, questions, session titles and repository memory. It is never divided by changes.
+
+The cost is model spend only. Servers and people's time are not in it.
+
+### When the cost says "at least"
+
+| Reason | What the page shows |
+|--------|---------------------|
+| Some models have no price | **At least** before the amounts, and the names of those models |
+| Some runs in the 12 weeks are from before DAIV recorded edits | **At least** before the cost and **up to** before other spend, because some failed attempts count as other spend. A note says when this ends |
+
+With both reasons, other spend has neither word, because it can be too low or too high.
+
+### When there is no cost
+
+| The page says | Why |
+|---------------|-----|
+| **No cost to show** | No model used in the weeks has a price, no model that worked on code has one, or DAIV didn't work on code. The line under it says which |
+| **No cost per merged change** | Changes were merged, but there was no spend on code in the same weeks |
+| An amount "of model spend on code, and no merged change" | There was spend on code, and nothing with DAIV's code was merged |
+
+### Why the counts differ
+
+The three parts count different things, so their numbers can differ for the same weeks:
+
+- **Outcome** counts every merged merge request the bot user opened. The cost counts only those that bring in work no earlier merge had, and adds the merge requests of people that hold DAIV's commits.
+- **Delivery** counts merges with DAIV's code into default branches, whether or not the work was merged elsewhere before, and leaves out those of automated accounts. When its number differs from the merged changes, a line under the cost says so and gives the number of delivery.
+
+### Difference from the spend figures
+
+The cost of a merged change isn't **per run that changed code** on [Spend](spend.md#read-the-summary). That figure divides the spend of successful runs that changed code by those runs. **Impact** adds the attempts that failed, and divides by what was merged: several runs can work on one change, and some changes are never merged. Spend on code in a repository that **Impact** leaves out is in neither of its two amounts.
+
+---
+
+## What the figures leave out
+
+The last lines of the block say what is left out, with the numbers:
+
+- From delivery, the merge requests of [automated accounts](#accounts-that-count), except the bot user's, and the repositories DAIV never worked in.
+- From all three measures, repositories whose history is still being fetched, and those DAIV can no longer reach. The spend on code there is left out too.
+- From the outcome and the merged changes, merge requests whose commits DAIV can't read. Delivery counts those as without DAIV's code. Closed and open ones stay in the outcome, which doesn't need their commits.
 
 ---
 
@@ -77,9 +134,9 @@ DAIV leaves an account out when one of these is true:
 
 The bot user, the account DAIV works with on the git platform, isn't listed, because its merge requests count for the person who asked for them.
 
-To correct an account, turn its switch off or on. The change applies to the whole history, before and since DAIV, so both figures on **Impact** follow it. The row then says that an administrator left the account out or counted it, with the date. Your choice replaces what DAIV detected, and it stays when DAIV reads the account again.
+To correct an account, turn its switch off or on. The change applies to the whole history, before and since DAIV, so on **Impact** it changes delivery in both periods, and whose commits count as added by people in the [outcome](#outcome-of-daivs-merge-requests). The row then says that an administrator left the account out or counted it, with the date. Your choice replaces what DAIV detected, and it stays when DAIV reads the account again.
 
-A switch in **Commit authors without an account** applies to that author only. While it is off, their commits don't count as added by people.
+A switch in **Commit authors without an account** applies to that author only. While it is off, their commits don't count as added by people in the [outcome](#outcome-of-daivs-merge-requests).
 
 ## Related pages
 

@@ -719,7 +719,7 @@ class SpendRecordQuerySet(models.QuerySet["SpendRecord"]):  # ty: ignore[unresol
         return records
 
     def in_window(self, window: Any) -> Self:
-        """Records counted in ``window``, an Insights ``Window``."""
+        """Records counted in ``window``, an Insights ``Window`` or the ``Weeks`` of its **Impact** view."""
         return self.filter(window.date_q("occurred_at"))
 
     def run_spend(self) -> Self:

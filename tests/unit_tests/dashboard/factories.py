@@ -3,13 +3,17 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from functools import partial
 from itertools import count
+from unittest.mock import patch
 
+from django.urls import reverse
 from django.utils import timezone
 
+from dashboard.impact import ImpactReport
 from sessions.models import Run, RunStatus, Session, SessionOrigin, SpendRecord
 
-from codebase.models import MergeHistoryState, MergeHistorySync, MergeRequestAuthorship, PlatformAccount
+from codebase.models import DaivCommit, MergeHistoryState, MergeHistorySync, MergeRequestAuthorship, PlatformAccount
 from schedules.models import DispatchError, Frequency, ScheduledJob
 from tests.unit_tests.codebase.history import START, account, merge_request
 
@@ -114,7 +118,9 @@ def spend_run(session, *, status=RunStatus.SUCCESSFUL, days_ago=0, code_changes=
     return run
 
 
-def spend_record(run=None, *, days_ago=0, cost="1", model="claude-sonnet-4-6", provider="anthropic", **fields):
+def spend_record(
+    run=None, *, days_ago=0, occurred_at=None, cost="1", model="claude-sonnet-4-6", provider="anthropic", **fields
+):
     if run is not None:
         fields = {
             "run": run,
@@ -130,13 +136,21 @@ def spend_record(run=None, *, days_ago=0, cost="1", model="claude-sonnet-4-6", p
     fields.setdefault("output_tokens", 10)
     fields.setdefault("total_tokens", fields["input_tokens"] + fields["output_tokens"])
     return SpendRecord.objects.create(
-        occurred_at=timezone.now() - timedelta(days=days_ago),
+        occurred_at=occurred_at or timezone.now() - timedelta(days=days_ago),
         model=model,
         provider_slug=provider,
         provider_name=provider.title(),
         cost_usd=Decimal(cost),
         **fields,
     )
+
+
+def open_impact(client, now: datetime = NOW):
+    """The **Impact** page as ``client`` sees it at ``now``."""
+    with patch("dashboard.views.ImpactReport", partial(ImpactReport, now)):
+        response = client.get(reverse("insights_impact"))
+    assert response.status_code == 200
+    return response
 
 
 class History:
@@ -167,13 +181,28 @@ class History:
         self, when: datetime, by: PlatformAccount | None = None, *, times: int = 1, daiv=False, repo=None, **fields
     ):
         author = fields.pop("author", by or self.ada)
-        rows = [
-            merge_request(repo or self.repo, next(self._iids), author, merged_at=when, **fields) for _ in range(times)
-        ]
+        fields.setdefault("merged_at", when)
+        rows = [merge_request(repo or self.repo, next(self._iids), author, **fields) for _ in range(times)]
         if daiv:
             for row in rows:
-                MergeRequestAuthorship.objects.create(merge_request=row, is_daiv=True, name="daiv-bot", commits=1)
+                self.commit(row, f"daiv-{row.pk}", START + timedelta(seconds=row.iid))
         return rows[-1]
+
+    @staticmethod
+    def commit(row, sha: str, authored_at: datetime = START) -> None:
+        """Give ``row`` a commit of DAIV's."""
+        MergeRequestAuthorship.objects.get_or_create(
+            merge_request=row, is_daiv=True, name="daiv-bot", defaults={"commits": 1}
+        )
+        DaivCommit.objects.create(merge_request=row, sha=sha, authored_at=authored_at)
+
+    def spend(self, when: datetime, cost="1", *, repo_id=None, task="", model="priced", unpriced=0, **run):
+        """What a run created at ``when`` spent on one model. The run worked on code unless ``run`` says otherwise."""
+        session = make_session(None, repo_id=repo_id or self.repo.repo_id)
+        spender = make_run(session, RunStatus.FAILED, **({"edited_files": True} | run))
+        Run.objects.filter(pk=spender.pk).update(created_at=when)
+        kind = {"task": task, "trigger_type": ""} if task else {}
+        return spend_record(spender, occurred_at=when, cost=cost, model=model, unpriced_tokens=unpriced, **kind)
 
     def reach_back_to(self, when: datetime) -> None:
         """Have the history begin at ``when``, with a merge that delivery doesn't count."""

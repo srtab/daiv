@@ -1,0 +1,29 @@
+{% load i18n l10n %}
+{% comment %}
+"What became of DAIV's merge requests?": the finished ones in three parts, and those still open.
+Context: `outcomes`, a `dashboard.impact.Outcomes`.
+{% endcomment %}
+<h3 class="impact-question">{% if git_platform == "github" %}{% translate "What became of DAIV’s pull requests?" %}{% else %}{% translate "What became of DAIV’s merge requests?" %}{% endif %}</h3>
+{% if outcomes.finished %}
+<p class="impact-figure">
+    <span class="impact-figure__now">{{ outcomes.merged }}</span>
+    <span class="impact-figure__unit">{% blocktranslate count counter=outcomes.merged with finished=outcomes.finished %}of {{ finished }} finished was merged{% plural %}of {{ finished }} finished were merged{% endblocktranslate %}</span>
+</p>
+<div class="impact-outcome-bar" role="img" aria-label="{% blocktranslate with as_written=outcomes.as_written after_commits=outcomes.after_commits closed=outcomes.closed %}{{ as_written }} merged as DAIV wrote them, {{ after_commits }} merged after people added commits, {{ closed }} closed without merging{% endblocktranslate %}">
+    {% if outcomes.as_written %}<span class="impact-swatch--with" style="flex: {{ outcomes.as_written|unlocalize }}"></span>{% endif %}
+    {% if outcomes.after_commits %}<span class="impact-swatch--edited" style="flex: {{ outcomes.after_commits|unlocalize }}"></span>{% endif %}
+    {% if outcomes.closed %}<span class="impact-swatch--closed" style="flex: {{ outcomes.closed|unlocalize }}"></span>{% endif %}
+</div>
+{% elif outcomes.unreadable %}
+<p class="impact-text">{% if git_platform == "github" %}{% translate "DAIV couldn’t read the commits of the pull requests merged in these weeks, so there is no outcome to show." %}{% else %}{% translate "DAIV couldn’t read the commits of the merge requests merged in these weeks, so there is no outcome to show." %}{% endif %}</p>
+{% else %}
+<p class="impact-text">{% if git_platform == "github" %}{% translate "None of DAIV’s pull requests was merged or closed in these weeks." %}{% else %}{% translate "None of DAIV’s merge requests was merged or closed in these weeks." %}{% endif %}</p>
+{% endif %}
+<ul class="impact-list">
+    {% if outcomes.finished %}
+    <li><span class="impact-swatch impact-swatch--with"></span>{% translate "Merged as DAIV wrote them" %}<b>{{ outcomes.as_written }}</b></li>
+    <li><span class="impact-swatch impact-swatch--edited"></span>{% translate "Merged after people added commits" %}<b>{{ outcomes.after_commits }}</b></li>
+    <li><span class="impact-swatch impact-swatch--closed"></span>{% translate "Closed without merging" %}<b>{{ outcomes.closed }}</b></li>
+    {% endif %}
+    <li class="impact-list__apart"><span class="impact-swatch impact-swatch--open"></span>{% translate "Still open today after 30 days" %}<b>{{ outcomes.still_open }}</b></li>
+</ul>

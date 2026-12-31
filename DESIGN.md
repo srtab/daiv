@@ -770,6 +770,12 @@ that Tab reaches.
   over the shaded current period, with a `brand-bright` line on DAIV's start and a dashed line at each period's average.
   Its figures never take a status colour or a change pill: a fall looks like a rise. A visually hidden table holds the
   same figures.
+- **Outcome bar** (`.impact-outcome-bar`, `dashboard/_impact_outcome.html`): what became of DAIV's merge requests, each
+  part beside its label and count. Merged as DAIV wrote them is `series-1`, merged after people added commits `series-1`
+  at 50%, because both ended in a merge, and closed `series-3`. Those still open have a `series-5` swatch under a rule,
+  outside the bar. A part is at least 3px wide, and one at zero isn't drawn. No part takes a status colour.
+- **At least** (`.impact-figure__bound`): the words before a figure that can only be too low, in `status-found`. The
+  notes under the figure say why.
 - **Caveat note** (`.caveat-note`): one line under a figure that limits what it says, a 16px warning triangle in
   `status-found` before `text-muted` text. It is always visible, never in a tip, so a screenshot keeps it.
 - **Missing-figure box** (`.missing-figure`): a dashed box where a figure would be, with a title that says what is

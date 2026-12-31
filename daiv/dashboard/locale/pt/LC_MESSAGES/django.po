@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-31 02:40+0000\n"
+"POT-Creation-Date: 2026-12-31 03:56+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -84,6 +84,18 @@ msgstr "Deixada de fora por um administrador, %(date)s"
 #, python-format
 msgid "Counted by an administrator, %(date)s"
 msgstr "Contada por um administrador, %(date)s"
+
+#, python-format
+msgid "under %(amount)s"
+msgstr "menos de %(amount)s"
+
+#, python-format
+msgid "at least %(amount)s"
+msgstr "pelo menos %(amount)s"
+
+#, python-format
+msgid "up to %(amount)s"
+msgstr "até %(amount)s"
 
 msgid "Today"
 msgstr "Hoje"
@@ -629,11 +641,11 @@ msgstr "O DAIV ainda não abriu nenhum pull request"
 msgid "DAIV hasn’t opened a merge request yet"
 msgstr "O DAIV ainda não abriu nenhum merge request"
 
-msgid "Impact shows whether delivery changed since DAIV started. It begins with DAIV’s first pull request."
-msgstr "O Impacto mostra se a entrega mudou desde que o DAIV começou. Começa com o primeiro pull request do DAIV."
+msgid "Impact shows what became of DAIV’s pull requests, what they cost and whether delivery changed. It starts with the first one."
+msgstr "O Impacto mostra o que aconteceu aos pull requests do DAIV, quanto custaram e se a entrega mudou. Começa com o primeiro."
 
-msgid "Impact shows whether delivery changed since DAIV started. It begins with DAIV’s first merge request."
-msgstr "O Impacto mostra se a entrega mudou desde que o DAIV começou. Começa com o primeiro merge request do DAIV."
+msgid "Impact shows what became of DAIV’s merge requests, what they cost and whether delivery changed. It starts with the first one."
+msgstr "O Impacto mostra o que aconteceu aos merge requests do DAIV, quanto custaram e se a entrega mudou. Começa com o primeiro."
 
 msgid "Impact of DAIV"
 msgstr "Impacto do DAIV"
@@ -662,10 +674,10 @@ msgid "These figures cover the %(total)s repositories it worked in."
 msgstr "Estes valores abrangem os %(total)s repositórios em que trabalhou."
 
 #, python-format
-msgid "The history of %(counter)s repository is still being fetched. It is left out until it is complete."
-msgid_plural "The history of %(counter)s repositories is still being fetched. They are left out until it is complete."
-msgstr[0] "O histórico de %(counter)s repositório ainda está a ser obtido. Fica de fora até estar completo."
-msgstr[1] "O histórico de %(counter)s repositórios ainda está a ser obtido. Ficam de fora até estar completo."
+msgid "The history of %(counter)s repository is still being fetched. It is left out of all three measures until it is complete."
+msgid_plural "The history of %(counter)s repositories is still being fetched. They are left out of all three measures until it is complete."
+msgstr[0] "O histórico de %(counter)s repositório ainda está a ser obtido. Fica de fora das três medidas até estar completo."
+msgstr[1] "O histórico de %(counter)s repositórios ainda está a ser obtido. Ficam de fora das três medidas até estarem completos."
 
 #, python-format
 msgid "DAIV hasn’t fetched from GitHub since %(when)s."
@@ -745,6 +757,112 @@ msgstr "Semanas"
 
 msgid "No developer active"
 msgstr "Nenhum programador ativo"
+
+msgid "What did a merged change cost?"
+msgstr "Quanto custou uma alteração fundida?"
+
+msgid "No cost to show"
+msgstr "Sem custo para mostrar"
+
+#, python-format
+msgid "None of the models used in these weeks has a price: %(models)s."
+msgstr "Nenhum dos modelos usados nestas semanas tem preço: %(models)s."
+
+#, python-format
+msgid "None of the models that worked on code in these weeks has a price: %(models)s."
+msgstr "Nenhum dos modelos que trabalharam em código nestas semanas tem preço: %(models)s."
+
+msgid "At least"
+msgstr "Pelo menos"
+
+msgid "of model spend per merged change"
+msgstr "de gastos em modelos por alteração fundida"
+
+#, python-format
+msgid "%(spend)s on code, failed attempts included, over %(counter)s merged change with DAIV’s code, opened by DAIV."
+msgid_plural "%(spend)s on code, failed attempts included, over %(counter)s merged changes with DAIV’s code, all opened by DAIV."
+msgstr[0] "%(spend)s em código, incluindo tentativas falhadas, para %(counter)s alteração fundida com código do DAIV, aberta pelo DAIV."
+msgstr[1] "%(spend)s em código, incluindo tentativas falhadas, para %(counter)s alterações fundidas com código do DAIV, todas abertas pelo DAIV."
+
+#, python-format
+msgid "%(spend)s on code, failed attempts included, over %(counter)s merged change with DAIV’s code, opened by people."
+msgid_plural "%(spend)s on code, failed attempts included, over %(counter)s merged changes with DAIV’s code, all opened by people."
+msgstr[0] "%(spend)s em código, incluindo tentativas falhadas, para %(counter)s alteração fundida com código do DAIV, aberta por pessoas."
+msgstr[1] "%(spend)s em código, incluindo tentativas falhadas, para %(counter)s alterações fundidas com código do DAIV, todas abertas por pessoas."
+
+#, python-format
+msgid "%(spend)s on code, failed attempts included, over %(total)s merged changes with DAIV’s code: %(by_daiv)s opened by DAIV and %(by_people)s by people."
+msgstr "%(spend)s em código, incluindo tentativas falhadas, para %(total)s alterações fundidas com código do DAIV: %(by_daiv)s abertas pelo DAIV e %(by_people)s por pessoas."
+
+msgid "of model spend on code, and no merged change"
+msgstr "de gastos em modelos em código, e nenhuma alteração fundida"
+
+msgid "There is no cost per merged change until one is merged."
+msgstr "Não há custo por alteração fundida enquanto nenhuma for fundida."
+
+msgid "No cost per merged change"
+msgstr "Sem custo por alteração fundida"
+
+#, python-format
+msgid "%(counter)s change with DAIV’s code was merged in these weeks, opened by DAIV."
+msgid_plural "%(counter)s changes with DAIV’s code were merged in these weeks, all opened by DAIV."
+msgstr[0] "%(counter)s alteração com código do DAIV foi fundida nestas semanas, aberta pelo DAIV."
+msgstr[1] "%(counter)s alterações com código do DAIV foram fundidas nestas semanas, todas abertas pelo DAIV."
+
+#, python-format
+msgid "%(counter)s change with DAIV’s code was merged in these weeks, opened by people."
+msgid_plural "%(counter)s changes with DAIV’s code were merged in these weeks, all opened by people."
+msgstr[0] "%(counter)s alteração com código do DAIV foi fundida nestas semanas, aberta por pessoas."
+msgstr[1] "%(counter)s alterações com código do DAIV foram fundidas nestas semanas, todas abertas por pessoas."
+
+#, python-format
+msgid "%(total)s changes with DAIV’s code were merged in these weeks: %(by_daiv)s opened by DAIV and %(by_people)s by people."
+msgstr "%(total)s alterações com código do DAIV foram fundidas nestas semanas: %(by_daiv)s abertas pelo DAIV e %(by_people)s por pessoas."
+
+msgid "There was no model spend on code in the same weeks."
+msgstr "Não houve gastos em modelos em código nas mesmas semanas."
+
+msgid "DAIV didn’t work on code in these weeks."
+msgstr "O DAIV não trabalhou em código nestas semanas."
+
+msgid "Each change counts once here, on any branch."
+msgstr "Aqui, cada alteração conta uma vez, em qualquer ramo."
+
+#, python-format
+msgid "Delivery counts merges into default branches instead: %(counter)s of them holds DAIV’s code."
+msgid_plural "Delivery counts merges into default branches instead: %(counter)s of them hold DAIV’s code."
+msgstr[0] "Já a entrega conta os merges nos ramos predefinidos: %(counter)s deles tem código do DAIV."
+msgstr[1] "Já a entrega conta os merges nos ramos predefinidos: %(counter)s deles têm código do DAIV."
+
+msgid "Delivery counts merges into default branches instead: none of them holds DAIV’s code."
+msgstr "Já a entrega conta os merges nos ramos predefinidos: nenhum deles tem código do DAIV."
+
+msgid "Other model spend: reviews, questions, schedules and the rest"
+msgstr "Outros gastos em modelos: revisões, perguntas, agendamentos e o resto"
+
+#, python-format
+msgid "DAIV records all failed attempts at code from %(when)s."
+msgstr "O DAIV regista todas as tentativas falhadas em código a partir de %(when)s."
+
+#, python-format
+msgid "DAIV has recorded failed attempts at code since %(when)s."
+msgstr "O DAIV regista as tentativas falhadas em código desde %(when)s."
+
+msgid "Some earlier ones count as other spend, so the real cost can be higher."
+msgstr "Algumas anteriores contam como outros gastos, por isso o custo real pode ser maior."
+
+msgid "Some earlier ones count as other spend."
+msgstr "Algumas anteriores contam como outros gastos."
+
+#, python-format
+msgid "This gap ends on %(when)s."
+msgstr "Esta lacuna termina em %(when)s."
+
+#, python-format
+msgid "One model has no price, so the real cost is higher: %(models)s."
+msgid_plural "Some models have no price, so the real cost is higher: %(models)s."
+msgstr[0] "Um modelo não tem preço, por isso o custo real é maior: %(models)s."
+msgstr[1] "Alguns modelos não têm preço, por isso o custo real é maior: %(models)s."
 
 msgid "Has delivery changed since DAIV?"
 msgstr "A entrega mudou desde o DAIV?"
@@ -892,22 +1010,80 @@ msgid "Delivery counts merges into default branches only, and leaves out <a href
 msgstr "A entrega conta só os merges nos ramos predefinidos, e deixa de fora <a href=\"%(accounts_url)s\" class=\"link\">%(accounts)s</a> e %(repositories)s."
 
 #, python-format
-msgid "DAIV can no longer reach %(counter)s of the %(total)s repositories it worked in, so it is left out."
-msgid_plural "DAIV can no longer reach %(counter)s of the %(total)s repositories it worked in, so they are left out."
-msgstr[0] "O DAIV já não consegue chegar a %(counter)s dos %(total)s repositórios em que trabalhou, por isso fica de fora."
-msgstr[1] "O DAIV já não consegue chegar a %(counter)s dos %(total)s repositórios em que trabalhou, por isso ficam de fora."
+msgid "DAIV can no longer reach %(counter)s of the %(total)s repositories it worked in, so it is left out of all three measures."
+msgid_plural "DAIV can no longer reach %(counter)s of the %(total)s repositories it worked in, so they are left out of all three measures."
+msgstr[0] "O DAIV já não consegue chegar a %(counter)s dos %(total)s repositórios em que trabalhou, por isso fica de fora das três medidas."
+msgstr[1] "O DAIV já não consegue chegar a %(counter)s dos %(total)s repositórios em que trabalhou, por isso ficam de fora das três medidas."
 
 #, python-format
-msgid "DAIV couldn’t read the commits of %(counter)s pull request merged in these weeks: delivery counts it as without DAIV’s code."
-msgid_plural "DAIV couldn’t read the commits of %(counter)s pull requests merged in these weeks: delivery counts them as without DAIV’s code."
-msgstr[0] "O DAIV não conseguiu ler os commits de %(counter)s pull request fundido nestas semanas: a entrega conta-o como sem código do DAIV."
-msgstr[1] "O DAIV não conseguiu ler os commits de %(counter)s pull requests fundidos nestas semanas: a entrega conta-os como sem código do DAIV."
+msgid "DAIV couldn’t read the commits of %(counter)s pull request merged in these weeks: delivery counts it as without DAIV’s code, and the outcome and the merged changes leave it out."
+msgid_plural "DAIV couldn’t read the commits of %(counter)s pull requests merged in these weeks: delivery counts them as without DAIV’s code, and the outcome and the merged changes leave them out."
+msgstr[0] "O DAIV não conseguiu ler os commits de %(counter)s pull request fundido nestas semanas: a entrega conta-o como sem código do DAIV, e o resultado e as alterações fundidas deixam-no de fora."
+msgstr[1] "O DAIV não conseguiu ler os commits de %(counter)s pull requests fundidos nestas semanas: a entrega conta-os como sem código do DAIV, e o resultado e as alterações fundidas deixam-nos de fora."
 
 #, python-format
-msgid "DAIV couldn’t read the commits of %(counter)s merge request merged in these weeks: delivery counts it as without DAIV’s code."
-msgid_plural "DAIV couldn’t read the commits of %(counter)s merge requests merged in these weeks: delivery counts them as without DAIV’s code."
-msgstr[0] "O DAIV não conseguiu ler os commits de %(counter)s merge request fundido nestas semanas: a entrega conta-o como sem código do DAIV."
-msgstr[1] "O DAIV não conseguiu ler os commits de %(counter)s merge requests fundidos nestas semanas: a entrega conta-os como sem código do DAIV."
+msgid "DAIV couldn’t read the commits of %(counter)s merge request merged in these weeks: delivery counts it as without DAIV’s code, and the outcome and the merged changes leave it out."
+msgid_plural "DAIV couldn’t read the commits of %(counter)s merge requests merged in these weeks: delivery counts them as without DAIV’s code, and the outcome and the merged changes leave them out."
+msgstr[0] "O DAIV não conseguiu ler os commits de %(counter)s merge request fundido nestas semanas: a entrega conta-o como sem código do DAIV, e o resultado e as alterações fundidas deixam-no de fora."
+msgstr[1] "O DAIV não conseguiu ler os commits de %(counter)s merge requests fundidos nestas semanas: a entrega conta-os como sem código do DAIV, e o resultado e as alterações fundidas deixam-nos de fora."
+
+#, python-format
+msgid "DAIV couldn’t read the commits of %(counter)s pull request merged in these weeks: the outcome and the merged changes leave it out."
+msgid_plural "DAIV couldn’t read the commits of %(counter)s pull requests merged in these weeks: the outcome and the merged changes leave them out."
+msgstr[0] "O DAIV não conseguiu ler os commits de %(counter)s pull request fundido nestas semanas: o resultado e as alterações fundidas deixam-no de fora."
+msgstr[1] "O DAIV não conseguiu ler os commits de %(counter)s pull requests fundidos nestas semanas: o resultado e as alterações fundidas deixam-nos de fora."
+
+#, python-format
+msgid "DAIV couldn’t read the commits of %(counter)s merge request merged in these weeks: the outcome and the merged changes leave it out."
+msgid_plural "DAIV couldn’t read the commits of %(counter)s merge requests merged in these weeks: the outcome and the merged changes leave them out."
+msgstr[0] "O DAIV não conseguiu ler os commits de %(counter)s merge request fundido nestas semanas: o resultado e as alterações fundidas deixam-no de fora."
+msgstr[1] "O DAIV não conseguiu ler os commits de %(counter)s merge requests fundidos nestas semanas: o resultado e as alterações fundidas deixam-nos de fora."
+
+msgid "The cost is model spend only, without servers or people’s time."
+msgstr "O custo inclui apenas os gastos em modelos, sem servidores nem o tempo das pessoas."
+
+msgid "“As DAIV wrote them” means that no person added commits, not that the first attempt was accepted."
+msgstr "“Tal como o DAIV os escreveu” significa que nenhuma pessoa acrescentou commits, não que a primeira tentativa foi aceite."
+
+msgid "What became of DAIV’s pull requests?"
+msgstr "O que aconteceu aos pull requests do DAIV?"
+
+msgid "What became of DAIV’s merge requests?"
+msgstr "O que aconteceu aos merge requests do DAIV?"
+
+#, python-format
+msgid "of %(finished)s finished was merged"
+msgid_plural "of %(finished)s finished were merged"
+msgstr[0] "de %(finished)s terminados foi fundido"
+msgstr[1] "de %(finished)s terminados foram fundidos"
+
+#, python-format
+msgid "%(as_written)s merged as DAIV wrote them, %(after_commits)s merged after people added commits, %(closed)s closed without merging"
+msgstr "%(as_written)s fundidos tal como o DAIV os escreveu, %(after_commits)s fundidos depois de pessoas acrescentarem commits, %(closed)s fechados sem merge"
+
+msgid "DAIV couldn’t read the commits of the pull requests merged in these weeks, so there is no outcome to show."
+msgstr "O DAIV não conseguiu ler os commits dos pull requests fundidos nestas semanas, por isso não há resultado para mostrar."
+
+msgid "DAIV couldn’t read the commits of the merge requests merged in these weeks, so there is no outcome to show."
+msgstr "O DAIV não conseguiu ler os commits dos merge requests fundidos nestas semanas, por isso não há resultado para mostrar."
+
+msgid "None of DAIV’s pull requests was merged or closed in these weeks."
+msgstr "Nenhum dos pull requests do DAIV foi fundido ou fechado nestas semanas."
+
+msgid "None of DAIV’s merge requests was merged or closed in these weeks."
+msgstr "Nenhum dos merge requests do DAIV foi fundido ou fechado nestas semanas."
+
+msgid "Merged as DAIV wrote them"
+msgstr "Fundidos tal como o DAIV os escreveu"
+
+msgid "Merged after people added commits"
+msgstr "Fundidos depois de pessoas acrescentarem commits"
+
+msgid "Closed without merging"
+msgstr "Fechados sem merge"
+
+msgid "Still open today after 30 days"
+msgstr "Ainda abertos hoje, ao fim de 30 dias"
 
 msgid "Insights"
 msgstr "Estatísticas"
@@ -1440,8 +1616,8 @@ msgstr "linhas alteradas"
 msgid "Merges over time"
 msgstr "Merges ao longo do tempo"
 
-msgid "What changed since DAIV started."
-msgstr "O que mudou desde que o DAIV começou."
+msgid "What DAIV’s work came to, what it cost and what changed since it started."
+msgstr "O que resultou do trabalho do DAIV, quanto custou e o que mudou desde que começou."
 
 msgid "What your work with DAIV cost."
 msgstr "Quanto custou o seu trabalho com o DAIV."
