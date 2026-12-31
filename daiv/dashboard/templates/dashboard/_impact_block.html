@@ -1,0 +1,70 @@
+{% load i18n icon_tags %}
+{% comment %}
+The one block of the Impact view, in the first of its states that applies. While no repository is complete it fetches
+itself again every minute.
+
+Context: `report`, a loaded `dashboard.impact.ImpactReport`, or None when the figures couldn't be worked out.
+{% endcomment %}
+{% with state=report.state periods=report.periods coverage=report.coverage delivery=report.delivery %}
+<div id="impact" class="impact"{% if state == "not_listed" or state == "fetching" %} hx-get="{% url 'insights_impact' %}" hx-trigger="every 60s" hx-select="#impact" hx-swap="outerHTML"{% endif %}>
+{% if not report %}
+<div class="notice notice--fail notice--banner" role="alert">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    <div>
+        <p class="notice__title">{% translate "Couldn’t work out these figures" %}</p>
+        <p class="notice__body">{% translate "Nothing is lost. Reload the page to try again. If it keeps failing, the reason is in the server log." %}</p>
+    </div>
+</div>
+{% elif state == "not_started" %}
+<div class="empty-state">
+    <h2 class="empty-state__title">{% if git_platform == "github" %}{% translate "DAIV hasn’t opened a pull request yet" %}{% else %}{% translate "DAIV hasn’t opened a merge request yet" %}{% endif %}</h2>
+    <p class="empty-state__body">{% if git_platform == "github" %}{% translate "Impact shows whether delivery changed since DAIV started. It begins with DAIV’s first pull request." %}{% else %}{% translate "Impact shows whether delivery changed since DAIV started. It begins with DAIV’s first merge request." %}{% endif %}</p>
+</div>
+{% else %}
+<section class="panel" aria-labelledby="impact-title">
+    <div class="impact-head">
+        <h2 id="impact-title" class="impact-head__title">{% translate "Impact of DAIV" %}</h2>
+        <p class="impact-head__period">{% blocktranslate with dates=periods.current.dates %}{{ dates }}, 12 full weeks{% endblocktranslate %}</p>
+        <p class="impact-head__about">
+            {% if git_platform == "github" %}{% translate "DAIV is an AI agent that writes code and opens pull requests." %}{% else %}{% translate "DAIV is an AI agent that writes code and opens merge requests." %}{% endif %}
+            {% if state == "ready" %}
+            {% if coverage.covered < coverage.worked_in %}
+            {% blocktranslate count counter=coverage.covered with total=coverage.worked_in %}These figures cover {{ counter }} of the {{ total }} repositories it worked in.{% plural %}These figures cover {{ counter }} of the {{ total }} repositories it worked in.{% endblocktranslate %}
+            {% elif coverage.covered == 1 %}
+            {% translate "These figures cover the one repository it worked in." %}
+            {% else %}
+            {% blocktranslate with total=coverage.covered %}These figures cover the {{ total }} repositories it worked in.{% endblocktranslate %}
+            {% endif %}
+            {% endif %}
+        </p>
+    </div>
+    {% if state == "ready" and coverage.incomplete %}
+    <p class="caveat-note">{% icon "exclamation-triangle" "caveat-note__icon" %}<span>{% blocktranslate count counter=coverage.incomplete %}The history of {{ counter }} repository is still being fetched. It is left out until it is complete.{% plural %}The history of {{ counter }} repositories is still being fetched. They are left out until it is complete.{% endblocktranslate %}</span></p>
+    {% endif %}
+    {% if periods.last_fetch and state != "out_of_reach" %}
+    <p class="caveat-note">{% icon "exclamation-triangle" "caveat-note__icon" %}<span>
+        {% if git_platform == "github" %}{% blocktranslate with when=periods.last_fetch|date:"DATETIME_FORMAT" %}DAIV hasn’t fetched from GitHub since {{ when }}.{% endblocktranslate %}{% else %}{% blocktranslate with when=periods.last_fetch|date:"DATETIME_FORMAT" %}DAIV hasn’t fetched from GitLab since {{ when }}.{% endblocktranslate %}{% endif %}
+        {% if state == "ready" %}{% translate "The figures stay on the last 12 weeks it has in full." %}{% endif %}
+    </span></p>
+    {% endif %}
+    {% if state == "ready" %}
+    {% include "dashboard/_impact_delivery.html" %}
+    {% include "dashboard/_impact_left_out.html" %}
+    {% elif state == "out_of_reach" %}
+    <div class="missing-figure">
+        <p class="missing-figure__title">{% translate "DAIV can no longer reach any repository it worked in" %}</p>
+        <p>{% blocktranslate count counter=coverage.unreachable %}It was deleted, or DAIV’s access was removed. The figures come back when DAIV can read it again.{% plural %}They were deleted, or DAIV’s access was removed. The figures come back when DAIV can read one of them again.{% endblocktranslate %}</p>
+    </div>
+    {% else %}
+    <div class="missing-figure">
+        <p class="missing-figure__title">{% translate "DAIV is fetching the merge history" %}</p>
+        <p>{% if git_platform == "github" %}{% translate "It needs the pull requests from a year before its start. The figures show as soon as the first repository is complete, and this page updates by itself." %}{% else %}{% translate "It needs the merge requests from a year before its start. The figures show as soon as the first repository is complete, and this page updates by itself." %}{% endif %}</p>
+        {% if state == "fetching" %}
+        <p class="impact-counts">{% blocktranslate count counter=coverage.incomplete %}0 of {{ counter }} repository complete{% plural %}0 of {{ counter }} repositories complete{% endblocktranslate %}</p>
+        {% endif %}
+    </div>
+    {% endif %}
+</section>
+{% endif %}
+</div>
+{% endwith %}

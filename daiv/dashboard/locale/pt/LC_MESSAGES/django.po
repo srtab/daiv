@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-31 00:52+0000\n"
+"POT-Creation-Date: 2026-12-31 02:40+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -617,6 +617,298 @@ msgstr "O utilizador bot não está na lista: os seus pull requests contam para 
 msgid "The bot user isn’t listed: its merge requests count for the person who asked for them."
 msgstr "O utilizador bot não está na lista: os seus merge requests contam para a pessoa que os pediu."
 
+msgid "Couldn’t work out these figures"
+msgstr "Não foi possível calcular estes valores"
+
+msgid "Nothing is lost. Reload the page to try again. If it keeps failing, the reason is in the server log."
+msgstr "Nada se perdeu. Recarregue a página para tentar de novo. Se continuar a falhar, o motivo está no registo do servidor."
+
+msgid "DAIV hasn’t opened a pull request yet"
+msgstr "O DAIV ainda não abriu nenhum pull request"
+
+msgid "DAIV hasn’t opened a merge request yet"
+msgstr "O DAIV ainda não abriu nenhum merge request"
+
+msgid "Impact shows whether delivery changed since DAIV started. It begins with DAIV’s first pull request."
+msgstr "O Impacto mostra se a entrega mudou desde que o DAIV começou. Começa com o primeiro pull request do DAIV."
+
+msgid "Impact shows whether delivery changed since DAIV started. It begins with DAIV’s first merge request."
+msgstr "O Impacto mostra se a entrega mudou desde que o DAIV começou. Começa com o primeiro merge request do DAIV."
+
+msgid "Impact of DAIV"
+msgstr "Impacto do DAIV"
+
+#, python-format
+msgid "%(dates)s, 12 full weeks"
+msgstr "%(dates)s, 12 semanas completas"
+
+msgid "DAIV is an AI agent that writes code and opens pull requests."
+msgstr "O DAIV é um agente de IA que escreve código e abre pull requests."
+
+msgid "DAIV is an AI agent that writes code and opens merge requests."
+msgstr "O DAIV é um agente de IA que escreve código e abre merge requests."
+
+#, python-format
+msgid "These figures cover %(counter)s of the %(total)s repositories it worked in."
+msgid_plural "These figures cover %(counter)s of the %(total)s repositories it worked in."
+msgstr[0] "Estes valores abrangem %(counter)s dos %(total)s repositórios em que trabalhou."
+msgstr[1] "Estes valores abrangem %(counter)s dos %(total)s repositórios em que trabalhou."
+
+msgid "These figures cover the one repository it worked in."
+msgstr "Estes valores abrangem o único repositório em que trabalhou."
+
+#, python-format
+msgid "These figures cover the %(total)s repositories it worked in."
+msgstr "Estes valores abrangem os %(total)s repositórios em que trabalhou."
+
+#, python-format
+msgid "The history of %(counter)s repository is still being fetched. It is left out until it is complete."
+msgid_plural "The history of %(counter)s repositories is still being fetched. They are left out until it is complete."
+msgstr[0] "O histórico de %(counter)s repositório ainda está a ser obtido. Fica de fora até estar completo."
+msgstr[1] "O histórico de %(counter)s repositórios ainda está a ser obtido. Ficam de fora até estar completo."
+
+#, python-format
+msgid "DAIV hasn’t fetched from GitHub since %(when)s."
+msgstr "O DAIV não obtém dados do GitHub desde %(when)s."
+
+#, python-format
+msgid "DAIV hasn’t fetched from GitLab since %(when)s."
+msgstr "O DAIV não obtém dados do GitLab desde %(when)s."
+
+msgid "The figures stay on the last 12 weeks it has in full."
+msgstr "Os valores ficam nas últimas 12 semanas que tem completas."
+
+msgid "DAIV can no longer reach any repository it worked in"
+msgstr "O DAIV já não consegue chegar a nenhum repositório em que trabalhou"
+
+msgid "It was deleted, or DAIV’s access was removed. The figures come back when DAIV can read it again."
+msgid_plural "They were deleted, or DAIV’s access was removed. The figures come back when DAIV can read one of them again."
+msgstr[0] "Foi eliminado, ou o acesso do DAIV foi removido. Os valores voltam quando o DAIV o conseguir ler de novo."
+msgstr[1] "Foram eliminados, ou o acesso do DAIV foi removido. Os valores voltam quando o DAIV conseguir ler um deles de novo."
+
+msgid "DAIV is fetching the merge history"
+msgstr "O DAIV está a obter o histórico de merges"
+
+msgid "It needs the pull requests from a year before its start. The figures show as soon as the first repository is complete, and this page updates by itself."
+msgstr "Precisa dos pull requests desde um ano antes de começar. Os valores aparecem assim que o primeiro repositório estiver completo, e esta página atualiza-se sozinha."
+
+msgid "It needs the merge requests from a year before its start. The figures show as soon as the first repository is complete, and this page updates by itself."
+msgstr "Precisa dos merge requests desde um ano antes de começar. Os valores aparecem assim que o primeiro repositório estiver completo, e esta página atualiza-se sozinha."
+
+#, python-format
+msgid "0 of %(counter)s repository complete"
+msgid_plural "0 of %(counter)s repositories complete"
+msgstr[0] "0 de %(counter)s repositório completo"
+msgstr[1] "0 de %(counter)s repositórios completos"
+
+msgid "Without DAIV’s code"
+msgstr "Sem código do DAIV"
+
+msgid "With DAIV’s code"
+msgstr "Com código do DAIV"
+
+#, python-format
+msgid "One bar is %(weeks)s weeks"
+msgstr "Uma barra são %(weeks)s semanas"
+
+#, python-format
+msgid "%(dates)s: %(total)s per developer per week, %(with_daiv)s with DAIV’s code"
+msgstr "%(dates)s: %(total)s por programador por semana, %(with_daiv)s com código do DAIV"
+
+msgid "Per developer per week"
+msgstr "Por programador por semana"
+
+msgctxt "chart"
+msgid "Merged"
+msgstr "Fundidos"
+
+msgid "Developers active a week"
+msgstr "Programadores ativos por semana"
+
+#, python-format
+msgid "DAIV’s start, %(start)s"
+msgstr "Início do DAIV, %(start)s"
+
+#, python-format
+msgid "<b>%(figure)s</b> a week"
+msgstr "<b>%(figure)s</b> por semana"
+
+msgid "Latest 12 weeks"
+msgstr "Últimas 12 semanas"
+
+#, python-format
+msgid "Merged per developer per week. DAIV’s start: %(start)s."
+msgstr "Fundidos por programador por semana. Início do DAIV: %(start)s."
+
+msgid "Weeks"
+msgstr "Semanas"
+
+msgid "No developer active"
+msgstr "Nenhum programador ativo"
+
+msgid "Has delivery changed since DAIV?"
+msgstr "A entrega mudou desde o DAIV?"
+
+msgid "The comparison needs 12 full weeks with DAIV"
+msgstr "A comparação precisa de 12 semanas completas com o DAIV"
+
+#, python-format
+msgid "DAIV started on %(start)s and has %(counter)s full week so far."
+msgid_plural "DAIV started on %(start)s and has %(counter)s full weeks so far."
+msgstr[0] "O DAIV começou em %(start)s e tem %(counter)s semana completa até agora."
+msgstr[1] "O DAIV começou em %(start)s e tem %(counter)s semanas completas até agora."
+
+#, python-format
+msgid "DAIV started on %(start)s and has no full week so far."
+msgstr "O DAIV começou em %(start)s e ainda não tem nenhuma semana completa."
+
+#, python-format
+msgid "The comparison shows from %(when)s."
+msgstr "A comparação aparece a partir de %(when)s."
+
+msgid "No comparison is possible"
+msgstr "Não é possível comparar"
+
+#, python-format
+msgid "Only %(counter)s full week of history exists before DAIV’s start on %(start)s, and a fair comparison needs 12."
+msgid_plural "Only %(counter)s full weeks of history exist before DAIV’s start on %(start)s, and a fair comparison needs 12."
+msgstr[0] "Só existe %(counter)s semana completa de histórico antes do início do DAIV em %(start)s, e uma comparação justa precisa de 12."
+msgstr[1] "Só existem %(counter)s semanas completas de histórico antes do início do DAIV em %(start)s, e uma comparação justa precisa de 12."
+
+#, python-format
+msgid "No full week of history exists before DAIV’s start on %(start)s, and a fair comparison needs 12."
+msgstr "Não existe nenhuma semana completa de histórico antes do início do DAIV em %(start)s, e uma comparação justa precisa de 12."
+
+msgid "No delivery figure"
+msgstr "Sem valor de entrega"
+
+msgid "No developer was active in these weeks."
+msgstr "Nenhum programador esteve ativo nestas semanas."
+
+msgctxt "from one figure to another"
+msgid "to"
+msgstr "para"
+
+msgid "pull requests merged per active developer per week"
+msgstr "pull requests fundidos por programador ativo por semana"
+
+msgid "merge requests merged per active developer per week"
+msgstr "merge requests fundidos por programador ativo por semana"
+
+msgid "Year before DAIV"
+msgstr "Ano antes do DAIV"
+
+msgid "Year before"
+msgstr "Ano antes"
+
+#, python-format
+msgid "%(history)s weeks before DAIV"
+msgstr "%(history)s semanas antes do DAIV"
+
+#, python-format
+msgid "%(history)s weeks before"
+msgstr "%(history)s semanas antes"
+
+#, python-format
+msgid "Latest 12 weeks: %(counter)s merged, about %(developers)s developers active a week."
+msgid_plural "Latest 12 weeks: %(counter)s merged, about %(developers)s developers active a week."
+msgstr[0] "Últimas 12 semanas: %(counter)s fundido, cerca de %(developers)s programadores ativos por semana."
+msgstr[1] "Últimas 12 semanas: %(counter)s fundidos, cerca de %(developers)s programadores ativos por semana."
+
+#, python-format
+msgid "%(baseline_label)s (%(dates)s): %(counter)s merged, about %(developers)s developers active a week."
+msgid_plural "%(baseline_label)s (%(dates)s): %(counter)s merged, about %(developers)s developers active a week."
+msgstr[0] "%(baseline_label)s (%(dates)s): %(counter)s fundido, cerca de %(developers)s programadores ativos por semana."
+msgstr[1] "%(baseline_label)s (%(dates)s): %(counter)s fundidos, cerca de %(developers)s programadores ativos por semana."
+
+#, python-format
+msgid "Only %(history)s weeks of history exist before DAIV’s start, so the comparison uses those instead of a year."
+msgstr "Só existem %(history)s semanas de histórico antes do início do DAIV, por isso a comparação usa essas em vez de um ano."
+
+#, python-format
+msgid "Behind it: %(counter)s merged, about %(developers)s developers active a week."
+msgid_plural "Behind it: %(counter)s merged, about %(developers)s developers active a week."
+msgstr[0] "Por trás: %(counter)s fundido, cerca de %(developers)s programadores ativos por semana."
+msgstr[1] "Por trás: %(counter)s fundidos, cerca de %(developers)s programadores ativos por semana."
+
+msgid "No comparison."
+msgstr "Sem comparação."
+
+msgid "No developer was active in the weeks before DAIV’s start."
+msgstr "Nenhum programador esteve ativo nas semanas antes do início do DAIV."
+
+#, python-format
+msgid "Only %(counter)s full week of history exists before DAIV’s start, and a fair one needs 12."
+msgid_plural "Only %(counter)s full weeks of history exist before DAIV’s start, and a fair one needs 12."
+msgstr[0] "Só existe %(counter)s semana completa de histórico antes do início do DAIV, e uma comparação justa precisa de 12."
+msgstr[1] "Só existem %(counter)s semanas completas de histórico antes do início do DAIV, e uma comparação justa precisa de 12."
+
+msgid "No full week of history exists before DAIV’s start, and a fair one needs 12."
+msgstr "Não existe nenhuma semana completa de histórico antes do início do DAIV, e uma comparação justa precisa de 12."
+
+msgid "With fewer than 5 developers active a week, one person’s week can move this figure."
+msgstr "Com menos de 5 programadores ativos por semana, a semana de uma só pessoa pode alterar este valor."
+
+msgid "Merged per developer per week, with and without DAIV’s code"
+msgstr "Fundidos por programador por semana, com e sem código do DAIV"
+
+msgctxt "difference"
+msgid "Change"
+msgstr "Variação"
+
+msgid "Since DAIV, not because of it."
+msgstr "Desde o DAIV, não por causa dele."
+
+msgid "New people, new projects and other AI tools change this figure too."
+msgstr "Novas pessoas, novos projetos e outras ferramentas de IA também alteram este valor."
+
+#, python-format
+msgid "%(counter)s automated account"
+msgid_plural "%(counter)s automated accounts"
+msgstr[0] "%(counter)s conta automatizada"
+msgstr[1] "%(counter)s contas automatizadas"
+
+msgid "no automated accounts"
+msgstr "nenhuma conta automatizada"
+
+#, python-format
+msgid "%(counter)s repository DAIV never worked in"
+msgid_plural "%(counter)s repositories DAIV never worked in"
+msgstr[0] "%(counter)s repositório em que o DAIV nunca trabalhou"
+msgstr[1] "%(counter)s repositórios em que o DAIV nunca trabalhou"
+
+msgid "no repositories"
+msgstr "nenhum repositório"
+
+msgid "What these figures leave out."
+msgstr "O que estes valores deixam de fora."
+
+#, python-format
+msgid "Delivery will count merges into default branches only, and leave out <a href=\"%(accounts_url)s\" class=\"link\">%(accounts)s</a> and %(repositories)s."
+msgstr "A entrega vai contar só os merges nos ramos predefinidos, e deixar de fora <a href=\"%(accounts_url)s\" class=\"link\">%(accounts)s</a> e %(repositories)s."
+
+#, python-format
+msgid "Delivery counts merges into default branches only, and leaves out <a href=\"%(accounts_url)s\" class=\"link\">%(accounts)s</a> and %(repositories)s."
+msgstr "A entrega conta só os merges nos ramos predefinidos, e deixa de fora <a href=\"%(accounts_url)s\" class=\"link\">%(accounts)s</a> e %(repositories)s."
+
+#, python-format
+msgid "DAIV can no longer reach %(counter)s of the %(total)s repositories it worked in, so it is left out."
+msgid_plural "DAIV can no longer reach %(counter)s of the %(total)s repositories it worked in, so they are left out."
+msgstr[0] "O DAIV já não consegue chegar a %(counter)s dos %(total)s repositórios em que trabalhou, por isso fica de fora."
+msgstr[1] "O DAIV já não consegue chegar a %(counter)s dos %(total)s repositórios em que trabalhou, por isso ficam de fora."
+
+#, python-format
+msgid "DAIV couldn’t read the commits of %(counter)s pull request merged in these weeks: delivery counts it as without DAIV’s code."
+msgid_plural "DAIV couldn’t read the commits of %(counter)s pull requests merged in these weeks: delivery counts them as without DAIV’s code."
+msgstr[0] "O DAIV não conseguiu ler os commits de %(counter)s pull request fundido nestas semanas: a entrega conta-o como sem código do DAIV."
+msgstr[1] "O DAIV não conseguiu ler os commits de %(counter)s pull requests fundidos nestas semanas: a entrega conta-os como sem código do DAIV."
+
+#, python-format
+msgid "DAIV couldn’t read the commits of %(counter)s merge request merged in these weeks: delivery counts it as without DAIV’s code."
+msgid_plural "DAIV couldn’t read the commits of %(counter)s merge requests merged in these weeks: delivery counts them as without DAIV’s code."
+msgstr[0] "O DAIV não conseguiu ler os commits de %(counter)s merge request fundido nestas semanas: a entrega conta-o como sem código do DAIV."
+msgstr[1] "O DAIV não conseguiu ler os commits de %(counter)s merge requests fundidos nestas semanas: a entrega conta-os como sem código do DAIV."
+
 msgid "Insights"
 msgstr "Estatísticas"
 
@@ -625,6 +917,9 @@ msgstr "Atividade"
 
 msgid "Spend"
 msgstr "Gastos"
+
+msgid "Impact"
+msgstr "Impacto"
 
 msgid "As admin"
 msgstr "Como administrador"
@@ -1065,8 +1360,8 @@ msgstr "Estatísticas da equipa"
 msgid "Accounts that count"
 msgstr "Contas que contam"
 
-msgid "Switch off an account that a tool uses."
-msgstr "Desligue uma conta usada por uma ferramenta."
+msgid "Switch off an account that a tool uses. The change applies to every figure on Impact, before and since DAIV."
+msgstr "Desligue uma conta usada por uma ferramenta. A alteração aplica-se a todos os valores do Impacto, antes e desde o DAIV."
 
 msgid "Find an account"
 msgstr "Procurar uma conta"
@@ -1144,6 +1439,9 @@ msgstr "linhas alteradas"
 
 msgid "Merges over time"
 msgstr "Merges ao longo do tempo"
+
+msgid "What changed since DAIV started."
+msgstr "O que mudou desde que o DAIV começou."
 
 msgid "What your work with DAIV cost."
 msgstr "Quanto custou o seu trabalho com o DAIV."
@@ -1597,6 +1895,9 @@ msgstr "agora"
 #, python-format
 msgid "in %(time)s"
 msgstr "dentro de %(time)s"
+
+#~ msgid "Switch off an account that a tool uses."
+#~ msgstr "Desligue uma conta usada por uma ferramenta."
 
 #, python-format
 #~ msgid "Revoke key '%(name)s'? This cannot be undone."

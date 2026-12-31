@@ -1,14 +1,19 @@
-"""Sessions, runs, schedules and spend records shaped the way the dashboard reads them."""
+"""Sessions, runs, schedules, spend records and a merge history shaped the way the dashboard reads them."""
 
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from itertools import count
 
 from django.utils import timezone
 
 from sessions.models import Run, RunStatus, Session, SessionOrigin, SpendRecord
 
+from codebase.models import MergeHistoryState, MergeHistorySync, MergeRequestAuthorship, PlatformAccount
 from schedules.models import DispatchError, Frequency, ScheduledJob
+from tests.unit_tests.codebase.history import START, account, merge_request
+
+NOW = datetime(2026, 12, 30, 12, tzinfo=UTC)
 
 
 def make_schedule(user, **fields) -> ScheduledJob:
@@ -132,3 +137,44 @@ def spend_record(run=None, *, days_ago=0, cost="1", model="claude-sonnet-4-6", p
         cost_usd=Decimal(cost),
         **fields,
     )
+
+
+class History:
+    """A merge history to count: DAIV started on Wednesday 10 June 2026, and a year of merges comes before it."""
+
+    def __init__(self, provider: str = "gitlab", started: datetime = START) -> None:
+        self.provider = provider
+        self.started = started
+        self._iids = count(1)
+        self.state = MergeHistoryState.load()
+        self.state.daiv_start, self.state.ever_listed, self.state.reached_at = started, True, NOW
+        self.state.save()
+        self.bot = self.person("1", "daiv-bot", is_bot_user=True)
+        self.ada = self.person("7", "ada")
+        self.repo = self.repository("g/a")
+
+    def person(self, uid: str, username: str, **fields) -> PlatformAccount:
+        return account(uid, username, provider=self.provider, **fields)
+
+    def repository(self, repo_id: str, *, worked_in: bool = True, **fields) -> MergeHistorySync:
+        defaults = {"counted_branches": ["main"], "backfilled_at": NOW, "synced_at": NOW}
+        repo = MergeHistorySync.objects.create(provider=self.provider, repo_id=repo_id, **(defaults | fields))
+        if worked_in:
+            merge_request(repo, next(self._iids), self.bot, state="open", merged_at=None)
+        return repo
+
+    def merge(
+        self, when: datetime, by: PlatformAccount | None = None, *, times: int = 1, daiv=False, repo=None, **fields
+    ):
+        author = fields.pop("author", by or self.ada)
+        rows = [
+            merge_request(repo or self.repo, next(self._iids), author, merged_at=when, **fields) for _ in range(times)
+        ]
+        if daiv:
+            for row in rows:
+                MergeRequestAuthorship.objects.create(merge_request=row, is_daiv=True, name="daiv-bot", commits=1)
+        return rows[-1]
+
+    def reach_back_to(self, when: datetime) -> None:
+        """Have the history begin at ``when``, with a merge that delivery doesn't count."""
+        self.merge(when, target_branch="release")

@@ -7,15 +7,19 @@ from __future__ import annotations
 
 import os
 import re
-from functools import cache
+from datetime import timedelta
+from functools import cache, partial
+from unittest.mock import patch
 
 from django.urls import reverse
 
 import httpx
 import pytest
+from dashboard.impact import DeliveryState, ImpactReport, ReportState
 
-from codebase.models import MergeHistorySync
+from codebase.models import MergeHistoryState, MergeHistorySync, PlatformAccount
 from tests.unit_tests.codebase.history import START, account, author, commits_by, mail, merge_request
+from tests.unit_tests.dashboard.factories import NOW, History
 from tests.unit_tests.page_browser import measure
 from tests.unit_tests.page_crawl import pages
 
@@ -75,6 +79,63 @@ def test_the_filled_accounts_page_fits_a_phone(page_visitors):
 
     assert html.count("account-row__name") == 4
     assert measure(shown, files, width=PHONE_WIDTH) == {"filled": [], "no match": []}
+
+
+def test_every_state_of_the_impact_page_fits_a_phone(page_visitors):
+    shown, states = {}, {}
+
+    def show(name: str, now=NOW) -> None:
+        with patch("dashboard.views.ImpactReport", partial(ImpactReport, now)):
+            response = page_visitors["admin"].get(reverse("insights_impact"))
+        report = response.context["report"]
+        states[name] = (report.state, report.delivery and report.delivery.state) if report else (None, None)
+        shown[name] = response.content
+
+    def begin(*, started_weeks_ago: int, history_weeks: int, merged_weeks_ago=range(1, 84, 4)) -> History:
+        MergeHistorySync.objects.all().delete()
+        PlatformAccount.objects.all().delete()
+        history = History(started=NOW - timedelta(weeks=started_weeks_ago))
+        history.reach_back_to(history.started - timedelta(weeks=history_weeks))
+        for weeks in merged_weeks_ago:
+            if weeks < started_weeks_ago + history_weeks:
+                history.merge(NOW - timedelta(weeks=weeks), times=100, daiv=weeks < started_weeks_ago)
+        return history
+
+    History()
+    MergeHistoryState.objects.update(daiv_start=None)
+    show("not started")
+    MergeHistoryState.objects.update(ever_listed=False)
+    show("not listed")
+    history = begin(started_weeks_ago=30, history_weeks=54)
+    show("compared")
+    history.repository("g/loading", backfilled_at=None)
+    history.repository("g/gone", unreachable_since=NOW)
+    show("partial, after an outage", NOW + timedelta(weeks=1))
+    with patch.object(ImpactReport, "load", side_effect=RuntimeError):
+        show("failed")
+    MergeHistorySync.objects.update(backfilled_at=None)
+    show("fetching")
+    MergeHistorySync.objects.update(unreachable_since=NOW)
+    show("out of reach")
+    begin(started_weeks_ago=30, history_weeks=20)
+    show("short baseline")
+    begin(started_weeks_ago=60, history_weeks=5)
+    show("no baseline")
+    begin(started_weeks_ago=5, history_weeks=54)
+    show("new")
+    begin(started_weeks_ago=5, history_weeks=5)
+    show("new without a history")
+    begin(started_weeks_ago=30, history_weeks=54, merged_weeks_ago=range(1, 12))
+    show("nobody before")
+    begin(started_weeks_ago=30, history_weeks=54, merged_weeks_ago=range(40, 50))
+    show("nobody now")
+
+    html = "".join(page.decode() for page in shown.values())
+    found = measure(shown, page_files(page_visitors["admin"], html), width=PHONE_WIDTH)
+
+    assert {state for state, _ in states.values()} == {None, *ReportState}
+    assert {delivery for _, delivery in states.values()} == {None, *DeliveryState}
+    assert found == dict.fromkeys(shown, [])
 
 
 PAGE = "<!doctype html><html><head></head><script>window.Alpine = {}</script><body style='margin: 0'>%s</body></html>"

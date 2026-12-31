@@ -40,6 +40,7 @@ from daiv import CANONICAL_ORIGIN, __version__
 from dashboard import home, impact_accounts, insights, landing, spend
 from dashboard.comparisons import CHECKED, COMPARISONS, COMPARISONS_BY_SLUG
 from dashboard.conf import settings as dashboard_settings
+from dashboard.impact import ImpactReport
 from dashboard.schedule_list import DONE, STOPPED, ScheduleBoard
 from dashboard.service_accounts import ServiceAccountPage
 from dashboard.sidebar import SESSIONS_PAGE, Sidebar
@@ -302,6 +303,24 @@ class SpendExportView(LoginRequiredMixin, SpendScopeMixin, View):
             # A leading quote keeps a spreadsheet from running a person's or repository's name as a formula.
             return f"'{value}"
         return str(value)
+
+
+class InsightsImpactView(AdminRequiredMixin, TemplateView):
+    """**Impact**: whether delivery changed since DAIV started."""
+
+    template_name = "dashboard/insights_impact.html"
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(report=self._report(), **kwargs)
+
+    @staticmethod
+    def _report() -> ImpactReport | None:
+        """None when the figures can't be worked out: nothing else on the page needs them, and the block says so."""
+        try:
+            return ImpactReport().load()
+        except Exception:
+            logger.exception("Failed to work out the figures of the Impact view")
+            return None
 
 
 class ImpactAccountsMixin(AdminRequiredMixin):

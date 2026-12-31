@@ -10,10 +10,11 @@
 {% endblock alpine_plugins %}
 
 {% block app_content %}
+<a href="{% url 'insights_impact' %}" class="link accounts-back"><span aria-hidden="true">←</span> {% translate "Impact" %}</a>
 <div class="page-header">
     <div class="page-header__title">
         <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Accounts that count" %}</h1>
-        <p class="page-lede">{% translate "Switch off an account that a tool uses." %}</p>
+        <p class="page-lede">{% translate "Switch off an account that a tool uses. The change applies to every figure on Impact, before and since DAIV." %}</p>
     </div>
 </div>
 
