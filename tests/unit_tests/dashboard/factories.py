@@ -63,7 +63,7 @@ def make_job(start, status=None, *, user=None, **fields) -> Session:
     return job
 
 
-def make_run(session, status, *, minutes_ago=0, trigger_type=None, batch_id=None, **fields) -> Run:
+def make_run(session, status, *, minutes_ago=0, created_at=None, trigger_type=None, batch_id=None, **fields) -> Run:
     run = Run.objects.create(
         session=session,
         status=status,
@@ -73,7 +73,7 @@ def make_run(session, status, *, minutes_ago=0, trigger_type=None, batch_id=None
         batch_id=batch_id,
         **fields,
     )
-    Run.objects.filter(pk=run.pk).update(created_at=timezone.now() - timedelta(minutes=minutes_ago))
+    Run.objects.filter(pk=run.pk).update(created_at=created_at or timezone.now() - timedelta(minutes=minutes_ago))
     return run
 
 
@@ -145,10 +145,11 @@ def spend_record(
     )
 
 
-def open_impact(client, now: datetime = NOW):
-    """The **Impact** page as ``client`` sees it at ``now``."""
+def open_impact(client, now: datetime = NOW, *, query: str = "", target: str = ""):
+    """The **Impact** page as ``client`` sees it at ``now``, or what HTMX gets for the element ``target``."""
+    headers = {"HX-Request": "true", "HX-Target": target} if target else {}
     with patch("dashboard.views.ImpactReport", partial(ImpactReport, now)):
-        response = client.get(reverse("insights_impact"))
+        response = client.get(reverse("insights_impact") + query, headers=headers)
     assert response.status_code == 200
     return response
 
@@ -199,8 +200,7 @@ class History:
     def spend(self, when: datetime, cost="1", *, repo_id=None, task="", model="priced", unpriced=0, **run):
         """What a run created at ``when`` spent on one model. The run worked on code unless ``run`` says otherwise."""
         session = make_session(None, repo_id=repo_id or self.repo.repo_id)
-        spender = make_run(session, RunStatus.FAILED, **({"edited_files": True} | run))
-        Run.objects.filter(pk=spender.pk).update(created_at=when)
+        spender = make_run(session, RunStatus.FAILED, created_at=when, **({"edited_files": True} | run))
         kind = {"task": task, "trigger_type": ""} if task else {}
         return spend_record(spender, occurred_at=when, cost=cost, model=model, unpriced_tokens=unpriced, **kind)
 

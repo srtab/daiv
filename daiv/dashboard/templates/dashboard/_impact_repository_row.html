@@ -1,0 +1,32 @@
+{% load i18n l10n %}
+{% comment %}
+One repository: the block's measures for it, or why it has none. Each cell repeats its heading, which shows where the
+panel is too narrow for columns.
+Context: `row`, a `dashboard.impact_repositories.RepositoryRow`, its `figures`, `table` for how many rows show at first,
+and the headings `requests_label`, `cost_label`, `delivery_label` and `people_label`.
+{% endcomment %}
+<tr{% if forloop.counter > table.FIRST_ROWS %} class="impact-table__more"{% endif %}>
+    <th scope="row">{% if row.has_path %}<a href="{% url 'session_list' %}?repo={{ row.name|urlencode }}&amp;archived=all" class="link">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}</th>
+    {% if row.unreachable_since %}
+    <td colspan="4">{% blocktranslate with when=row.unreachable_since|date:"DATE_FORMAT" %}DAIV can no longer reach this repository, since {{ when }}. It was deleted, or DAIV’s access was removed.{% endblocktranslate %}</td>
+    {% elif not figures %}
+    <td colspan="4">{% translate "History being fetched. No figures until it is complete." %}</td>
+    {% else %}
+    {% with outcomes=figures.outcomes %}
+    <td>
+        <span class="impact-table__label">{{ requests_label }}</span>
+        {% blocktranslate count counter=outcomes.not_merged %}<b>{{ counter }}</b> not merged{% plural %}<b>{{ counter }}</b> not merged{% endblocktranslate %}{% if outcomes.not_merged %}: {% if outcomes.closed %}{% blocktranslate count counter=outcomes.closed %}{{ counter }} closed{% plural %}{{ counter }} closed{% endblocktranslate %}{% endif %}{% if outcomes.closed and outcomes.still_open %}, {% endif %}{% if outcomes.still_open %}{% blocktranslate count counter=outcomes.still_open %}{{ counter }} still open{% plural %}{{ counter }} still open{% endblocktranslate %}{% endif %}{% endif %}
+        {% if outcomes.merged or outcomes.not_merged %}
+        <div class="impact-outcome-bar" aria-hidden="true">
+            {% include "dashboard/_impact_outcome_parts.html" %}
+            {% if outcomes.still_open %}<span class="impact-swatch--open" style="flex: {{ outcomes.still_open|unlocalize }}"></span>{% endif %}
+        </div>
+        {% else %}<br>{% endif %}
+        {% blocktranslate count counter=outcomes.merged %}{{ counter }} merged{% plural %}{{ counter }} merged{% endblocktranslate %}{% if outcomes.after_commits %}, {% blocktranslate count counter=outcomes.after_commits %}{{ counter }} after people added commits{% plural %}{{ counter }} after people added commits{% endblocktranslate %}{% endif %}
+    </td>
+    {% endwith %}
+    <td><span class="impact-table__label">{{ cost_label }}</span>{% include "dashboard/_impact_repository_cost.html" with cost=figures.cost changes=figures.cost.changes.total %}</td>
+    <td><span class="impact-table__label">{{ delivery_label }}</span>{% include "dashboard/_impact_repository_delivery.html" with periods=figures.periods delivery=figures.delivery %}</td>
+    <td><span class="impact-table__label">{{ people_label }}</span><b>{{ figures.people }}</b></td>
+    {% endif %}
+</tr>

@@ -1,6 +1,6 @@
 import re
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self
 
 from django.conf import settings
 from django.db import models
@@ -568,6 +568,13 @@ class PlatformAccount(models.Model):
     def author_uid(cls, name: str, email: str) -> str:
         """The ``uid`` of a commit author the platform names no account for."""
         return f"{cls.AUTHOR_PREFIX}{email.lower() or name}"
+
+    @classmethod
+    def from_username(cls, provider: str, username: str) -> Self:
+        """An unsaved account DAIV never read from the platform, with what its username tells about it."""
+        account = cls(provider=provider, username=username, is_platform_bot=username.endswith("[bot]"))
+        account.detect()
+        return account
 
     @property
     def is_author(self) -> bool:

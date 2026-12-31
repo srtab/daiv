@@ -1,9 +1,9 @@
 """What the **Impact** view of Insights shows: whether delivery changed since DAIV started, what became of DAIV's merge
-requests and what a merged change cost.
+requests and what a merged change cost, for all repositories together and for each one.
 
 ``ImpactReport`` is the page's only reader of the merge history. It calculates on each request, in a number of queries
-that doesn't grow with repositories, accounts, runs or merges, and gives counts, amounts, dates and model names, never a
-person, an account ID or a repository.
+that doesn't grow with repositories, accounts, runs or merges, and gives repository paths, counts, amounts, dates and
+model names, never a person or an account ID.
 
 Weeks run from Monday in the instance's time zone. The delivery figure is a period's merges divided by the sum of
 each week's active developers.
@@ -11,15 +11,15 @@ each week's active developers.
 
 from __future__ import annotations
 
-from collections import defaultdict
-from dataclasses import dataclass, field
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Self
 
-from django.db.models import Count, Exists, F, OuterRef, Q, Subquery
+from django.db.models import Count, Exists, F, Min, OuterRef, Q, Subquery
 from django.db.models.functions import TruncWeek
 from django.utils import timezone
 from django.utils.formats import date_format, number_format
@@ -39,7 +39,8 @@ from codebase.models import (
     PlatformAccount,
     RepositoryCatalog,
 )
-from dashboard.impact_cost import PERIOD_WEEKS, Cost, NewChanges, PeriodSpend
+from dashboard.impact_cost import PERIOD_WEEKS, Cost, MergedChanges, NewChanges, PeriodSpend, SpendSum
+from dashboard.impact_repositories import PeopleUsingDaiv, RepositoryFigures, RepositoryRow
 
 if TYPE_CHECKING:
     from collections.abc import Hashable, Iterator, Mapping
@@ -89,7 +90,7 @@ class Periods:
     Attributes:
         current: The latest 12 full weeks DAIV holds.
         baseline: The weeks before the one DAIV started in, a year at most; none when the history begins later.
-        daiv_start: When DAIV opened its first merge request.
+        daiv_start: When DAIV opened its first merge request, or in one repository when it first did something there.
         first_full_week: The first Monday on or after ``daiv_start``.
         last_fetch: When the platform last answered, once that is over an hour ago; empty while it answers.
     """
@@ -226,6 +227,7 @@ class Delivery:
     before: PeriodDelivery | None = None
     """Only when the two are compared."""
     trend: Trend | None = None
+    """Only for all repositories together."""
 
     @property
     def has_few_developers(self) -> bool:
@@ -273,6 +275,22 @@ class WeeklyMerges:
             with_daiv=sum(week.with_daiv for week in held),
             developer_weeks=sum(len(week.developers) for week in held),
         )
+
+
+class RepositoryMerges:
+    """The weekly merges of all repositories together, and those of each. Someone active in two repositories in one week
+    is one developer in all of them and one in each, so the parts don't add up to the whole."""
+
+    def __init__(self) -> None:
+        self.all = WeeklyMerges()
+        self._by_repository: defaultdict[int, WeeklyMerges] = defaultdict(WeeklyMerges)
+
+    def add(self, repository: int, monday: date, developer: Hashable | None, *, merges: int, with_daiv: int) -> None:
+        for weekly in (self.all, self._by_repository[repository]):
+            weekly.add(monday, developer, merges=merges, with_daiv=with_daiv)
+
+    def of(self, repository: int) -> WeeklyMerges:
+        return self._by_repository[repository]
 
 
 class TrendChart:
@@ -366,6 +384,16 @@ class PlatformAccounts:
         """The accounts that are no person's: automated, or the bot user's."""
         return {account.uid for account in self.by_pk.values() if account.is_automated or account.is_bot_user}
 
+    @cached_property
+    def _uids(self) -> set[str]:
+        return {account.uid for account in self.by_pk.values()}
+
+    def is_tool(self, uid: str, username: str) -> bool:
+        """Whether the account ``uid`` is no person's, told from ``username`` when the merge history doesn't hold it."""
+        if uid in self._uids:
+            return uid in self.tool_uids
+        return PlatformAccount.from_username(codebase_settings.CLIENT.value, username).is_automated
+
 
 class _PublishingRun(NamedTuple):
     repo_id: str
@@ -436,11 +464,23 @@ class Developers:
         user = self._links.get(uid)
         return ("account", uid) if user is None else ("user", user)
 
-    def _of_run(self, run: _PublishingRun) -> Hashable | None:
-        if run.user_id is not None:
-            is_person = run.user__kind != Kind.SERVICE and run.user_id not in self._users_without_a_person
-            return ("user", run.user_id) if is_person else None
-        return self._of_uid(run.external_uid) if run.external_provider == codebase_settings.CLIENT.value else None
+    def who_started(
+        self,
+        user_id: int | None,
+        kind: str | None,
+        external_provider: str,
+        external_uid: str,
+        external_username: str = "",
+    ) -> Hashable | None:
+        """The person of a run, from its user and that user's kind, else from the platform account it ran for.
+        ``external_username`` also tells a tool that never opened a merge request or committed to one."""
+        if user_id is not None:
+            is_person = kind != Kind.SERVICE and user_id not in self._users_without_a_person
+            return ("user", user_id) if is_person else None
+        is_on_platform = external_provider == codebase_settings.CLIENT.value
+        if not is_on_platform or self._accounts.is_tool(external_uid, external_username):
+            return None
+        return self._of_uid(external_uid)
 
     @cached_property
     def _publishers(self) -> dict[tuple[int, int], Hashable | None]:
@@ -454,10 +494,11 @@ class Developers:
         publishers: dict[tuple[int, int], Hashable | None] = {}
         for row in runs.iterator():
             run = _PublishingRun(*row)
+            person = self.who_started(run.user_id, run.user__kind, run.external_provider, run.external_uid)
             for path, iid in run.published:
                 repository = self._repositories.get(path)
                 if repository is not None:
-                    publishers.setdefault((repository, iid), self._of_run(run))
+                    publishers.setdefault((repository, iid), person)
         return publishers
 
 
@@ -473,11 +514,20 @@ class Outcomes:
         unreadable: Merged in it with commits DAIV gave up reading, so in none of the others.
     """
 
-    as_written: int
-    after_commits: int
-    closed: int
-    still_open: int
-    unreadable: int
+    as_written: int = 0
+    after_commits: int = 0
+    closed: int = 0
+    still_open: int = 0
+    unreadable: int = 0
+
+    def __add__(self, other: Outcomes) -> Outcomes:
+        return Outcomes(
+            as_written=self.as_written + other.as_written,
+            after_commits=self.after_commits + other.after_commits,
+            closed=self.closed + other.closed,
+            still_open=self.still_open + other.still_open,
+            unreadable=self.unreadable + other.unreadable,
+        )
 
     @property
     def merged(self) -> int:
@@ -486,6 +536,10 @@ class Outcomes:
     @property
     def finished(self) -> int:
         return self.merged + self.closed
+
+    @property
+    def not_merged(self) -> int:
+        return self.closed + self.still_open
 
 
 class ReportState(StrEnum):
@@ -507,7 +561,7 @@ class ImpactReport:
 
     def load(self) -> Self:
         """Calculate every part now, so that a failure is raised here and not while the page renders."""
-        _ = self.state, self.periods, self.delivery, self.outcomes, self.cost, self.coverage
+        _ = self.state, self.periods, self.delivery, self.outcomes, self.cost, self.coverage, self.repositories
         return self
 
     @cached_property
@@ -579,10 +633,14 @@ class ImpactReport:
         started = self._history.daiv_start
         if started is None:
             return Periods(current=self._current, last_fetch=self._last_fetch)
+        first_merges = [row.first_merge for row in self._covered if row.first_merge]
+        return self._periods_since(started, min(first_merges, default=None))
+
+    def _periods_since(self, started: datetime, first_merge: datetime | None) -> Periods:
         return Periods(
             current=self._current,
             last_fetch=self._last_fetch,
-            baseline=self._baseline(started),
+            baseline=self._baseline(started, first_merge),
             daiv_start=started,
             first_full_week=self._monday_from(started),
         )
@@ -593,16 +651,15 @@ class ImpactReport:
         monday = MergeHistoryState.week_start(moment)
         return monday if monday == moment else MergeHistoryState.week_start(moment, weeks=1)
 
-    def _baseline(self, started: datetime) -> Weeks:
+    def _baseline(self, started: datetime, first_merge: datetime | None) -> Weeks:
         end = MergeHistoryState.week_start(started)
-        merges = [row.first_merge for row in self._covered if row.first_merge]
-        if not merges:
+        if first_merge is None:
             return Weeks(end, end)
         year_before = MergeHistoryState.week_start(end, weeks=-HISTORY_WEEKS_BEFORE_START)
-        first = min(merges)
-        # The fetch begins at that Monday, so a first merge later in its week still means a full year is held.
-        is_full_year = first < MergeHistoryState.week_start(year_before, weeks=1)
-        return Weeks(year_before if is_full_year else min(end, self._monday_from(first)), end)
+        earliest = max(year_before, self._history.history_since)  # ty: ignore[invalid-argument-type]
+        # The history begins at that Monday, so a first merge later in its week still means all of it is held.
+        is_held_whole = first_merge < MergeHistoryState.week_start(earliest, weeks=1)
+        return Weeks(min(end, earliest if is_held_whole else self._monday_from(first_merge)), end)
 
     @cached_property
     def coverage(self) -> Coverage:
@@ -629,52 +686,85 @@ class ImpactReport:
         """Empty while there is nothing to count."""
         if self.state != ReportState.READY:
             return None
+        return sum(self._outcomes_of.values(), Outcomes())
+
+    @cached_property
+    def _outcomes_of(self) -> dict[int, Outcomes]:
+        """By repository; one without a merge request of the bot user isn't there."""
         states = HistoryMergeRequest.State
         opened = self._with_authorship().filter(author__is_bot_user=True)
         merged = Q(self._current.date_q("merged_at"), state=states.MERGED)
-        counts = opened.aggregate(
-            read=Count("pk", filter=merged & Q(unreadable=False)),
-            gave_up=Count("pk", filter=merged & Q(unreadable=True)),
-            closed=Count("pk", filter=Q(self._current.date_q("closed_at"), state=states.CLOSED)),
-            still_open=Count("pk", filter=Q(state=states.OPEN, opened_at__lt=self._now - LONG_OPEN_AFTER)),
+        counts = (
+            opened
+            .order_by()
+            .values("sync")
+            .annotate(
+                read=Count("pk", filter=merged & Q(unreadable=False)),
+                gave_up=Count("pk", filter=merged & Q(unreadable=True)),
+                closed=Count("pk", filter=Q(self._current.date_q("closed_at"), state=states.CLOSED)),
+                still_open=Count("pk", filter=Q(state=states.OPEN, opened_at__lt=self._now - LONG_OPEN_AFTER)),
+            )
         )
         after_commits = self._with_commits_of_people(opened.filter(merged, unreadable=False))
-        return Outcomes(
-            as_written=counts["read"] - after_commits,
-            after_commits=after_commits,
-            closed=counts["closed"],
-            still_open=counts["still_open"],
-            unreadable=counts["gave_up"],
-        )
+        return {
+            row["sync"]: Outcomes(
+                as_written=row["read"] - after_commits[row["sync"]],
+                after_commits=after_commits[row["sync"]],
+                closed=row["closed"],
+                still_open=row["still_open"],
+                unreadable=row["gave_up"],
+            )
+            for row in counts
+        }
 
     @staticmethod
-    def _with_commits_of_people(merges: QuerySet[HistoryMergeRequest]) -> int:
+    def _with_commits_of_people(merges: QuerySet[HistoryMergeRequest]) -> Counter[int]:
+        """How many of ``merges`` hold a person's commit, by repository."""
         authors = CommitAuthors()
         added = MergeRequestAuthorship.objects.filter(
             merge_request__in=merges.values("pk"), is_daiv=False, commits__gt=F("merge_commits")
         )
-        return len({
-            row.merge_request_id
-            for row in added.select_related("account")
+        edited = {
+            (row.repository, row.merge_request_id)  # ty: ignore[missing-attribute]
+            for row in added.annotate(repository=F("merge_request__sync")).select_related("account")
             if authors.is_person(row.name, row.email, row.account)
-        })
+        }
+        return Counter(repository for repository, _pk in edited)
 
     @cached_property
     def cost(self) -> Cost | None:
         """Empty while there is nothing to count."""
         if self.state != ReportState.READY:
             return None
-        spend = PeriodSpend(self._current, self._repository_of_path, self._covered_pks)
-        code, other = spend.on_code_and_other()
-        recorded_from = spend.attempts_recorded_from()
+        code, other = self._spend.on_code_and_other
+        recorded_from, _repositories = self._spend.unrecorded_attempts
         return Cost(
-            code=code,
+            code=sum(code.values(), SpendSum()),
             other=other,
-            changes=NewChanges(self._covered_pks).merged_in(self._current),
+            changes=sum(self._changes_of.values(), MergedChanges()),
             merges_in_delivery=self.delivery.now.with_daiv if self.delivery and self.delivery.now else None,
             attempts_recorded_from=recorded_from,
             attempts_recorded_later=recorded_from is not None and recorded_from > timezone.localdate(self._now),
         )
+
+    def _cost_of(self, repository: int) -> Cost:
+        """Of its own spend on code and its own changes; the rest of the spend belongs to no row."""
+        code, _other = self._spend.on_code_and_other
+        recorded_from, incomplete = self._spend.unrecorded_attempts
+        return Cost(
+            code=code.get(repository, SpendSum()),
+            other=SpendSum(),
+            changes=self._changes_of.get(repository, MergedChanges()),
+            attempts_recorded_from=recorded_from if repository in incomplete else None,
+        )
+
+    @cached_property
+    def _spend(self) -> PeriodSpend:
+        return PeriodSpend(self._current, self._repository_of_path, self._covered_pks)
+
+    @cached_property
+    def _changes_of(self) -> dict[int, MergedChanges]:
+        return NewChanges(self._covered_pks).merged_in(self._current)
 
     @cached_property
     def delivery(self) -> Delivery | None:
@@ -682,41 +772,88 @@ class ImpactReport:
         periods = self.periods
         if self.state != ReportState.READY or periods.baseline is None:
             return None
+        delivery = self._delivery(periods)
+        if delivery.now is None:
+            return delivery
+        chart = TrendChart(Weeks(periods.baseline.start, periods.current.end), self._weekly_merges.all)
+        return replace(delivery, trend=chart.draw(periods, delivery.now, delivery.before))
+
+    def _delivery(self, periods: Periods, repository: int | None = None) -> Delivery:
+        """Over ``periods`` in one repository, or in all of them together, without the chart."""
         if periods.is_new:
             return Delivery(DeliveryState.NEW if periods.has_baseline else DeliveryState.NEW_WITHOUT_HISTORY)
-        shown = Weeks(periods.baseline.start, periods.current.end)
-        merges = self._merges(shown)
+        merges = self._weekly_merges.all if repository is None else self._weekly_merges.of(repository)
         now = merges.over(periods.current)
         if not now.developer_weeks:
             return Delivery(DeliveryState.NOBODY_NOW)
-        before = merges.over(periods.baseline) if periods.has_baseline else None
-        if before is None:
-            state = DeliveryState.NO_HISTORY
-        elif before.developer_weeks:
-            state = DeliveryState.COMPARED
-        else:
-            state, before = DeliveryState.NOBODY_BEFORE, None
-        return Delivery(state, now, before, TrendChart(shown, merges).draw(periods, now, before))
+        if not periods.has_baseline:
+            return Delivery(DeliveryState.NO_HISTORY, now)
+        before = merges.over(periods.baseline)  # ty: ignore[invalid-argument-type]
+        if not before.developer_weeks:
+            return Delivery(DeliveryState.NOBODY_BEFORE, now)
+        return Delivery(DeliveryState.COMPARED, now, before)
 
-    def _merges(self, weeks: Weeks) -> WeeklyMerges:
+    @cached_property
+    def repositories(self) -> list[RepositoryRow]:
+        """Every repository DAIV worked in, each compared from DAIV's start there; none while the block has no
+        figures."""
+        if self.state != ReportState.READY:
+            return []
+        people = PeopleUsingDaiv(self._current, self._repository_of_path, self._developers).by_repository()
+        rows = []
+        for repository in self._worked_in:
+            figures = None
+            if repository.pk in self._covered_pks:
+                periods = self._periods_since(self._starts[repository.pk], repository.first_merge)
+                figures = RepositoryFigures(
+                    periods=periods,
+                    delivery=self._delivery(periods, repository.pk),
+                    outcomes=self._outcomes_of.get(repository.pk, Outcomes()),
+                    cost=self._cost_of(repository.pk),
+                    people=people.get(repository.pk, 0),
+                )
+            rows.append(
+                RepositoryRow.of(repository.repo_id, repository.former_repo_ids, repository.unreachable_since, figures)
+            )
+        return rows
+
+    @cached_property
+    def _starts(self) -> dict[int, datetime]:
+        """When DAIV first did something in each covered repository: opened a merge request or wrote a commit."""
+        opened = HistoryMergeRequest.objects.filter(sync__in=self._covered_pks, author__is_bot_user=True)
+        written = DaivCommit.objects.filter(merge_request__sync__in=self._covered_pks)
+        starts = dict(opened.order_by().values_list("sync").annotate(Min("opened_at")))
+        for repository, first in written.order_by().values_list("merge_request__sync").annotate(Min("authored_at")):
+            starts[repository] = min(first, starts.get(repository, first))
+        return starts
+
+    @cached_property
+    def _developers(self) -> Developers:
+        return Developers(self._accounts, self._repository_of_path)
+
+    @cached_property
+    def _weekly_merges(self) -> RepositoryMerges:
+        """Back to where the history begins, since a repository's baseline can begin before the block's."""
+        return self._merges(Weeks(self._history.history_since, self._current.end))  # ty: ignore[invalid-argument-type]
+
+    def _merges(self, weeks: Weeks) -> RepositoryMerges:
         counted = self._counted(weeks)
-        developers = Developers(self._accounts, self._repository_of_path)
-        weekly = WeeklyMerges()
+        merged = RepositoryMerges()
         by_people = counted.filter(Q(author=None) | Q(author__is_bot_user=False))
-        by_author = by_people.values_list("week", "author").annotate(
+        by_author = by_people.values_list("sync", "week", "author").annotate(
             merges=Count("pk"), with_code=Count("pk", filter=Q(with_daiv=True))
         )
-        for week, author, merges, with_daiv in by_author.order_by():
+        for repository, week, author, merges, with_daiv in by_author.order_by():
             if not self._accounts.is_automated(author):
-                person = developers.of_account(author)
-                weekly.add(timezone.localdate(week), person, merges=merges, with_daiv=with_daiv)
+                person = self._developers.of_account(author)
+                merged.add(repository, week.date(), person, merges=merges, with_daiv=with_daiv)
         by_daiv = counted.filter(author__is_bot_user=True).order_by()
         for week, repository, iid, assignee, with_daiv in by_daiv.values_list(
             "week", "sync", "iid", "assignee", "with_daiv"
         ):
-            person = developers.who_asked(repository, iid, assignee)
-            weekly.add(timezone.localdate(week), person, merges=1, with_daiv=int(with_daiv))
-        return weekly
+            person = self._developers.who_asked(repository, iid, assignee)
+            merged.add(repository, week.date(), person, merges=1, with_daiv=int(with_daiv))
+        return merged
 
     def _merged(self, weeks: Weeks) -> QuerySet[HistoryMergeRequest]:
         """The merges of the covered repositories into any branch, with what their commits say."""

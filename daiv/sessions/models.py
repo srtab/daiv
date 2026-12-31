@@ -138,6 +138,12 @@ class SessionOrigin(models.TextChoices):
         return frozenset({cls.API_JOB, cls.MCP_JOB, cls.UI_JOB, cls.DELEGATED_JOB})
 
     @classmethod
+    def started_by_a_person(cls) -> frozenset[str]:
+        """Triggers a person sets off at that moment: a chat message, its **Hand off** (``UI_JOB``), an issue or merge
+        request, the jobs API and MCP. A schedule's or a delegation's run starts on its own."""
+        return frozenset({cls.CHAT, cls.UI_JOB, cls.API_JOB, cls.MCP_JOB}) | cls.webhooks()
+
+    @classmethod
     def retryable(cls) -> frozenset[str]:
         """Triggers whose failed run a follow-up chat turn in the same session retries: chat, and the jobs and
         schedules a person started. A webhook run reports back through its own flow and a delegated run to its

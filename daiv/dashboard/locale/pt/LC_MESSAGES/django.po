@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-31 03:56+0000\n"
+"POT-Creation-Date: 2026-12-31 05:28+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -96,6 +96,21 @@ msgstr "pelo menos %(amount)s"
 #, python-format
 msgid "up to %(amount)s"
 msgstr "até %(amount)s"
+
+msgid "Most not merged first"
+msgstr "Mais por fundir primeiro"
+
+msgid "Highest cost first"
+msgstr "Custo mais alto primeiro"
+
+msgid "Lowest delivery now first"
+msgstr "Entrega atual mais baixa primeiro"
+
+msgid "Most people first"
+msgstr "Mais pessoas primeiro"
+
+msgid "By name"
+msgstr "Por nome"
 
 msgid "Today"
 msgstr "Hoje"
@@ -1085,6 +1100,181 @@ msgstr "Fechados sem merge"
 msgid "Still open today after 30 days"
 msgstr "Ainda abertos hoje, ao fim de 30 dias"
 
+#, python-format
+msgid "Show all %(counter)s repository"
+msgid_plural "Show all %(counter)s repositories"
+msgstr[0] "Mostrar %(counter)s repositório"
+msgstr[1] "Mostrar todos os %(counter)s repositórios"
+
+#, python-format
+msgid "Show the first %(number)s only"
+msgstr "Mostrar apenas os %(number)s primeiros"
+
+#, python-format
+msgid "%(counter)s merged change"
+msgid_plural "%(counter)s merged changes"
+msgstr[0] "%(counter)s alteração fundida"
+msgstr[1] "%(counter)s alterações fundidas"
+
+msgid "spent on code, no merged change"
+msgstr "gastos em código, nenhuma alteração fundida"
+
+msgid "No price"
+msgstr "Sem preço"
+
+msgid "No merged change"
+msgstr "Nenhuma alteração fundida"
+
+msgid "No cost"
+msgstr "Sem custo"
+
+#, python-format
+msgid "%(counter)s merged change, no spend on code"
+msgid_plural "%(counter)s merged changes, no spend on code"
+msgstr[0] "%(counter)s alteração fundida, sem gastos em código"
+msgstr[1] "%(counter)s alterações fundidas, sem gastos em código"
+
+msgid "No merged change, no spend on code"
+msgstr "Nenhuma alteração fundida, sem gastos em código"
+
+#, python-format
+msgid "Comparison from %(when)s"
+msgstr "Comparação a partir de %(when)s"
+
+#, python-format
+msgid "DAIV started here on %(start)s"
+msgstr "O DAIV começou aqui em %(start)s"
+
+msgid "No comparison possible"
+msgstr "Não é possível comparar"
+
+#, python-format
+msgid "DAIV started here on %(start)s, with only %(counter)s full week of history before"
+msgid_plural "DAIV started here on %(start)s, with only %(counter)s full weeks of history before"
+msgstr[0] "O DAIV começou aqui em %(start)s, com apenas %(counter)s semana completa de histórico antes"
+msgstr[1] "O DAIV começou aqui em %(start)s, com apenas %(counter)s semanas completas de histórico antes"
+
+#, python-format
+msgid "DAIV started here on %(start)s, with no full week of history before"
+msgstr "O DAIV começou aqui em %(start)s, sem nenhuma semana completa de histórico antes"
+
+msgid "No figure"
+msgstr "Sem valor"
+
+msgid "No developer active in these weeks"
+msgstr "Nenhum programador ativo nestas semanas"
+
+#, python-format
+msgid "<b>%(figure)s</b> now, no comparison"
+msgstr "<b>%(figure)s</b> agora, sem comparação"
+
+#, python-format
+msgid "%(figure)s with"
+msgstr "%(figure)s com"
+
+#, python-format
+msgid "%(figure)s without"
+msgstr "%(figure)s sem"
+
+#, python-format
+msgid "Now: %(counter)s merged, about %(developers)s developers a week"
+msgid_plural "Now: %(counter)s merged, about %(developers)s developers a week"
+msgstr[0] "Agora: %(counter)s fundido, cerca de %(developers)s programadores por semana"
+msgstr[1] "Agora: %(counter)s fundidos, cerca de %(developers)s programadores por semana"
+
+#, python-format
+msgid "Before: %(counter)s merged, about %(developers)s developers a week"
+msgid_plural "Before: %(counter)s merged, about %(developers)s developers a week"
+msgstr[0] "Antes: %(counter)s fundido, cerca de %(developers)s programadores por semana"
+msgstr[1] "Antes: %(counter)s fundidos, cerca de %(developers)s programadores por semana"
+
+#, python-format
+msgid "Before (%(history)s weeks): %(counter)s merged, about %(developers)s developers a week"
+msgid_plural "Before (%(history)s weeks): %(counter)s merged, about %(developers)s developers a week"
+msgstr[0] "Antes (%(history)s semanas): %(counter)s fundido, cerca de %(developers)s programadores por semana"
+msgstr[1] "Antes (%(history)s semanas): %(counter)s fundidos, cerca de %(developers)s programadores por semana"
+
+msgid "No developer active before DAIV"
+msgstr "Nenhum programador ativo antes do DAIV"
+
+#, python-format
+msgid "Only %(counter)s full week of history before DAIV"
+msgid_plural "Only %(counter)s full weeks of history before DAIV"
+msgstr[0] "Só %(counter)s semana completa de histórico antes do DAIV"
+msgstr[1] "Só %(counter)s semanas completas de histórico antes do DAIV"
+
+msgid "No full week of history before DAIV"
+msgstr "Nenhuma semana completa de histórico antes do DAIV"
+
+#, python-format
+msgid "DAIV can no longer reach this repository, since %(when)s. It was deleted, or DAIV’s access was removed."
+msgstr "O DAIV já não consegue chegar a este repositório desde %(when)s. Foi eliminado, ou o acesso do DAIV foi removido."
+
+msgid "History being fetched. No figures until it is complete."
+msgstr "O histórico está a ser obtido. Sem valores até estar completo."
+
+#, python-format
+msgid "<b>%(counter)s</b> not merged"
+msgid_plural "<b>%(counter)s</b> not merged"
+msgstr[0] "<b>%(counter)s</b> por fundir"
+msgstr[1] "<b>%(counter)s</b> por fundir"
+
+#, python-format
+msgid "%(counter)s closed"
+msgid_plural "%(counter)s closed"
+msgstr[0] "%(counter)s fechado"
+msgstr[1] "%(counter)s fechados"
+
+#, python-format
+msgid "%(counter)s still open"
+msgid_plural "%(counter)s still open"
+msgstr[0] "%(counter)s ainda aberto"
+msgstr[1] "%(counter)s ainda abertos"
+
+#, python-format
+msgid "%(counter)s merged"
+msgid_plural "%(counter)s merged"
+msgstr[0] "%(counter)s fundido"
+msgstr[1] "%(counter)s fundidos"
+
+#, python-format
+msgid "%(counter)s after people added commits"
+msgid_plural "%(counter)s after people added commits"
+msgstr[0] "%(counter)s depois de pessoas acrescentarem commits"
+msgstr[1] "%(counter)s depois de pessoas acrescentarem commits"
+
+msgid "DAIV’s pull requests"
+msgstr "Pull requests do DAIV"
+
+msgid "DAIV’s merge requests"
+msgstr "Merge requests do DAIV"
+
+msgid "Repository"
+msgstr "Repositório"
+
+msgid "Cost per merged change"
+msgstr "Custo por alteração fundida"
+
+msgid "Delivery per developer per week"
+msgstr "Entrega por programador por semana"
+
+msgid "People using DAIV"
+msgstr "Pessoas que usam o DAIV"
+
+msgid "Per repository"
+msgstr "Por repositório"
+
+msgctxt "sort order"
+msgid "Order"
+msgstr "Ordem"
+
+#, python-format
+msgid "%(order)s. Same 12 weeks as above."
+msgstr "%(order)s. As mesmas 12 semanas que acima."
+
+msgid "Each repository’s delivery is compared with the year before DAIV started there: since DAIV, not because of it."
+msgstr "A entrega de cada repositório é comparada com o ano antes de o DAIV começar nele: desde o DAIV, não por causa dele."
+
 msgid "Insights"
 msgstr "Estatísticas"
 
@@ -1925,9 +2115,6 @@ msgstr "Ainda sem repositórios."
 msgid "Until you add one, every job %(name)s submits answers as not found."
 msgstr "Até adicionar um, todos os trabalhos que %(name)s submete respondem como não encontrado."
 
-msgid "Repository"
-msgstr "Repositório"
-
 msgid "Search repositories..."
 msgstr "Pesquisar repositórios..."
 
@@ -2078,9 +2265,6 @@ msgstr "dentro de %(time)s"
 #, python-format
 #~ msgid "Revoke key '%(name)s'? This cannot be undone."
 #~ msgstr "Revogar a chave '%(name)s'? Esta ação não pode ser anulada."
-
-#~ msgid "no price"
-#~ msgstr "sem preço"
 
 #~ msgid "Global MCP servers"
 #~ msgstr "Servidores MCP globais"

@@ -1,0 +1,13 @@
+{% load i18n %}
+{% comment %}
+The panel under the block: a row per repository. Sorting swaps the table and its "show all" button;
+whether every row shows is kept here.
+Context: `table`, a `dashboard.impact_repositories.RepositoryTable`.
+{% endcomment %}
+<section class="panel impact-repositories" aria-labelledby="impact-repositories-title" x-data="impactRepositories">
+    <div id="impact-repository-table" class="impact-repositories__table--short"
+         :class="{ 'impact-repositories__table--short': !showsAll }"
+         @submit.prevent="press($event.submitter)" @change="pick($event.target)">
+        {% include "dashboard/_impact_repository_table.html" %}
+    </div>
+</section>

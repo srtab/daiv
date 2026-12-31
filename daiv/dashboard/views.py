@@ -41,6 +41,7 @@ from dashboard import home, impact_accounts, insights, landing, spend
 from dashboard.comparisons import CHECKED, COMPARISONS, COMPARISONS_BY_SLUG
 from dashboard.conf import settings as dashboard_settings
 from dashboard.impact import ImpactReport
+from dashboard.impact_repositories import RepositoryOrder, RepositoryTable
 from dashboard.schedule_list import DONE, STOPPED, ScheduleBoard
 from dashboard.service_accounts import ServiceAccountPage
 from dashboard.sidebar import SESSIONS_PAGE, Sidebar
@@ -305,13 +306,29 @@ class SpendExportView(LoginRequiredMixin, SpendScopeMixin, View):
         return str(value)
 
 
+@method_decorator(vary_on_headers("HX-Request", "HX-Target"), name="dispatch")
 class InsightsImpactView(AdminRequiredMixin, TemplateView):
-    """**Impact**: whether delivery changed since DAIV started, what became of its merge requests and what they cost."""
+    """**Impact**: whether delivery changed since DAIV started, what became of its merge requests and what they cost.
+    HTMX gets the sorted table alone when it asks for it."""
 
     template_name = "dashboard/insights_impact.html"
+    table_template_name = "dashboard/_impact_repository_table.html"
+    table_target = "impact-repository-table"
+
+    def get(self, request, *args, **kwargs):
+        context = self.get_context_data(**kwargs)
+        if not is_htmx(request) or request.headers.get("HX-Target") != self.table_target:
+            return self.render_to_response(context)
+        if not context["table"].rows:
+            # The block has no figures any more, and the whole page says why.
+            return HttpResponse(headers={"HX-Refresh": "true"})
+        return render(request, self.table_template_name, context)
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(report=self._report(), **kwargs)
+        report = self._report()
+        order = RepositoryOrder.named(self.request.GET.get("sort", ""))
+        table = RepositoryTable(report.repositories if report else [], order)
+        return super().get_context_data(report=report, table=table, **kwargs)
 
     @staticmethod
     def _report() -> ImpactReport | None:

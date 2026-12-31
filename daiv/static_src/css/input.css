@@ -7077,6 +7077,60 @@ html {
   }
 }
 
+/* -- Impact per repository ----------------------------------------------- */
+
+@layer components {
+  .impact-repositories { @apply mt-6; }
+  .impact-repositories__head { @apply flex flex-wrap items-center justify-between gap-x-5 gap-y-2; }
+  .impact-repositories__about { @apply mt-1 text-[13px] leading-normal text-text-muted; }
+  .impact-repositories__order {
+    @apply hidden items-center gap-2 text-[13px] text-text-muted;
+    > select { @apply min-h-11 w-auto min-w-0 px-2.5 text-[13px]; }
+  }
+  .impact-repositories__all { @apply mt-3 w-full; }
+
+  .impact-table {
+    @apply mt-3.5 w-full text-left text-[13px] leading-normal text-text-muted;
+    th, td { @apply pr-5 last:pr-0; }
+    thead th { @apply py-2 align-bottom text-[12px] font-normal; }
+    /* Without widths, one long path takes the room of the figures. */
+    thead th:first-child { width: 22%; }
+    thead th:nth-child(2) { width: 26%; }
+    thead button { @apply inline-flex items-center gap-1 text-left hover:text-text-strong; }
+    thead [aria-sort] button { @apply text-text-strong; }
+    tbody :is(th, td) { @apply border-t border-border py-3 align-top font-normal; }
+    tbody th { @apply font-mono wrap-anywhere; }
+    b { @apply font-mono text-[14px] font-semibold text-text; }
+    small { @apply block text-[12px] text-text-faint; }
+    .impact-outcome-bar { @apply mt-2 mb-1.5 h-2 max-w-48; }
+  }
+  .impact-table__label { @apply hidden text-[12px] text-text-faint; }
+
+  /* Without scripts nothing could open the other rows, so they all show. */
+  @media (scripting: enabled) {
+    .impact-repositories__table--short .impact-table__more { @apply hidden; }
+  }
+  @media (scripting: none) {
+    .impact-repositories__all { @apply hidden; }
+  }
+
+  /* Too narrow for columns: each row is a block, and the cost sits beside the people. */
+  @container (width < 860px) {
+    .impact-repositories__order { @apply inline-flex max-w-full; }
+    .impact-table {
+      @apply block;
+      thead { @apply hidden; }
+      tbody { @apply block; }
+      tbody tr { @apply grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border py-3.5; }
+      tbody :is(th, td) { @apply col-span-2 min-w-0 border-0 p-0; }
+      td:nth-child(3), td:nth-child(5) { @apply col-span-1; }
+      td:nth-child(5) { @apply col-start-2 row-start-3; }
+      .impact-outcome-bar { @apply max-w-none; }
+    }
+    .impact-table__label { @apply block; }
+  }
+}
+
 /* -- Accounts that count ------------------------------------------------- */
 
 @layer components {

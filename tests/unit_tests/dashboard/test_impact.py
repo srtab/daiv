@@ -55,7 +55,11 @@ def _report(now: datetime = NOW) -> ImpactReport:
 
 
 def _block(response) -> BeautifulSoup:
-    return BeautifulSoup(response.content, "html.parser").find(id="impact")
+    """The block alone, without the table under it."""
+    impact = BeautifulSoup(response.content, "html.parser").find(id="impact")
+    if table := impact.select_one(".impact-repositories"):
+        table.extract()
+    return impact
 
 
 def _text(client, now: datetime = NOW) -> str:

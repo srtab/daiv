@@ -1,12 +1,13 @@
 {% load i18n icon_tags %}
 {% comment %}
-The one block of the Impact view, in the first of its states that applies. While no repository is complete it fetches
-itself again every minute.
+The one block of the Impact view, in the first of its states that applies, and the table under it once there are
+figures. While no repository is complete it fetches itself again every minute.
 
-Context: `report`, a loaded `dashboard.impact.ImpactReport`, or None when the figures couldn't be worked out.
+Context: `report`, a loaded `dashboard.impact.ImpactReport`, or None when the figures couldn't be worked out; `table`, a
+`dashboard.impact_repositories.RepositoryTable`.
 {% endcomment %}
 {% with state=report.state periods=report.periods coverage=report.coverage delivery=report.delivery outcomes=report.outcomes cost=report.cost %}
-<div id="impact" class="impact"{% if state == "not_listed" or state == "fetching" %} hx-get="{% url 'insights_impact' %}" hx-trigger="every 60s" hx-select="#impact" hx-swap="outerHTML"{% endif %}>
+<div id="impact" class="impact"{% if state == "not_listed" or state == "fetching" %} hx-get="{{ request.get_full_path }}" hx-trigger="every 60s" hx-select="#impact" hx-swap="outerHTML"{% endif %}>
 {% if not report %}
 <div class="notice notice--fail notice--banner" role="alert">
     {% icon "exclamation-triangle" "notice__icon" %}
@@ -71,6 +72,7 @@ Context: `report`, a loaded `dashboard.impact.ImpactReport`, or None when the fi
     </div>
     {% endif %}
 </section>
+{% if table.rows %}{% include "dashboard/_impact_repositories.html" %}{% endif %}
 {% endif %}
 </div>
 {% endwith %}

@@ -1,0 +1,5 @@
+{% load l10n %}
+{% comment %}The finished merge requests as parts of an outcome bar. Context: `outcomes`, a `dashboard.impact.Outcomes`.{% endcomment %}
+{% if outcomes.as_written %}<span class="impact-swatch--with" style="flex: {{ outcomes.as_written|unlocalize }}"></span>{% endif %}
+{% if outcomes.after_commits %}<span class="impact-swatch--edited" style="flex: {{ outcomes.after_commits|unlocalize }}"></span>{% endif %}
+{% if outcomes.closed %}<span class="impact-swatch--closed" style="flex: {{ outcomes.closed|unlocalize }}"></span>{% endif %}

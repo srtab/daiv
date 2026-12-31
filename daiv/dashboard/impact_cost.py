@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
+from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple
 
 from django.db.models import Count, F, Max, Q, Sum
@@ -55,6 +56,11 @@ class Amount:
     is_rate: bool = False
 
     @property
+    def shown(self) -> Decimal:
+        """The dollars a reader can tell apart: in whole cents, and none under a cent."""
+        return Decimal(0) if self.dollars < CENT else self.dollars.quantize(CENT, rounding=ROUND_HALF_UP)
+
+    @property
     def figure(self) -> str:
         """The amount without its bound."""
         if not self.dollars or (self.dollars < CENT and self.bound == Bound.AT_LEAST):
@@ -62,7 +68,7 @@ class Amount:
         if self.dollars < CENT:
             cent = self._written(CENT, 2)
             return cent if self.bound == Bound.UP_TO else _("under %(amount)s") % {"amount": cent}
-        cents = self.dollars.quantize(CENT, rounding=ROUND_HALF_UP)
+        cents = self.shown
         if self.is_rate or cents < WHOLE_DOLLARS_FROM:
             return self._written(cents, 2)
         return self._written(cents.quantize(Decimal(1), rounding=ROUND_HALF_UP), 0)
@@ -118,6 +124,9 @@ class MergedChanges:
     by_daiv: int = 0
     by_people: int = 0
 
+    def __add__(self, other: MergedChanges) -> MergedChanges:
+        return MergedChanges(self.by_daiv + other.by_daiv, self.by_people + other.by_people)
+
     @property
     def total(self) -> int:
         return self.by_daiv + self.by_people
@@ -136,7 +145,7 @@ class CostState(StrEnum):
 
 @dataclass(frozen=True)
 class Cost:
-    """What the merged changes of the current period cost.
+    """What the merged changes of the current period cost, everywhere or in one repository, which has no ``other``.
 
     Attributes:
         code: The spend of runs that worked on code.
@@ -225,9 +234,11 @@ class PeriodSpend:
         self._repositories = repositories
         self._covered = covered
 
-    def on_code_and_other(self) -> tuple[SpendSum, SpendSum]:
-        """Spend on code in a repository DAIV worked in that isn't covered is in neither; in one DAIV never worked in,
-        it is on attempts that failed."""
+    @cached_property
+    def on_code_and_other(self) -> tuple[dict[int | None, SpendSum], SpendSum]:
+        """The spend on code by repository, and all the rest. Spend on code in a repository DAIV worked in that isn't
+        covered is in neither. In those DAIV never worked in, held together under None, it is on attempts that failed.
+        """
         rows = (
             SpendRecord.objects
             .in_window(self._weeks)
@@ -242,28 +253,36 @@ class PeriodSpend:
             )
             .order_by()
         )
-        code, other = SpendSum(), SpendSum()
+        code: defaultdict[int | None, SpendSum] = defaultdict(SpendSum)
+        other = SpendSum()
         for on_code, path, model, _provider, records, cost, reported, tokens, unpriced in rows:
             spend = SpendSum(records, cost, reported, tokens, unpriced, frozenset([model] if unpriced else []))
             repository = self._repositories.get(path)
             if not on_code:
                 other += spend
             elif repository is None or repository in self._covered:
-                code += spend
-        return code, other
+                code[repository] += spend
+        return dict(code), other
 
-    def attempts_recorded_from(self) -> date | None:
-        """The Monday after the last run with spend that holds no record of edits, wherever it ran; empty when the
-        period has no such run."""
+    @cached_property
+    def unrecorded_attempts(self) -> tuple[date | None, set[int | None]]:
+        """The Monday after the last run with spend that holds no record of edits, wherever it ran, and the
+        repositories where the period has such runs; empty when it has none."""
         unrecorded = SpendRecord.objects.filter(
             RUN_SPEND, run__isnull=False, run__edited_files=None, occurred_at__gte=self._weeks.start
         )
-        found = unrecorded.aggregate(
-            last=Max("occurred_at"), in_period=Count("pk", filter=Q(occurred_at__lt=self._weeks.end))
+        by_path = (
+            unrecorded
+            .order_by()
+            .values_list("repo_id")
+            .annotate(last=Max("occurred_at"), in_period=Count("pk", filter=Q(occurred_at__lt=self._weeks.end)))
         )
-        if not found["in_period"]:
-            return None
-        return timezone.localdate(MergeHistoryState.week_start(found["last"], weeks=1))
+        found = list(by_path)
+        incomplete = {self._repositories.get(path) for path, _last, in_period in found if in_period}
+        if not incomplete:
+            return None, set()
+        last = max(last for _path, last, _in_period in found)
+        return timezone.localdate(MergeHistoryState.week_start(last, weeks=1)), incomplete
 
 
 class _Commit(NamedTuple):
@@ -284,26 +303,27 @@ class NewChanges:
     def __init__(self, covered: Collection[int]) -> None:
         self._covered = covered
 
-    def merged_in(self, weeks: Weeks) -> MergedChanges:
+    def merged_in(self, weeks: Weeks) -> dict[int, MergedChanges]:
+        """By repository; one without a new change isn't there."""
         merges: defaultdict[tuple[int, datetime, int], list[_Commit]] = defaultdict(list)
         for row in self._commits(weeks.end):
             commit = _Commit(*row)
             merges[commit.repository, commit.merged_at, commit.iid].append(commit)
         produced = self._produced(weeks.end)
         seen: defaultdict[int, set[str | datetime]] = defaultdict(set)
-        by_daiv = by_people = 0
+        changes: defaultdict[int, MergedChanges] = defaultdict(MergedChanges)
         for key in sorted(merges.keys() | produced.keys()):
             repository, merged_at, _iid = key
             commits, known = merges.get(key, []), seen[repository]
             is_new = any(commit.sha not in known and commit.authored_at not in known for commit in commits)
             is_read = all(commit.is_read for commit in commits)
             if is_new and is_read and merged_at >= weeks.start:
-                by_daiv += bool(commits[0].by_bot_user)
-                by_people += not commits[0].by_bot_user
+                by_daiv = bool(commits[0].by_bot_user)
+                changes[repository] += MergedChanges(int(by_daiv), int(not by_daiv))
             known.update(produced.get(key, ()))
             for commit in commits:
                 known.update((commit.sha, commit.authored_at))
-        return MergedChanges(by_daiv, by_people)
+        return dict(changes)
 
     def _commits(self, end: datetime):
         return (
