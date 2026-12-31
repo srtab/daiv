@@ -63,6 +63,8 @@ TASK_QUEUE_INTERACTIVE = "interactive"
 # would only starve whichever lost.
 TASK_PRIORITY_TITLING = 20
 TASK_PRIORITY_NOTIFICATION = 10
+# The exception on the default queue: a turn of the merge history sync is short, and any waiting run goes first.
+TASK_PRIORITY_MERGE_HISTORY = -10
 
 
 class ModelName(StrEnum):

@@ -29,6 +29,7 @@ from sessions.archive import aarchive_thread, arestore_thread
 from sessions.artifacts import RunArtifactStore, bind_active_run
 from sessions.delegation import SessionJobDelegator
 from sessions.executor.acted import stamp_first_tool_call
+from sessions.executor.edited import astart_edit_record, record_edits
 from sessions.executor.lock import (
     RunStoppedError,
     SessionLockLostError,
@@ -93,6 +94,7 @@ logger = logging.getLogger("daiv.sessions")
 STREAM_HEARTBEAT_INTERVAL_S = 5.0
 STOP_POLL_INTERVAL_S = 10.0
 ARCHIVE_TIMEOUT_S = 30.0
+_PUBLISHED = (PublishStatus.OPENED, PublishStatus.PUSHED)
 
 
 class PersonRepoAccess:
@@ -629,12 +631,14 @@ async def _record_publish_result(
     draft: PublishOutcome | None,
     *,
     siblings: list[dict[str, Any]] | None = None,
+    repo_id: str,
 ) -> None:
     """Write the run's publish result onto its ``Run`` once, however the run ended: the last one it dispatched, never
     the checkpoint's, which can still hold the previous run's. A draft merge request recovery opened replaces it,
     unless the publish failed: the failure then stays, with the draft's merge request beside it. ``siblings`` are the
     extra repositories' results, kept with the commits they pushed (``Run.sibling_pushed_shas``) so those are known as
-    DAIV's. Best-effort: logged, never raised."""
+    DAIV's. The merge history then tracks each repository the run published in, ``repo_id`` being the main one.
+    Best-effort: logged, never raised."""
     opened_draft = draft is not None and draft.created_merge_request
     if opened_draft:
         from automation.agent.events import published_outcome_payload
@@ -657,6 +661,21 @@ async def _record_publish_result(
         await Run.objects.filter(pk=run_id).aupdate(**fields)
     except Exception:
         logger.exception("executor: failed to record the publish result on run_id=%s", run_id)
+    published = {sibling["repository"] for sibling in siblings or [] if sibling.get("status") in _PUBLISHED}
+    if opened_draft or (publish or {}).get("status") in _PUBLISHED:
+        published.add(repo_id)
+    await _track_merge_history(run_id, published)
+
+
+async def _track_merge_history(run_id: str, repo_ids: set[str]) -> None:
+    from codebase.models import MergeHistorySync
+
+    for repo_id in sorted(repo_ids):
+        try:
+            await sync_to_async(MergeHistorySync.objects.track)(repo_id)
+        except Exception:
+            # Safe to continue: the history's own listing of the bot user's merge requests finds the repository too.
+            logger.exception("executor: failed to track the merge history of %s for run_id=%s", repo_id, run_id)
 
 
 async def _run_plugins(spec: RunSpec) -> tuple[RunPlugin, ...]:
@@ -684,6 +703,7 @@ async def _run_skills(spec: RunSpec) -> SkillCatalog:
 @asynccontextmanager
 async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> AsyncGenerator[AgentRun]:
     setup = RunSetup(hooks, spec.run_id)
+    await astart_edit_record(spec.run_id)
     try:
         async with _prepared_run(spec, hooks, recovery, setup) as run:
             await setup.progress.end(SetupOutcome.READY)
@@ -843,6 +863,7 @@ async def _prepared_run(
                 record_publish_result() as publish,
                 bind_active_run(spec.run_id),
                 stamp_first_tool_call(spec.run_id),
+                record_edits(spec.run_id, [handle.workspace_path for handle in ctx.repos]),
             ):
                 recording = RunSpendRecorder(spec.run_id, usage) if spec.run_id is not None else nullcontext()
                 async with recording:
@@ -866,7 +887,11 @@ async def _prepared_run(
                         raise
                     finally:
                         await _record_publish_result(
-                            spec.run_id, publish.payload, recovery.draft, siblings=list(publish.siblings.values())
+                            spec.run_id,
+                            publish.payload,
+                            recovery.draft,
+                            siblings=list(publish.siblings.values()),
+                            repo_id=spec.repo_id,
                         )
                         if archiving:
                             await _archive_thread(checkpointer, thread_id, reset=reset)

@@ -1,11 +1,16 @@
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
+
+from django.core.cache import cache
 
 import pytest
+from django_tasks_db.models import DBTaskResult
 from github.GithubException import GithubException
 from gitlab.exceptions import GitlabError
 
 import codebase.tasks as codebase_tasks
 from codebase.base import MergeRequestCommit, MergeRequestDiffStats
+from codebase.merge_history import TURN_SECONDS
 
 _TASK_DEFAULTS = {
     "repo_id": "owner/repo",
@@ -300,3 +305,37 @@ class TestRecordMergeMetricsTask:
         assert await MergeMetric.objects.acount() == 1
         metric = await MergeMetric.objects.aget(repo_id="owner/repo", merge_request_iid=42)
         assert metric.lines_added == 200
+
+
+class TestSyncMergeHistoryTask:
+    @pytest.fixture
+    def turns(self):
+        cache.delete(codebase_tasks.MERGE_HISTORY_TURN_KEY)
+        with patch("codebase.merge_history.MergeHistoryTurn") as turn:
+            yield turn.return_value.run
+        cache.delete(codebase_tasks.MERGE_HISTORY_TURN_KEY)
+
+    def test_piled_up_turns_run_once(self, turns):
+        for _ in range(3):
+            codebase_tasks.sync_merge_history_cron_task.func()
+
+        turns.assert_called_once_with()
+
+    def test_the_next_scheduled_turn_finds_the_key_gone(self):
+        assert TURN_SECONDS + 30 < codebase_tasks.MERGE_HISTORY_TURN_KEY_SECONDS < 120
+
+    @pytest.mark.django_db
+    def test_a_waiting_run_is_claimed_before_a_waiting_turn(self):
+        sync_task = codebase_tasks.sync_merge_history_cron_task
+        for priority, path in ((sync_task.priority, "codebase.tasks.sync"), (0, "sessions.executor.tasks.run")):
+            DBTaskResult.objects.create(
+                args_kwargs={"args": [], "kwargs": {}},
+                priority=priority,
+                task_path=path,
+                queue_name=sync_task.queue_name,
+                backend_name="default",
+            )
+
+        claimed = DBTaskResult.objects.ready().filter(queue_name=sync_task.queue_name).first()
+
+        assert claimed.task_path == "sessions.executor.tasks.run"

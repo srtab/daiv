@@ -10,7 +10,7 @@ from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, Validat
 from django.db import Error as DatabaseError
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseRedirect, StreamingHttpResponse
 from django.middleware.csrf import get_token
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.templatetags.static import static
 from django.urls import reverse
 from django.utils.decorators import method_decorator
@@ -31,12 +31,13 @@ from accounts.forms import ServiceAccountAPIKeyCreateForm
 from accounts.models import User
 from accounts.views import ServiceAccountCreateView
 from codebase.base import Scope
+from codebase.models import PlatformAccount
 from core.api.throttling import SpendExportThrottle
 from core.file_viewer import FileViewer
 from core.mixins import AdminRequiredMixin, BreadcrumbMixin
 from core.utils import is_htmx
 from daiv import CANONICAL_ORIGIN, __version__
-from dashboard import home, insights, landing, spend
+from dashboard import home, impact_accounts, insights, landing, spend
 from dashboard.comparisons import CHECKED, COMPARISONS, COMPARISONS_BY_SLUG
 from dashboard.conf import settings as dashboard_settings
 from dashboard.schedule_list import DONE, STOPPED, ScheduleBoard
@@ -301,6 +302,47 @@ class SpendExportView(LoginRequiredMixin, SpendScopeMixin, View):
             # A leading quote keeps a spreadsheet from running a person's or repository's name as a formula.
             return f"'{value}"
         return str(value)
+
+
+class ImpactAccountsMixin(AdminRequiredMixin):
+    """The lists of **Accounts that count** for the request's search and page; HTMX gets them without the page."""
+
+    template_name = "dashboard/impact_accounts.html"
+    lists_template_name = "dashboard/_impact_accounts_lists.html"
+
+    def lists_context(self) -> dict:
+        params = self.request.GET  # ty: ignore[missing-attribute]
+        accounts = impact_accounts.ImpactAccounts(params.get("q", ""), params.get("page"))
+        return {"accounts": accounts, "page_obj": accounts.page_obj, "is_paginated": accounts.is_paginated}
+
+
+@method_decorator(vary_on_headers("HX-Request"), name="dispatch")
+class InsightsImpactAccountsView(ImpactAccountsMixin, TemplateView):
+    """**Accounts that count**: where administrators correct which accounts are automated."""
+
+    def get(self, request, *args, **kwargs):
+        request.nav_view_name = "insights"
+        return super().get(request, *args, **kwargs)
+
+    def get_template_names(self) -> list[str]:
+        return [self.lists_template_name if is_htmx(self.request) else self.template_name]
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(**kwargs) | self.lists_context()
+
+
+class InsightsImpactAccountView(ImpactAccountsMixin, View):
+    """Saves the switch of one account or commit author, and answers with the lists as they are then."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, pk: int):
+        account = get_object_or_404(PlatformAccount.objects.correctable(), pk=pk)  # ty: ignore[missing-attribute]
+        counts = {"true": True, "false": False}.get(request.POST.get("counts", ""))
+        if counts is None:
+            return HttpResponseBadRequest()
+        account.correct(automated=not counts, by=request.user)
+        return render(request, self.lists_template_name, self.lists_context())
 
 
 @method_decorator(vary_on_headers("HX-Request"), name="dispatch")

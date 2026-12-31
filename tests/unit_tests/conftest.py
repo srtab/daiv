@@ -1094,7 +1094,10 @@ def _repo_client_factory():
     The factory keeps the real, argument-less signature, so a caller that tries to pick a platform fails here too.
     """
     make_client = functools.cache(_make_repo_client)
-    with patch.object(RepoClient, "create_instance", Mock(side_effect=lambda: make_client())):
+    with (
+        patch.object(RepoClient, "create_instance", Mock(side_effect=lambda: make_client())),
+        patch.object(RepoClient, "create_no_wait_instance", Mock(side_effect=lambda: make_client())),
+    ):
         yield make_client
 
 

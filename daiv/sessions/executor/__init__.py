@@ -42,7 +42,8 @@ step sits where it does:
    (a session run through ``sessions.live.publisher.ainvoke_live`` under its slot's holder id, so its page streams it;
    a one-shot run plainly), or handed to ``stream_run``'s stream factory, whose events are yielded as they come; its
    first tool call stamps the ``Run``'s ``agent_acted_at`` first (``acted.stamp_first_tool_call``), which tells the
-   inbox the agent may have acted on the run's request (``sessions.inbox.complete``). After an event, at most every
+   inbox the agent may have acted on the run's request (``sessions.inbox.complete``), and its first edit in one of the
+   run's repositories sets ``edited_files`` (``edited.record_edits``). After an event, at most every
    ``run.STREAM_HEARTBEAT_INTERVAL_S``, and every ``run.STOP_POLL_INTERVAL_S`` while none comes, a stream heartbeats its
    slot and asks ``should_stop``: a slot a stale takeover reassigned raises ``lock.SessionLockLostError``, a stop
    request ``run.RunStoppedError``, and either one closes the stream (the trigger's generator), abandoning the graph run

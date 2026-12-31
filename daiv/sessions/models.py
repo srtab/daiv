@@ -654,6 +654,12 @@ class Run(models.Model):
     )
     failure_provider = models.CharField(_("failure provider"), max_length=32, blank=True, default="")
     code_changes = models.BooleanField(_("code changes"), default=False)
+    edited_files = models.BooleanField(
+        _("edited files"),
+        null=True,
+        blank=True,
+        help_text=_("Whether the agent edited a file in one of the run's repositories; empty when it wasn't recorded."),
+    )
     publish_status = models.CharField(
         _("publish status"), max_length=16, choices=PublishStatus.choices, blank=True, default=""
     )

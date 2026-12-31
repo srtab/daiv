@@ -46,6 +46,7 @@ NOT_PAGES = {
     "accounts/users/<int:pk>/passkeys/<int:authenticator_pk>/remove/": "POST only",
     "accounts/mfa/webauthn/keys/<int:pk>/remove/": "allauth's, for a passkey",
     "accounts/mfa/webauthn/keys/<int:pk>/edit/": "allauth's, for a passkey",
+    "dashboard/insights/impact/accounts/<int:pk>/": "POST only",
     "dashboard/sessions/stream/": "a stream that never ends",
     "dashboard/sessions/<slug:thread_id>/tool-media/<uuid:pk>/": "a file",
     "dashboard/plugins/install/<str:fetch_id>/": "needs a fetch under way",

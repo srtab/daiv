@@ -1,0 +1,23 @@
+{% load i18n %}
+{% comment %}
+One account or commit author with its switch, which `static/dashboard/js/impact-accounts.js` saves. Context: `row`, a
+`dashboard.impact_accounts.AccountRow`.
+{% endcomment %}
+{% with account=row.account name=row.name %}
+<div class="account-row">
+    <div class="account-row__body">
+        <span class="account-row__name">{{ name }}</span>{% if row.username %}<span class="account-row__username">@{{ row.username }}</span>{% endif %}
+        {% if row.reason %}<p class="account-row__reason">{{ row.reason }}</p>{% endif %}
+    </div>
+    <span class="account-row__count">{% if account.is_author %}{% blocktranslate count counter=row.count %}{{ counter }} <span>commit</span>{% plural %}{{ counter }} <span>commits</span>{% endblocktranslate %}{% else %}{% blocktranslate count counter=row.count %}{{ counter }} <span>merged</span>{% plural %}{{ counter }} <span>merged</span>{% endblocktranslate %}{% endif %}</span>
+    <div class="account-row__switch">
+        <span>{% if row.counts %}{% translate "Counts" context "account state" %}{% else %}{% translate "Left out" context "account state" %}{% endif %}</span>
+        <button type="button" class="toggle-switch" role="switch" id="account-{{ account.pk|stringformat:'d' }}"
+                aria-checked="{{ row.counts|yesno:'true,false' }}"
+                aria-label="{% if account.is_author %}{% blocktranslate %}Commits by {{ name }} count as a person’s{% endblocktranslate %}{% else %}{% blocktranslate %}{{ name }} counts as a developer{% endblocktranslate %}{% endif %}"
+                data-url="{% url 'insights_impact_account' account.pk %}" data-name="{{ name }}" data-kind="{% if account.is_author %}author{% else %}account{% endif %}">
+            <span class="toggle-switch__track"></span>
+        </button>
+    </div>
+</div>
+{% endwith %}

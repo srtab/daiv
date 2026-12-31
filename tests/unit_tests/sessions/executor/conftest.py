@@ -69,7 +69,7 @@ def disk_ctx(**attrs) -> MagicMock:
 def stub_repo(**attrs) -> SimpleNamespace:
     """A ``RepoHandle`` stub of a repository this run cloned; ``clone_seconds=None`` is one it did not."""
     fields = {"repo_id": "owner/repo", "ref": "main", "current_ref": "main", "head_detached": False, "submodules": ()}
-    return SimpleNamespace(**(fields | {"clone_seconds": 2.5} | attrs))
+    return SimpleNamespace(**(fields | {"clone_seconds": 2.5, "workspace_path": "/workspace/repo"} | attrs))
 
 
 def sandbox_ctx(client: FakeSandboxClient, *, credential_source=None, browser: bool = False, **repo) -> MagicMock:

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 import logging
 import tempfile
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -12,7 +14,13 @@ from github import Consts, Github, GithubIntegration, Installation
 from github.GithubException import GithubException, UnknownObjectException
 
 from codebase.base import (
+    Authorship,
     GitPlatform,
+    HistoryAccount,
+    HistoryCommit,
+    HistoryItem,
+    HistoryPage,
+    HistoryState,
     Issue,
     Job,
     MergeRequest,
@@ -30,21 +38,68 @@ from codebase.base import (
     User,
 )
 from codebase.clients import RepoClient
-from codebase.clients.base import CommentThread, Emoji, GitAuthEnv, T, WebhookSetupResult, is_not_found
-from codebase.exceptions import CloneRefNotFoundError, ReviewCheckRefused
+from codebase.clients.base import CommentThread, Emoji, GitAuthEnv, T, WebhookSetupResult, is_not_found, is_refused
+from codebase.exceptions import CloneRefNotFoundError, PlatformRateLimitedError, ReviewCheckRefused
 from codebase.utils import is_git_ref_not_found_text
 from core.constants import REVIEW_CHECK_NAME, has_bot_label
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Generator
+    from collections.abc import Callable, Collection, Generator, Iterator
 
     from github.IssueComment import IssueComment
     from github.PullRequest import PullRequest
     from github.PullRequestComment import PullRequestComment
     from github.WorkflowRun import WorkflowRun
 
+    from codebase.base import Deadline
 
 logger = logging.getLogger("daiv.clients")
+
+HISTORY_PAGE_SIZE = 50
+SEARCH_PAGE_SIZE = 100
+# What the history sync leaves of the hourly GraphQL points, for runs.
+GRAPHQL_POINTS_KEPT = 500
+
+# GitHub fails the whole query for a field the app may not read, so it asks for no account's ``email``. A ``first`` on
+# ``parents`` would make the query cost about 50 times as much.
+_COMMITS_FIELDS = """
+  pageInfo { hasNextPage endCursor }
+  nodes { commit {
+    oid authoredDate parents { totalCount }
+    author { name email user { databaseId login name } }
+  } }
+"""
+_HISTORY_QUERY = f"""
+query($owner: String!, $name: String!, $size: Int!, $cursor: String) {{
+  rateLimit {{ remaining }}
+  repository(owner: $owner, name: $name) {{
+    pullRequests(first: $size, after: $cursor, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{
+      pageInfo {{ hasNextPage endCursor }}
+      nodes {{
+        number title state createdAt mergedAt closedAt updatedAt headRefName baseRefName headRefOid
+        mergeCommit {{ oid }}
+        author {{
+          __typename login
+          ... on User {{ databaseId name }}
+          ... on Bot {{ databaseId }}
+          ... on Mannequin {{ databaseId }}
+          ... on Organization {{ databaseId name }}
+        }}
+        assignees(first: 10) {{ nodes {{ databaseId login name }} }}
+        commits(first: 100) {{{_COMMITS_FIELDS}}}
+      }}
+    }}
+  }}
+}}
+"""
+_COMMITS_QUERY = f"""
+query($owner: String!, $name: String!, $number: Int!, $cursor: String) {{
+  rateLimit {{ remaining }}
+  repository(owner: $owner, name: $name) {{
+    pullRequest(number: $number) {{ commits(first: 100, after: $cursor) {{{_COMMITS_FIELDS}}} }}
+  }}
+}}
+"""
 
 EMOJI_MAP = {Emoji.THUMBSUP: "+1", Emoji.EYES: "eyes"}
 
@@ -89,14 +144,19 @@ class GitHubClient(RepoClient):
 
     def __init__(self, integration: GithubIntegration, installation_id: int):
         self._integration = integration
+        self._graphql_points: int | None = None
         self.client_installation = integration.get_app_installation(installation_id)
         self.client = self.client_installation.get_github_for_installation()
+
+    @property
+    def _bot_login(self) -> str:
+        return f"{self.client_installation.app_slug}[bot]"
 
     def _configure_commit_identity(self, repo: Repo) -> None:
         """
         Configure repository-local git identity to match the GitHub App bot user.
         """
-        bot_login = f"{self.client_installation.app_slug}[bot]"
+        bot_login = self._bot_login
         bot_user_id = self.current_user.id
         bot_email = f"{bot_user_id}+{bot_login}@users.noreply.github.com"
 
@@ -110,12 +170,12 @@ class GitHubClient(RepoClient):
         Get a repository.
 
         Args:
-            repo_id: The repository ID.
+            repo_id: The repository's path or numeric ID.
 
         Returns:
             The repository object.
         """
-        repo = self.client.get_repo(repo_id)
+        repo = self.client.get_repo(int(repo_id) if repo_id.isdigit() else repo_id)
         return Repository(
             pk=repo.id,
             slug=repo.full_name,
@@ -856,7 +916,7 @@ class GitHubClient(RepoClient):
         """
         Return the email address DAIV uses when authoring commits on GitHub.
         """
-        bot_login = f"{self.client_installation.app_slug}[bot]"
+        bot_login = self._bot_login
         bot_user_id = self.current_user.id
         return f"{bot_user_id}+{bot_login}@users.noreply.github.com"
 
@@ -949,6 +1009,156 @@ class GitHubClient(RepoClient):
         pr = self.client.get_repo(repo_id, lazy=True).get_pull(merge_request_id)
         pr.get_review_comment(note_id).create_reaction(emoji_reaction)
 
+    # Merge history
+    def bot_commit_names(self) -> frozenset[str]:
+        return frozenset({self._bot_login})
+
+    def get_platform_account(self, uid: str) -> HistoryAccount | None:
+        try:
+            _headers, user = self.client.requester.requestJsonAndCheck("GET", f"/user/{uid}")
+        except GithubException as err:
+            if is_refused(err):
+                return None
+            raise
+        return HistoryAccount(
+            uid=uid,
+            username=user["login"],
+            name=user.get("name") or "",
+            email=user.get("email") or "",
+            is_bot=user.get("type") == "Bot",
+        )
+
+    def iter_merge_request_history(
+        self, repo_id: str, *, updated_since: datetime, resume: str = ""
+    ) -> Iterator[HistoryPage]:
+        """Newest update first, so the history is complete only once the walk ends, and only up to when it began."""
+        walk: dict[str, Any] = (
+            json.loads(resume)
+            if resume
+            else {"cursor": None, "since": updated_since.isoformat(), "began": datetime.now(UTC).isoformat()}
+        )
+        since, began = datetime.fromisoformat(walk["since"]), datetime.fromisoformat(walk["began"])
+        while True:
+            repository = self._graphql(_HISTORY_QUERY, repo_id, size=HISTORY_PAGE_SIZE, cursor=walk["cursor"])
+            listed = repository["pullRequests"]
+            items = [self._to_history_item(node) for node in listed["nodes"]]
+            fresh = [item for item in items if item.updated_at >= since]
+            if len(fresh) < len(items) or not listed["pageInfo"]["hasNextPage"]:
+                yield HistoryPage(items=fresh, updated_through=began, as_of=began)
+                return
+            walk = walk | {"cursor": listed["pageInfo"]["endCursor"]}
+            yield HistoryPage(items=fresh, resume=json.dumps(walk))
+
+    def iter_bot_merge_requests(self, *, opened_since: datetime | None = None) -> Iterator[list[tuple[str, datetime]]]:
+        """Search stops at 1,000 results, so each page starts again from the last opening time seen; when a whole page
+        has one opening time, the following pages of the same query are read first."""
+        installation = self.client_installation
+        search = f"is:pr author:app/{installation.app_slug} user:{installation.account.login}"
+        since, page = opened_since, 1
+        while True:
+            _headers, answer = self.client.requester.requestJsonAndCheck(
+                "GET",
+                "/search/issues",
+                parameters={
+                    "q": f"{search} created:>={since.strftime('%Y-%m-%dT%H:%M:%SZ')}" if since else search,
+                    "sort": "created",
+                    "order": "asc",
+                    "per_page": SEARCH_PAGE_SIZE,
+                    "page": page,
+                },
+            )
+            listed = [
+                (row["repository_url"].partition("/repos/")[2], datetime.fromisoformat(row["created_at"]))
+                for row in answer["items"]
+            ]
+            yield listed
+            if not listed or (page - 1) * SEARCH_PAGE_SIZE + len(listed) >= answer["total_count"]:
+                return
+            last = listed[-1][1]
+            since, page = (last, 1) if since is None or last > since else (since, page + 1)
+
+    def get_merge_request_authorship(self, repo_id: str, merge_request_id: int, *, deadline: Deadline) -> Authorship:
+        commits: list[HistoryCommit] = []
+        cursor = None
+        while True:
+            deadline.check()
+            repository = self._graphql(_COMMITS_QUERY, repo_id, number=merge_request_id, cursor=cursor)
+            listed = repository["pullRequest"]["commits"]
+            commits += self._to_history_commits(listed)
+            if not listed["pageInfo"]["hasNextPage"]:
+                return Authorship.of(commits, self.bot_identity)
+            cursor = listed["pageInfo"]["endCursor"]
+
+    def _graphql(self, query: str, repo_id: str, **variables: Any) -> dict[str, Any]:
+        """The ``repository`` a GraphQL query answers with.
+
+        Raises:
+            PlatformRateLimitedError: the limit is reached, or the last answer left too few points for runs.
+        """
+        if self._graphql_points is not None and self._graphql_points < GRAPHQL_POINTS_KEPT:
+            raise PlatformRateLimitedError(f"{self._graphql_points} GraphQL points are left, which are for runs")
+        owner, _, name = repo_id.partition("/")
+        try:
+            _headers, answer = self.client.requester.graphql_query(query, {"owner": owner, "name": name, **variables})
+        except GithubException as err:
+            errors = err.data.get("errors") if isinstance(err.data, dict) else None
+            if any(error.get("type") in ("RATE_LIMITED", "RATE_LIMIT") for error in errors or []):
+                raise PlatformRateLimitedError("GitHub's GraphQL rate limit is reached") from err
+            raise
+        # ``rateLimit`` is null on a GitHub Enterprise Server without rate limits, its default.
+        self._graphql_points = (answer["data"]["rateLimit"] or {}).get("remaining")
+        return answer["data"]["repository"]
+
+    def _to_history_item(self, node: dict[str, Any]) -> HistoryItem:
+        state = HistoryState(node["state"].lower())
+        assignees = [self._to_history_account(user) for user in node["assignees"]["nodes"]]
+        commits = node["commits"]
+        return HistoryItem(
+            iid=node["number"],
+            title=node["title"],
+            state=state,
+            author=self._to_history_account(node["author"]),
+            assignee=next((account for account in assignees if account and account.uid != self.bot_identity.uid), None),
+            source_branch=node["headRefName"],
+            target_branch=node["baseRefName"],
+            head_sha=node["headRefOid"] or "",
+            merge_commit_sha=node["mergeCommit"]["oid"] if state == HistoryState.MERGED and node["mergeCommit"] else "",
+            opened_at=node["createdAt"],
+            merged_at=node["mergedAt"],
+            closed_at=node["closedAt"],
+            updated_at=node["updatedAt"],
+            authorship=None
+            if commits["pageInfo"]["hasNextPage"]
+            else Authorship.of(self._to_history_commits(commits), self.bot_identity),
+        )
+
+    def _to_history_commits(self, listed: dict[str, Any]) -> list[HistoryCommit]:
+        return [
+            HistoryCommit(
+                sha=commit["oid"],
+                name=(commit["author"] or {}).get("name") or "",
+                email=(commit["author"] or {}).get("email") or "",
+                authored_at=commit["authoredDate"],
+                is_merge=commit["parents"]["totalCount"] > 1,
+                account=self._to_history_account((commit["author"] or {}).get("user")),
+            )
+            for commit in (node["commit"] for node in listed["nodes"])
+        ]
+
+    @staticmethod
+    def _to_history_account(user: dict[str, Any] | None) -> HistoryAccount | None:
+        """``None`` for a deleted account. A bot's login ends in ``[bot]`` everywhere but in a ``Bot`` node; without a
+        ``__typename``, any other login leaves ``is_bot`` unknown."""
+        if not user or not user.get("databaseId"):
+            return None
+        if user.get("__typename") == "Bot" or user["login"].endswith("[bot]"):
+            is_bot = True
+        else:
+            is_bot = False if "__typename" in user else None
+        username = f"{user['login'].removesuffix('[bot]')}[bot]" if is_bot else user["login"]
+        name = user.get("name") or ""
+        return HistoryAccount(uid=str(user["databaseId"]), username=username, name=name, is_bot=is_bot)
+
     # User
     @cached_property
     def current_user(self) -> User:
@@ -958,7 +1168,7 @@ class GitHubClient(RepoClient):
         # GitHub name the bot with the app slug and [bot] suffix.
         # Maybe there's a better way to get the bot user, but this is the only way I found so far.
 
-        user = self.client.get_user(f"{self.client_installation.app_slug}[bot]")
+        user = self.client.get_user(self._bot_login)
         return User(id=user.id, username=self.client_installation.app_slug, name=user.name)
 
     def _serialize_comment(

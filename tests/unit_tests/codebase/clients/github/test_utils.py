@@ -10,6 +10,7 @@ from github.Requester import Requester
 from codebase.clients.github.utils import (
     PerThreadHTTPConnection,
     PerThreadHTTPSConnection,
+    get_github_integration,
     strip_iso_timestamps,
     use_per_thread_connections,
 )
@@ -89,3 +90,16 @@ def test_requesters_built_after_the_switch_connect_per_thread(monkeypatch):
     use_per_thread_connections()
 
     assert Github().requester._Requester__connectionClass is PerThreadHTTPSConnection  # noqa: SLF001
+
+
+@pytest.mark.parametrize(("no_wait", "expected"), [(True, (10, 0)), (False, None)])
+def test_a_no_wait_integration_never_retries(no_wait, expected, monkeypatch):
+    made = Mock()
+    monkeypatch.setattr("codebase.clients.github.utils.GithubIntegration", made)
+    monkeypatch.setattr("codebase.clients.github.utils.settings", Mock(GITHUB_URL=None, GITHUB_APP_ID=1))
+    monkeypatch.setattr("codebase.clients.github.utils.Auth", Mock())
+
+    get_github_integration(no_wait=no_wait)
+
+    options = made.call_args.kwargs
+    assert (options.get("timeout"), options.get("retry")) == (expected or (None, None))
