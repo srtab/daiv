@@ -71,7 +71,7 @@ The outcome covers the merge requests the bot user opened, into any branch. A me
 The figure is the model spend on code of the 12 weeks, divided by the changes with DAIV's code merged in the same weeks.
 
 - **Spend on code**: every model call of the runs that worked on code, whether or not the run succeeded. A run worked on code when it had changes to publish, or when the agent edited a file in a repository. It includes runs in repositories where DAIV never opened a merge request. An attempt that edited files only through shell commands and then failed counts as other spend.
-- **Merged changes**: the merges that brought in a commit of DAIV's that no earlier merge in the same repository had, into any branch and by anyone's merge request. Work merged into a development branch and later released into the default branch counts once, in the week of the first merge. Changes in the merge requests of automated accounts count as opened by people.
+- **Merged changes**: the merges that brought in a commit of DAIV's that no earlier merge in the same repository had, into any branch and by anyone's merge request. Work merged into a development branch and later released into the default branch counts once, in the week of the first merge. A change that is squashed when it is merged and then cherry-picked to another branch through a merge request of its own counts twice, which makes the cost per change look lower. Changes in the merge requests of automated accounts count as opened by people.
 - **Other model spend**: the rest, such as reviews, questions, session titles and repository memory. It is never divided by changes.
 
 The cost is model spend only. Servers and people's time are not in it.
@@ -83,7 +83,7 @@ The cost is model spend only. Servers and people's time are not in it.
 | Some models have no price | **At least** before the amounts, and the names of those models |
 | Some runs in the 12 weeks are from before DAIV recorded edits | **At least** before the cost and **up to** before other spend, because some failed attempts count as other spend. A note says when this ends |
 
-With both reasons, other spend has neither word, because it can be too low or too high.
+With both reasons, other spend has neither word, because it can be too low or too high. "At least" amounts are rounded down and "up to" amounts up.
 
 ### When there is no cost
 

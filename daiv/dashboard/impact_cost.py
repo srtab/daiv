@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple
@@ -46,6 +46,11 @@ class Bound(StrEnum):
     AT_LEAST = "at_least"
     UP_TO = "up_to"
 
+    @property
+    def rounding(self) -> str:
+        """How to round an amount so that "at least" never shows more than it, and "up to" never less."""
+        return {Bound.AT_LEAST: ROUND_FLOOR, Bound.UP_TO: ROUND_CEILING}.get(self, ROUND_HALF_UP)
+
 
 @dataclass(frozen=True)
 class Amount:
@@ -58,7 +63,7 @@ class Amount:
     @property
     def shown(self) -> Decimal:
         """The dollars a reader can tell apart: in whole cents, and none under a cent."""
-        return Decimal(0) if self.dollars < CENT else self.dollars.quantize(CENT, rounding=ROUND_HALF_UP)
+        return Decimal(0) if self.dollars < CENT else self.dollars.quantize(CENT, rounding=self.bound.rounding)
 
     @property
     def figure(self) -> str:
@@ -71,7 +76,7 @@ class Amount:
         cents = self.shown
         if self.is_rate or cents < WHOLE_DOLLARS_FROM:
             return self._written(cents, 2)
-        return self._written(cents.quantize(Decimal(1), rounding=ROUND_HALF_UP), 0)
+        return self._written(cents.quantize(Decimal(1), rounding=self.bound.rounding), 0)
 
     @staticmethod
     def _written(dollars: Decimal, places: int) -> str:
