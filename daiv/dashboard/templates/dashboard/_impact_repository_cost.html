@@ -1,0 +1,21 @@
+{% load i18n %}
+{% comment %}
+What a merged change cost in one repository, or why there is no cost, and what is behind it.
+Context: `cost`, a `dashboard.impact_cost.Cost` without other spend, and `changes`, how many were merged.
+{% endcomment %}
+{% if cost.state == "per_change" %}
+<b>{{ cost.per_change }}</b>
+<small>{% blocktranslate count counter=changes %}{{ counter }} merged change{% plural %}{{ counter }} merged changes{% endblocktranslate %}</small>
+{% elif cost.state == "nothing_merged" %}
+<b>{{ cost.on_code }}</b>
+<small>{% translate "spent on code, no merged change" %}</small>
+{% elif cost.state == "no_price" %}
+{% translate "No price" %}
+<small>{% if changes %}{% blocktranslate count counter=changes %}{{ counter }} merged change{% plural %}{{ counter }} merged changes{% endblocktranslate %}{% else %}{% translate "No merged change" %}{% endif %}</small>
+{% elif cost.state == "no_spend" %}
+{% translate "No cost" %}
+<small>{% blocktranslate count counter=changes %}{{ counter }} merged change, no spend on code{% plural %}{{ counter }} merged changes, no spend on code{% endblocktranslate %}</small>
+{% else %}
+{% translate "No cost" %}
+<small>{% translate "No merged change, no spend on code" %}</small>
+{% endif %}

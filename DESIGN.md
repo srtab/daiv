@@ -776,6 +776,12 @@ that Tab reaches.
   outside the bar. A part is at least 3px wide, and one at zero isn't drawn. No part takes a status colour.
 - **At least** (`.impact-figure__bound`): the words before a figure that can only be too low, in `status-found`. The
   notes under the figure say why.
+- **Impact table** (`.impact-table`, `dashboard/_impact_repository_table.html`): a row per repository in a `.panel`, with
+  its figures in 14px Geist Mono over `text-faint` counts, and an 8px outcome bar that holds the still open ones too, in
+  `series-5`. Its only colours are the bar's and the swatches' fills: "at least" is plain text, and nothing marks a row as
+  good or bad. Each heading is a button that sorts one way; the sorted one is `text-strong` with `aria-sort` and a
+  `chevron-down`, turned up for ascending order. In a panel narrower than 860px each row is a block with its labels, and
+  an **Order** menu replaces the headings. The first 10 rows show, then a `.btn-surface` that shows all.
 - **Caveat note** (`.caveat-note`): one line under a figure that limits what it says, a 16px warning triangle in
   `status-found` before `text-muted` text. It is always visible, never in a tip, so a screenshot keeps it.
 - **Missing-figure box** (`.missing-figure`): a dashed box where a figure would be, with a title that says what is

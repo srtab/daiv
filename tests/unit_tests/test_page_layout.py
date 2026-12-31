@@ -222,3 +222,47 @@ def test_the_measurement_tells_what_fits_from_what_does_not():
         "no scripts": ["did not load Alpine"],
     }
     assert "scrolls the document behind main" in found["document scrolls"][0]
+
+
+def test_every_row_of_the_table_per_repository_fits_a_phone(page_visitors):
+    history = History()
+    last_week, long_ago = NOW - timedelta(weeks=1), history.started - timedelta(weeks=54)
+    long = "a-very-long-group-name/with-a-subgroup-that-is-long/and-a-repository-name-without-an-end"
+
+    def add(name: str, *, started_weeks_ago: int = 29, history_weeks: int = 54, **fields) -> MergeHistorySync:
+        repo = history.repository(f"{long}-{name}", worked_in=False, **fields)
+        started = NOW - timedelta(weeks=started_weeks_ago)
+        history.merge(started, history.bot, repo=repo, state="open", merged_at=None, opened_at=started)
+        history.merge(started - timedelta(weeks=history_weeks), repo=repo, target_branch="release")
+        return repo
+
+    def spend(repo: MergeHistorySync, cost: str = "98765", **fields) -> None:
+        history.spend(last_week, cost, repo_id=repo.repo_id, **fields)
+
+    history.reach_back_to(long_ago)
+    everything = add("everything")
+    history.merge(last_week, history.bot, repo=everything, times=1200, daiv=True)
+    history.merge(last_week, repo=everything, times=100)
+    history.merge(history.started - timedelta(weeks=3), repo=everything, times=100)
+    fields = {"state": "closed", "merged_at": None, "closed_at": last_week}
+    history.merge(last_week, history.bot, repo=everything, times=100, **fields)
+    spend(everything, unpriced=5)
+    spend(add("nothing merged"), edited_files=None, code_changes=True)
+    spend(add("no price"), "0", unpriced=110)
+    history.merge(last_week, repo=add("nobody before"))
+    history.merge(last_week, history.bot, repo=add("no spend"), daiv=True)
+    history.merge(last_week, repo=add("no history", history_weeks=5))
+    add("new", started_weeks_ago=5)
+    add("new without a history", started_weeks_ago=5, history_weeks=5)
+    add("loading", backfilled_at=None)
+    add("gone", unreachable_since=NOW)
+    response = open_impact(page_visitors["admin"])
+    # With every row open, as "show all" leaves them.
+    page = response.content.replace(b'x-data="impactRepositories"', b'x-data="{ showsAll: true }"')
+    assert page != response.content
+
+    figures = [row.figures for row in response.context["table"].rows if row.figures]
+    assert {row.cost.state for row in figures} == set(CostState) - {CostState.NO_PRICE_FOR_CODE}
+    assert {row.delivery.state for row in figures} == set(DeliveryState)
+    assert len(response.context["table"].rows) == 11
+    assert measure({"rows": page}, page_files(page_visitors["admin"], page.decode()), width=PHONE_WIDTH) == {"rows": []}

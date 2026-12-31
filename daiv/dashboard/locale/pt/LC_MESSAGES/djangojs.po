@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-31 00:52+0000\n"
+"POT-Creation-Date: 2026-12-31 05:28+0000\n"
 "PO-Revision-Date: 2026-12-20 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -36,6 +36,9 @@ msgstr "Não foi possível guardar. Nada mudou: %(name)s ainda conta."
 
 msgid "Couldn’t save. Nothing changed: %(name)s is still left out."
 msgstr "Não foi possível guardar. Nada mudou: %(name)s ainda está de fora."
+
+msgid "Couldn’t sort the repositories. Check your connection and try again."
+msgstr "Não foi possível ordenar os repositórios. Verifique a ligação e tente novamente."
 
 msgid "Active"
 msgstr "Ativo"

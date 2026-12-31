@@ -1,5 +1,5 @@
 ---
-description: "See whether your developers merge more since DAIV started, what became of DAIV's merge requests, what a merged change cost, and how DAIV counts each."
+description: "See whether your developers merge more since DAIV started, what became of DAIV's merge requests, what a merged change cost, where its merge requests are closed or left open, and how DAIV counts each."
 ---
 
 # Impact
@@ -9,6 +9,8 @@ description: "See whether your developers merge more since DAIV started, what be
 - [Has delivery changed since DAIV?](#change-in-delivery) How many merge requests (GitLab) or pull requests (GitHub) each active developer merges a week, now and in the year before DAIV.
 - [What became of DAIV's merge requests?](#outcome-of-daivs-merge-requests) How many were merged, with or without commits from people, and how many were closed.
 - [What did a merged change cost?](#cost-of-a-merged-change) The model spend on code for each merged change with DAIV's code.
+
+Under the answers, a table gives the [same figures for each repository](#figures-per-repository), so you can see where DAIV's merge requests are closed or left open.
 
 DAIV works the figures out from a history it keeps of every merge request in the repositories it worked in, from 52 weeks before the week it opened its first one. Below, a merge request is also a GitHub pull request.
 
@@ -69,7 +71,7 @@ The outcome covers the merge requests the bot user opened, into any branch. A me
 The figure is the model spend on code of the 12 weeks, divided by the changes with DAIV's code merged in the same weeks.
 
 - **Spend on code**: every model call of the runs that worked on code, whether or not the run succeeded. A run worked on code when it had changes to publish, or when the agent edited a file in a repository. It includes runs in repositories where DAIV never opened a merge request. An attempt that edited files only through shell commands and then failed counts as other spend.
-- **Merged changes**: the merges that brought in a commit of DAIV's that no earlier merge in the same repository had, into any branch and by anyone's merge request. Work merged into a development branch and later released into the default branch counts once, in the week of the first merge. Changes in the merge requests of automated accounts count as opened by people.
+- **Merged changes**: the merges that brought in a commit of DAIV's that no earlier merge in the same repository had, into any branch and by anyone's merge request. Work merged into a development branch and later released into the default branch counts once, in the week of the first merge. A change that is squashed when it is merged and then cherry-picked to another branch through a merge request of its own counts twice, which makes the cost per change look lower. Changes in the merge requests of automated accounts count as opened by people.
 - **Other model spend**: the rest, such as reviews, questions, session titles and repository memory. It is never divided by changes.
 
 The cost is model spend only. Servers and people's time are not in it.
@@ -81,7 +83,7 @@ The cost is model spend only. Servers and people's time are not in it.
 | Some models have no price | **At least** before the amounts, and the names of those models |
 | Some runs in the 12 weeks are from before DAIV recorded edits | **At least** before the cost and **up to** before other spend, because some failed attempts count as other spend. A note says when this ends |
 
-With both reasons, other spend has neither word, because it can be too low or too high.
+With both reasons, other spend has neither word, because it can be too low or too high. "At least" amounts are rounded down and "up to" amounts up.
 
 ### When there is no cost
 
@@ -101,6 +103,44 @@ The three parts count different things, so their numbers can differ for the same
 ### Difference from the spend figures
 
 The cost of a merged change isn't **per run that changed code** on [Spend](spend.md#read-the-summary). That figure divides the spend of successful runs that changed code by those runs. **Impact** adds the attempts that failed, and divides by what was merged: several runs can work on one change, and some changes are never merged. Spend on code in a repository that **Impact** leaves out is in neither of its two amounts.
+
+---
+
+## Figures per repository
+
+**Per repository** has one row for each repository DAIV worked in, also when none of its merge requests was merged. It covers the same 12 weeks as the figures above it:
+
+| Column | What it shows |
+|--------|---------------|
+| **Repository** | Its path, which opens its sessions |
+| **DAIV's merge requests** | How many of the bot user's merge requests were not merged: closed in the 12 weeks, or open now after more than 30 days. Then a bar of all of them, how many were merged, and how many of those after people added commits |
+| **Cost per merged change** | The model spend on code in the repository for each [merged change](#cost-of-a-merged-change) there, and how many changes that is |
+| **Delivery per developer per week** | The [delivery figure](#change-in-delivery) before and since DAIV started in the repository, its part with and without DAIV's code, and the merges and developers behind each period |
+| **People using DAIV** | How many people started a run in the repository themselves in the 12 weeks |
+
+A repository whose history is still being fetched, or that DAIV can no longer reach, has a row that says so and no figures.
+
+### Order of the rows
+
+The repositories with the most merge requests that were not merged come first. Select a column heading to sort by it, or use the **Order** menu that replaces the headings on a narrow page. Each column sorts in one direction: highest cost, lowest delivery now, most people, or name from A to Z. The order is in the page's address, so you can bookmark or share it.
+
+Repositories without the figure you sort by come after those that have it, then those whose history is being fetched, then those DAIV can no longer reach. With more than 10 repositories, the table shows the first 10 and a button that shows all.
+
+### Each repository compares from its own start
+
+DAIV can start in one repository months after another, so each row compares from DAIV's start in that repository: its first merge request there, or its first commit when that is earlier. A row can therefore show no comparison yet while the figure for all repositories has one. The row then says from which date it shows, or how much history there is before DAIV's start.
+
+Rows don't add up to the delivery figure above them. A developer active in two repositories in one week counts once there, and once in each row.
+
+### Cost in a row
+
+A row holds only the repository's own spend on code. It says **at least** when one of the models that worked on code there has no price, or when a run there is from before DAIV recorded edits. A row has no cost when nothing was merged, there was no spend on code, or none of the models that worked on code has a price.
+
+### Who counts as using DAIV
+
+A person counts once in a repository, however many runs they started, from the chat, an issue, a merge request, the [jobs API](jobs-api.md) or [MCP](mcp-endpoint.md). A person who linked their platform account to DAIV is one person, whichever of the two started the run.
+
+Service accounts and automated accounts don't count, nor do runs that nobody started: those of schedules, delegated work, pipelines and submodule merges.
 
 ---
 
