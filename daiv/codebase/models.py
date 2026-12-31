@@ -389,8 +389,8 @@ class MergeHistoryState(models.Model):
     @staticmethod
     def week_start(moment: datetime, *, weeks: int = 0) -> datetime:
         """The Monday of the week of ``moment``, ``weeks`` later, in the instance's time zone."""
-        zone = timezone.get_default_timezone()
-        day = timezone.localtime(moment, zone).date()
+        zone = timezone.get_current_timezone()
+        day = timezone.localdate(moment)
         monday = day - timedelta(days=day.weekday()) + timedelta(weeks=weeks)
         return datetime(monday.year, monday.month, monday.day, tzinfo=zone)
 
@@ -604,6 +604,16 @@ class PlatformAccount(models.Model):
         self.save(update_fields=["automated_override", "override_by", "override_at"])
 
 
+class _ListHolds(models.Func):
+    """Whether a JSON list holds a text."""
+
+    function = "jsonb_exists"
+
+    def as_sqlite(self, compiler, connection, **extra_context):
+        template = "EXISTS (SELECT 1 FROM json_each(%(expressions)s)"
+        return super().as_sql(compiler, connection, template=template, arg_joiner=") WHERE value = ", **extra_context)
+
+
 class HistoryMergeRequestQuerySet(models.QuerySet):
     def missing_commits(self, daiv_start: datetime | None) -> HistoryMergeRequestQuerySet:
         """Those updated since DAIV's start whose commits are neither read nor given up on."""
@@ -611,6 +621,30 @@ class HistoryMergeRequestQuerySet(models.QuerySet):
             return self.none()
         return self.filter(updated_at__gte=daiv_start, authorship_failures__lt=MAX_AUTHORSHIP_FAILURES).exclude(
             authorship_sha=models.F("head_sha")
+        )
+
+    def with_authorship(self, daiv_start: datetime) -> HistoryMergeRequestQuerySet:
+        """Annotate ``with_daiv``, whether the commits read hold DAIV's code, and ``unreadable``, whether DAIV gave up
+        reading them."""
+        is_read = models.Q(authorship_sha=models.F("head_sha"))
+        by_daiv = MergeRequestAuthorship.objects.filter(merge_request=models.OuterRef("pk"), is_daiv=True)
+        gave_up = models.Q(updated_at__gte=daiv_start, authorship_failures__gte=MAX_AUTHORSHIP_FAILURES)
+        return self.annotate(
+            with_daiv=models.ExpressionWrapper(is_read & models.Exists(by_daiv), output_field=models.BooleanField()),
+            unreadable=models.ExpressionWrapper(gave_up & ~is_read, output_field=models.BooleanField()),
+        )
+
+    def into_counted_branch(self) -> HistoryMergeRequestQuerySet:
+        """Those whose target is among their repository's ``counted_branches``; ``main`` and ``master`` count as one
+        name."""
+
+        def counts(branch: models.F | models.Value) -> models.Q:
+            return models.Q(_ListHolds(models.F("sync__counted_branches"), branch, output_field=models.BooleanField()))
+
+        names = ("main", "master")
+        return self.filter(
+            counts(models.F("target_branch"))
+            | (models.Q(target_branch__in=names) & (counts(models.Value(names[0])) | counts(models.Value(names[1]))))
         )
 
 

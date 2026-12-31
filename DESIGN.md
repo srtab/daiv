@@ -766,6 +766,15 @@ that Tab reaches.
 - **Usage chart** (`.usage-chart`, `dashboard/_usage.html`): one `series-1` bar a day, or per seven days over 90 days, in
   HTML and CSS with no script. Its hover card is a one-line `.chart-card`, which opens inwards near the chart's ends. A
   bar with uses takes the focus and is labelled; an empty day isn't a stop. A visually hidden table holds the same figures.
+- **Impact chart** (`.impact-chart`, `dashboard/_impact_chart.html`): stacked columns in HTML and CSS with no script,
+  over the shaded current period, with a `brand-bright` line on DAIV's start and a dashed line at each period's average.
+  Its figures never take a status colour or a change pill: a fall looks like a rise. A visually hidden table holds the
+  same figures.
+- **Caveat note** (`.caveat-note`): one line under a figure that limits what it says, a 16px warning triangle in
+  `status-found` before `text-muted` text. It is always visible, never in a tip, so a screenshot keeps it.
+- **Missing-figure box** (`.missing-figure`): a dashed box where a figure would be, with a title that says what is
+  missing and a line that says why, or from when it shows. It is for a figure that can't be shown yet inside a filled
+  page; a page with nothing at all uses `.empty-state`.
 - **Info tip** (`core/_info_tip.html`): a `?` button that opens a short explanation panel; it
   keeps the global focus ring.
 - Chart series and split kinds take `series-*`, never a status colour, so a model's colour never

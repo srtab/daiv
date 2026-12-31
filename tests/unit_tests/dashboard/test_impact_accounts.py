@@ -68,12 +68,13 @@ def test_the_lists_are_in_alphabetical_order_without_the_bot_user(admin_client, 
     assert "The bot user isn’t listed: its merge requests count for the person who asked for them." in text
 
 
-def test_the_page_says_only_what_to_do_under_its_title(admin_client):
+def test_the_page_says_what_a_change_applies_to_and_links_back(admin_client):
     page = BeautifulSoup(admin_client.get(URL).content, "html.parser")
 
-    assert page.select_one(".page-lede").text == "Switch off an account that a tool uses."
-    links = {link["href"] for link in page.find_all("a", href=True)}
-    assert not {link for link in links if "/insights/impact" in link}
+    assert page.select_one(".page-lede").text == (
+        "Switch off an account that a tool uses. The change applies to every figure on Impact, before and since DAIV."
+    )
+    assert page.select_one(f"a[href='{reverse('insights_impact')}']").text == "← Impact"
 
 
 def test_an_account_shows_what_it_merged_since_the_history_starts(sync):

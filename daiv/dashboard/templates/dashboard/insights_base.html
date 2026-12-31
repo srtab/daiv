@@ -1,9 +1,9 @@
 {% extends "base_app.html" %}
 {% load i18n %}
 {% comment %}
-The frame both Insights views share: the header with the view tabs, then the filter row with the period.
+The frame the Insights views share: the header with the view tabs, then the filter row with the period.
 
-Blocks: insights_subtitle; insights_filters (more filters beside the period); insights_actions (the row's right end);
+Blocks: insights_subtitle; insights_toolbar (the whole filter row); insights_filters (more filters beside the period); insights_actions (the row's right end);
 insights_content.
 
 Context:
@@ -21,6 +21,7 @@ Context:
     {% include "dashboard/_insights_nav.html" %}
 </div>
 
+{% block insights_toolbar %}
 <div class="mt-6 flex flex-wrap items-center justify-between gap-3">
     <div class="flex flex-wrap gap-2.5">
         {% include "dashboard/_period_nav.html" %}
@@ -28,6 +29,7 @@ Context:
     </div>
     {% block insights_actions %}{% endblock %}
 </div>
+{% endblock insights_toolbar %}
 
 {% block insights_content %}{% endblock %}
 {% endblock app_content %}

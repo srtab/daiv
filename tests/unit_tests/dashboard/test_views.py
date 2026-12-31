@@ -1419,12 +1419,12 @@ class TestInsightsSpendPage:
         assert soup.select_one("[data-testid=spend-empty]").get_text(strip=True) == "Nothing was spent in this period"
         assert soup.select_one("[data-testid=spend-summary]") is None
 
-    def test_both_insights_views_link_each_other_on_the_same_period(self, admin_client):
-        for name in ("insights", "insights_spend"):
+    def test_the_insights_views_link_each_other_on_the_same_period(self, admin_client):
+        names = ("insights", "insights_spend", "insights_impact")
+        for name in names:
             soup = BeautifulSoup(admin_client.get(reverse(name), {"period": "90d"}).content, "html.parser")
             nav = soup.select_one("nav[aria-label=Insights]")
-            hrefs = [f"{reverse('insights')}?period=90d", f"{reverse('insights_spend')}?period=90d"]
-            assert [a["href"] for a in nav.select("a")] == hrefs
+            assert [a["href"] for a in nav.select("a")] == [f"{reverse(other)}?period=90d" for other in names]
             assert nav.select_one("[aria-current]")["href"] == f"{reverse(name)}?period=90d"
 
     def test_tiles_badges_panels_and_tables_render(self, admin_user, admin_client):

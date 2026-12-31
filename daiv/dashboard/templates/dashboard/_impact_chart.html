@@ -1,0 +1,66 @@
+{% load humanize i18n l10n %}
+{% comment %}
+The trend from the baseline to the current period, in CSS alone, and a hidden table with the same figures.
+Context: `trend`, a `dashboard.impact.Trend`; `now`, `before`, `baseline_label` and `start` of _impact_delivery.html.
+{% endcomment %}
+<div class="impact-legend">
+    <span><span class="impact-swatch"></span>{% translate "Without DAIV’s code" %}</span>
+    <span><span class="impact-swatch impact-swatch--with"></span>{% translate "With DAIV’s code" %}</span>
+    <span>{% blocktranslate with weeks=trend.weeks_per_column %}One bar is {{ weeks }} weeks{% endblocktranslate %}</span>
+</div>
+<div class="impact-chart">
+    <div class="impact-chart__plot">
+        <div class="impact-chart__current" style="left: {{ trend.current_from|unlocalize }}%"></div>
+        {% for column in trend.columns %}
+        {% with figures=column.delivery %}
+        <div class="impact-chart__col"{% if figures.developer_weeks %} tabindex="0" role="img" aria-label="{% blocktranslate with dates=column.dates total=figures.figure with_daiv=figures.figure_with_daiv %}{{ dates }}: {{ total }} per developer per week, {{ with_daiv }} with DAIV’s code{% endblocktranslate %}"{% endif %}>
+            {% if figures.figure_with_daiv %}<span class="impact-chart__bar impact-chart__bar--with" style="height: {{ column.height_with|unlocalize }}%"></span>{% endif %}
+            {% if figures.figure_without_daiv %}<span class="impact-chart__bar" style="height: {{ column.height_without|unlocalize }}%"></span>{% endif %}
+            <div class="chart-card impact-chart__card {% if column.opens_right %}chart-card--left{% else %}chart-card--right{% endif %}" aria-hidden="true">
+                <p class="impact-chart__dates">{{ column.dates }}</p>
+                {% if figures.developer_weeks %}
+                <p><span>{% translate "Per developer per week" %}</span><b>{{ figures.figure }}</b></p>
+                <p><span>{% translate "With DAIV’s code" %}</span><b>{{ figures.figure_with_daiv }}</b></p>
+                <p><span>{% translate "Without DAIV’s code" %}</span><b>{{ figures.figure_without_daiv }}</b></p>
+                {% endif %}
+                <p><span>{% translate "Merged" context "chart" %}</span><b>{{ figures.merges|intcomma }}</b></p>
+                <p><span>{% translate "Developers active a week" %}</span><b>{{ figures.developers }}</b></p>
+            </div>
+        </div>
+        {% endwith %}
+        {% endfor %}
+        {% if trend.baseline_height is not None %}<div class="impact-chart__average" style="left: 0; width: {{ trend.baseline_until|unlocalize }}%; bottom: {{ trend.baseline_height|unlocalize }}%"></div>{% endif %}
+        <div class="impact-chart__average" style="left: {{ trend.current_from|unlocalize }}%; right: 0; bottom: {{ trend.current_height|unlocalize }}%"></div>
+        <div class="impact-chart__start" style="left: {{ trend.start_at|unlocalize }}%"></div>
+        <div class="impact-chart__start-label{% if trend.start_at > 80 %} impact-chart__start-label--left{% elif trend.start_at > 50 %} impact-chart__start-label--left-when-narrow{% endif %}" style="--start: {{ trend.start_at|unlocalize }}%"><span>{% blocktranslate %}DAIV’s start, {{ start }}{% endblocktranslate %}</span></div>
+    </div>
+    <div class="impact-chart__averages">
+        <p>{% if before %}{{ baseline_label }}<br>{% blocktranslate with figure=before.figure %}<b>{{ figure }}</b> a week{% endblocktranslate %}{% endif %}</p>
+        <p>{% translate "Latest 12 weeks" %}<br>{% blocktranslate with figure=now.figure %}<b>{{ figure }}</b> a week{% endblocktranslate %}</p>
+    </div>
+    <div class="sr-only">
+        <table>
+            <caption>{% blocktranslate %}Merged per developer per week. DAIV’s start: {{ start }}.{% endblocktranslate %}</caption>
+            <thead>
+                <tr>
+                    <th scope="col">{% translate "Weeks" %}</th>
+                    <th scope="col">{% translate "Per developer per week" %}</th>
+                    <th scope="col">{% translate "With DAIV’s code" %}</th>
+                    <th scope="col">{% translate "Without DAIV’s code" %}</th>
+                    <th scope="col">{% translate "Merged" context "chart" %}</th>
+                    <th scope="col">{% translate "Developers active a week" %}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for column in trend.columns %}
+                {% include "dashboard/_impact_chart_row.html" with label=column.dates figures=column.delivery only %}
+                {% endfor %}
+            </tbody>
+            <tfoot>
+                {% if before %}{% include "dashboard/_impact_chart_row.html" with label=baseline_label figures=before only %}{% endif %}
+                {% translate "Latest 12 weeks" as current_label %}
+                {% include "dashboard/_impact_chart_row.html" with label=current_label figures=now only %}
+            </tfoot>
+        </table>
+    </div>
+</div>
