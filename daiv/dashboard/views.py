@@ -306,7 +306,7 @@ class SpendExportView(LoginRequiredMixin, SpendScopeMixin, View):
 
 
 class InsightsImpactView(AdminRequiredMixin, TemplateView):
-    """**Impact**: whether delivery changed since DAIV started."""
+    """**Impact**: whether delivery changed since DAIV started, what became of its merge requests and what they cost."""
 
     template_name = "dashboard/insights_impact.html"
 

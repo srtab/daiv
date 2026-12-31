@@ -1,7 +1,7 @@
 {% load i18n %}
 {% comment %}
-What the figures leave out, in text that a screenshot keeps. Context: `coverage` and `periods`, a
-`dashboard.impact.Coverage` and `Periods`.
+What the figures leave out, in text that a screenshot keeps. Context: `coverage`, `periods` and
+`delivery`, a `dashboard.impact.Coverage`, `Periods` and `Delivery`.
 {% endcomment %}
 {% url 'insights_impact_accounts' as accounts_url %}
 {% if coverage.automated_accounts %}{% blocktranslate count counter=coverage.automated_accounts asvar accounts %}{{ counter }} automated account{% plural %}{{ counter }} automated accounts{% endblocktranslate %}{% else %}{% translate "no automated accounts" as accounts %}{% endif %}
@@ -14,13 +14,19 @@ What the figures leave out, in text that a screenshot keeps. Context: `coverage`
     {% blocktranslate %}Delivery counts merges into default branches only, and leaves out <a href="{{ accounts_url }}" class="link">{{ accounts }}</a> and {{ repositories }}.{% endblocktranslate %}
     {% endif %}
     {% if coverage.unreachable %}
-    {% blocktranslate count counter=coverage.unreachable with total=coverage.worked_in %}DAIV can no longer reach {{ counter }} of the {{ total }} repositories it worked in, so it is left out.{% plural %}DAIV can no longer reach {{ counter }} of the {{ total }} repositories it worked in, so they are left out.{% endblocktranslate %}
+    {% blocktranslate count counter=coverage.unreachable with total=coverage.worked_in %}DAIV can no longer reach {{ counter }} of the {{ total }} repositories it worked in, so it is left out of all three measures.{% plural %}DAIV can no longer reach {{ counter }} of the {{ total }} repositories it worked in, so they are left out of all three measures.{% endblocktranslate %}
     {% endif %}
     {% if coverage.unreadable %}
-    {% if git_platform == "github" %}
-    {% blocktranslate count counter=coverage.unreadable %}DAIV couldn’t read the commits of {{ counter }} pull request merged in these weeks: delivery counts it as without DAIV’s code.{% plural %}DAIV couldn’t read the commits of {{ counter }} pull requests merged in these weeks: delivery counts them as without DAIV’s code.{% endblocktranslate %}
+    {% if delivery.now and git_platform == "github" %}
+    {% blocktranslate count counter=coverage.unreadable %}DAIV couldn’t read the commits of {{ counter }} pull request merged in these weeks: delivery counts it as without DAIV’s code, and the outcome and the merged changes leave it out.{% plural %}DAIV couldn’t read the commits of {{ counter }} pull requests merged in these weeks: delivery counts them as without DAIV’s code, and the outcome and the merged changes leave them out.{% endblocktranslate %}
+    {% elif delivery.now %}
+    {% blocktranslate count counter=coverage.unreadable %}DAIV couldn’t read the commits of {{ counter }} merge request merged in these weeks: delivery counts it as without DAIV’s code, and the outcome and the merged changes leave it out.{% plural %}DAIV couldn’t read the commits of {{ counter }} merge requests merged in these weeks: delivery counts them as without DAIV’s code, and the outcome and the merged changes leave them out.{% endblocktranslate %}
+    {% elif git_platform == "github" %}
+    {% blocktranslate count counter=coverage.unreadable %}DAIV couldn’t read the commits of {{ counter }} pull request merged in these weeks: the outcome and the merged changes leave it out.{% plural %}DAIV couldn’t read the commits of {{ counter }} pull requests merged in these weeks: the outcome and the merged changes leave them out.{% endblocktranslate %}
     {% else %}
-    {% blocktranslate count counter=coverage.unreadable %}DAIV couldn’t read the commits of {{ counter }} merge request merged in these weeks: delivery counts it as without DAIV’s code.{% plural %}DAIV couldn’t read the commits of {{ counter }} merge requests merged in these weeks: delivery counts them as without DAIV’s code.{% endblocktranslate %}
+    {% blocktranslate count counter=coverage.unreadable %}DAIV couldn’t read the commits of {{ counter }} merge request merged in these weeks: the outcome and the merged changes leave it out.{% plural %}DAIV couldn’t read the commits of {{ counter }} merge requests merged in these weeks: the outcome and the merged changes leave them out.{% endblocktranslate %}
     {% endif %}
     {% endif %}
+    {% translate "The cost is model spend only, without servers or people’s time." %}
+    {% translate "“As DAIV wrote them” means that no person added commits, not that the first attempt was accepted." %}
 </p>

@@ -128,3 +128,51 @@ def test_an_author_with_an_account_only_under_one_name_keeps_the_other(bot, sync
     commits_by(merge_request(sync, 1, bot), [(both, "Ada", mail("shared"), 5, 0), (both, "Pair", mail("shared"), 2, 0)])
 
     assert _listed() == [("Pair", 2)]
+
+
+class TestIsPerson:
+    @pytest.fixture(autouse=True)
+    def accounts(self, bot):
+        bot.name, bot.email = "DAIV bot", mail("daiv")
+        bot.save()
+        account("7", "ada", name="Ada", email=mail("ada"))
+        account("8", "ci", name="Build agent", email=mail("ci"), is_platform_bot=True)
+
+    @pytest.mark.parametrize(
+        ("name", "email", "is_person"),
+        [
+            pytest.param("Ada", mail("ada"), True, id="a person's account"),
+            pytest.param("Nobody", mail("nobody"), True, id="an author nobody knows"),
+            pytest.param("DAIV", mail("DAIV"), False, id="the bot user's email"),
+            pytest.param("DAIV bot", mail("old"), False, id="the bot user's name"),
+            pytest.param("Someone", mail("CI"), False, id="an automated account's email"),
+            pytest.param("Build agent", mail("x"), False, id="an automated account's name"),
+            pytest.param("ci", mail("x"), False, id="an automated account's username"),
+        ],
+    )
+    def test_by_name_and_email(self, name, email, is_person):
+        assert CommitAuthors().is_person(name, email, None) is is_person
+        assert CommitAuthors().is_person(name, email, author(name, email)) is is_person
+
+    def test_a_correction_of_the_author_decides(self, admin_user):
+        tool, person = author("ci", mail("x")), author("Ada", mail("home"))
+        tool.correct(automated=False, by=admin_user)
+        person.correct(automated=True, by=admin_user)
+
+        assert CommitAuthors().is_person("ci", mail("x"), tool)
+        assert not CommitAuthors().is_person("Ada", mail("home"), person)
+
+    def test_a_correction_of_the_account_an_author_matches_decides(self, admin_user):
+        row = author("renovate", mail("r"))
+        matched = account("9", "renovate")
+        assert not CommitAuthors().is_person("renovate", mail("r"), row)
+
+        matched.correct(automated=False, by=admin_user)
+
+        assert CommitAuthors().is_person("renovate", mail("r"), row)
+
+    def test_an_account_the_platform_names(self, bot):
+        tool = account("9", "scala-steward")
+
+        assert not CommitAuthors().is_person("X", mail("x"), tool)
+        assert not CommitAuthors().is_person("X", mail("x"), bot)

@@ -5,7 +5,7 @@ itself again every minute.
 
 Context: `report`, a loaded `dashboard.impact.ImpactReport`, or None when the figures couldn't be worked out.
 {% endcomment %}
-{% with state=report.state periods=report.periods coverage=report.coverage delivery=report.delivery %}
+{% with state=report.state periods=report.periods coverage=report.coverage delivery=report.delivery outcomes=report.outcomes cost=report.cost %}
 <div id="impact" class="impact"{% if state == "not_listed" or state == "fetching" %} hx-get="{% url 'insights_impact' %}" hx-trigger="every 60s" hx-select="#impact" hx-swap="outerHTML"{% endif %}>
 {% if not report %}
 <div class="notice notice--fail notice--banner" role="alert">
@@ -18,7 +18,7 @@ Context: `report`, a loaded `dashboard.impact.ImpactReport`, or None when the fi
 {% elif state == "not_started" %}
 <div class="empty-state">
     <h2 class="empty-state__title">{% if git_platform == "github" %}{% translate "DAIV hasn’t opened a pull request yet" %}{% else %}{% translate "DAIV hasn’t opened a merge request yet" %}{% endif %}</h2>
-    <p class="empty-state__body">{% if git_platform == "github" %}{% translate "Impact shows whether delivery changed since DAIV started. It begins with DAIV’s first pull request." %}{% else %}{% translate "Impact shows whether delivery changed since DAIV started. It begins with DAIV’s first merge request." %}{% endif %}</p>
+    <p class="empty-state__body">{% if git_platform == "github" %}{% translate "Impact shows what became of DAIV’s pull requests, what they cost and whether delivery changed. It starts with the first one." %}{% else %}{% translate "Impact shows what became of DAIV’s merge requests, what they cost and whether delivery changed. It starts with the first one." %}{% endif %}</p>
 </div>
 {% else %}
 <section class="panel" aria-labelledby="impact-title">
@@ -39,7 +39,7 @@ Context: `report`, a loaded `dashboard.impact.ImpactReport`, or None when the fi
         </p>
     </div>
     {% if state == "ready" and coverage.incomplete %}
-    <p class="caveat-note">{% icon "exclamation-triangle" "caveat-note__icon" %}<span>{% blocktranslate count counter=coverage.incomplete %}The history of {{ counter }} repository is still being fetched. It is left out until it is complete.{% plural %}The history of {{ counter }} repositories is still being fetched. They are left out until it is complete.{% endblocktranslate %}</span></p>
+    <p class="caveat-note">{% icon "exclamation-triangle" "caveat-note__icon" %}<span>{% blocktranslate count counter=coverage.incomplete %}The history of {{ counter }} repository is still being fetched. It is left out of all three measures until it is complete.{% plural %}The history of {{ counter }} repositories is still being fetched. They are left out of all three measures until it is complete.{% endblocktranslate %}</span></p>
     {% endif %}
     {% if periods.last_fetch and state != "out_of_reach" %}
     <p class="caveat-note">{% icon "exclamation-triangle" "caveat-note__icon" %}<span>
@@ -48,7 +48,13 @@ Context: `report`, a loaded `dashboard.impact.ImpactReport`, or None when the fi
     </span></p>
     {% endif %}
     {% if state == "ready" %}
-    {% include "dashboard/_impact_delivery.html" %}
+    <div class="impact-grid">
+        <div class="min-w-0">{% include "dashboard/_impact_delivery.html" %}</div>
+        <div class="impact-side">
+            <div>{% include "dashboard/_impact_outcome.html" %}</div>
+            <div class="impact-side__cost">{% include "dashboard/_impact_cost.html" %}</div>
+        </div>
+    </div>
     {% include "dashboard/_impact_left_out.html" %}
     {% elif state == "out_of_reach" %}
     <div class="missing-figure">

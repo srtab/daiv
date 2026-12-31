@@ -65,7 +65,7 @@ A merge request can hold commits from both DAIV and people. When a person opens 
 **Code velocity** and [Impact](impact.md) count merges separately, so the two pages can show different numbers for the same weeks:
 
 - **Code velocity** counts the merges DAIV received an event for. **Impact** reads the history from the git platform, including the merges from before DAIV, and only in repositories DAIV worked in.
-- **Code velocity** counts the merges of every account. **Impact** leaves out [automated accounts](impact.md#accounts-that-count).
+- **Code velocity** counts the merges of every account. Delivery on **Impact** leaves out those of [automated accounts](impact.md#accounts-that-count).
 - **Code velocity** recognizes DAIV's commits by the bot user's current commit email alone. **Impact** also recognizes them by the author name DAIV commits under, so it still finds them after that email changed.
 
 ### Commit limits
@@ -87,6 +87,6 @@ Merge metrics need no configuration: DAIV records merges as soon as it receives 
 
 ## Related pages
 
-- [Impact](impact.md) — whether each active developer merges more since DAIV started
+- [Impact](impact.md) — whether each active developer merges more since DAIV started, what became of DAIV's merge requests and what a merged change cost
 - [Sessions](sessions.md) — the run history behind the DAIV-authored commits these metrics attribute
 - [Issue addressing](issue-addressing.md) — the workflow that produces most DAIV-authored merges

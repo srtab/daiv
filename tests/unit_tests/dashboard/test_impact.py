@@ -6,7 +6,6 @@ import logging
 import re
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from functools import partial
 from unittest.mock import patch
 
 from django.db import connection
@@ -16,15 +15,23 @@ from django.urls import reverse
 import pytest
 from allauth.socialaccount.models import SocialAccount
 from bs4 import BeautifulSoup
-from dashboard.impact import Delivery, DeliveryState, ImpactReport, PeriodDelivery, ReportState
+from dashboard.impact import Delivery, DeliveryState, ImpactReport, Outcomes, PeriodDelivery, ReportState
 from sessions.models import Run, RunStatus
 
 from accounts.models import User
 from codebase.base import GitPlatform
 from codebase.conf import settings as codebase_settings
-from codebase.models import DaivCommit, MergeHistoryState, MergeHistorySync, PlatformAccount, RepositoryCatalog
+from codebase.models import (
+    DaivCommit,
+    HistoryMergeRequest,
+    MergeHistoryState,
+    MergeHistorySync,
+    PlatformAccount,
+    RepositoryCatalog,
+)
 from core.models import SiteConfiguration
-from tests.unit_tests.dashboard.factories import NOW, START, History, make_run, make_session
+from tests.unit_tests.codebase.history import author, commits_by, mail
+from tests.unit_tests.dashboard.factories import NOW, START, History, make_run, make_session, open_impact
 from tests.unit_tests.plugins.helpers import text as _words
 
 pytestmark = pytest.mark.django_db
@@ -47,19 +54,12 @@ def _report(now: datetime = NOW) -> ImpactReport:
     return ImpactReport(now).load()
 
 
-def _open(client, now: datetime = NOW):
-    with patch("dashboard.views.ImpactReport", partial(ImpactReport, now)):
-        response = client.get(URL)
-    assert response.status_code == 200
-    return response
-
-
 def _block(response) -> BeautifulSoup:
     return BeautifulSoup(response.content, "html.parser").find(id="impact")
 
 
 def _text(client, now: datetime = NOW) -> str:
-    return _words(_block(_open(client, now)))
+    return _words(_block(open_impact(client, now)))
 
 
 def _published(user, history: History, iid: int, *, minutes_ago: int = 0, **fields) -> Run:
@@ -87,8 +87,8 @@ class TestFigures:
         report = _report()
 
         assert report.delivery.state == DeliveryState.COMPARED
-        assert report.delivery.before == PeriodDelivery(52, merges=6, with_daiv=0, unreadable=0, developer_weeks=3)
-        assert report.delivery.now == PeriodDelivery(12, merges=8, with_daiv=3, unreadable=0, developer_weeks=3)
+        assert report.delivery.before == PeriodDelivery(52, merges=6, with_daiv=0, developer_weeks=3)
+        assert report.delivery.now == PeriodDelivery(12, merges=8, with_daiv=3, developer_weeks=3)
         assert [str(value) for value in (report.delivery.before.figure, report.delivery.now.figure)] == ["2.0", "2.7"]
         assert (report.periods.current.dates, report.periods.baseline.dates) == (
             "Oct 5 – Dec 27, 2026",
@@ -122,7 +122,7 @@ class TestFigures:
         [(5, 1, 4, ("1.3", "0.3", "1.0")), (1061, 184, 204, ("5.2", "0.9", "4.3")), (1, 1, 1, ("1.0", "1.0", "0.0"))],
     )
     def test_the_parts_add_up_to_the_total_as_shown(self, merges, with_daiv, developer_weeks, shown):
-        period = PeriodDelivery(12, merges, with_daiv, 0, developer_weeks)
+        period = PeriodDelivery(12, merges, with_daiv, developer_weeks)
 
         assert (str(period.figure), str(period.figure_with_daiv), str(period.figure_without_daiv)) == shown
 
@@ -131,16 +131,17 @@ class TestFigures:
         [(18, "1.5", True), (59, "4.9", True), (60, "5.0", False), (119, "9.9", False), (120, "10", False)],
     )
     def test_an_average_below_ten_has_a_decimal(self, developer_weeks, shown, is_small):
-        period = PeriodDelivery(12, 1, 0, 0, developer_weeks)
+        period = PeriodDelivery(12, 1, 0, developer_weeks)
 
         assert (str(period.developers), period.is_small) == (shown, is_small)
 
     def test_only_commits_read_at_the_latest_head_are_daivs(self, history):
         history.merge(LAST_WEEK, daiv=True, authorship_sha="older", authorship_failures=5)
 
-        now = _report().delivery.now
+        report = _report()
 
-        assert (now.merges, now.with_daiv, now.unreadable) == (1, 0, 1)
+        assert (report.delivery.now.merges, report.delivery.now.with_daiv) == (1, 0)
+        assert (report.coverage.unreadable, report.cost.changes.total) == (1, 0)
 
     def test_the_number_of_queries_does_not_grow(self, history, admin_user):
         def queries() -> int:
@@ -153,7 +154,12 @@ class TestFigures:
             repo = history.repository(f"g/r{number}")
             history.merge(BEFORE, person, repo=repo)
             history.merge(LAST_WEEK, person, repo=repo, daiv=True)
-            _published(admin_user, history, history.merge(LAST_WEEK, history.bot).iid)
+            merged = history.merge(LAST_WEEK, history.bot, daiv=True)
+            _published(admin_user, history, merged.iid)
+            someone = author(f"Dev {number}", mail(f"dev{number}"))
+            commits_by(merged, [(someone, someone.name, someone.email, 1, 0)])
+            history.spend(LAST_WEEK, repo_id=repo.repo_id, model=f"model-{number}", unpriced=5)
+            history.spend(LAST_WEEK, repo_id=repo.repo_id, edited_files=None)
 
         fill(0)
         few = queries()
@@ -511,7 +517,7 @@ class TestTrend:
         history.merge(BEFORE)
         history.merge(LAST_WEEK)
 
-        columns = _block(_open(admin_client)).select(".impact-chart__col")
+        columns = _block(open_impact(admin_client)).select(".impact-chart__col")
 
         assert [bool(column.select(".impact-chart__bar")) for column in columns].count(True) == 2
         assert len([column for column in columns if column.get("tabindex")]) == 2
@@ -520,13 +526,114 @@ class TestTrend:
         history.merge(BEFORE, times=3)
         history.merge(LAST_WEEK, times=1200)
 
-        table = _block(_open(admin_client)).select_one(".impact-chart table")
+        table = _block(open_impact(admin_client)).select_one(".impact-chart table")
 
         rows = [[cell.text for cell in row.find_all(["th", "td"])] for row in table.find_all("tr")]
         assert "DAIV’s start: Jun 10, 2026" in table.caption.text
         assert len(rows) == 1 + 21 + 2
         assert rows[-3] == ["Nov 30 – Dec 27, 2026", "1,200.0", "0.0", "1,200.0", "1,200", "0.3"]
         assert rows[-2] == ["Year before DAIV", "3.0", "0.0", "3.0", "3", "0.0"]
+
+
+class TestOutcomes:
+    def _finished(self, history, state: str, **fields):
+        return history.merge(LAST_WEEK, history.bot, state=state, **({"merged_at": None} | fields))
+
+    def test_the_counts_match_a_hand_count(self, history, admin_client):
+        long_ago, recently = NOW - timedelta(days=31), NOW - timedelta(days=29)
+        end = datetime(2026, 12, 28, tzinfo=UTC)
+        history.merge(LAST_WEEK, history.bot, times=2)
+        history.merge(LAST_WEEK, history.bot, target_branch="develop")
+        edited = history.merge(LAST_WEEK, history.bot, target_branch="develop")
+        commits_by(edited, [(history.ada, "ada", "", 1, 0)])
+        for when in (datetime(2026, 10, 4, 12, tzinfo=UTC), end):
+            history.merge(when, history.bot)
+            self._finished(history, "closed", closed_at=when)
+        history.merge(LAST_WEEK, times=3)
+        self._finished(history, "closed", closed_at=LAST_WEEK, target_branch="develop")
+        self._finished(history, "closed", closed_at=LAST_WEEK, author=history.ada)
+        HistoryMergeRequest.objects.filter(state="open").delete()
+        self._finished(history, "open", opened_at=long_ago)
+        self._finished(history, "open", opened_at=recently)
+        self._finished(history, "open", opened_at=long_ago, author=history.ada)
+
+        assert _report().outcomes == Outcomes(as_written=3, after_commits=1, closed=1, still_open=1, unreadable=0)
+        block = _block(open_impact(admin_client))
+        text = _words(block)
+        assert "4 of 5 finished were merged" in text
+        assert (
+            "Merged as DAIV wrote them 3 Merged after people added commits 1 Closed without merging 1"
+            " Still open today after 30 days 1" in text
+        )
+        bar = block.select_one(".impact-outcome-bar")
+        assert bar["aria-label"] == (
+            "3 merged as DAIV wrote them, 1 merged after people added commits, 1 closed without merging"
+        )
+        assert [part["style"] for part in bar.find_all("span")] == ["flex: 3", "flex: 1", "flex: 1"]
+
+    def test_whose_commits_they_are(self, history, admin_user):
+        bo = author("Bo", mail("bo"))
+        for by, commits, merge_commits in [(bo, 1, 1), (author("renovate", mail("r")), 2, 0), (bo, 3, 1)]:
+            merged = history.merge(LAST_WEEK, history.bot, daiv=True)
+            commits_by(merged, [(by, by.name, by.email, commits, merge_commits)])
+
+        assert (_report().outcomes.as_written, _report().outcomes.after_commits) == (2, 1)
+
+        bo.correct(automated=True, by=admin_user)
+
+        assert (_report().outcomes.as_written, _report().outcomes.after_commits) == (3, 0)
+
+    def test_unread_commits_leave_out_merged_ones_only(self, history):
+        gave_up = {"authorship_sha": "", "authorship_failures": 5}
+        HistoryMergeRequest.objects.filter(state="open").delete()
+        self._finished(history, "merged", merged_at=LAST_WEEK, **gave_up)
+        self._finished(history, "closed", closed_at=LAST_WEEK, **gave_up)
+        self._finished(history, "open", opened_at=NOW - timedelta(days=31), **gave_up)
+
+        report = _report()
+
+        assert report.outcomes == Outcomes(as_written=0, after_commits=0, closed=1, still_open=1, unreadable=1)
+        assert (report.cost.changes.total, report.coverage.unreadable) == (0, 1)
+
+    def test_nothing_finished(self, history, admin_client):
+        block = _block(open_impact(admin_client))
+
+        text = _words(block)
+        assert (
+            "None of DAIV’s merge requests was merged or closed in these weeks. Still open today after 30 days 1"
+            in text
+        )
+        assert not block.select(".impact-outcome-bar")
+
+    def test_only_unread_ones_finished(self, history, admin_client):
+        history.merge(LAST_WEEK, history.bot, authorship_sha="", authorship_failures=5)
+
+        text = _text(admin_client)
+
+        assert (
+            "DAIV couldn’t read the commits of the merge requests merged in these weeks, so there is no outcome to"
+            " show. Still open today after 30 days 1" in text
+        )
+        assert "None of DAIV’s merge requests" not in text
+
+    def test_all_closed(self, history, admin_client):
+        self._finished(history, "closed", closed_at=LAST_WEEK)
+
+        block = _block(open_impact(admin_client))
+
+        assert "0 of 1 finished were merged" in _words(block)
+        assert len(block.select(".impact-outcome-bar span")) == 1
+
+    @pytest.mark.parametrize("fields", [{"backfilled_at": None}, {"unreachable_since": NOW}])
+    def test_a_repository_left_out_is_in_none_of_the_figures(self, history, fields):
+        before = _report()
+        left_out = history.repository("g/left-out", former_repo_ids=["g/was"], **fields)
+        history.merge(LAST_WEEK, history.bot, repo=left_out, daiv=True)
+        self._finished(history, "closed", closed_at=LAST_WEEK, repo=left_out)
+        history.spend(LAST_WEEK, repo_id="g/left-out")
+        history.spend(LAST_WEEK, repo_id="g/was")
+
+        assert (_report().outcomes, _report().cost) == (before.outcomes, before.cost)
 
 
 class TestPage:
@@ -542,7 +649,7 @@ class TestPage:
         return history
 
     def test_the_complete_state(self, compared, admin_client):
-        response = _open(admin_client)
+        response = open_impact(admin_client)
 
         text = _text(admin_client)
         assert "Oct 5 – Dec 27, 2026, 12 full weeks" in text
@@ -556,16 +663,30 @@ class TestPage:
         assert SINCE in text
         assert "caveat-note" not in str(_block(response))
         page = BeautifulSoup(response.content, "html.parser")
-        assert page.select_one(".page-lede").text == "What changed since DAIV started."
+        assert page.select_one(".page-lede").text == (
+            "What DAIV’s work came to, what it cost and what changed since it started."
+        )
         assert not page.find("nav", attrs={"aria-label": "Period"})
         assert "hx-get" not in _block(response).attrs
 
-    def test_no_text_names_what_is_not_there(self, compared, admin_client):
-        assert not re.search(r"outcome|cost|spend|spent|\$|%|because of it\w", _text(admin_client).lower())
+    def test_the_three_measures_share_the_block(self, compared, admin_client):
+        block = _block(open_impact(admin_client))
+
+        assert [heading.text for heading in block.find_all("h3")] == [
+            "Has delivery changed since DAIV?",
+            "What became of DAIV’s merge requests?",
+            "What did a merged change cost?",
+        ]
+        text = _words(block)
+        assert text.endswith(
+            "The cost is model spend only, without servers or people’s time. “As DAIV wrote them” means that no person"
+            " added commits, not that the first attempt was accepted."
+        )
+        assert not re.search(r"%|because of it\w", text)
 
     def test_a_fall_looks_like_a_rise(self, history, admin_client):
         def classes() -> set[str]:
-            block = _block(_open(admin_client))
+            block = _block(open_impact(admin_client))
             return {name for tag in block.find_all(class_=True) for name in tag["class"]}
 
         history.merge(BEFORE, times=2)
@@ -584,7 +705,7 @@ class TestPage:
             for provider, slug in [("gitlab", "g/a"), ("github", "o/x"), *(("gitlab", f"g/n{n}") for n in range(9))]
         )
 
-        block = _block(_open(admin_client))
+        block = _block(open_impact(admin_client))
 
         text = _words(block)
         assert (
@@ -611,16 +732,34 @@ class TestPage:
         assert (coverage.covered, coverage.never_worked_in) == (2, 1)
 
     def test_commits_that_cannot_be_read_are_said(self, compared, admin_client):
-        for when in (LAST_WEEK, LAST_WEEK, LAST_WEEK, BEFORE):
-            compared.merge(when, authorship_sha="", authorship_failures=5)
-        tool = compared.person("50", "tool", is_platform_bot=True)
-        compared.merge(LAST_WEEK, tool, authorship_sha="", authorship_failures=5)
-        compared.merge(LAST_WEEK, target_branch="release", authorship_sha="", authorship_failures=5)
+        gave_up = {"authorship_sha": "", "authorship_failures": 5}
+        compared.merge(LAST_WEEK, target_branch="release", **gave_up)
+        said = (
+            "DAIV couldn’t read the commits of {} merged in these weeks: delivery counts {} as without DAIV’s code, and"
+        )
+        said += " the outcome and the merged changes leave {} out."
+        assert said.format("1 merge request", "it", "it") in _text(admin_client)
+
+        for when in (LAST_WEEK, LAST_WEEK, BEFORE):
+            compared.merge(when, **gave_up)
+        compared.merge(LAST_WEEK, compared.person("50", "tool", is_platform_bot=True), **gave_up)
+        compared.merge(LAST_WEEK, repo=compared.repository("g/gone", unreachable_since=NOW), **gave_up)
         compared.merge(LAST_WEEK, authorship_sha="", updated_at=BEFORE)
 
+        assert said.format("3 merge requests", "them", "them") in _text(admin_client)
+
+    @pytest.mark.parametrize(
+        ("times", "said"), [(1, "1 merge request merged|it out"), (2, "2 merge requests merged|them out")]
+    )
+    def test_unread_commits_without_a_delivery_figure(self, admin_client, times, said):
+        history = History(started=datetime(2026, 11, 18, 12, tzinfo=UTC))
+        history.reach_back_to(YEAR_BEFORE)
+        history.merge(LAST_WEEK, times=times, authorship_sha="", authorship_failures=5, updated_at=LAST_WEEK)
+        merged, left_out = said.split("|")
+
         assert (
-            "DAIV couldn’t read the commits of 3 merge requests merged in these weeks: delivery counts them as without"
-            " DAIV’s code." in _text(admin_client)
+            f"DAIV couldn’t read the commits of {merged} in these weeks: the outcome and the merged changes leave"
+            f" {left_out}." in _text(admin_client)
         )
 
     def test_a_short_baseline_is_named_by_its_length(self, admin_client):
@@ -639,15 +778,18 @@ class TestPage:
     def test_daiv_is_new(self, admin_client):
         history = History(started=datetime(2026, 11, 18, 12, tzinfo=UTC))
         history.reach_back_to(YEAR_BEFORE)
-        history.merge(LAST_WEEK, authorship_sha="", authorship_failures=5)
+        history.merge(LAST_WEEK, history.bot, daiv=True)
+        history.spend(LAST_WEEK, "4.60")
 
         text = _text(admin_client)
 
+        assert "1 of 1 finished was merged" in text
+        assert "$4.60 of model spend per merged change" in text
+        assert "Each change counts once here" not in text
         assert "DAIV started on Nov 18, 2026 and has 5 full weeks so far." in text
         assert "The comparison shows from Feb 15, 2027." in text
         assert "Delivery will count merges into default branches only, and leave out" in text
         assert "per active developer" not in text
-        assert "couldn’t read" not in text
         assert SINCE not in text
 
     def test_daiv_is_new_without_a_history(self, admin_client):
@@ -678,7 +820,7 @@ class TestPage:
         assert "3.0 merge requests merged per active developer per week" in text
         assert "Behind it: 3 merged" in text
         assert "Year before" not in text
-        assert len(_block(_open(admin_client)).select(".impact-chart__average")) == 1
+        assert len(_block(open_impact(admin_client)).select(".impact-chart__average")) == 1
         assert SINCE in text
 
     def test_nobody_active_before(self, history, admin_client):
@@ -692,7 +834,7 @@ class TestPage:
     def test_nobody_active_now(self, history, admin_client):
         history.merge(BEFORE)
 
-        block = _block(_open(admin_client))
+        block = _block(open_impact(admin_client))
 
         assert "No delivery figure No developer was active in these weeks." in _words(block)
         assert not block.select(".impact-chart, .impact-split")
@@ -712,12 +854,12 @@ class TestPage:
         text = _text(admin_client)
 
         assert text == (
-            "DAIV hasn’t opened a merge request yet Impact shows whether delivery changed since DAIV started."
-            " It begins with DAIV’s first merge request."
+            "DAIV hasn’t opened a merge request yet Impact shows what became of DAIV’s merge requests,"
+            " what they cost and whether delivery changed. It starts with the first one."
         )
 
     def test_daiv_has_not_listed_yet(self, admin_client):
-        block = _block(_open(admin_client))
+        block = _block(open_impact(admin_client))
 
         assert "DAIV is fetching the merge history" in block.text
         assert "repositories complete" not in block.text
@@ -730,7 +872,7 @@ class TestPage:
         history.repository("g/gone", unreachable_since=NOW)
         MergeHistoryState.objects.update(reached_at=NOW - timedelta(hours=2))
 
-        block = _block(_open(admin_client))
+        block = _block(open_impact(admin_client))
 
         text = _words(block)
         assert "0 of 2 repositories complete" in text
@@ -750,8 +892,14 @@ class TestPage:
         text = _text(admin_client)
 
         assert "These figures cover 1 of the 6 repositories it worked in." in text
-        assert "The history of 3 repositories is still being fetched. They are left out until it is complete." in text
-        assert "DAIV can no longer reach 2 of the 6 repositories it worked in, so they are left out." in text
+        assert (
+            "The history of 3 repositories is still being fetched."
+            " They are left out of all three measures until it is complete." in text
+        )
+        assert (
+            "DAIV can no longer reach 2 of the 6 repositories it worked in,"
+            " so they are left out of all three measures." in text
+        )
         assert "Latest 12 weeks: 144 merged" in text
 
     def test_no_repository_can_be_reached(self, admin_client):
@@ -764,45 +912,68 @@ class TestPage:
         assert "per active developer" not in text
 
     def test_github_has_the_same_figures_and_says_pull_requests(self, admin_client):
-        def seed(provider: str):
+        def seed(provider: str) -> History:
             history = History(provider)
             history.reach_back_to(YEAR_BEFORE)
             history.merge(BEFORE, times=2)
             history.merge(LAST_WEEK, times=3, daiv=True)
             history.merge(LAST_WEEK, history.bot, authorship_sha="", authorship_failures=5)
+            history.merge(LAST_WEEK, history.bot, daiv=True, target_branch="develop")
+            history.merge(LAST_WEEK, history.bot, state="closed", merged_at=None, closed_at=LAST_WEEK)
+            return history
 
-        seed("gitlab")
+        seed("gitlab").spend(LAST_WEEK, "12", edited_files=None, code_changes=True, unpriced=5)
         gitlab = _text(admin_client)
         seed("github")
         with patch.object(codebase_settings, "CLIENT", GitPlatform.GITHUB):
             github = _text(admin_client)
+            finished = HistoryMergeRequest.objects.filter(author__provider="github", author__is_bot_user=True)
+            finished.filter(authorship_failures=0).exclude(state="open").delete()
+            only_unread = _text(admin_client)
+            finished.exclude(state="open").delete()
+            nothing_finished = _text(admin_client)
             MergeHistoryState.objects.update(daiv_start=None)
             not_started = _text(admin_client)
             MergeHistoryState.objects.update(ever_listed=False)
             not_listed = _text(admin_client)
 
         assert github == gitlab.replace("merge request", "pull request")
-        assert "pull request" in github
-        assert "merge request" not in not_started + not_listed
+        assert "1 of 2 finished was merged" in github
+        assert "At least $3.00 of model spend per merged change" in github
+        assert "merge request" not in not_started + not_listed + nothing_finished + only_unread
 
     def test_nobody_is_named(self, compared, admin_client, member_user):
         merged = compared.merge(LAST_WEEK, compared.bot)
         _published(member_user, compared, merged.iid)
+        compared.spend(LAST_WEEK, "3", unpriced=5)
+        dev = PlatformAccount.objects.get(username="dev1")
+        commits_by(merged, [(dev, "Zz Committer", mail("zz-committer"), 1, 0)])
         PlatformAccount.objects.filter(username="ada").update(username="zz-ada", uid="987654321", name="Zz Ada")
 
-        html = str(_block(_open(admin_client)))
+        html = str(_block(open_impact(admin_client)))
         report = _report()
-        result = repr((report.state, report.periods, report.coverage, report.delivery))
+        result = repr((report.state, report.periods, report.coverage, report.delivery, report.outcomes, report.cost))
 
-        names = ["dev0", "daiv-bot", "zz-ada", "Zz Ada", "987654321", member_user.username, "g/a"]
+        names = [
+            "Zz Committer",
+            "zz-committer",
+            "dev0",
+            "daiv-bot",
+            "zz-ada",
+            "Zz Ada",
+            "987654321",
+            member_user.username,
+            "g/a",
+        ]
         assert not [name for name in names if name in html or name in result]
 
-    def test_a_failure_is_logged_and_said(self, compared, admin_client, caplog):
+    @pytest.mark.parametrize("part", ["dashboard.impact.ImpactReport._merges", "dashboard.impact.PeriodSpend"])
+    def test_a_failure_is_logged_and_said(self, compared, admin_client, caplog, part):
         with (
             caplog.at_level(logging.ERROR, logger="daiv.dashboard"),
-            patch.object(ImpactReport, "_merges", side_effect=RuntimeError("secret-internals")),
+            patch(part, side_effect=RuntimeError("secret-internals")),
         ):
-            response = _open(admin_client)
+            response = open_impact(admin_client)
 
         block = _block(response)
         assert "Couldn’t work out these figures" in block.text
