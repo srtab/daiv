@@ -1,0 +1,17 @@
+{% extends "dashboard/insights_base.html" %}
+{% load i18n static %}
+
+{% block title %}{% translate "Impact" %} — {% translate "Insights" %} — DAIV{% endblock %}
+
+{% block alpine_plugins %}
+<script defer src="{% static 'core/js/results-swap.js' %}"></script>
+<script defer src="{% static 'dashboard/js/impact-repositories.js' %}"></script>
+{% endblock alpine_plugins %}
+
+{% block insights_subtitle %}{% translate "What DAIV’s work came to, what it cost and what changed since it started." %}{% endblock %}
+
+{% block insights_toolbar %}{% endblock %}
+
+{% block insights_content %}
+{% include "dashboard/_impact_block.html" %}
+{% endblock insights_content %}

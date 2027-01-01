@@ -26,7 +26,7 @@ Six tiles open the page:
 | **prompt cache hit rate** | The share of input tokens served from the prompt cache, as [Usage and cost](../reference/monitoring.md#usage-and-cost) counts it; **not reported** when no provider reported cache use. The line under it is the estimated saving, with `+` when part of it could not be priced |
 | **runs with spend** | Runs that recorded any spend |
 | **average per run** | Run spend divided by the runs with spend; background spend is left out |
-| **per run that changed code** | The same over successful runs that changed code |
+| **per run that changed code** | The same over successful runs that changed code. [Impact](impact.md#difference-from-the-spend-figures) shows the cost per merged change, with failed attempts |
 
 Each tile compares the period with the period of the same length before it, up to the same time of day, and the line under the tiles names both. The badge is green when the figure moved the better way, red when it moved the worse way, and grey when it did not move or has no better way: cost, tokens and both averages are better when they go down, the cache hit rate when it goes up, and **runs with spend** is always grey. **All time** has nothing to compare with, so it shows no badges.
 

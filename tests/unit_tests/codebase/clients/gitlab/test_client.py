@@ -1,7 +1,8 @@
 import json
 import logging
-from datetime import UTC, datetime
-from unittest.mock import Mock, call, patch
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import MagicMock, Mock, call, patch
 
 import pytest
 import requests
@@ -12,11 +13,15 @@ from gitlab.exceptions import (
     GitlabCreateError,
     GitlabDeleteError,
     GitlabGetError,
+    GitlabHttpError,
     GitlabListError,
 )
+from gitlab.v4.objects import Project
 
 from codebase.base import (
+    Deadline,
     GitPlatform,
+    HistoryState,
     MergeRequestCommit,
     MergeRequestDiffStats,
     Repository,
@@ -30,6 +35,7 @@ from codebase.clients.gitlab.client import (
     MERGE_REQUEST_BRANCH_VISIBILITY_RETRY_BACKOFF_SECONDS,
     MERGE_REQUEST_HEAD_REF_SYNC_RETRY_BACKOFF_SECONDS,
     GitLabClient,
+    NoWaitGitlab,
     _is_source_branch_missing_error,
 )
 from codebase.conf import settings as codebase_settings
@@ -37,8 +43,11 @@ from codebase.exceptions import (
     CloneCredentialUnavailableError,
     MergeRequestBranchNotVisibleError,
     PipelineRefusedError,
+    RepositoryCodeHiddenError,
     ReviewCheckRefused,
+    TurnOver,
 )
+from tests.unit_tests.codebase.history import BOT, START, mail
 
 _CLONE_URL = "https://gitlab.com/group/repo.git"
 _PROBE_AUTH_ERROR = GitCommandError(
@@ -1212,6 +1221,12 @@ class TestGitLabClient:
 
         assert repo.activity_at == datetime(2026, 11, 20, 10, tzinfo=UTC)
 
+    def test_get_repository_says_when_gitlab_hides_the_code(self, gitlab_client):
+        gitlab_client.client.projects.get.return_value = Project(MagicMock(), {"id": 5, "path_with_namespace": "g/a"})
+
+        with pytest.raises(RepositoryCodeHiddenError):
+            gitlab_client.get_repository("g/a")
+
     def test_get_repository_languages_rounds_percentages(self, gitlab_client):
         project = gitlab_client.client.projects.get.return_value
         project.languages.return_value = {"Python": 72.456, "HTML": 27.544}
@@ -2045,3 +2060,208 @@ class TestSetReviewReaction:
 
         with pytest.raises(ReviewCheckRefused):
             self.client.set_review_reaction("group/repo", 7, reviewing=reviewing)
+
+
+def _row(iid: int, minutes: int, **fields) -> dict:
+    at = (START + timedelta(minutes=minutes)).isoformat()
+    user = {"id": 7, "username": "ada", "name": "Ada"}
+    defaults = {
+        "iid": iid,
+        "title": f"Change {iid}",
+        "state": "opened",
+        "author": user,
+        "assignees": [],
+        "source_branch": f"feature-{iid}",
+        "target_branch": "main",
+        "sha": f"head-{iid}",
+        "merge_commit_sha": None,
+        "squash_commit_sha": None,
+        "created_at": at,
+        "merged_at": None,
+        "closed_at": None,
+        "updated_at": at,
+        "references": {"full": f"group/repo!{iid}"},
+    }
+    return defaults | fields
+
+
+class FakeGitLab:
+    """GitLab's merge request lists: sorted, filtered from a time on, and paged."""
+
+    def __init__(self, rows: list[dict]):
+        self.rows = rows
+        self.calls: list[tuple[str, dict]] = []
+
+    def http_request(self, verb: str, path: str, query_data: dict) -> Mock:
+        self.calls.append((path, query_data))
+        field = query_data.get("order_by")
+        rows = self.rows
+        if field:
+            after = query_data.get(field.replace("_at", "_after"))
+            since = datetime.fromisoformat(after) if after else None
+            rows = sorted(rows, key=lambda row: (row[field], row["iid"]))
+            rows = [row for row in rows if since is None or datetime.fromisoformat(row[field]) >= since]
+        page, size = int(query_data["page"]), query_data["per_page"]
+        more = len(rows) > page * size
+        return Mock(
+            json=Mock(return_value=rows[(page - 1) * size : page * size]),
+            headers={"X-Next-Page": str(page + 1) if more else ""},
+        )
+
+
+def _serve(client, rows: list[dict]) -> FakeGitLab:
+    client.client = FakeGitLab(rows)
+    return client.client
+
+
+def _commit_row(sha: str, name: str, email: str, parents: int = 1) -> dict:
+    return {
+        "id": sha,
+        "author_name": name,
+        "author_email": email,
+        "authored_date": START.isoformat(),
+        "parent_ids": ["p"] * parents,
+    }
+
+
+class TestMergeHistory:
+    """The merge history as GitLab gives it."""
+
+    @pytest.fixture
+    def client(self, monkeypatch):
+        monkeypatch.setattr("codebase.clients.gitlab.client.HISTORY_PAGE_SIZE", 2)
+        client = GitLabClient(auth_token="token", url="https://gitlab.example.com")  # noqa: S106
+        client.bot_identity = BOT
+        return client
+
+    def test_a_merge_request_keeps_its_state_branches_and_commits(self, client):
+        bot = {"id": 1, "username": "daiv-bot", "name": "DAIV"}
+        bo = {"id": 8, "username": "bo", "name": "Bo"}
+        merged = {"merged_at": START.isoformat(), "merge_commit_sha": "m", "squash_commit_sha": "s"}
+        _serve(
+            client,
+            [
+                _row(1, 0, state="merged", author=bot, assignees=[bot, bo], target_branch="release", **merged),
+                _row(2, 1, state="closed", closed_at=START.isoformat(), merge_commit_sha="test-merge"),
+                _row(3, 2, state="locked"),
+                _row(4, 3),
+            ],
+        )
+
+        items = {
+            item.iid: item
+            for page in client.iter_merge_request_history("group/repo", updated_since=START)
+            for item in page.items
+        }
+
+        assert [(items[iid].state, items[iid].target_branch) for iid in (1, 2, 3, 4)] == [
+            (HistoryState.MERGED, "release"),
+            (HistoryState.CLOSED, "main"),
+            (HistoryState.OPEN, "main"),
+            (HistoryState.OPEN, "main"),
+        ]
+        assert (items[1].author.uid, items[1].assignee.username) == ("1", "bo")
+        assert (items[1].head_sha, items[1].merge_commit_sha, items[1].squash_commit_sha) == ("head-1", "m", "s")
+        assert items[2].merge_commit_sha == ""
+        assert (items[2].assignee, items[2].author.is_bot, items[2].authorship) == (None, None, None)
+
+    def test_a_walk_goes_on_from_the_saved_page(self, client):
+        _serve(client, [_row(iid, iid) for iid in range(1, 9)])
+        walk = client.iter_merge_request_history("group/repo", updated_since=START)
+        first, second = next(walk), next(walk)
+        assert first.as_of is None and second.updated_through == second.items[-1].updated_at
+
+        rest = list(client.iter_merge_request_history("group/repo", updated_since=START, resume=second.resume))
+
+        seen = [item.iid for page in (first, second, *rest) for item in page.items]
+        assert sorted(set(seen)) == list(range(1, 9))
+        assert rest[-1].resume == ""
+        assert rest[-1].as_of is not None
+
+    def test_pages_that_share_one_update_time_are_all_read(self, client):
+        server = _serve(client, [_row(iid, 0) for iid in range(1, 6)] + [_row(6, 1), _row(7, 2)])
+
+        pages = list(client.iter_merge_request_history("group/repo", updated_since=START))
+
+        assert {item.iid for page in pages for item in page.items} == set(range(1, 8))
+        assert [query["page"] for _path, query in server.calls][:3] == [1, 2, 3]
+
+    def test_an_empty_repository_ends_at_once(self, client):
+        _serve(client, [])
+
+        [page] = client.iter_merge_request_history("group/repo", updated_since=START)
+
+        assert (page.items, page.resume, page.updated_through) == ([], "", None)
+        assert page.as_of is not None
+
+    def test_the_bot_users_merge_requests_name_their_repositories(self, client):
+        client.current_user = Mock(id=1)
+        rows = [_row(iid, iid, references={"full": f"group/sub/r{iid}!{iid}"}) for iid in range(1, 4)]
+        server = _serve(client, rows)
+
+        listed = {row for page in client.iter_bot_merge_requests() for row in page}
+
+        assert listed == {(f"group/sub/r{iid}", START + timedelta(minutes=iid)) for iid in range(1, 4)}
+        path, query = server.calls[0]
+        assert (path, query["author_id"], query["scope"], query["state"]) == ("/merge_requests", 1, "all", "all")
+        assert "created_after" not in query
+
+    def test_every_page_of_commits_is_read(self, client):
+        _serve(
+            client,
+            [
+                _commit_row("a", "Ada", mail("ada")),
+                _commit_row("b", "Ada", mail("ada"), parents=2),
+                _commit_row("c", "daiv-bot", BOT.email),
+            ],
+        )
+
+        found = client.get_merge_request_authorship("group/repo", 4, deadline=Deadline(30))
+
+        assert [(author.name, author.commits, author.merge_commits) for author in found.authors] == [
+            ("Ada", 2, 1),
+            ("daiv-bot", 1, 0),
+        ]
+        assert [daiv.sha for daiv in found.daiv_commits] == ["c"]
+
+    def test_no_page_of_commits_is_asked_for_after_the_deadline(self, client):
+        server = _serve(client, [_commit_row(str(index), "Ada", mail("ada")) for index in range(5)])
+        times = iter([0, 0, 31])
+
+        with pytest.raises(TurnOver):
+            client.get_merge_request_authorship("group/repo", 4, deadline=Deadline(30, clock=lambda: next(times)))
+
+        assert len(server.calls) == 1
+
+    def test_an_account_says_whether_it_is_a_bot(self, client):
+        client.client = Mock()
+        client.client.users.get.side_effect = [
+            SimpleNamespace(username="scanner", name="Scanner", public_email=None, bot=True),
+            GitlabGetError("gone", response_code=404),
+            GitlabGetError("down", response_code=502),
+        ]
+
+        found = client.get_platform_account("7")
+
+        assert (found.uid, found.username, found.email, found.is_bot) == ("7", "scanner", "", True)
+        assert client.get_platform_account("8") is None
+        with pytest.raises(GitlabGetError):
+            client.get_platform_account("9")
+
+    @pytest.mark.parametrize("status", [429, 502])
+    def test_a_no_wait_client_asks_once_and_never_sleeps(self, status):
+        client = GitLabClient(auth_token="token", url="https://gitlab.example.com", no_wait=True)  # noqa: S106
+        assert isinstance(client.client, NoWaitGitlab)
+        answer = requests.Response()
+        answer.status_code, answer._content = status, b"{}"
+        answer.headers["Retry-After"] = "60"
+
+        with (
+            patch("requests.Session.request", return_value=answer) as request,
+            patch("time.sleep") as sleep,
+            pytest.raises(GitlabHttpError),
+        ):
+            client.client.http_request("get", "/projects/1")
+
+        assert request.call_count == 1
+        sleep.assert_not_called()

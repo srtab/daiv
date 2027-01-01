@@ -22,33 +22,43 @@ from langchain_core.tracers.context import register_configure_hook
 from sessions.models import Run
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Callable, Coroutine, Generator
 
 
-class FirstToolCallStamp(BaseCallbackHandler):
-    """Stamps ``agent_acted_at`` on the ``Run`` ``run_id`` when a tool starts, once, through ``loop``."""
+class ToolCallHandler(BaseCallbackHandler):
+    """Writes on the ``Run`` ``run_id`` as its agent calls tools, a subagent's included, through the run's ``loop``."""
 
-    raise_error = True
     # Langchain gates tool events on ``ignore_agent``, so it stays unset.
     ignore_llm = ignore_chat_model = ignore_chain = ignore_retriever = ignore_retry = ignore_custom_event = True
 
     def __init__(self, run_id: str, loop: asyncio.AbstractEventLoop):
         self.run_id = run_id
         self.loop = loop
-        self.stamped = False
 
-    def on_tool_start(self, serialized: dict[str, Any], input_str: str, **kwargs: Any) -> None:
-        if self.stamped:
-            return
+    def write(self, make_write: Callable[[], Coroutine[Any, Any, None]]) -> None:
+        """Run a write on the run's loop and wait for it."""
         try:
             on_the_loop = asyncio.get_running_loop() is self.loop
         except RuntimeError:
             on_the_loop = False
         if on_the_loop:
-            raise RuntimeError(
-                f"a tool of run_id={self.run_id} started on its event loop, which cannot wait for the stamp"
-            )
-        asyncio.run_coroutine_threadsafe(self._astamp(), self.loop).result()
+            raise RuntimeError(f"a tool of run_id={self.run_id} ran on its event loop, which cannot wait for a write")
+        asyncio.run_coroutine_threadsafe(make_write(), self.loop).result()
+
+
+class FirstToolCallStamp(ToolCallHandler):
+    """Stamps ``agent_acted_at`` when a tool starts, once."""
+
+    raise_error = True
+
+    def __init__(self, run_id: str, loop: asyncio.AbstractEventLoop):
+        super().__init__(run_id, loop)
+        self.stamped = False
+
+    def on_tool_start(self, serialized: dict[str, Any], input_str: str, **kwargs: Any) -> None:
+        if self.stamped:
+            return
+        self.write(self._astamp)
         self.stamped = self.run_inline = True
 
     async def _astamp(self) -> None:

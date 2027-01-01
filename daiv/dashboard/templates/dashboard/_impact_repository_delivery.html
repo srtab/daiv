@@ -1,0 +1,34 @@
+{% load i18n %}
+{% comment %}
+Delivery in one repository before and since DAIV started there, its split and the counts behind it, or why there is none.
+Context: `periods` and `delivery`, a `dashboard.impact.Periods` and `Delivery` of the repository.
+{% endcomment %}
+{% with now=delivery.now before=delivery.before history=periods.baseline.count start=periods.daiv_start|date:"DATE_FORMAT" %}
+{% if delivery.state == "new" %}
+{% blocktranslate with when=periods.compares_from|date:"DATE_FORMAT" %}Comparison from {{ when }}{% endblocktranslate %}
+<small>{% blocktranslate %}DAIV started here on {{ start }}{% endblocktranslate %}</small>
+{% elif delivery.state == "new_without_history" %}
+{% translate "No comparison possible" %}
+<small>{% if history %}{% blocktranslate count counter=history %}DAIV started here on {{ start }}, with only {{ counter }} full week of history before{% plural %}DAIV started here on {{ start }}, with only {{ counter }} full weeks of history before{% endblocktranslate %}{% else %}{% blocktranslate %}DAIV started here on {{ start }}, with no full week of history before{% endblocktranslate %}{% endif %}</small>
+{% elif delivery.state == "nobody_now" %}
+{% translate "No figure" %}
+<small>{% translate "No developer active in these weeks" %}</small>
+{% else %}
+{% if before %}<b>{{ before.figure }} <span aria-hidden="true">→</span><span class="sr-only">{% translate "to" context "from one figure to another" %}</span> {{ now.figure }}</b>{% else %}{% blocktranslate with figure=now.figure %}<b>{{ figure }}</b> now, no comparison{% endblocktranslate %}{% endif %}
+<div><span class="impact-swatch impact-swatch--with"></span> {% blocktranslate with figure=now.figure_with_daiv %}{{ figure }} with{% endblocktranslate %}, <span class="impact-swatch"></span> {% blocktranslate with figure=now.figure_without_daiv %}{{ figure }} without{% endblocktranslate %}</div>
+<small>{% blocktranslate count counter=now.merges with developers=now.developers %}Now: {{ counter }} merged, about {{ developers }} developers a week{% plural %}Now: {{ counter }} merged, about {{ developers }} developers a week{% endblocktranslate %}</small>
+<small>
+    {% if before and periods.is_full_year %}
+    {% blocktranslate count counter=before.merges with developers=before.developers %}Before: {{ counter }} merged, about {{ developers }} developers a week{% plural %}Before: {{ counter }} merged, about {{ developers }} developers a week{% endblocktranslate %}
+    {% elif before %}
+    {% blocktranslate count counter=before.merges with developers=before.developers %}Before ({{ history }} weeks): {{ counter }} merged, about {{ developers }} developers a week{% plural %}Before ({{ history }} weeks): {{ counter }} merged, about {{ developers }} developers a week{% endblocktranslate %}
+    {% elif delivery.state == "nobody_before" %}
+    {% translate "No developer active before DAIV" %}
+    {% elif history %}
+    {% blocktranslate count counter=history %}Only {{ counter }} full week of history before DAIV{% plural %}Only {{ counter }} full weeks of history before DAIV{% endblocktranslate %}
+    {% else %}
+    {% translate "No full week of history before DAIV" %}
+    {% endif %}
+</small>
+{% endif %}
+{% endwith %}

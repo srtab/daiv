@@ -25,9 +25,10 @@ from codebase.clients import RepoClient
 from codebase.clients.utils import safe_slug
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Generator
+    from collections.abc import Collection, Generator, Iterator
+    from datetime import datetime
 
-    from codebase.base import ReviewCheck
+    from codebase.base import Authorship, Deadline, HistoryAccount, HistoryPage, ReviewCheck
     from codebase.clients.base import CommentThread, Emoji, WebhookSetupResult
 
 logger = logging.getLogger("daiv.clients")
@@ -330,6 +331,28 @@ class SWERepoClient(RepoClient):
     ) -> int | None:
         """Not supported for SWE client."""
         raise NotImplementedError("SWERepoClient does not support review checks")
+
+    def iter_merge_request_history(
+        self, repo_id: str, *, updated_since: datetime, resume: str = ""
+    ) -> Iterator[HistoryPage]:
+        """Not supported for SWE client."""
+        raise NotImplementedError("SWERepoClient does not support the merge history")
+
+    def get_merge_request_authorship(self, repo_id: str, merge_request_id: int, *, deadline: Deadline) -> Authorship:
+        """Not supported for SWE client."""
+        raise NotImplementedError("SWERepoClient does not support the merge history")
+
+    def bot_commit_names(self) -> frozenset[str]:
+        """Not supported for SWE client."""
+        raise NotImplementedError("SWERepoClient does not support the merge history")
+
+    def iter_bot_merge_requests(self, *, opened_since: datetime | None = None) -> Iterator[list[tuple[str, datetime]]]:
+        """Not supported for SWE client."""
+        raise NotImplementedError("SWERepoClient does not support the merge history")
+
+    def get_platform_account(self, uid: str) -> HistoryAccount | None:
+        """Not supported for SWE client."""
+        raise NotImplementedError("SWERepoClient does not support the merge history")
 
     @cached_property
     def current_user(self) -> User:

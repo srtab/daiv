@@ -1,0 +1,3 @@
+{% load icon_tags %}
+{% comment %}A column heading, which sorts by `value` and is called `label`. Context: `table`, for its order.{% endcomment %}
+<th scope="col"{% if table.order.value == value %} aria-sort="{{ table.order.direction }}"{% endif %}><button type="submit" id="impact-sort-{{ value }}" name="sort" value="{{ value }}">{{ label }}{% if table.order.value == value %}{% if table.order.direction == "ascending" %}{% icon "chevron-down" "h-3 w-3 shrink-0 rotate-180" %}{% else %}{% icon "chevron-down" "h-3 w-3 shrink-0" %}{% endif %}{% endif %}</button></th>

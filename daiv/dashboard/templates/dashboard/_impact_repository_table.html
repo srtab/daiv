@@ -1,0 +1,46 @@
+{% load i18n icon_tags %}
+{% comment %}
+The rows in the order of the address, their headings, which sort them, and the menu that replaces the headings where the
+panel is narrow. The form carries the rest of the address. Context: `table`, a
+`dashboard.impact_repositories.RepositoryTable`.
+{% endcomment %}
+{% if git_platform == "github" %}{% translate "DAIV’s pull requests" as requests_label %}{% else %}{% translate "DAIV’s merge requests" as requests_label %}{% endif %}
+{% translate "Repository" as name_label %}
+{% translate "Cost per merged change" as cost_label %}
+{% translate "Delivery per developer per week" as delivery_label %}
+{% translate "People using DAIV" as people_label %}
+<form method="get" action="{% url 'insights_impact' %}">
+    {% for name, values in request.GET.lists %}{% if name != "sort" %}{% for value in values %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}{% endif %}{% endfor %}
+    <div class="impact-repositories__head">
+        <h2 id="impact-repositories-title" class="impact-question">{% translate "Per repository" %}</h2>
+        <label class="impact-repositories__order">{% translate "Order" context "sort order" %}
+            <select id="impact-order" autocomplete="off" data-shown="{{ table.order.value }}">
+                {% for order in table.orders %}<option value="{{ order.value }}"{% if order == table.order %} selected{% endif %}>{{ order.label }}</option>{% endfor %}
+            </select>
+        </label>
+    </div>
+    <p class="impact-repositories__about">
+        {% blocktranslate with order=table.order.label %}{{ order }}. Same 12 weeks as above.{% endblocktranslate %}
+        {% translate "Each repository’s delivery is compared with the year before DAIV started there: since DAIV, not because of it." %}
+    </p>
+    <table class="impact-table" aria-labelledby="impact-repositories-title">
+        <thead>
+            <tr>
+                {% include "dashboard/_impact_repository_heading.html" with value="name" label=name_label %}
+                {% include "dashboard/_impact_repository_heading.html" with value="not" label=requests_label %}
+                {% include "dashboard/_impact_repository_heading.html" with value="cost" label=cost_label %}
+                {% include "dashboard/_impact_repository_heading.html" with value="now" label=delivery_label %}
+                {% include "dashboard/_impact_repository_heading.html" with value="people" label=people_label %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in table.rows %}{% include "dashboard/_impact_repository_row.html" with figures=row.figures %}{% endfor %}
+        </tbody>
+    </table>
+    {% if table.is_long %}
+    <button type="button" class="btn-surface impact-repositories__all" @click="showsAll = !showsAll">
+        <span x-show="!showsAll">{% blocktranslate count counter=table.rows|length %}Show all {{ counter }} repository{% plural %}Show all {{ counter }} repositories{% endblocktranslate %}</span>
+        <span x-show="showsAll" x-cloak>{% blocktranslate with number=table.FIRST_ROWS %}Show the first {{ number }} only{% endblocktranslate %}</span>
+    </button>
+    {% endif %}
+</form>

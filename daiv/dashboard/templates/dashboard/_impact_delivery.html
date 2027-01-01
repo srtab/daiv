@@ -1,0 +1,66 @@
+{% load i18n icon_tags %}
+{% comment %}
+"Has delivery changed since DAIV?": the figures, what is behind them, the chart and the split, or why there is none.
+Context: `periods` and `delivery`, a `dashboard.impact.Periods` and `Delivery`.
+{% endcomment %}
+{% with now=delivery.now before=delivery.before history=periods.baseline.count start=periods.daiv_start|date:"DATE_FORMAT" %}
+<h3 class="impact-question">{% translate "Has delivery changed since DAIV?" %}</h3>
+{% if delivery.state == "new" %}
+<div class="missing-figure">
+    <p class="missing-figure__title">{% translate "The comparison needs 12 full weeks with DAIV" %}</p>
+    <p>
+        {% if periods.weeks_since_start %}{% blocktranslate count counter=periods.weeks_since_start %}DAIV started on {{ start }} and has {{ counter }} full week so far.{% plural %}DAIV started on {{ start }} and has {{ counter }} full weeks so far.{% endblocktranslate %}{% else %}{% blocktranslate %}DAIV started on {{ start }} and has no full week so far.{% endblocktranslate %}{% endif %}
+        {% blocktranslate with when=periods.compares_from|date:"DATE_FORMAT" %}The comparison shows from {{ when }}.{% endblocktranslate %}
+    </p>
+</div>
+{% elif delivery.state == "new_without_history" %}
+<div class="missing-figure">
+    <p class="missing-figure__title">{% translate "No comparison is possible" %}</p>
+    <p>{% if history %}{% blocktranslate count counter=history %}Only {{ counter }} full week of history exists before DAIV’s start on {{ start }}, and a fair comparison needs 12.{% plural %}Only {{ counter }} full weeks of history exist before DAIV’s start on {{ start }}, and a fair comparison needs 12.{% endblocktranslate %}{% else %}{% blocktranslate %}No full week of history exists before DAIV’s start on {{ start }}, and a fair comparison needs 12.{% endblocktranslate %}{% endif %}</p>
+</div>
+{% elif delivery.state == "nobody_now" %}
+<div class="missing-figure">
+    <p class="missing-figure__title">{% translate "No delivery figure" %}</p>
+    <p>{% translate "No developer was active in these weeks." %}</p>
+</div>
+{% else %}
+<p class="impact-figure">
+    {% if before %}<span class="impact-figure__before">{{ before.figure }}</span> <span class="impact-figure__to" aria-hidden="true">→</span><span class="sr-only">{% translate "to" context "from one figure to another" %}</span>{% endif %}
+    <span class="impact-figure__now">{{ now.figure }}</span>
+    <span class="impact-figure__unit">{% if git_platform == "github" %}{% translate "pull requests merged per active developer per week" %}{% else %}{% translate "merge requests merged per active developer per week" %}{% endif %}</span>
+</p>
+{% if before %}
+{% if periods.is_full_year %}{% translate "Year before DAIV" as baseline_label %}{% translate "Year before" as baseline_heading %}{% else %}{% blocktranslate asvar baseline_label %}{{ history }} weeks before DAIV{% endblocktranslate %}{% blocktranslate asvar baseline_heading %}{{ history }} weeks before{% endblocktranslate %}{% endif %}
+<p class="impact-counts">
+    {% blocktranslate count counter=now.merges with developers=now.developers %}Latest 12 weeks: {{ counter }} merged, about {{ developers }} developers active a week.{% plural %}Latest 12 weeks: {{ counter }} merged, about {{ developers }} developers active a week.{% endblocktranslate %}<br>
+    {% blocktranslate count counter=before.merges with developers=before.developers dates=periods.baseline.dates %}{{ baseline_label }} ({{ dates }}): {{ counter }} merged, about {{ developers }} developers active a week.{% plural %}{{ baseline_label }} ({{ dates }}): {{ counter }} merged, about {{ developers }} developers active a week.{% endblocktranslate %}
+</p>
+{% if not periods.is_full_year %}
+<p class="caveat-note">{% icon "exclamation-triangle" "caveat-note__icon" %}<span>{% blocktranslate %}Only {{ history }} weeks of history exist before DAIV’s start, so the comparison uses those instead of a year.{% endblocktranslate %}</span></p>
+{% endif %}
+{% else %}
+<p class="impact-counts">{% blocktranslate count counter=now.merges with developers=now.developers %}Behind it: {{ counter }} merged, about {{ developers }} developers active a week.{% plural %}Behind it: {{ counter }} merged, about {{ developers }} developers active a week.{% endblocktranslate %}</p>
+<p class="caveat-note">{% icon "exclamation-triangle" "caveat-note__icon" %}<span>
+    <strong>{% translate "No comparison." %}</strong>
+    {% if delivery.state == "nobody_before" %}{% translate "No developer was active in the weeks before DAIV’s start." %}{% elif history %}{% blocktranslate count counter=history %}Only {{ counter }} full week of history exists before DAIV’s start, and a fair one needs 12.{% plural %}Only {{ counter }} full weeks of history exist before DAIV’s start, and a fair one needs 12.{% endblocktranslate %}{% else %}{% translate "No full week of history exists before DAIV’s start, and a fair one needs 12." %}{% endif %}
+</span></p>
+{% endif %}
+{% if delivery.has_few_developers %}
+<p class="caveat-note">{% icon "exclamation-triangle" "caveat-note__icon" %}<span>{% translate "With fewer than 5 developers active a week, one person’s week can move this figure." %}</span></p>
+{% endif %}
+{% include "dashboard/_impact_chart.html" with trend=delivery.trend %}
+<table class="impact-split">
+    <caption class="sr-only">{% translate "Merged per developer per week, with and without DAIV’s code" %}</caption>
+    {% if before %}
+    <thead>
+        <tr><td></td><th scope="col">{{ baseline_heading }}</th><th scope="col">{% translate "Latest 12 weeks" %}</th><th scope="col">{% translate "Change" context "difference" %}</th></tr>
+    </thead>
+    {% endif %}
+    <tbody>
+        <tr><th scope="row"><span class="impact-swatch impact-swatch--with"></span>{% translate "With DAIV’s code" %}</th>{% if before %}<td>{{ before.figure_with_daiv }}</td>{% endif %}<td>{{ now.figure_with_daiv }}</td>{% if before %}<td>{{ delivery.change_with_daiv }}</td>{% endif %}</tr>
+        <tr><th scope="row"><span class="impact-swatch"></span>{% translate "Without DAIV’s code" %}</th>{% if before %}<td>{{ before.figure_without_daiv }}</td>{% endif %}<td>{{ now.figure_without_daiv }}</td>{% if before %}<td>{{ delivery.change_without_daiv }}</td>{% endif %}</tr>
+    </tbody>
+</table>
+<p class="impact-since"><strong>{% translate "Since DAIV, not because of it." %}</strong> {% translate "New people, new projects and other AI tools change this figure too." %}</p>
+{% endif %}
+{% endwith %}

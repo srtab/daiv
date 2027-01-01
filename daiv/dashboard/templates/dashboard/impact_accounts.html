@@ -1,0 +1,34 @@
+{% extends "base_app.html" %}
+{% load i18n icon_tags static %}
+
+{% block title %}{% translate "Accounts that count" %} — DAIV{% endblock %}
+
+{% block alpine_plugins %}
+<script defer src="{% static 'core/js/results-swap.js' %}"></script>
+<script defer src="{% static 'core/js/fetch-html.js' %}"></script>
+<script defer src="{% static 'dashboard/js/impact-accounts.js' %}"></script>
+{% endblock alpine_plugins %}
+
+{% block app_content %}
+<a href="{% url 'insights_impact' %}" class="link accounts-back"><span aria-hidden="true">←</span> {% translate "Impact" %}</a>
+<div class="page-header">
+    <div class="page-header__title">
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Accounts that count" %}</h1>
+        <p class="page-lede">{% translate "Switch off an account that a tool uses. The change applies to every figure on Impact, before and since DAIV." %}</p>
+    </div>
+</div>
+
+<div x-data="impactAccounts('{{ csrf_token }}')" @impact-accounts:url-changed.window="readUrl()">
+    <div class="relative mt-5 max-w-[420px]">
+        <span class="filter-search__icon">{% icon "magnifying-glass" "h-4 w-4" %}</span>
+        <input type="text" class="filter-search" x-model="q" value="{{ accounts.query }}"
+               placeholder="{% translate 'Find an account' %}" aria-label="{% translate 'Find an account' %}"
+               @input.debounce.350ms="search()" @keydown.enter.prevent="search()">
+    </div>
+    <p id="account-matches" class="sr-only" role="status"></p>
+    <div id="account-lists" class="isolate" tabindex="-1" role="region" aria-label="{% translate 'Accounts' %}"
+         @click="press($event)">
+        {% include "dashboard/_impact_accounts_lists.html" %}
+    </div>
+</div>
+{% endblock app_content %}

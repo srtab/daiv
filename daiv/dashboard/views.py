@@ -10,7 +10,7 @@ from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, Validat
 from django.db import Error as DatabaseError
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseRedirect, StreamingHttpResponse
 from django.middleware.csrf import get_token
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.templatetags.static import static
 from django.urls import reverse
 from django.utils.decorators import method_decorator
@@ -31,14 +31,17 @@ from accounts.forms import ServiceAccountAPIKeyCreateForm
 from accounts.models import User
 from accounts.views import ServiceAccountCreateView
 from codebase.base import Scope
+from codebase.models import PlatformAccount
 from core.api.throttling import SpendExportThrottle
 from core.file_viewer import FileViewer
 from core.mixins import AdminRequiredMixin, BreadcrumbMixin
 from core.utils import is_htmx
 from daiv import CANONICAL_ORIGIN, __version__
-from dashboard import home, insights, landing, spend
+from dashboard import home, impact_accounts, insights, landing, spend
 from dashboard.comparisons import CHECKED, COMPARISONS, COMPARISONS_BY_SLUG
 from dashboard.conf import settings as dashboard_settings
+from dashboard.impact import ImpactReport
+from dashboard.impact_repositories import RepositoryOrder, RepositoryTable
 from dashboard.schedule_list import DONE, STOPPED, ScheduleBoard
 from dashboard.service_accounts import ServiceAccountPage
 from dashboard.sidebar import SESSIONS_PAGE, Sidebar
@@ -301,6 +304,81 @@ class SpendExportView(LoginRequiredMixin, SpendScopeMixin, View):
             # A leading quote keeps a spreadsheet from running a person's or repository's name as a formula.
             return f"'{value}"
         return str(value)
+
+
+@method_decorator(vary_on_headers("HX-Request", "HX-Target"), name="dispatch")
+class InsightsImpactView(AdminRequiredMixin, TemplateView):
+    """**Impact**: whether delivery changed since DAIV started, what became of its merge requests and what they cost.
+    HTMX gets the sorted table alone when it asks for it."""
+
+    template_name = "dashboard/insights_impact.html"
+    table_template_name = "dashboard/_impact_repository_table.html"
+    table_target = "impact-repository-table"
+
+    def get(self, request, *args, **kwargs):
+        context = self.get_context_data(**kwargs)
+        if not is_htmx(request) or request.headers.get("HX-Target") != self.table_target:
+            return self.render_to_response(context)
+        if not context["table"].rows:
+            # The block has no figures any more, and the whole page says why.
+            return HttpResponse(headers={"HX-Refresh": "true"})
+        return render(request, self.table_template_name, context)
+
+    def get_context_data(self, **kwargs):
+        report = self._report()
+        order = RepositoryOrder.named(self.request.GET.get("sort", ""))
+        table = RepositoryTable(report.repositories if report else [], order)
+        return super().get_context_data(report=report, table=table, **kwargs)
+
+    @staticmethod
+    def _report() -> ImpactReport | None:
+        """None when the figures can't be worked out: nothing else on the page needs them, and the block says so."""
+        try:
+            return ImpactReport().load()
+        except Exception:
+            logger.exception("Failed to work out the figures of the Impact view")
+            return None
+
+
+class ImpactAccountsMixin(AdminRequiredMixin):
+    """The lists of **Accounts that count** for the request's search and page; HTMX gets them without the page."""
+
+    template_name = "dashboard/impact_accounts.html"
+    lists_template_name = "dashboard/_impact_accounts_lists.html"
+
+    def lists_context(self) -> dict:
+        params = self.request.GET  # ty: ignore[missing-attribute]
+        accounts = impact_accounts.ImpactAccounts(params.get("q", ""), params.get("page"))
+        return {"accounts": accounts, "page_obj": accounts.page_obj, "is_paginated": accounts.is_paginated}
+
+
+@method_decorator(vary_on_headers("HX-Request"), name="dispatch")
+class InsightsImpactAccountsView(ImpactAccountsMixin, TemplateView):
+    """**Accounts that count**: where administrators correct which accounts are automated."""
+
+    def get(self, request, *args, **kwargs):
+        request.nav_view_name = "insights"
+        return super().get(request, *args, **kwargs)
+
+    def get_template_names(self) -> list[str]:
+        return [self.lists_template_name if is_htmx(self.request) else self.template_name]
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(**kwargs) | self.lists_context()
+
+
+class InsightsImpactAccountView(ImpactAccountsMixin, View):
+    """Saves the switch of one account or commit author, and answers with the lists as they are then."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, pk: int):
+        account = get_object_or_404(PlatformAccount.objects.correctable(), pk=pk)  # ty: ignore[missing-attribute]
+        counts = {"true": True, "false": False}.get(request.POST.get("counts", ""))
+        if counts is None:
+            return HttpResponseBadRequest()
+        account.correct(automated=not counts, by=request.user)
+        return render(request, self.lists_template_name, self.lists_context())
 
 
 @method_decorator(vary_on_headers("HX-Request"), name="dispatch")

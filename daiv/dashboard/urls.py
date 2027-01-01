@@ -2,6 +2,9 @@ from django.urls import path
 
 from dashboard.views import (
     DashboardView,
+    InsightsImpactAccountsView,
+    InsightsImpactAccountView,
+    InsightsImpactView,
     InsightsSpendView,
     InsightsView,
     ScheduleDetailView,
@@ -14,6 +17,9 @@ from dashboard.views import (
 urlpatterns = [
     path("", DashboardView.as_view(), name="dashboard"),
     path("insights/", InsightsView.as_view(), name="insights"),
+    path("insights/impact/", InsightsImpactView.as_view(), name="insights_impact"),
+    path("insights/impact/accounts/", InsightsImpactAccountsView.as_view(), name="insights_impact_accounts"),
+    path("insights/impact/accounts/<int:pk>/", InsightsImpactAccountView.as_view(), name="insights_impact_account"),
     path("insights/spend/", InsightsSpendView.as_view(), name="insights_spend"),
     path("insights/spend/export.csv", SpendExportView.as_view(), name="insights_spend_export"),
     path("sidebar/lists/", SidebarListsView.as_view(), name="sidebar_lists"),

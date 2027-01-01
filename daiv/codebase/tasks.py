@@ -2,6 +2,7 @@ import logging
 from datetime import UTC, timedelta
 from typing import TYPE_CHECKING
 
+from django.core.cache import cache
 from django.tasks import task
 
 from crontask import cron
@@ -9,6 +10,7 @@ from crontask import cron
 from codebase.clients import RepoClient
 from codebase.clients.base import PLATFORM_ERRORS
 from codebase.conf import settings as codebase_settings
+from core.constants import TASK_PRIORITY_MERGE_HISTORY
 from core.utils import locked_task
 
 if TYPE_CHECKING:
@@ -20,6 +22,9 @@ logger = logging.getLogger("daiv.tasks")
 # background after a push, so an empty breakdown is only trusted once the activity is this old.
 LANGUAGES_SETTLE_WINDOW = timedelta(hours=2)
 UNCHANGED_REFRESH_CHUNK = 500
+MERGE_HISTORY_TURN_KEY = "codebase:merge-history-turn"
+# Longer than any turn, and shorter than the cron's two minutes, so the next scheduled turn always finds it gone.
+MERGE_HISTORY_TURN_KEY_SECONDS = 110
 
 
 @cron(codebase_settings.REPO_ACCESS_SYNC_CRON)
@@ -242,6 +247,20 @@ def _sync_catalog_languages(client: RepoClient, provider: str, universe: list[Re
             failures += 1
             logger.exception("Repository access sync: failed to sync languages of %s (keeping previous)", repo.slug)
     return failures
+
+
+@cron("*/2 * * * *")
+@task(priority=TASK_PRIORITY_MERGE_HISTORY)
+def sync_merge_history_cron_task():
+    """Run one turn of the merge history sync (``codebase.merge_history``).
+
+    Turns pile up in the queue while a long run holds the worker, and a killed worker leaves its turn marked as
+    running: so neither ``locked_task`` nor ``dedup`` fits. The first of a pile takes the key, the others end silently.
+    """
+    from codebase.merge_history import MergeHistoryTurn
+
+    if cache.add(MERGE_HISTORY_TURN_KEY, 1, timeout=MERGE_HISTORY_TURN_KEY_SECONDS):
+        MergeHistoryTurn().run()
 
 
 @task(dedup=True)

@@ -1,21 +1,32 @@
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
 import pytest
 import requests
 from git import GitCommandError
 from github import Consts
-from github.GithubException import GithubException, UnknownObjectException
+from github.GithubException import GithubException, RateLimitExceededException, UnknownObjectException
 from github.IssueComment import IssueComment
 from github.NamedUser import NamedUser
 from github.PullRequestComment import PullRequestComment
 from github.Repository import Repository as GhRepository
 
-from codebase.base import GitPlatform, MergeRequestCommit, Repository, ReviewCheck, ReviewCheckState, User
+from codebase.base import (
+    Deadline,
+    GitPlatform,
+    HistoryState,
+    MergeRequestCommit,
+    Repository,
+    ReviewCheck,
+    ReviewCheckState,
+    User,
+)
 from codebase.clients.base import CommentThread, Emoji, GitAuthEnv
 from codebase.clients.github.client import GitHubClient
-from codebase.exceptions import CloneRefNotFoundError, ReviewCheckRefused
+from codebase.exceptions import CloneRefNotFoundError, PlatformRateLimitedError, ReviewCheckRefused, TurnOver
+from tests.unit_tests.codebase.history import BOT, START, mail
 
 
 class TestGitHubClient:
@@ -1003,3 +1014,266 @@ class TestSetReviewCheck:
 
         with pytest.raises(GithubException):
             self._set(platform_id=77)
+
+
+def _time(minutes: int = 0) -> str:
+    return (START + timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _commits(*nodes: dict, cursor: str | None = None) -> dict:
+    return {
+        "pageInfo": {"hasNextPage": cursor is not None, "endCursor": cursor},
+        "nodes": [{"commit": node} for node in nodes],
+    }
+
+
+def _commit(sha: str = "c1", name: str = "Ada", email: str = "", user: dict | None = None, parents: int = 1) -> dict:
+    author = {"name": name, "email": email or mail("ada"), "user": user}
+    return {"oid": sha, "authoredDate": _time(), "parents": {"totalCount": parents}, "author": author}
+
+
+def _node(number: int, minutes: int, **fields) -> dict:
+    defaults = {
+        "number": number,
+        "title": f"Change {number}",
+        "state": "OPEN",
+        "createdAt": _time(minutes),
+        "mergedAt": None,
+        "closedAt": None,
+        "updatedAt": _time(minutes),
+        "headRefName": f"feature-{number}",
+        "baseRefName": "main",
+        "headRefOid": f"head-{number}",
+        "mergeCommit": None,
+        "author": {"__typename": "User", "login": "ada", "databaseId": 7, "name": "Ada"},
+        "assignees": {"nodes": []},
+        "commits": _commits(_commit()),
+    }
+    return defaults | fields
+
+
+class FakeRequester:
+    """Answers GraphQL queries with a repository's pull requests, two a page, last update first."""
+
+    def __init__(self, nodes: list[dict], remaining: int | None = 5000):
+        self.nodes = nodes
+        self.remaining = remaining
+        self.cursors: list[str | None] = []
+
+    def graphql_query(self, query: str, variables: dict) -> tuple[dict, dict]:
+        self.cursors.append(variables["cursor"])
+        start = int(variables["cursor"] or 0)
+        nodes = sorted(self.nodes, key=lambda node: node["updatedAt"], reverse=True)
+        listed = {
+            "pageInfo": {"hasNextPage": len(nodes) > start + 2, "endCursor": str(start + 2)},
+            "nodes": nodes[start : start + 2],
+        }
+        limit = None if self.remaining is None else {"remaining": self.remaining}
+        return {}, {"data": {"rateLimit": limit, "repository": {"pullRequests": listed}}}
+
+
+def _serve(client, nodes: list[dict], **options) -> FakeRequester:
+    client.client.requester = FakeRequester(nodes, **options)
+    return client.client.requester
+
+
+def _walk(client, **options) -> list:
+    return list(client.iter_merge_request_history("acme/repo", updated_since=START, **options))
+
+
+def _found(*rows: tuple[str, int]) -> list[dict]:
+    return [
+        {"repository_url": f"https://api.github.example.com/repos/{repo_id}", "created_at": _time(minutes)}
+        for repo_id, minutes in rows
+    ]
+
+
+class TestMergeHistory:
+    """The merge history as GitHub gives it."""
+
+    @pytest.fixture
+    def client(self):
+        client = GitHubClient(integration=Mock(), installation_id=1)
+        client.bot_identity = BOT
+        client.client_installation = Mock(app_slug="daiv-app")
+        client.client_installation.account.login = "acme"
+        client.client = Mock()
+        return client
+
+    def test_a_pull_request_keeps_its_state_branches_and_commits(self, client):
+        app = {"__typename": "Bot", "login": "scanner", "databaseId": 20}
+        ada = {"databaseId": 7, "login": "ada", "name": "Ada"}
+        commits = _commits(
+            _commit("a", user=ada),
+            _commit("b", parents=2),
+            _commit("c", "scanner[bot]", mail("scanner"), {"databaseId": 20, "login": "scanner[bot]", "name": None}),
+            _commit("d", "DAIV", BOT.email),
+        )
+        assignees = {"nodes": [{"databaseId": 1, "login": "daiv-app[bot]", "name": None}, ada]}
+        merge = {"state": "MERGED", "mergeCommit": {"oid": "m"}, "mergedAt": _time()}
+        _serve(
+            client,
+            [
+                _node(1, 3, baseRefName="release", author=app, assignees=assignees, commits=commits, **merge),
+                _node(2, 2, state="CLOSED", closedAt=_time(), author=None, mergeCommit={"oid": "test-merge"}),
+                _node(3, 1, commits=_commits(_commit(), cursor="next")),
+            ],
+        )
+
+        items = {item.iid: item for page in _walk(client) for item in page.items}
+
+        assert [(items[iid].state, items[iid].target_branch) for iid in (1, 2, 3)] == [
+            (HistoryState.MERGED, "release"),
+            (HistoryState.CLOSED, "main"),
+            (HistoryState.OPEN, "main"),
+        ]
+        assert (items[1].author.username, items[1].author.is_bot, items[1].assignee.uid) == ("scanner[bot]", True, "7")
+        assert (items[1].merge_commit_sha, items[1].squash_commit_sha, items[2].merge_commit_sha) == ("m", "", "")
+        assert items[2].author is None
+        assert items[3].authorship is None
+        authors = [
+            (author.name, author.commits, author.merge_commits, author.account and author.account.username)
+            for author in items[1].authorship.authors
+        ]
+        assert authors == [("Ada", 2, 1, "ada"), ("scanner[bot]", 1, 0, "scanner[bot]"), ("DAIV", 1, 0, None)]
+        assert [daiv.sha for daiv in items[1].authorship.daiv_commits] == ["d"]
+
+    @pytest.mark.parametrize(
+        ("fields", "is_bot"),
+        [
+            ({"login": "scanner"}, None),
+            ({"login": "scanner[bot]"}, True),
+            ({"login": "scanner", "__typename": "Bot"}, True),
+            ({"login": "scanner", "__typename": "User"}, False),
+        ],
+    )
+    def test_an_answer_without_the_type_leaves_the_bot_flag_unknown(self, client, fields, is_bot):
+        user = {"databaseId": 20, "name": None} | fields
+        _serve(client, [_node(1, 1, author=user, assignees={"nodes": [user]}, commits=_commits(_commit(user=user)))])
+
+        [page] = _walk(client)
+
+        [item] = page.items
+        [author] = item.authorship.authors
+        assert [account.is_bot for account in (item.author, item.assignee, author.account)] == [is_bot] * 3
+
+    def test_a_walk_goes_on_from_the_saved_page(self, client):
+        server = _serve(client, [_node(number, number) for number in range(1, 10)])
+        walk = client.iter_merge_request_history("acme/repo", updated_since=START)
+        first, second = next(walk), next(walk)
+        assert (first.updated_through, second.updated_through) == (None, None)
+
+        rest = _walk(client, resume=second.resume)
+
+        assert sorted(item.iid for page in (first, second, *rest) for item in page.items) == list(range(1, 10))
+        assert server.cursors == [None, "2", "4", "6", "8"]
+        assert rest[-1].resume == ""
+        assert rest[-1].as_of == rest[-1].updated_through < rest[-1].as_of.now(rest[-1].as_of.tzinfo)
+
+    def test_a_pull_request_updated_during_the_walk_is_held_as_the_next_fetch_finds_it(self, client):
+        server = _serve(client, [_node(number, number) for number in range(1, 6)])
+        walk = client.iter_merge_request_history("acme/repo", updated_since=START)
+        pages = [next(walk)]
+        assert [item.iid for item in pages[0].items] == [5, 4]
+
+        updated = (datetime.now(UTC) + timedelta(minutes=1)).isoformat()
+        server.nodes[1] |= {"state": "MERGED", "updatedAt": updated, "mergedAt": updated}
+        pages += walk
+        pages += client.iter_merge_request_history("acme/repo", updated_since=pages[-1].updated_through)
+
+        held = {item.iid: item.state for page in pages for item in page.items}
+        assert held == dict.fromkeys((1, 3, 4, 5), HistoryState.OPEN) | {2: HistoryState.MERGED}
+
+    def test_a_walk_stops_at_what_was_updated_before_it(self, client):
+        server = _serve(client, [_node(1, 2), _node(2, 1), _node(3, 0), _node(4, -1), _node(5, -2)])
+
+        pages = _walk(client)
+
+        assert [item.iid for page in pages for item in page.items] == [1, 2, 3]
+        assert len(server.cursors) == 2
+
+    def test_too_few_points_end_the_walk_after_the_page_is_handed_over(self, client):
+        server = _serve(client, [_node(number, number) for number in range(1, 6)], remaining=499)
+        walk = client.iter_merge_request_history("acme/repo", updated_since=START)
+
+        assert len(next(walk).items) == 2
+        with pytest.raises(PlatformRateLimitedError):
+            next(walk)
+        assert len(server.cursors) == 1
+
+    def test_a_server_without_rate_limits_is_walked_to_the_end(self, client):
+        _serve(client, [_node(number, number) for number in range(1, 6)], remaining=None)
+
+        assert [item.iid for page in _walk(client) for item in page.items] == [5, 4, 3, 2, 1]
+
+    def test_a_rate_limit_among_the_errors_is_told_from_a_failure(self, client):
+        client.client.requester.graphql_query.side_effect = [
+            GithubException(400, {"errors": [{"type": "RATE_LIMITED", "message": "API rate limit exceeded"}]}),
+            GithubException(400, {"errors": [{"type": "INTERNAL", "message": "Something went wrong"}]}),
+        ]
+
+        with pytest.raises(PlatformRateLimitedError):
+            _walk(client)
+        with pytest.raises(GithubException):
+            _walk(client)
+
+    def test_every_page_of_commits_is_read_until_the_deadline(self, client):
+        def answer(commits):
+            repository = {"pullRequest": {"commits": commits}}
+            return {}, {"data": {"rateLimit": {"remaining": 5000}, "repository": repository}}
+
+        pages = [answer(_commits(_commit("a"), cursor="next")), answer(_commits(_commit("b")))]
+        client.client.requester.graphql_query.side_effect = [*pages, pages[0]]
+
+        [author] = client.get_merge_request_authorship("acme/repo", 4, deadline=Deadline(30)).authors
+        assert (author.name, author.commits) == ("Ada", 2)
+
+        times = iter([0, 0, 31])
+        with pytest.raises(TurnOver):
+            client.get_merge_request_authorship("acme/repo", 4, deadline=Deadline(30, clock=lambda: next(times)))
+
+    def test_the_bot_users_pull_requests_are_searched_from_the_last_opening_time(self, client):
+        client.client.requester.requestJsonAndCheck.side_effect = [
+            ({}, {"total_count": 3, "items": _found(("acme/a", 0), ("acme/b", 1))}),
+            ({}, {"total_count": 2, "items": _found(("acme/b", 1), ("acme/c", 2))}),
+        ]
+
+        pages = list(client.iter_bot_merge_requests())
+
+        assert {repo_id for page in pages for repo_id, _opened_at in page} == {"acme/a", "acme/b", "acme/c"}
+        searches = [
+            call.kwargs["parameters"]["q"] for call in client.client.requester.requestJsonAndCheck.call_args_list
+        ]
+        search = "is:pr author:app/daiv-app user:acme"
+        assert searches == [search, f"{search} created:>={_time(1)}"]
+
+    def test_an_account_says_whether_it_is_a_bot(self, client):
+        client.client.requester.requestJsonAndCheck.side_effect = [
+            ({}, {"login": "scanner[bot]", "name": None, "email": None, "type": "Bot"}),
+            UnknownObjectException(404),
+            RateLimitExceededException(403),
+        ]
+
+        found = client.get_platform_account("20")
+
+        assert (found.uid, found.username, found.name, found.is_bot) == ("20", "scanner[bot]", "", True)
+        assert client.get_platform_account("21") is None
+        with pytest.raises(RateLimitExceededException):
+            client.get_platform_account("22")
+
+    def test_a_repository_is_found_by_its_numeric_id(self, client):
+        client.client.get_repo.return_value = SimpleNamespace(
+            id=42,
+            name="repo",
+            full_name="acme/repo",
+            clone_url="c",
+            html_url="h",
+            default_branch="main",
+            topics=[],
+            pushed_at=START,
+        )
+
+        client.get_repository("42")
+        client.get_repository("acme/repo")
+
+        assert [call.args[0] for call in client.client.get_repo.call_args_list] == [42, "acme/repo"]

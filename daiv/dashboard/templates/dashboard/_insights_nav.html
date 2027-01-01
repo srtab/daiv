@@ -1,6 +1,6 @@
 {% load i18n icon_tags %}
 {% comment %}
-The views of Insights, each its own URL; the other view opens with the same filters.
+The views of Insights, each its own URL. Impact ignores the filters of the other two, and hands them on.
 {% endcomment %}
 {% with current=request.resolver_match.url_name %}
 <nav aria-label="{% translate 'Insights' %}" class="segmented-nav">
@@ -10,5 +10,10 @@ The views of Insights, each its own URL; the other view opens with the same filt
     <a href="{% url 'insights_spend' %}{% querystring %}" class="segmented-nav__item segmented-nav__item--icon"{% if current == "insights_spend" %} aria-current="page"{% endif %}>
         {% icon "currency-dollar" "h-4 w-4 shrink-0" %}{% translate "Spend" %}
     </a>
+    {% if request.user.is_admin %}
+    <a href="{% url 'insights_impact' %}{% querystring %}" class="segmented-nav__item segmented-nav__item--icon"{% if current == "insights_impact" %} aria-current="page"{% endif %}>
+        {% icon "scale" "h-4 w-4 shrink-0" %}{% translate "Impact" %}
+    </a>
+    {% endif %}
 </nav>
 {% endwith %}

@@ -85,6 +85,7 @@ plugins:
         - features/mcp-endpoint.md
         - features/notifications.md
         - features/merge-metrics.md
+        - features/impact.md
         - features/spend.md
         - features/slash-commands.md
         - features/subagents.md
@@ -162,6 +163,7 @@ nav:
     - MCP endpoint: features/mcp-endpoint.md
     - Notifications: features/notifications.md
     - Merge metrics: features/merge-metrics.md
+    - Impact: features/impact.md
     - Spend: features/spend.md
     - Slash commands and skills: features/slash-commands.md
     - Subagents: features/subagents.md

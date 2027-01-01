@@ -65,6 +65,7 @@ from automation.agent.workspace.sandbox import SandboxWorkspace
 from automation.agent.workspace.session import SandboxSession
 from codebase.base import MergeRequest, MergeRequestDiffStats, Scope, User
 from codebase.clients.base import GitEgressCredential
+from codebase.models import MergeHistorySync
 from codebase.repo_config import RepositoryConfig
 from core.constants import INTERRUPTED_MESSAGE, PROMPT_HOOKS_NEVER_STARTED_MESSAGE
 from core.provider_failures import ProviderFailure, failure_message
@@ -1924,7 +1925,7 @@ async def test_the_recovered_draft_lands_on_the_run_row():
     run = await Run.objects.acreate(
         session_id=thread_id, trigger_type=SessionOrigin.UI_JOB, repo_id="owner/repo", status=RunStatus.RUNNING
     )
-    await _record_publish_result(str(run.pk), None, _recovery_outcome(created=True))
+    await _record_publish_result(str(run.pk), None, _recovery_outcome(created=True), repo_id="owner/repo")
 
     await run.arefresh_from_db()
     assert (run.merge_request_iid, run.merge_request_web_url, run.code_changes, run.publish_status) == (
@@ -1934,6 +1935,46 @@ async def test_the_recovered_draft_lands_on_the_run_row():
         "opened",
     )
     assert (run.files_changed, run.lines_added, run.lines_removed) == (3, 5, 2)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("status", "sibling_status", "created", "tracked"),
+    [
+        ("opened", "pushed", False, {"owner/repo", "g/lib"}),
+        ("not_published", "opened", False, {"g/lib"}),
+        ("failed", "failed", False, set()),
+        ("failed", "not_published", True, {"owner/repo"}),
+    ],
+)
+async def test_the_merge_history_tracks_each_repository_a_run_published_in(status, sibling_status, created, tracked):
+    run = await Run.objects.acreate(
+        session_id=await amake_job_session(), trigger_type=SessionOrigin.UI_JOB, repo_id="owner/repo"
+    )
+
+    for _ in range(2):
+        await _record_publish_result(
+            str(run.pk),
+            publish_result_payload(status=status),
+            _recovery_outcome(created=created),
+            siblings=[publish_result_payload(status=sibling_status, repository="g/lib")],
+            repo_id="owner/repo",
+        )
+
+    assert {repo_id async for repo_id in MergeHistorySync.objects.values_list("repo_id", flat=True)} == tracked
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_history_that_cannot_be_tracked_does_not_fail_the_run(caplog):
+    run = await Run.objects.acreate(
+        session_id=await amake_job_session(), trigger_type=SessionOrigin.UI_JOB, repo_id="owner/repo"
+    )
+    with patch.object(MergeHistorySync.objects, "track", side_effect=RuntimeError("db down")):
+        await _record_publish_result(
+            str(run.pk), publish_result_payload(status="opened"), None, siblings=[], repo_id="owner/repo"
+        )
+
+    assert "failed to track the merge history of owner/repo" in caplog.text
 
 
 async def test_a_setup_error_skips_draft_recovery():
@@ -3335,13 +3376,14 @@ def _submodule_ctx():
 
     def sub(path, repo_id, parent=""):
         role = SubmoduleRole(path=path, parent_path=parent, recorded_commit="c" * 40, target_branch="main")
-        return SimpleNamespace(repo_id=repo_id, submodule=role)
+        return SimpleNamespace(repo_id=repo_id, submodule=role, workspace_path=f"/workspace/{repo_id}")
 
     root = SimpleNamespace(
         repo_id="owner/repo",
         ref="main",
         head_detached=False,
         clone_seconds=0.0,
+        workspace_path="/workspace/repo",
         submodules=(sub("libs/lib", "g/lib"), sub("libs/lib/vendor/inner", "g/inner", "libs/lib")),
     )
     return disk_ctx(repo=root, repos=(root,))

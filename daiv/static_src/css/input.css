@@ -6927,6 +6927,233 @@ html {
   .empty-state__body { @apply mx-auto mt-1.5 max-w-sm text-[14px] font-light text-text-muted; }
 }
 
+/* -- Impact -------------------------------------------------------------- */
+
+@layer components {
+  /* Limits how far a figure can be trusted. */
+  .caveat-note {
+    @apply mt-3 flex gap-2 text-[13px] leading-normal text-text-muted;
+    strong { @apply font-semibold text-text; }
+    > span { @apply min-w-0 wrap-anywhere; }
+  }
+  .caveat-note__icon { @apply mt-0.5 h-4 w-4 shrink-0 text-status-found; }
+
+  /* Where a figure would be: what is missing, why, and when it will show. */
+  .missing-figure {
+    @apply mt-3.5 rounded-xl border border-dashed border-border p-5 text-[14px] text-text-muted
+      wrap-anywhere;
+  }
+  .missing-figure__title { @apply mb-1 font-semibold text-text; }
+
+  .impact {
+    @apply @container relative mt-6;
+    --impact-with: var(--color-series-1);
+    --impact-without: color-mix(in srgb, var(--color-text-muted) 40%, var(--color-surface-2));
+    --impact-edited: color-mix(in srgb, var(--color-series-1) 50%, var(--color-surface-2));
+  }
+  .impact-head { @apply flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1; }
+  .impact-head__title { @apply text-[17px] font-semibold tracking-tight text-text-strong; }
+  .impact-head__period { @apply text-[13px] text-text; }
+  .impact-head__about { @apply basis-full text-[13px] text-text-muted; }
+
+  /* Delivery beside outcome and cost, once both columns fit. */
+  .impact-grid { @apply mt-5 grid gap-x-7 gap-y-5; }
+  .impact-side { @apply flex min-w-0 flex-col gap-5 border-t border-border pt-5; }
+  .impact-side__cost { @apply border-t border-border pt-5; }
+  @container (min-width: 860px) {
+    .impact-grid { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
+    .impact-side { @apply border-t-0 border-l pt-0 pl-7; }
+  }
+  .impact-question { @apply text-[15px] font-semibold tracking-tight text-text; }
+
+  .impact-figure { @apply mt-2.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-1; }
+  .impact-figure__before { @apply font-mono text-[20px] text-text-muted; }
+  .impact-figure__to { @apply text-[18px] text-text-faint; }
+  .impact-figure__now { @apply font-mono text-[28px] leading-tight font-semibold text-text-strong; }
+  .impact-figure__bound { @apply text-[15px] font-semibold text-status-found; }
+  .impact-figure__unit { @apply text-[14px] text-text-muted; }
+  .impact-counts { @apply mt-1.5 text-[12px] leading-normal text-text-muted; }
+
+  .impact-swatch {
+    @apply inline-block h-2.5 w-2.5 shrink-0 rounded-[3px];
+    background-color: var(--impact-without);
+  }
+  .impact-swatch--with { background-color: var(--impact-with); }
+  .impact-swatch--edited { background-color: var(--impact-edited); }
+  .impact-swatch--closed { background-color: var(--color-series-3); }
+  .impact-swatch--open { background-color: var(--color-series-5); }
+
+  .impact-text { @apply mt-2.5 text-[13px] leading-normal text-text-muted; }
+  .impact-outcome-bar {
+    @apply mt-3.5 flex h-3.5 gap-0.5 overflow-hidden rounded-full;
+    > span { min-width: 3px; }
+  }
+  .impact-list {
+    @apply mt-3 flex flex-col gap-1.5 text-[13px] text-text-muted;
+    > li { @apply flex items-baseline gap-2.5; }
+    .impact-swatch { @apply self-center; }
+    b { @apply ml-auto font-mono font-semibold whitespace-nowrap tabular-nums text-text; }
+  }
+  .impact-list__apart { @apply border-t border-border pt-2; }
+
+  .impact-legend {
+    @apply mt-4 flex flex-wrap gap-x-4.5 gap-y-1 text-[12px] text-text-muted;
+    > span { @apply inline-flex items-center gap-2; }
+  }
+
+  .impact-chart { @apply relative mt-3.5 pt-5; }
+  .impact-chart__plot { @apply relative flex h-37.5 items-end gap-[3px] border-b border-border; }
+  .impact-chart__current { @apply absolute inset-y-0 right-0 rounded-t-md bg-surface-3; }
+  .impact-chart__col {
+    @apply relative flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-0.5 rounded
+      hover:bg-surface-3/60;
+  }
+  /* Positioned, or the shaded current period covers the bars once their column is static. */
+  .impact-chart__bar {
+    @apply relative block w-full max-w-6 shrink-0 first-of-type:rounded-t-[3px];
+    background-color: var(--impact-without);
+  }
+  .impact-chart__bar--with { background-color: var(--impact-with); }
+  .impact-chart__card {
+    @apply hidden text-[12px] text-text-muted;
+    > p { @apply flex justify-between gap-2.5 leading-relaxed; }
+    b { @apply font-mono font-normal tabular-nums text-text; }
+    > .impact-chart__dates { @apply mb-1 font-semibold text-text; }
+  }
+  .impact-chart__col:is(:hover, :focus-visible) {
+    @apply z-10;
+    > .impact-chart__card { @apply block; }
+  }
+  .impact-chart__average {
+    @apply pointer-events-none absolute z-2 h-0 border-t-[1.5px] border-dashed border-text;
+  }
+  .impact-chart__start {
+    @apply pointer-events-none absolute -top-5 bottom-0 z-3 border-l-2 border-brand-bright;
+  }
+  /* The empty space beside the label shrinks first, so the label never leaves the chart. */
+  .impact-chart__start-label {
+    @apply pointer-events-none absolute inset-x-0 -top-5.5 z-3 flex text-[12px] whitespace-nowrap text-text;
+    &::before {
+      content: "";
+      flex: 0 1 var(--start);
+    }
+    > span { @apply mx-0.5 shrink-0 bg-surface-2 px-1; }
+  }
+  .impact-chart__start-label--left {
+    @apply flex-row-reverse;
+    &::before { flex-basis: calc(100% - var(--start)); }
+  }
+  .impact-chart__averages {
+    @apply mt-1.5 flex justify-between gap-3 text-[12px] leading-snug text-text-muted;
+    > :last-child { @apply text-right; }
+    b { @apply font-mono font-semibold text-text; }
+  }
+
+  /* Too narrow for a card beside its column, or for the label right of the line. */
+  @container (max-width: 40rem) {
+    .impact-chart__col { @apply static; }
+    .impact-chart__card { @apply inset-x-0 top-auto bottom-[calc(100%+6px)] mx-auto; }
+    .impact-chart__start-label--left-when-narrow {
+      @apply flex-row-reverse;
+      &::before { flex-basis: calc(100% - var(--start)); }
+    }
+  }
+
+  .impact-split {
+    @apply relative mt-3 text-[13px] text-text-muted;
+    th, td { @apply py-0.5 pr-3.5 font-normal; }
+    thead th { @apply text-right text-[12px] text-text-faint; }
+    tbody th { @apply text-left; }
+    td { @apply text-right font-mono tabular-nums text-text; }
+    .impact-swatch { @apply mr-2.5; }
+  }
+  .impact-since {
+    @apply mt-3.5 text-[13px] leading-normal text-text-muted;
+    strong { @apply font-semibold text-text; }
+  }
+  .impact-left-out {
+    @apply mt-5 border-t border-border pt-3.5 text-[12px] leading-relaxed text-text-muted;
+    strong { @apply font-semibold text-text; }
+  }
+}
+
+/* -- Impact per repository ----------------------------------------------- */
+
+@layer components {
+  .impact-repositories { @apply mt-6; }
+  .impact-repositories__head { @apply flex flex-wrap items-center justify-between gap-x-5 gap-y-2; }
+  .impact-repositories__about { @apply mt-1 text-[13px] leading-normal text-text-muted; }
+  .impact-repositories__order {
+    @apply hidden items-center gap-2 text-[13px] text-text-muted;
+    > select { @apply min-h-11 w-auto min-w-0 px-2.5 text-[13px]; }
+  }
+  .impact-repositories__all { @apply mt-3 w-full; }
+
+  .impact-table {
+    @apply mt-3.5 w-full text-left text-[13px] leading-normal text-text-muted;
+    th, td { @apply pr-5 last:pr-0; }
+    thead th { @apply py-2 align-bottom text-[12px] font-normal; }
+    /* Without widths, one long path takes the room of the figures. */
+    thead th:first-child { width: 22%; }
+    thead th:nth-child(2) { width: 26%; }
+    thead button { @apply inline-flex items-center gap-1 text-left hover:text-text-strong; }
+    thead [aria-sort] button { @apply text-text-strong; }
+    tbody :is(th, td) { @apply border-t border-border py-3 align-top font-normal; }
+    tbody th { @apply font-mono wrap-anywhere; }
+    b { @apply font-mono text-[14px] font-semibold text-text; }
+    small { @apply block text-[12px] text-text-faint; }
+    .impact-outcome-bar { @apply mt-2 mb-1.5 h-2 max-w-48; }
+  }
+  .impact-table__label { @apply hidden text-[12px] text-text-faint; }
+
+  /* Without scripts nothing could open the other rows, so they all show. */
+  @media (scripting: enabled) {
+    .impact-repositories__table--short .impact-table__more { @apply hidden; }
+  }
+  @media (scripting: none) {
+    .impact-repositories__all { @apply hidden; }
+  }
+
+  /* Too narrow for columns: each row is a block, and the cost sits beside the people. */
+  @container (width < 860px) {
+    .impact-repositories__order { @apply inline-flex max-w-full; }
+    .impact-table {
+      @apply block;
+      thead { @apply hidden; }
+      tbody { @apply block; }
+      tbody tr { @apply grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border py-3.5; }
+      tbody :is(th, td) { @apply col-span-2 min-w-0 border-0 p-0; }
+      td:nth-child(3), td:nth-child(5) { @apply col-span-1; }
+      td:nth-child(5) { @apply col-start-2 row-start-3; }
+      .impact-outcome-bar { @apply max-w-none; }
+    }
+    .impact-table__label { @apply block; }
+  }
+}
+
+/* -- Accounts that count ------------------------------------------------- */
+
+@layer components {
+  .accounts-back { @apply mb-2 inline-block text-[13px]; }
+  .accounts-section { @apply mt-6; }
+  .accounts-section__title { @apply text-[15px] font-semibold tracking-tight text-text; }
+  .accounts-section__count { @apply font-normal text-text-muted; }
+  .accounts-note { @apply text-[13px] leading-normal text-text-muted; }
+  .accounts-none {
+    @apply mt-3.5 rounded-xl border border-dashed border-border p-5 text-[14px] text-text-muted;
+  }
+  .account-row { @apply flex flex-wrap items-center gap-x-4.5 gap-y-1.5 px-6 py-[13px]; }
+  .account-row__body { @apply min-w-0 flex-[1_1_15rem] wrap-anywhere; }
+  .account-row__name { @apply text-[14px] font-semibold text-text; }
+  .account-row__username { @apply ml-1.5 font-mono text-[12px] text-text-faint; }
+  .account-row__reason { @apply mt-0.5 text-[12px] text-text-muted; }
+  .account-row__count { @apply min-w-[5.5rem] font-mono text-[13px] text-text sm:text-right; }
+  .account-row__count span { @apply text-text-faint; }
+  .account-row__switch {
+    @apply ml-auto flex min-w-[7.6rem] items-center justify-end gap-2.5 text-[13px] text-text-muted sm:ml-0;
+  }
+}
+
 /* -- Session list & filter bar ------------------------------------------- */
 
 @layer components {

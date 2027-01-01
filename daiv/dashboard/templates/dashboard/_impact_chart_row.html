@@ -1,0 +1,13 @@
+{% load humanize i18n %}
+{% comment %}
+A row of the chart's hidden table. Context: `label`, and `figures`, a `dashboard.impact.PeriodDelivery`.
+{% endcomment %}
+<tr>
+    <th scope="row">{{ label }}</th>
+    {% if figures.developer_weeks %}
+    <td>{{ figures.figure }}</td><td>{{ figures.figure_with_daiv }}</td><td>{{ figures.figure_without_daiv }}</td>
+    {% else %}
+    <td colspan="3">{% translate "No developer active" %}</td>
+    {% endif %}
+    <td>{{ figures.merges|intcomma }}</td><td>{{ figures.developers }}</td>
+</tr>

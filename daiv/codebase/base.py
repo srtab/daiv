@@ -1,10 +1,19 @@
 from __future__ import annotations
 
+import re
+import time
+from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime  # noqa: TC003 - required at runtime by Pydantic
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, Field
+
+from codebase.exceptions import TurnOver
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
 
 MAX_REPOS_PER_BATCH = 100
 
@@ -236,3 +245,152 @@ class Issue(BaseModel):
     assignee: User | None = None
     author: User
     labels: list[str] = Field(default_factory=list)
+
+
+class Deadline:
+    """The moment after which a turn of the merge history sync starts no platform call."""
+
+    def __init__(self, seconds: float, *, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._ends = clock() + seconds
+
+    def check(self) -> None:
+        """Raises:
+        TurnOver: the deadline has passed.
+        """
+        if self._clock() >= self._ends:
+            raise TurnOver
+
+
+CONTAINER_EMAIL_RE = re.compile(r"daiv@[^@.\s]+")
+"""The email git gives the production image's system user: its host is the container's ID, which holds no dot."""
+
+
+@dataclass(frozen=True)
+class BotIdentity:
+    """The bot user as the merge history recognizes it: its account's ID, and what its commits carry."""
+
+    uid: str
+    email: str
+    names: frozenset[str]
+
+    def wrote(self, name: str, email: str) -> bool:
+        """Whether a commit by this author is DAIV's."""
+        email = email.lower()
+        if email and email == self.email.lower():
+            return True
+        return name in self.names or (name == "daiv" and CONTAINER_EMAIL_RE.fullmatch(email) is not None)
+
+
+class HistoryState(StrEnum):
+    OPEN = "open"
+    MERGED = "merged"
+    CLOSED = "closed"
+
+
+class HistoryAccount(BaseModel):
+    """A git platform account. ``is_bot`` is the platform's flag, ``None`` when the answer didn't hold it."""
+
+    uid: str
+    username: str
+    name: str = ""
+    email: str = ""
+    is_bot: bool | None = None
+
+
+class HistoryCommit(BaseModel):
+    """A commit of a merge request. ``account`` is its author's, which only GitHub names."""
+
+    sha: str
+    name: str
+    email: str
+    authored_at: datetime
+    is_merge: bool = False
+    account: HistoryAccount | None = None
+
+
+class CommitAuthor(BaseModel):
+    """What one author committed to a merge request; ``commits`` includes the ``merge_commits``."""
+
+    name: str
+    email: str
+    is_daiv: bool
+    commits: int
+    merge_commits: int
+    account: HistoryAccount | None = None
+
+
+class DaivCommitRef(BaseModel):
+    sha: str
+    authored_at: datetime
+
+
+AUTHOR_MAX_LENGTH = 255
+
+
+class Authorship(BaseModel):
+    """Who committed to a merge request."""
+
+    authors: list[CommitAuthor] = Field(default_factory=list)
+    daiv_commits: list[DaivCommitRef] = Field(default_factory=list)
+
+    @classmethod
+    def of(cls, commits: Iterable[HistoryCommit], bot: BotIdentity) -> Authorship:
+        totals: Counter[tuple[str, str]] = Counter()
+        merges: Counter[tuple[str, str]] = Counter()
+        accounts: dict[tuple[str, str], HistoryAccount] = {}
+        daiv_commits: dict[str, DaivCommitRef] = {}
+        for commit in commits:
+            key = commit.name[:AUTHOR_MAX_LENGTH], commit.email.lower()[:AUTHOR_MAX_LENGTH]
+            totals[key] += 1
+            merges[key] += commit.is_merge
+            if commit.account is not None:
+                accounts.setdefault(key, commit.account)
+            if bot.wrote(*key):
+                daiv_commits[commit.sha] = DaivCommitRef(sha=commit.sha, authored_at=commit.authored_at)
+        authors = [
+            CommitAuthor(
+                name=name,
+                email=email,
+                is_daiv=bot.wrote(name, email),
+                commits=count,
+                merge_commits=merges[name, email],
+                account=accounts.get((name, email)),
+            )
+            for (name, email), count in totals.items()
+        ]
+        return cls(authors=authors, daiv_commits=list(daiv_commits.values()))
+
+
+class HistoryItem(BaseModel):
+    """A merge request as the platform gives it. ``author`` is ``None`` for a deleted GitHub account, and
+    ``authorship`` when the platform needs a call of its own for it."""
+
+    iid: int
+    title: str
+    state: HistoryState
+    author: HistoryAccount | None = None
+    assignee: HistoryAccount | None = None
+    source_branch: str
+    target_branch: str
+    head_sha: str = ""
+    merge_commit_sha: str = ""
+    squash_commit_sha: str = ""
+    opened_at: datetime
+    merged_at: datetime | None = None
+    closed_at: datetime | None = None
+    updated_at: datetime
+    authorship: Authorship | None = None
+
+
+class HistoryPage(BaseModel):
+    """A page of a repository's merge requests.
+
+    ``resume`` is where the walk goes on, empty on its last page. ``updated_through`` is how far the walk is complete,
+    ``None`` while that isn't known. ``as_of``, on the last page, is the time up to which the walk holds every change.
+    """
+
+    items: list[HistoryItem]
+    resume: str = ""
+    updated_through: datetime | None = None
+    as_of: datetime | None = None

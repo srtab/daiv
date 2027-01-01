@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 08:03+0000\n"
+"POT-Creation-Date: 2026-12-31 05:28+0000\n"
 "PO-Revision-Date: 2026-12-20 12:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -15,6 +15,30 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Couldn’t update the accounts. Check your connection and try again."
+msgstr "Não foi possível atualizar as contas. Verifique a ligação e tente novamente."
+
+msgid "%(name)s counts now, before and since DAIV."
+msgstr "%(name)s passa a contar, antes e desde o DAIV."
+
+msgid "%(name)s is left out now, before and since DAIV."
+msgstr "%(name)s passa a ficar de fora, antes e desde o DAIV."
+
+msgid "Commits by %(name)s count as added by people now."
+msgstr "Os commits de %(name)s passam a contar como acrescentados por pessoas."
+
+msgid "Commits by %(name)s no longer count as added by people."
+msgstr "Os commits de %(name)s deixam de contar como acrescentados por pessoas."
+
+msgid "Couldn’t save. Nothing changed: %(name)s still counts."
+msgstr "Não foi possível guardar. Nada mudou: %(name)s ainda conta."
+
+msgid "Couldn’t save. Nothing changed: %(name)s is still left out."
+msgstr "Não foi possível guardar. Nada mudou: %(name)s ainda está de fora."
+
+msgid "Couldn’t sort the repositories. Check your connection and try again."
+msgstr "Não foi possível ordenar os repositórios. Verifique a ligação e tente novamente."
 
 msgid "Active"
 msgstr "Ativo"

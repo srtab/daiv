@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 from django.utils import timezone
@@ -9,7 +9,15 @@ from allauth.socialaccount.models import SocialAccount
 from codebase.base import GitPlatform
 from codebase.conf import settings as codebase_settings
 from codebase.exceptions import RepositoryNotCataloguedError, SubscriptionRefusedError
-from codebase.models import RepositoryAccess, RepositoryCatalog, ServiceAccountRepository
+from codebase.models import (
+    MergeHistoryState,
+    MergeHistorySync,
+    PlatformAccount,
+    RepositoryAccess,
+    RepositoryCatalog,
+    ServiceAccountRepository,
+)
+from tests.unit_tests.codebase import history
 
 
 def _catalog(slug: str, *, provider: str = "gitlab", synced_at=None) -> RepositoryCatalog:
@@ -151,3 +159,69 @@ class TestSubscribers:
         ServiceAccountRepository.objects.remove(service_account, "acme/web-shop")
 
         assert not admin_user.service_account_subscriptions.exists()
+
+
+@pytest.mark.django_db
+class TestPlatformAccount:
+    @pytest.mark.parametrize(
+        ("fields", "reason"),
+        [
+            ({"username": "group_214_bot"}, "token_user"),
+            ({"username": "project_9_bot_1a2b", "is_platform_bot": True}, "token_user"),
+            ({"username": "group_214_bot", "provider": "github"}, ""),
+            ({"username": "scanner", "is_platform_bot": True}, "platform_bot"),
+            ({"username": "Renovate"}, "dependency_bot"),
+            ({"username": "renovate-fan"}, ""),
+            ({"username": "renovate", "is_bot_user": True, "is_platform_bot": True}, ""),
+            ({"uid": "email:x", "username": "", "name": "dependabot[bot]"}, "dependency_bot"),
+            ({"username": "ada", "is_platform_bot": None}, ""),
+        ],
+    )
+    def test_detection_gives_the_first_reason_that_fits(self, fields, reason):
+        assert history.account(**({"uid": "7"} | fields)).detected_reason == reason
+
+    @pytest.mark.parametrize(
+        ("reason", "override", "is_bot_user", "automated"),
+        [
+            ("", None, False, False),
+            ("platform_bot", None, False, True),
+            ("platform_bot", False, False, False),
+            ("", True, False, True),
+            ("", True, True, False),
+        ],
+    )
+    def test_a_correction_wins_over_the_detection_but_for_the_bot_user(self, reason, override, is_bot_user, automated):
+        row = PlatformAccount.objects.create(
+            provider="gitlab", uid="7", detected_reason=reason, automated_override=override, is_bot_user=is_bot_user
+        )
+
+        assert row.is_automated is automated
+        assert PlatformAccount.objects.automated().exists() is automated
+        assert PlatformAccount.objects.not_automated().exists() is not automated
+
+    def test_a_correction_that_repeats_the_last_keeps_who_made_it(self, admin_user, member_user):
+        row = history.account("7", "ada")
+        row.correct(automated=True, by=admin_user)
+        first = row.override_at
+
+        row.correct(automated=True, by=member_user)
+
+        row.refresh_from_db()
+        assert (row.override_by, row.override_at) == (admin_user, first)
+
+
+@pytest.mark.django_db
+class TestMergeHistory:
+    def test_it_starts_on_the_monday_52_weeks_before_the_week_of_daivs_start(self, settings):
+        settings.TIME_ZONE = "Asia/Tokyo"
+        state = MergeHistoryState(daiv_start=datetime(2026, 6, 7, 20, tzinfo=UTC))
+
+        assert state.history_since.isoformat() == "2025-06-09T00:00:00+09:00"
+        assert MergeHistoryState().history_since is None
+
+    def test_tracking_a_repository_again_changes_nothing(self):
+        first = MergeHistorySync.objects.track("g/a")
+        MergeHistorySync.objects.filter(pk=first.pk).update(resume="page 3")
+
+        assert MergeHistorySync.objects.track("g/a").resume == "page 3"
+        assert MergeHistorySync.objects.count() == 1

@@ -766,6 +766,27 @@ that Tab reaches.
 - **Usage chart** (`.usage-chart`, `dashboard/_usage.html`): one `series-1` bar a day, or per seven days over 90 days, in
   HTML and CSS with no script. Its hover card is a one-line `.chart-card`, which opens inwards near the chart's ends. A
   bar with uses takes the focus and is labelled; an empty day isn't a stop. A visually hidden table holds the same figures.
+- **Impact chart** (`.impact-chart`, `dashboard/_impact_chart.html`): stacked columns in HTML and CSS with no script,
+  over the shaded current period, with a `brand-bright` line on DAIV's start and a dashed line at each period's average.
+  Its figures never take a status colour or a change pill: a fall looks like a rise. A visually hidden table holds the
+  same figures.
+- **Outcome bar** (`.impact-outcome-bar`, `dashboard/_impact_outcome.html`): what became of DAIV's merge requests, each
+  part beside its label and count. Merged as DAIV wrote them is `series-1`, merged after people added commits `series-1`
+  at 50%, because both ended in a merge, and closed `series-3`. Those still open have a `series-5` swatch under a rule,
+  outside the bar. A part is at least 3px wide, and one at zero isn't drawn. No part takes a status colour.
+- **At least** (`.impact-figure__bound`): the words before a figure that can only be too low, in `status-found`. The
+  notes under the figure say why.
+- **Impact table** (`.impact-table`, `dashboard/_impact_repository_table.html`): a row per repository in a `.panel`, with
+  its figures in 14px Geist Mono over `text-faint` counts, and an 8px outcome bar that holds the still open ones too, in
+  `series-5`. Its only colours are the bar's and the swatches' fills: "at least" is plain text, and nothing marks a row as
+  good or bad. Each heading is a button that sorts one way; the sorted one is `text-strong` with `aria-sort` and a
+  `chevron-down`, turned up for ascending order. In a panel narrower than 860px each row is a block with its labels, and
+  an **Order** menu replaces the headings. The first 10 rows show, then a `.btn-surface` that shows all.
+- **Caveat note** (`.caveat-note`): one line under a figure that limits what it says, a 16px warning triangle in
+  `status-found` before `text-muted` text. It is always visible, never in a tip, so a screenshot keeps it.
+- **Missing-figure box** (`.missing-figure`): a dashed box where a figure would be, with a title that says what is
+  missing and a line that says why, or from when it shows. It is for a figure that can't be shown yet inside a filled
+  page; a page with nothing at all uses `.empty-state`.
 - **Info tip** (`core/_info_tip.html`): a `?` button that opens a short explanation panel; it
   keeps the global focus ring.
 - Chart series and split kinds take `series-*`, never a status colour, so a model's colour never
