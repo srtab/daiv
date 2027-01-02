@@ -84,6 +84,31 @@ class TestRedactDiffContent:
         assert "new secret" not in redacted
         assert "intentionally excluded" in redacted
 
+    @pytest.mark.parametrize(
+        ("quoted", "pattern"),
+        [
+            (r"chave de produ\303\247\303\243o.pem", "*.pem"),
+            (r"produ\303\247\303\243o/key.pem", "produção/*"),
+            (r"a \"quoted\" name.pem", '*"quoted" name.pem'),
+            (r"tab\there.pem", "*.pem"),
+        ],
+    )
+    def test_redacts_a_file_whose_name_git_quotes(self, quoted, pattern):
+        diff = (
+            f'diff --git "a/{quoted}" "b/{quoted}"\n'
+            "index 1111111..2222222 100644\n"
+            f'--- "a/{quoted}"\n'
+            f'+++ "b/{quoted}"\n'
+            "@@ -1 +1 @@\n"
+            "-old secret\n"
+            "+new secret\n"
+        )
+
+        redacted = redact_diff_content(diff, (pattern,))
+
+        assert "secret" not in redacted
+        assert quoted in redacted
+
     def test_keeps_non_omitted_file_content(self):
         diff = (
             "diff --git a/app.py b/app.py\n"

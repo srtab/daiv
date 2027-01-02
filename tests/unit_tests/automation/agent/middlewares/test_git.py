@@ -1958,6 +1958,7 @@ class TestKeptOutNotice:
                 KeptOutSubmodule("tools/vendored", added=True),
                 KeptOutSubmodule("libs/core", remote_moved=True),
             ),
+            unreadable_paths=("pgdata/",),
         )
         core_publish = RepoPublish(
             repo_id="g/core",
@@ -1966,7 +1967,7 @@ class TestKeptOutNotice:
             current_ref="",
             submodule_path="libs/core",
             root_repo_id="g/app",
-            kept_out=KeptOut(lfs_paths=("data/new.bin",)),
+            kept_out=KeptOut(lfs_paths=("data/new.bin",), unreadable_paths=("key.pem",)),
         )
         failed = RepoPublish(
             repo_id="g/fmt",
@@ -1990,6 +1991,7 @@ class TestKeptOutNotice:
             "worked, and their commit wins. My changes there are in `g/core!12`.",
             "- The submodule `libs/fmt` couldn't be published, so its parent still points at its old commit.",
             "- LFS-tracked files: `assets/logo.png`, `libs/core/data/new.bin`.",
+            "- Files and folders I don't have permission to read: `pgdata/`, `libs/core/key.pem`.",
         ]
 
     def test_nothing_left_out_adds_nothing(self):

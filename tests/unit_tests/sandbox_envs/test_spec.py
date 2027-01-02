@@ -37,6 +37,7 @@ class TestFingerprint:
             pytest.param({"egress": None}, id="network-off"),
             pytest.param({"egress": _egress("other.example.com")}, id="egress-host"),
             pytest.param({"egress": _egress(methods=("GET",))}, id="egress-methods"),
+            pytest.param({"docker": True}, id="docker"),
         ],
     )
     def test_it_changes_with_what_the_container_is_built_from(self, change):
@@ -45,6 +46,11 @@ class TestFingerprint:
     def test_the_browser_field_does_not_change_it(self):
         """Turning the browser on or off must never replace a sandbox."""
         assert _spec(browser=True).fingerprint == _spec(browser=False).fingerprint
+
+    def test_a_spec_without_docker_keeps_the_digest_it_had_before_the_field(self, settings):
+        """An upgrade must not replace every session's warm sandbox."""
+        settings.SECRET_KEY = "fixed"  # noqa: S105
+        assert _spec().fingerprint == "a57c465acc4e9507f9a35c9131078af4141d5e703f6a928dc4c4b462ed9c71e8"
 
     def test_the_environments_name_does_not_change_it(self):
         """Renaming an environment must never replace a sandbox."""
@@ -133,7 +139,7 @@ class TestMergeSandboxSpec:
         assert spec.egress is egress
 
 
-@pytest.mark.parametrize("switch", ["browser", "package_registries"])
+@pytest.mark.parametrize("switch", ["browser", "docker", "package_registries"])
 class TestMergeSwitches:
     def test_the_per_run_env_decides(self, switch):
         merged = merge_sandbox_spec(per_run=_ov(**{switch: True}), global_default=_ov(**{switch: False}))

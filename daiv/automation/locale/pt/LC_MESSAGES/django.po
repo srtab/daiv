@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-30 04:18+0000\n"
+"POT-Creation-Date: 2027-01-02 00:13+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -59,6 +59,10 @@ msgstr "Não foi possível publicar o submódulo `%(path)s`, por isso o reposit�
 #, python-format
 msgid "LFS-tracked files: %(files)s%(more)s."
 msgstr "Ficheiros geridos pelo LFS: %(files)s%(more)s."
+
+#, python-format
+msgid "Files and folders I don't have permission to read: %(files)s%(more)s."
+msgstr "Ficheiros e pastas que não tenho permissão para ler: %(files)s%(more)s."
 
 #, python-format
 msgid "I didn't publish some of my changes %(where)s:"

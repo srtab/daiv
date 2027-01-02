@@ -35,7 +35,7 @@ class SetupStep(StrEnum):
     CONNECT = "connect"
     """List the tools of ``count`` MCP servers; ``missing`` names those that can't load or failed."""
     START = "start"
-    """Start a new sandbox from the environment ``env``."""
+    """Start a new sandbox from the environment ``env``; a gap when it has no Docker though ``env`` turns it on."""
     COPY = "copy"
     """Seed the new sandbox."""
     UPDATE = "update"

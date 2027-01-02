@@ -163,7 +163,7 @@ async def test_status_snapshot_raises_on_no_index_hard_error() -> None:
     # rather than be swallowed into the snapshot diff.
     gm, _ = _sandbox_manager({
         "diff origin/main": (0, ""),
-        "ls-files --others": (0, "weird.bin\n"),
+        "ls-files --others": (0, "weird.bin\0"),
         "--no-index": (2, "fatal: something broke"),
     })
     with pytest.raises(GitCommandError):
@@ -499,7 +499,7 @@ async def test_status_snapshot_folds_untracked_into_batch_b() -> None:
     client = MagicMock()
     client.run_commands = AsyncMock(
         side_effect=[
-            _resp(*_batch_a(status="?? new.py\n", untracked="new.py\n")),
+            _resp(*_batch_a(status="?? new.py\n", untracked="new.py\0")),
             _resp(("", 0), ("", 0), ("+++ b/new.py\n+hello\n", 1)),  # diff <mb>, diff HEAD, diff --no-index new.py
         ]
     )
@@ -920,7 +920,7 @@ async def test_get_diff_sandbox_folds_untracked_in_second_round_trip() -> None:
     client = MagicMock()
     client.run_commands = AsyncMock(
         side_effect=[
-            _resp(("diff --git a/x b/x\n", 0), ("new.py\n", 0)),
+            _resp(("diff --git a/x b/x\n", 0), ("new.py\0", 0)),
             # `diff --no-index` exits 1 when it finds differences — expected, keep the output.
             _resp(("+++ b/new.py\n+hello\n", 1)),
         ]
@@ -971,6 +971,20 @@ async def test_get_changed_files_local_includes_tracked_and_untracked(tmp_path: 
     assert "my file.txt" in changed
 
 
+@pytest.mark.parametrize("name", ["ação.py", 'a "quoted" name.py', "tab\there.py", " spaces around.py "])
+async def test_an_unusual_name_is_read_as_it_is_on_disk(tmp_path: Path, name: str) -> None:
+    repo, _ = _init_repo_with_origin(tmp_path)
+    (tmp_path / "work" / name).write_text("new content\n")
+    gm = GitManager(LocalGitRunner(repo))
+
+    status = await gm.status_snapshot(base_branch="main", mr_source_branch=None)
+
+    assert await gm.get_changed_files() == [name]
+    for diff in (status.diff, await gm.get_diff()):
+        assert [(file.added, file.is_added_file) for file in PatchSet(diff)] == [(1, True)]
+        assert "Could not access" not in diff
+
+
 async def test_get_changed_files_local_empty_when_clean(tmp_path: Path) -> None:
     repo, _ = _init_repo_with_origin(tmp_path)
     assert await GitManager(LocalGitRunner(repo)).get_changed_files() == []
@@ -978,7 +992,7 @@ async def test_get_changed_files_local_empty_when_clean(tmp_path: Path) -> None:
 
 async def test_get_changed_files_sandbox_single_round_trip() -> None:
     client = MagicMock()
-    client.run_commands = AsyncMock(return_value=_resp(("a.py\nb.py\n", 0), ("new.py\n", 0)))
+    client.run_commands = AsyncMock(return_value=_resp(("a.py\0b.py\0", 0), ("new.py\0", 0)))
     gm = GitManager(SandboxGitRunner(_backend_for(client)))
 
     changed = await gm.get_changed_files()
@@ -986,12 +1000,12 @@ async def test_get_changed_files_sandbox_single_round_trip() -> None:
     assert changed == ["a.py", "b.py", "new.py"]
     assert client.run_commands.await_count == 1
     sent = client.run_commands.await_args.args[1]
-    assert any("diff --name-only HEAD" in command for command in sent.commands)
+    assert any("diff --name-only -z HEAD" in command for command in sent.commands)
     assert any("ls-files --others --exclude-standard" in command for command in sent.commands)
 
 
 async def test_get_changed_files_raises_on_failure() -> None:
-    gm, _ = _sandbox_manager({"diff --name-only HEAD": (128, "fatal: bad revision"), "ls-files": (0, "")})
+    gm, _ = _sandbox_manager({"diff --name-only -z HEAD": (128, "fatal: bad revision"), "ls-files": (0, "")})
     with pytest.raises(GitCommandError):
         await gm.get_changed_files()
 
@@ -1305,7 +1319,7 @@ class TestDefaultScopeSendsTodaysCommands:
         assert runner.calls[:6] == [
             ("status", "--porcelain"),
             ("merge-base", "origin/main", "HEAD"),
-            ("ls-files", "--others", "--exclude-standard"),
+            ("ls-files", "--others", "--exclude-standard", "-z"),
             ("ls-remote", "--heads", "origin"),
             ("rev-parse", "HEAD"),
             ("log", "origin/main..HEAD", "--oneline"),
@@ -1706,7 +1720,7 @@ class TestLfsScope:
 
         assert set(status.kept_out.lfs_paths) == {"a.bin", "new.bin", "b.bin", "c.bin", "d.bin"}
         assert _committed_paths(top) == ["README.md"]
-        for args in (("status", "--porcelain"), ("ls-files", "--others", "--exclude-standard")):
+        for args in (("status", "--porcelain"), ("ls-files", "--others", "--exclude-standard", "-z")):
             assert (*args, "--", ".", ":(exclude,attr:filter=lfs)") in runner.calls
         assert any(call[0] == "diff" and call[-2:] == (".", ":(exclude,attr:filter=lfs)") for call in runner.calls)
 
@@ -1789,3 +1803,124 @@ async def test_a_failed_probe_leaves_the_commit_standing() -> None:
     gm, _ = _sandbox_manager({"ls-tree": (128, "fatal: not a tree object")})
 
     assert await gm.commit_all("msg", probe_path=".gitlab-ci.yml") == CommitResult(committed=True)
+
+
+class TestUnreadablePaths:
+    """A file or folder git may not read, such as one a container created as root."""
+
+    async def _publish(self, gm: GitManager, scope=None):
+        from automation.agent.workspace.git_manager import PublishScope
+
+        status = await _snapshot(gm, scope or PublishScope())
+        if status.dirty:
+            await gm.commit_all(
+                "msg",
+                keep_out=status.kept_out.paths,
+                unreadable=status.kept_out.unreadable_paths,
+                record={} if scope and scope.submodules else None,
+            )
+        return status
+
+    @pytest.fixture
+    def app(self, tmp_path):
+        repo, _ = _init_repo_with_origin(tmp_path)
+        top = Path(repo.working_dir)
+        for name in ("conf/app.ini", "notes.txt"):
+            (top / name).parent.mkdir(exist_ok=True)
+            (top / name).write_text("committed\n")
+        repo.git.add("-A")
+        repo.index.commit("More files")
+        repo.remotes.origin.push("main")
+        return repo, top
+
+    async def test_the_rest_is_committed_and_each_one_is_named(self, app, chmod):
+        repo, top = app
+        (top / "README.md").write_text("changed\n")
+        (top / "notes.txt").write_text("changed\n")
+        (top / 'kéy "1".pem').write_text("secret\n")
+        (top / "pgdata").mkdir()
+        (top / "pgdata/PG_VERSION").write_text("17\n")
+        for name in ("notes.txt", 'kéy "1".pem', "pgdata", "conf"):
+            chmod(top / name, 0)
+
+        status = await self._publish(GitManager(LocalGitRunner(repo)))
+
+        assert set(status.kept_out.unreadable_paths) == {"notes.txt", 'kéy "1".pem', "pgdata/", "conf/"}
+        assert [file.path for file in PatchSet(status.diff)] == ["README.md"]
+        assert status.uncommitted_diff == status.diff
+        assert _committed_paths(top) == ["README.md"]
+
+    @pytest.mark.parametrize("name", ["key.pem", "pgdata"])
+    async def test_alone_it_is_no_change(self, app, chmod, name):
+        repo, top = app
+        if name == "pgdata":
+            (top / name).mkdir()
+        else:
+            (top / name).write_text("secret\n")
+        chmod(top / name, 0)
+
+        status = await self._publish(GitManager(LocalGitRunner(repo)))
+
+        assert (status.dirty, status.diff) == (False, "")
+        assert status.kept_out.unreadable_paths == ("pgdata/" if name == "pgdata" else name,)
+
+    async def test_a_pending_merge_keeps_what_it_staged_for_one(self, app, chmod):
+        from tests.unit_tests.submodule_repos import git
+
+        repo, top = app
+        git(top, "checkout", "-q", "-b", "other")
+        (top / "notes.txt").write_text("merged\n")
+        git(top, "commit", "-qam", "other")
+        git(top, "checkout", "-q", "main")
+        git(top, "merge", "-q", "--no-ff", "--no-commit", "other")
+        (top / "notes.txt").write_text("edited by the run\n")
+        chmod(top / "notes.txt", 0)
+        gm = GitManager(LocalGitRunner(repo))
+        merge = await gm.pending_merge()
+
+        status = await gm.status_snapshot(base_branch="main", mr_source_branch=None, merge_head=merge.head)
+        await gm.commit_all("merge", unreadable=status.kept_out.unreadable_paths, merging=True)
+
+        assert status.kept_out.unreadable_paths == ("notes.txt",)
+        assert git(top, "show", "HEAD:notes.txt") == "merged\n"
+
+    async def test_with_submodules_and_lfs_the_other_changes_left_out_are_still_listed(self, tmp_path, chmod):
+        from automation.agent.workspace.git_manager import PublishScope
+
+        _, repo, top = _submodule_app(tmp_path, lfs_files={"a.bin": b"a", "b.bin": b"b"})
+        (top / "README.md").write_text("changed\n")
+        (top / "libs/lib/lib.h").write_text("edited\n")
+        (top / "libs/lib/cache").mkdir()
+        (top / "a.bin").write_bytes(b"edited")
+        (top / "b.bin").write_bytes(b"edited")
+        (top / "pgdata").mkdir()
+        for name in ("b.bin", "pgdata", "libs/lib/cache"):
+            chmod(top / name, 0)
+
+        status = await self._publish(GitManager(LocalGitRunner(repo)), PublishScope(submodules=True, lfs=True))
+
+        assert set(status.kept_out.unreadable_paths) == {"b.bin", "pgdata/"}
+        assert status.kept_out.lfs_paths == ("a.bin",)
+        assert [(sub.path, sub.changed_files) for sub in status.kept_out.submodules] == [("libs/lib", ("lib.h",))]
+        assert _committed_paths(top) == ["README.md"]
+
+    async def test_an_unreadable_lfs_file_does_not_stop_the_commit(self, tmp_path, chmod):
+        from automation.agent.workspace.git_manager import PublishScope
+
+        _, repo, top = _submodule_app(tmp_path, lfs_files={"a.bin": b"a"})
+        (top / "README.md").write_text("changed\n")
+        (top / "a.bin").write_bytes(b"edited")
+        chmod(top / "a.bin", 0)
+
+        status = await self._publish(GitManager(LocalGitRunner(repo)), PublishScope(lfs=True))
+
+        assert status.kept_out.lfs_paths == ("a.bin",)
+        assert _committed_paths(top) == ["README.md"]
+
+    async def test_a_failure_that_is_not_about_reading_still_raises(self, app):
+        repo, top = app
+        (top / "README.md").write_text("changed\n")
+        gm = GitManager(LocalGitRunner(repo))
+
+        with pytest.raises(GitCommandError, match="no-such-branch"):
+            await gm.status_snapshot(base_branch="no-such-branch", mr_source_branch=None)

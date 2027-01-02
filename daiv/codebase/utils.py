@@ -139,6 +139,13 @@ _SUBMODULE_LOG = re.compile(r"(?:^Submodule [^\n]*\n(?:  > [^\n]*\n)*)+\Z", re.M
 """The ``git diff --submodule=log`` lines a diff ends with, which ``unidiff`` drops."""
 
 
+def _unquoted_path(path: str) -> str:
+    """The name on disk of a diff's ``path``, which git quotes and escapes when it holds unusual characters."""
+    if len(path) < 2 or not (path.startswith('"') and path.endswith('"')):
+        return path
+    return path[1:-1].encode().decode("unicode_escape").encode("latin-1").decode(errors="replace")
+
+
 def redact_diff_content(diff: str, omit_content_patterns: tuple[str, ...]) -> str:
     """
     Redact the diff content of the file that are marked as omit_content_patterns. A diff with nothing to redact is
@@ -172,7 +179,7 @@ def redact_diff_content(diff: str, omit_content_patterns: tuple[str, ...]) -> st
     omitted = [
         patch_file
         for patch_file in patch_set
-        if any(fnmatch.fnmatch(patch_file.path, pattern) for pattern in omit_content_patterns)
+        if any(fnmatch.fnmatch(_unquoted_path(patch_file.path), pattern) for pattern in omit_content_patterns)
     ]
     if not omitted:
         return diff

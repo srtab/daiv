@@ -60,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Give a sandbox a Docker engine of its own, so the agent can run containers, build images and use Compose, in the sandbox environments that turn **Docker** on (default off), when the sandbox service supports it ([#2017](https://github.com/srtab/daiv/pull/2017))
 - Show admins on **Insights → Impact** whether each active developer merges more than in the year before DAIV, what became of DAIV's merge requests and what a merged change cost in model spend, for all repositories and for each one, from a merge history DAIV now fetches in the background ([#2082](https://github.com/srtab/daiv/pull/2082), [#2083](https://github.com/srtab/daiv/pull/2083), [#2084](https://github.com/srtab/daiv/pull/2084), [#2085](https://github.com/srtab/daiv/pull/2085))
 - Let admins correct on **Accounts that count** which accounts are automated, so that tools don't count as people on **Insights → Impact** ([#2082](https://github.com/srtab/daiv/pull/2082))
 - Remove a person from the merge history behind **Insights → Impact** with `django-admin remove_person`, which keeps the figures as they are, and delete a repository's history once the git platform has refused DAIV access to it for 30 days ([#2086](https://github.com/srtab/daiv/pull/2086))
@@ -96,6 +97,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** Fix members reaching DAIV's internal network through personal MCP servers: a server whose host does not resolve, or resolves to a non-public address, is refused when it is saved, tested or loaded into a run ([#1914](https://github.com/srtab/daiv/pull/1914))
 - **Breaking:** Fix `web_fetch` reaching internal services through names, numeric addresses or redirects that lead to them: it now refuses every internal host, a host the worker can't resolve and a response over 10 MiB ([#1914](https://github.com/srtab/daiv/pull/1914))
+- Fix a run publishing none of its changes when the repository holds a file or folder DAIV has no permission to read, such as a database's data folder that a container created: DAIV publishes the rest, and the run's reply names what it left out ([#2017](https://github.com/srtab/daiv/pull/2017))
+- Fix `omit_content_patterns` in `.daiv.yml` not applying to changed files with accents or quotes in their path, whose content reached the model that writes commit messages and merge request descriptions, and new files with such paths missing from what that model reads ([#2017](https://github.com/srtab/daiv/pull/2017))
 - Fix `web_fetch` failing silently when no model can answer: the agent gets at most 10,000 characters of the page instead of all of it, without the provider's error text, and Sentry records an error for each model that failed ([#2072](https://github.com/srtab/daiv/pull/2072))
 - Fix `web_fetch` refusing long pages: the agent reads any page or text file in parts, and asks again for the part it needs ([#2079](https://github.com/srtab/daiv/pull/2079))
 - Fix a malformed address, such as `https://[docs`, ending the run when the agent gives it to `web_fetch` ([#2079](https://github.com/srtab/daiv/pull/2079))

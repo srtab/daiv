@@ -652,6 +652,9 @@ msgid_plural "without %(count)s MCP servers"
 msgstr[0] "sem %(count)s servidor MCP"
 msgstr[1] "sem %(count)s servidores MCP"
 
+msgid "without Docker"
+msgstr "sem Docker"
+
 msgid "%(branch)s not updated"
 msgstr "%(branch)s não atualizado"
 
