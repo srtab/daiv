@@ -84,6 +84,7 @@
          diffInDetails: {{ session|yesno:"true,false" }},
          waitingSince: "{{ waiting_since|default:''|escapejs }}",
          csrfToken: "{{ csrf_token|escapejs }}",
+         userId: "{{ request.user.pk|unlocalize }}",
          thread: {% if session %}{
            thread_id: "{{ session.thread_id|escapejs }}",
            repo_id: "{{ session.repo_id|escapejs }}",
@@ -127,7 +128,7 @@
   <div class="chat-shell">
 
     <div class="chat-column"
-         :class="{ 'chat-column--empty': !thread && turns.length === 0 }">
+         :class="{ 'chat-column--empty': (!thread || firstTurnRefused) && turns.length === 0 }">
       {% if watch_only %}
         <div x-show="turns.length === 0" class="notice mb-4">
           {% blocktranslate with iid=session.merge_request_iid|unlocalize %}This session tracks CI on !{{ iid }}. It gets a transcript once DAIV looks at a failure or someone mentions it on the merge request.{% endblocktranslate %}

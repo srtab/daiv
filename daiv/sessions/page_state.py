@@ -27,7 +27,7 @@ from sessions.executor.lock import background_in_flight, live_run_for, session_a
 from sessions.header import build_session_header, delegations_for, retry_for
 from sessions.hydration import ahydrate_thread
 from sessions.inbox.timeline import Timeline
-from sessions.models import Run, RunStatus
+from sessions.models import Run, RunStatus, SessionOrigin
 from sessions.multi_repo import aload_extra_repos, aload_submodules
 from sessions.repo_state import aget_cached_mr_payload
 from sessions.templatetags.session_tags import session_title
@@ -66,10 +66,11 @@ class SessionState:
 
     ``runs`` are oldest first. ``live_run`` is the slot holder as the viewer sees it (``live_run_for``). ``header`` is
     :func:`~sessions.header.build_session_header` plus ``up_next`` and ``repositories``. ``expired_banner`` is whether
-    the page says the session expired: no checkpoint or archive, nothing in flight, and no failed run whose prompt or
-    marker ``annotate_transcript`` recovers. ``merge_request_known`` is false when the checkpoint has none and the
-    platform was not asked or did not answer, so a ``None`` ``merge_request`` says nothing. ``continuation`` says
-    whether the viewer can continue the session; only a render asks it, so a fetch doesn't pay for its queries.
+    the page says the session expired: no checkpoint or archive, nothing in flight, no failed run whose prompt or marker
+    ``annotate_transcript`` recovers, and not a chat that is still empty, its first message refused or taken back.
+    ``merge_request_known`` is false when the checkpoint has none and the platform was not asked or did not answer, so a
+    ``None`` ``merge_request`` says nothing. ``continuation`` says whether the viewer can continue the session; only a
+    render asks it, so a fetch doesn't pay for its queries.
     """
 
     revision: int
@@ -106,7 +107,8 @@ async def aload_session_state(session: Session, user: User, *, always_look_up_me
     annotated = annotate_transcript(
         build_turns(hydrated.messages, in_flight=activity.in_flight, thread_id=session.thread_id), runs, activity
     )
-    expired_banner = hydrated.expired and not activity.in_flight and not annotated
+    unstarted = session.origin == SessionOrigin.CHAT and not runs and not session.has_outlived_checkpoint
+    expired_banner = hydrated.expired and not activity.in_flight and not annotated and not unstarted
     extra_repositories = await aload_extra_repos(session.thread_id)
     published_submodules = [row for row in await aload_submodules(session.thread_id) if row.merge_request_iid]
 

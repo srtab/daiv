@@ -129,6 +129,7 @@ class TestAccountMenu:
             reverse("api:openapi-view"),
         ]
         assert menu.select_one("form")["action"] == reverse("account_logout")
+        assert menu.select_one("form")["data-signs-out"] == str(member_user.pk)
         assert menu.select_one('[data-testid="build-info"]').find_next("form")
 
     def test_the_folded_sidebar_hides_nothing_of_the_menu(self, member_client):

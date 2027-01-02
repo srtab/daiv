@@ -60,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Keep the text you leave unsent in a session's message box in your browser until you send it, empty the box or sign out, and return a message that fails to send to the box
 - Show admins on **Insights → Impact** whether each active developer merges more than in the year before DAIV, what became of DAIV's merge requests and what a merged change cost in model spend, for all repositories and for each one, from a merge history DAIV now fetches in the background ([#2082](https://github.com/srtab/daiv/pull/2082), [#2083](https://github.com/srtab/daiv/pull/2083), [#2084](https://github.com/srtab/daiv/pull/2084), [#2085](https://github.com/srtab/daiv/pull/2085))
 - Let admins correct on **Accounts that count** which accounts are automated, so that tools don't count as people on **Insights → Impact** ([#2082](https://github.com/srtab/daiv/pull/2082))
 - Let admins choose a fallback model for `web_fetch`, which answers when the first model fails or gives no answer, or turn it off, in **Configuration** → **Web Fetch** or with `DAIV_WEB_FETCH_FALLBACK_MODEL_NAME` (default `openrouter:openai/gpt-6-luna`) ([#2072](https://github.com/srtab/daiv/pull/2072))
@@ -165,6 +166,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix DAIV pushing to a merge request's branch when it could not check whether the branch is protected: it now opens a new merge request instead ([#1915](https://github.com/srtab/daiv/pull/1915))
 - Fix a session staying on its branch after the merge request merged, where its next changes could be pushed, whether the session stayed listed or you unarchive it: it now continues from the default branch and opens a new merge request ([#1972](https://github.com/srtab/daiv/pull/1972), [#1975](https://github.com/srtab/daiv/pull/1975))
 - Fix token counts just under a million showing as `1,000.0k` instead of `1.0M` on the **Spend** and **Insights** pages ([#2070](https://github.com/srtab/daiv/pull/2070))
+- Fix a session saying its state has expired, with no message box, after you stop its first message and reload the page
 
 ## [3.0.0] - 2026-11-24
 

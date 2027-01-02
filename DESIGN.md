@@ -1250,6 +1250,12 @@ The Tools trigger, the text, the model and Send share one row. Send, a 30px circ
 a full-size button would move it by half a pixel. Below `sm` the text takes a row of its own above
 them, and its placeholder stays on one line.
 
+- **Unsent text.** The box opens with what the person left unsent there (`core/js/unsent-text.js`), kept per
+  browser in `localStorage` under `daiv.unsent.<user id>.<thread id, or new>`, until it is sent, emptied or the
+  person signs out. No label or notice says so. A message that fails to send leaves the transcript and returns to the
+  box, above anything typed since, and an error toast gives the reason. A new chat's address changes to its session
+  only once the server takes the first message. A form that signs someone out carries `data-signs-out="<user id>"`,
+  which deletes their texts; open pages learn of it from `daiv.unsent-signed-out.<user id>` and keep nothing more.
 - **Tools menu.** `mcp_connectors/_tools_menu.html`, shared with the schedule page: a `.composer-trigger`
   pill at the composer's left edge, the `plug` icon and how many plugins and servers are on in `font-mono`, with
   a dot once that differs from the defaults. It opens `.tools-menu` on the `.composer-sheet` container: a 380px popover from

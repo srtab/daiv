@@ -8,43 +8,31 @@ from tests.unit_tests.jsdriver import requires_node
 pytestmark = requires_node
 
 BODY = """
-const chat = registry.chat({ endpoint: "/api/chat" });
-Object.assign(chat, { canSend: () => true, scrollToBottom: () => {}, $nextTick: () => {} });
-let path = null;
-sandbox.history.replaceState = (_state, _title, url) => {
-  path = url;
-  throw new Error("stop before the request");
-};
-await chat.submit("hi").catch(() => {});
-process.stdout.write(JSON.stringify({ path, threadId: chat.thread.thread_id }));
-"""
-
-
-def test_a_new_thread_moves_the_address_bar_to_its_session_page():
-    out = run_chat_stream(BODY, {}, extra_globals="history: {},")
-
-    match = resolve(out["path"])
-    assert match.url_name == "session_detail"
-    assert match.kwargs == {"thread_id": out["threadId"]}
-
-
-HAND_OVER_BODY = """
-let reloads = 0;
+const opened = [];
 let streamed = 0;
-sandbox.window.location.reload = () => { reloads += 1; };
-sandbox.history.replaceState = () => {};
+sandbox.window.location.replace = (url) => opened.push(url);
 const chat = registry.chat({ endpoint: "/api/chat" });
 Object.assign(chat, {
   canSend: () => true,
   scrollToBottom: () => {},
   autosize: () => {},
   $nextTick: () => {},
-  _postRun: async () => ({ ok: true, json: async () => payload.reply }),
+  _postRun: async () => {
+    openedBeforeTheAnswer = opened.length;
+    const { status, reply } = payload;
+    return { ok: status < 400, status, json: async () => reply, clone() { return this; } };
+  },
   _streamRun: async () => { streamed += 1; return "finished"; },
 });
 await chat.submit("hi");
-process.stdout.write(JSON.stringify({ reloads, streamed }));
+process.stdout.write(JSON.stringify({
+  opened, openedBeforeTheAnswer, streamed, threadId: chat.thread.thread_id, refused: chat.firstTurnRefused,
+}));
 """
+
+
+def _send_first(reply: dict, *, status: int = 200) -> dict:
+    return run_chat_stream(BODY, {"reply": reply, "status": status}, prelude="let openedBeforeTheAnswer = null;")
 
 
 @pytest.mark.parametrize(
@@ -52,7 +40,16 @@ process.stdout.write(JSON.stringify({ reloads, streamed }));
     [{"run_id": "r1"}, {"run_id": "r1", "queued": {"event_id": "e1", "run_id": "next-run", "position": "next"}}],
     ids=["started", "queued"],
 )
-def test_a_new_thread_hands_its_accepted_message_to_the_session_page(reply):
-    out = run_chat_stream(HAND_OVER_BODY, {"reply": reply}, extra_globals="history: {},")
+def test_an_accepted_first_message_opens_its_session_page(reply):
+    out = _send_first(reply)
 
-    assert out == {"reloads": 1, "streamed": 0}
+    (url,) = out["opened"]
+    match = resolve(url)
+    assert (match.url_name, match.kwargs) == ("session_detail", {"thread_id": out["threadId"]})
+    assert (out["openedBeforeTheAnswer"], out["streamed"]) == (0, 0)
+
+
+def test_a_refused_first_message_stays_on_new_session():
+    out = _send_first({"detail": "No such model"}, status=400)
+
+    assert (out["opened"], out["refused"]) == ([], True)

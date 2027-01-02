@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import mimetypes
 import uuid
+from datetime import timedelta
 from decimal import Decimal
 from functools import reduce
 from operator import or_
@@ -406,6 +407,12 @@ class Session(models.Model):
     def touch(self) -> None:
         """Bump ``last_active_at`` (a queryset update, so no other column is written)."""
         type(self).objects.filter(pk=self.pk).update(last_active_at=timezone.now())
+
+    @property
+    def has_outlived_checkpoint(self) -> bool:
+        """Whether a checkpoint written when the session was last active has expired by now."""
+        lifetime = timedelta(minutes=settings.DJANGO_REDIS_CHECKPOINT_TTL_MINUTES)
+        return self.last_active_at < timezone.now() - lifetime
 
     def external_references(self) -> tuple[ExternalRef, ...]:
         """The stored refs as validated objects — the one route from this column into a run, so no

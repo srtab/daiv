@@ -47,3 +47,5 @@ LOGGING = {
     "handlers": {"null": {"class": "logging.NullHandler"}},
     "loggers": {"": {"level": "NOTSET", "handlers": ["null"]}},
 }
+
+DJANGO_REDIS_CHECKPOINT_TTL_MINUTES = 60 * 24 * 7

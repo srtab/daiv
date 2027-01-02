@@ -1,0 +1,266 @@
+"""What the message box keeps in the browser, and when it lets go, driven through the real chat component."""
+
+from __future__ import annotations
+
+import pytest
+
+from tests.unit_tests.chat.chat_stream_driver import REACTIVITY, run_chat_stream
+from tests.unit_tests.chat.transcript_fixtures import asst, question, user
+from tests.unit_tests.jsdriver import BROWSER_STORAGE, requires_node
+
+pytestmark = requires_node
+
+PRELUDE = (
+    REACTIVITY
+    + BROWSER_STORAGE
+    + """
+const storage = browserStorage(payload.stored, { blocked: payload.blocked });
+const posted = [];
+"""
+)
+
+BODY = """
+Object.defineProperty(sandbox.window, "localStorage", { get: () => storage });
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+const left = [];
+sandbox.window.location.replace = (url) => left.push(url);
+sandbox.window.location.assign = (url) => left.push(url);
+// Opening a page again is what a reload does: a new component over the same storage.
+const open = (threadId = null, config = {}) => {
+  const thread = threadId ? { thread_id: threadId, repo_id: "r", ref: "main" } : null;
+  const chat = reactive(registry.chat({
+    endpoint: "/api/chat", batchEndpoint: "/api/chat/batches", cancelEndpoint: "/cancel", sessionsUrl: "/sessions/",
+    maxChatRepos: 5, maxHandoffRepos: 20, userId: "7", thread, ...config,
+  }));
+  Object.assign(chat, { scrollToBottom: () => {}, autosize: () => {}, $refs: {}, $nextTick: (cb) => cb?.() });
+  chat._streamRun = async () => "finished";
+  chat.$watch = watchOn(chat);
+  chat.init();
+  clearInterval(chat._nowTimer);
+  if (!thread) chat.applyRepoSelection([{ repo_id: "r", ref: "main" }]);
+  return chat;
+};
+const box = (threadId) => open(threadId).draftMessage;
+// Each request waits here until the scenario answers it.
+const answer = async (status, body = {}) => {
+  const { resolve, reject } = posted.shift();
+  if (status === 0) reject(new Error("offline"));
+  else resolve({ ok: status < 400, status, json: async () => body, clone() { return this; } });
+  await tick();
+};
+const result = await (async () => { __SCENARIO__ })();
+process.stdout.write(JSON.stringify(result));
+"""
+
+GLOBALS = (
+    "surfaceGroup: { join: () => () => {} }, requestAnimationFrame: (cb) => cb(), cancelAnimationFrame: () => {},"
+    " setTimeout, fetch: () => new Promise((resolve, reject) => posted.push({ resolve, reject })),"
+)
+
+
+def _run(scenario: str, *, blocked: bool = False, **payload):
+    return run_chat_stream(
+        BODY.replace("__SCENARIO__", scenario),
+        {"stored": {}, "blocked": blocked, **payload},
+        prelude=PRELUDE,
+        extra_globals=GLOBALS,
+    )
+
+
+def test_each_page_gets_back_only_its_own_text():
+    out = _run("""
+open().draftMessage = "for a new session";
+const first = box("t1");
+open("t1").draftMessage = "for t1";
+return [first, box("t1"), box("t2"), box()];
+""")
+
+    assert out == ["", "for t1", "", "for a new session"]
+
+
+def test_an_emptied_box_stays_empty():
+    assert _run('const chat = open("t1"); chat.draftMessage = "x"; chat.draftMessage = ""; return box("t1");') == ""
+
+
+def test_a_command_picked_from_the_menu_is_kept():
+    assert _run('open("t1").selectSlashCommand({ name: "plan" }); return box("t1");') == "/plan "
+
+
+def test_a_message_taken_back_by_stop_is_kept():
+    out = _run("""
+const chat = open("t1");
+chat.turns = [{ id: "h1", role: "user", segments: [{ type: "text", content: "do it" }] },
+              { id: "a1", role: "assistant", segments: [], streaming: true }];
+chat._activeRun = { threadId: "t1", runId: "r1" };
+chat.stop();
+await answer(200);
+chat.dispatch({ type: "RUN_ERROR", code: "run_withdrawn" }, chat.turns[1], Date.now());
+return [chat.draftMessage, box("t1")];
+""")
+
+    assert out == ["do it", "do it"]
+
+
+SEND_IN_SESSION = """
+const chat = open("t1", { sessionLive: false });
+chat.waitingSince = payload.waiting;
+chat.draftMessage = "first";
+chat.submit();
+const onItsWay = [chat.draftMessage, box("t1")];
+if (payload.typed !== null) chat.draftMessage = "x";
+if (payload.typed !== null) chat.draftMessage = payload.typed;
+const meanwhile = box("t1");
+await answer(payload.status);
+return { onItsWay, meanwhile, box: chat.draftMessage, kept: box("t1") };
+"""
+
+WAITING = pytest.mark.parametrize("waiting", ["", "2026-11-02T10:00:00Z"], ids=["idle", "busy"])
+
+
+@WAITING
+@pytest.mark.parametrize(
+    ("typed", "meanwhile", "left"),
+    [(None, "first", ""), ("second", "second", "second"), ("", "first", "")],
+    ids=["nothing-typed", "typed", "typed-and-emptied"],
+)
+def test_an_accepted_message_is_forgotten_and_what_was_typed_meanwhile_is_kept(waiting, typed, meanwhile, left):
+    out = _run(SEND_IN_SESSION, waiting=waiting, typed=typed, status=200)
+
+    assert out == {"onItsWay": ["", "first"], "meanwhile": meanwhile, "box": left, "kept": left}
+
+
+@WAITING
+@pytest.mark.parametrize("status", [0, 400, 401, 403, 500])
+@pytest.mark.parametrize(("typed", "back"), [(None, "first"), ("second", "first\n\nsecond")])
+def test_a_message_that_fails_to_send_is_back_in_the_box_and_kept(waiting, status, typed, back):
+    out = _run(SEND_IN_SESSION, waiting=waiting, typed=typed, status=status)
+
+    assert (out["box"], out["kept"]) == (back, back)
+
+
+def test_a_sent_message_spares_what_another_tab_typed_since():
+    out = _run("""
+const sender = open("t1");
+const other = open("t1");
+sender.draftMessage = "sent";
+other.draftMessage = "typed last";
+sender.submit();
+await answer(200);
+return box("t1");
+""")
+
+    assert out == "typed last"
+
+
+@pytest.mark.parametrize("status", [200, 403])
+def test_an_answered_question_leaves_the_text_in_the_box(status):
+    out = _run(
+        """
+const chat = open("t1");
+chat.turns = payload.turns;
+chat.draftMessage = "for later";
+chat.setQuestionText(chat.turns[1].segments[0], 0, "Retry");
+chat.answerQuestion(chat.turns[1].segments[0]);
+await answer(payload.status);
+return [chat.draftMessage, box("t1")];
+""",
+        turns=[user("u1"), asst("a1", question("q1"))],
+        status=status,
+    )
+
+    assert out == ["for later", "for later"]
+
+
+FIRST_MESSAGE = """
+const chat = open();
+chat.draftMessage = "first";
+chat.submit();
+if (payload.typed) chat.draftMessage = payload.typed;
+await answer(payload.status);
+return { left: left.length, box: chat.draftMessage, newSession: box(), session: box(chat.thread.thread_id) };
+"""
+
+
+@pytest.mark.parametrize("typed", ["", "second"])
+def test_text_typed_during_the_first_message_goes_to_its_session(typed):
+    out = _run(FIRST_MESSAGE, typed=typed, status=200)
+
+    assert out == {"left": 1, "box": typed, "newSession": "", "session": typed}
+
+
+@pytest.mark.parametrize("before", ["", "also fi"])
+def test_text_typed_while_the_session_page_opens_goes_to_it_too(before):
+    out = _run(
+        """
+const chat = open();
+chat.draftMessage = "first";
+chat.submit();
+chat.draftMessage = payload.before;
+await answer(200);
+chat.draftMessage = "also fix the docs";
+return [box(), box(chat.thread.thread_id)];
+""",
+        before=before,
+    )
+
+    assert out == ["", "also fix the docs"]
+
+
+def test_a_second_message_accepted_while_the_session_page_opens_is_forgotten():
+    out = _run("""
+const chat = open();
+chat.draftMessage = "first";
+chat.submit();
+chat.draftMessage = "second";
+chat.submit();
+await answer(200);
+const onItsWay = box(chat.thread.thread_id);
+await answer(200);
+return [onItsWay, box(), box(chat.thread.thread_id)];
+""")
+
+    assert out == ["second", "", ""]
+
+
+@pytest.mark.parametrize("status", [0, 400, 404])
+def test_a_first_message_that_fails_waits_on_new_session(status):
+    out = _run(FIRST_MESSAGE, typed="", status=status)
+
+    assert out == {"left": 0, "box": "first", "newSession": "first", "session": ""}
+
+
+@pytest.mark.parametrize(
+    ("status", "typed", "kept"), [(202, "", ""), (202, "do it again", "do it again"), (400, "", "do it")]
+)
+def test_an_accepted_hand_off_is_forgotten(status, typed, kept):
+    out = _run(
+        """
+const chat = open(null, { workspaceMode: "handoff" });
+chat.draftMessage = "do it";
+chat.submit();
+if (payload.typed) chat.draftMessage = payload.typed;
+await answer(payload.status, { batch_id: "b1" });
+return [chat.draftMessage, box()];
+""",
+        status=status,
+        typed=typed,
+    )
+
+    assert out == [kept, kept]
+
+
+def test_a_message_is_typed_and_sent_with_storage_blocked():
+    out = _run(
+        """
+const chat = open("t1");
+chat.draftMessage = "first";
+const typed = chat.draftMessage;
+chat.submit();
+const sent = posted.length;
+await answer(200);
+return { typed, sent, box: chat.draftMessage };
+""",
+        blocked=True,
+    )
+
+    assert out == {"typed": "first", "sent": 1, "box": ""}

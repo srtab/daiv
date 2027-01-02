@@ -34,6 +34,20 @@ DATE_FORMATS_JS = Path(__file__).resolve().parents[2] / "daiv" / "core" / "stati
 
 requires_node = pytest.mark.skipif(NODE is None, reason="node is required to drive JS modules under test")
 
+BROWSER_STORAGE = """
+/* `localStorage`: entries are its enumerable keys, and `blocked` makes every use of it raise. */
+const browserStorage = (entries = {}, { blocked = false } = {}) => {
+  const refuse = () => { throw new Error("storage blocked"); };
+  const method = (fn) => ({ value: blocked ? refuse : fn, enumerable: false });
+  const storage = Object.defineProperties({ ...entries }, {
+    getItem: method((key) => (Object.hasOwn(storage, key) ? storage[key] : null)),
+    setItem: method((key, value) => { storage[key] = String(value); }),
+    removeItem: method((key) => { delete storage[key]; }),
+  });
+  return storage;
+};
+"""
+
 _PRELUDE = """
 import __catalogVm from "node:vm";
 {
