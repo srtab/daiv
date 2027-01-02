@@ -2312,9 +2312,6 @@ html {
   .chat-inbox-event__time {
     @apply shrink-0 text-text-faint hover:text-accent-bright;
   }
-  .chat-inbox-event__mr {
-    @apply shrink-0 font-medium text-accent-bright hover:underline;
-  }
   .draft-badge {
     @apply rounded-full px-1.5 font-sans text-[11px] font-semibold text-status-found;
     background: color-mix(in srgb, var(--color-status-found) 15%, transparent);
@@ -3694,6 +3691,39 @@ html {
 
   .publish-rows {
     @apply mx-auto my-1 w-full max-w-2xl;
+  }
+
+  /* The merge requests a run opened or updated (sessions/_merge_request_card.html). */
+  .mr-card {
+    @apply divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface-2;
+  }
+  .mr-card__row {
+    @apply flex items-center gap-3 px-3.5 py-3 max-sm:flex-wrap;
+  }
+  .mr-card__row--several {
+    @apply max-sm:flex-nowrap;
+  }
+  .mr-card__tile {
+    @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-surface-3 text-status-clear;
+  }
+  .mr-card__body {
+    @apply min-w-0 flex-1;
+  }
+  .mr-card__title {
+    @apply text-[14px] leading-[1.4] font-semibold wrap-anywhere text-text-strong;
+  }
+  .mr-card__meta {
+    @apply mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-text-muted;
+  }
+  .mr-card__repo {
+    @apply min-w-0 font-mono wrap-anywhere;
+  }
+  .mr-card__button {
+    @apply shrink-0 max-sm:min-h-11 max-sm:w-full;
+  }
+  .mr-card__link {
+    @apply inline-flex shrink-0 items-center gap-1.5 text-[13px] font-medium text-accent-bright hover:underline
+      max-sm:min-h-11;
   }
 
   /* edit_file's diff body. */

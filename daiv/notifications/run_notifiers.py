@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from collections import Counter, defaultdict
 from functools import partial
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from django.db import IntegrityError
 from django.urls import reverse
@@ -132,25 +132,28 @@ def _session_merge_request_links(session) -> list[dict[str, str]]:
         return []
 
 
-def _merge_request_urls_context(recipient, links: list[dict[str, str]]) -> dict:
+def _merge_requests_context(recipient, links: list[dict[str, str]], to_review: dict[str, str] | None) -> dict:
     """The merge request URLs on repositories ``recipient`` can read, as the keys a channel renders: the first
-    ``MERGE_REQUEST_URLS_CONTEXT_LIMIT`` and how many more. Empty when there are none or the read check fails, so
-    the message still goes out."""
-    if not links:
+    ``MERGE_REQUEST_URLS_CONTEXT_LIMIT`` of ``links`` and how many more, and ``review_url``, the email button's, for
+    ``to_review``. Empty when there are none or the read check fails, so the message still goes out."""
+    named = [*links, to_review] if to_review else links
+    if not named:
         return {}
     try:
-        readable = viewable_repo_ids(recipient, {link["repo_id"] for link in links})
+        readable = viewable_repo_ids(recipient, {link["repo_id"] for link in named})
     except Exception:
         logger.exception(
             "Could not check which merge requests recipient pk=%s can read; sending without them",
             getattr(recipient, "pk", None),
         )
         return {}
-    urls = [link["url"] for link in links if link["repo_id"] in readable]
-    if not urls:
-        return {}
-    head = urls[:MERGE_REQUEST_URLS_CONTEXT_LIMIT]
-    return {"merge_request_urls": head, "merge_request_urls_overflow": len(urls) - len(head)}
+    context: dict[str, Any] = {}
+    if urls := [link["url"] for link in links if link["repo_id"] in readable]:
+        head = urls[:MERGE_REQUEST_URLS_CONTEXT_LIMIT]
+        context = {"merge_request_urls": head, "merge_request_urls_overflow": len(urls) - len(head)}
+    if to_review and to_review["repo_id"] in readable:
+        context["review_url"] = to_review["url"]
+    return context
 
 
 def _notable_runs_context(rows: list[BatchRow]) -> tuple[list[dict], int]:
@@ -444,6 +447,7 @@ def deliver_to_recipients(
     link_url,
     channels,
     session=None,
+    to_review: dict[str, str] | None = None,
     why_for: Callable[[User], str] | None = None,
 ) -> None:
     """Create one notification per recipient, keyed on (source_type, source_id, event_type), in the recipient's
@@ -460,8 +464,9 @@ def deliver_to_recipients(
 
     ``session``, the one the notification is about, adds to each recipient's context the URLs of its merge requests
     (:meth:`~sessions.models.Session.merge_request_links`) on repositories that recipient can read; ``None`` leaves
-    the context as given. ``why_for`` gives the line each recipient's body ends with, in their language, which their
-    context carries as ``why``.
+    the context as given. ``to_review`` is the merge request (``{"repo_id", "url"}``) the email's main button opens,
+    for a recipient who can read its repository; every other channel keeps ``link_url``. ``why_for`` gives the line each
+    recipient's body ends with, in their language, which their context carries as ``why``.
     """
     merge_request_links = _session_merge_request_links(session) if session is not None else []
     by_language: defaultdict[str, list[User]] = defaultdict(list)
@@ -488,6 +493,7 @@ def deliver_to_recipients(
                     context=context,
                     language=language,
                     merge_request_links=merge_request_links,
+                    to_review=to_review,
                     why_for=why_for,
                 )
 
@@ -505,6 +511,7 @@ def _notify_one(
     context: dict,
     language: str,
     merge_request_links: list[dict[str, str]],
+    to_review: dict[str, str] | None,
     why_for: Callable[[User], str] | None,
 ) -> None:
     """Create ``recipient``'s notification, ending its body with their ``why_for`` line and adding the URLs of the merge
@@ -521,7 +528,7 @@ def _notify_one(
             body="\n\n".join([body, *why.values()]),
             link_url=link_url,
             channels=channels,
-            context={**context, **why, **_merge_request_urls_context(recipient, merge_request_links)},
+            context={**context, **why, **_merge_requests_context(recipient, merge_request_links, to_review)},
             language=language,
         )
     except IntegrityError:
@@ -606,6 +613,7 @@ def emit_run_notification(run, envelope) -> None:
         )
         return
 
+    waits_or_failed = envelope.status in (EnvelopeStatus.NEEDS_INPUT, EnvelopeStatus.FAILED)
     source_type, source_id, event_type = notification_source_for_run(run, total=1)
     account = run.service_account
     deliver_to_recipients(
@@ -617,5 +625,6 @@ def emit_run_notification(run, envelope) -> None:
         link_url=reverse("session_detail", kwargs={"thread_id": run.session_id}),
         channels=enabled_channel_types(),
         session=run.session,
+        to_review=None if waits_or_failed else run.merge_request_to_review(),
         why_for=partial(reader_why, account, run.repo_id, fallback=is_fallback(run)) if account is not None else None,
     )

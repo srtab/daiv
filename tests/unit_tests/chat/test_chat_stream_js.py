@@ -465,7 +465,14 @@ for (const entry of script) {
   if (op === "segmentStatuses") out.push(live().segments.map((s) => s.status));
   if (op === "media") out.push(segment(arg)?.media ?? null);
   if (op === "screenshots") out.push(chat.shownScreenshots);
-  if (op === "block0.publish") out.push(chat.runBlocks[0].publish);
+  if (op === "block0.publish") out.push([...chat.runBlocks[0].mergeRequests, ...chat.runBlocks[0].publishRows]);
+  if (op === "reviews") {
+    out.push(chat.runBlocks.map((b) => (b.mergeRequests.length ? chat.isReviewFilled(b) : null)));
+  }
+  if (op === "archived") chat.archived = arg === "true";
+  if (op === "say") chat.turns.push({ id: arg, role: "user", segments: [{ type: "text", content: "more" }] });
+  if (op === "streaming") chat.streaming = arg === "true";
+  if (op === "served") chat.applyServerSegments(JSON.parse(entry.slice(op.length + 1)));
   if (op === "hasFailedPublish") out.push(chat._hasFailedPublish());
   if (op === "break") broken = true;
   if (op === "errors") out.push(errors.length);
@@ -976,6 +983,93 @@ def test_the_live_failed_entry_takes_the_page_run_id_before_the_server_names_the
 def test_live_entry_shows_the_kinds_label_as_a_reload_does(status, kind, message):
     script = [_publish_custom(status=status, error_kind=kind), "block0.publish"]
     assert _drive(PUBLISHING, script=script)[-1][0]["error"] == message
+
+
+OPENED = {
+    "status": "opened",
+    "repository": "srtab/daiv",
+    "sibling": False,
+    "merge_request_iid": 7,
+    "merge_request_web_url": "https://git/mr/7",
+}
+
+
+def _run_with_request(n: int, *segs, **publish) -> list[dict]:
+    return [user(f"u{n}"), {**asst(f"a{n}", read(f"c{n}"), *segs), "publish": [{**OPENED, **publish}]}]
+
+
+def test_only_the_latest_runs_review_button_is_filled():
+    turns = [*_run_with_request(1), *_run_with_request(2, status="pushed")]
+    assert _drive(turns, script=["reviews"]) == [[False, True]]
+
+
+def test_a_later_run_without_a_merge_request_leaves_no_button_filled():
+    turns = [*_run_with_request(1), user("u2"), asst("a2", text("It is 42."))]
+    assert _drive(turns, script=["reviews"]) == [[False, None]]
+
+
+def test_the_button_is_outlined_as_soon_as_the_next_message_is_sent():
+    assert _drive(_run_with_request(1), script=["reviews", "say:u2", "reviews"]) == [[True], [False, None]]
+
+
+def test_an_open_question_outlines_the_button_while_its_run_streams_and_after():
+    turns = _run_with_request(1, question("q1"))
+    assert _drive(turns, script=["streaming:true", "reviews", "streaming:false", "reviews"]) == [[False], [False]]
+
+
+def test_a_question_left_open_by_a_ci_run_outlines_that_runs_button_too():
+    ci = {**user("u2"), "author": "daiv", "origin": "pipeline_webhook"}
+    fix = {**asst("a2", read("c2")), "publish": [{**OPENED, "status": "pushed"}]}
+    turns = [*_run_with_request(1, question("q1")), ci, fix]
+    assert _drive(turns, script=["reviews"]) == [[False, False]]
+
+
+def test_a_question_outlines_the_button_for_a_viewer_who_cannot_answer_it():
+    assert _drive(_run_with_request(1, question("q1")), script=["reviews"], config={"readOnly": True}) == [[False]]
+
+
+def test_a_refused_question_is_no_open_question():
+    assert _drive(_run_with_request(1, refused_question("q1")), script=["reviews"]) == [[True]]
+
+
+def test_archiving_outlines_the_button_and_unarchiving_fills_it():
+    script = ["archived:true", "reviews", "archived:false", "reviews"]
+    assert _drive(_run_with_request(1), script=script) == [[False], [True]]
+
+
+def test_an_expired_sessions_button_is_outlined():
+    assert _drive(_run_with_request(1), script=["reviews"], config={"expired": True}) == [[False]]
+
+
+def test_a_draft_saved_from_a_failed_run_shows_once_the_runs_turns_are_fetched():
+    """The server never streams it, so only the fetch at the run's end carries it."""
+    red = {"id": "run-status-run-u1", "status": "failed", "repository": "srtab/daiv", "sibling": False, "error": "No"}
+    served = [user("u1"), {**asst("server-id", read("c1")), "publish": [red, OPENED]}]
+    script = [
+        "activeRun:run-u1",
+        _publish_custom(status="failed", error_kind="unknown"),
+        "finish:finished",
+        f"served:{json.dumps(served)}",
+        "block0.publish",
+        "hasFailedPublish",
+    ]
+    out = _drive(PUBLISHING, script=script)
+    assert [entry["status"] for entry in out[-2]] == ["opened", "failed"]
+
+
+def test_fetched_turns_change_only_their_own_runs_publish_results():
+    later = {**OPENED, "merge_request_iid": 8}
+    served = [user("u1"), asst("a1"), user("u2"), {**asst("a2"), "publish": [later]}]
+    turns = [*_run_with_request(1), user("u2"), asst("a2", read("c2"))]
+    out = _drive(turns, script=[f"served:{json.dumps(served)}", "block0.publish", "reviews"])
+    assert [entry["merge_request_iid"] for entry in out[0]] == [7]
+    assert out[1] == [False, True]
+
+
+def test_a_group_before_a_live_question_stays_closed_when_the_publish_moves_it():
+    turns = [user("u1"), asst("a1", read("c1"), read("c2"), question("q1"), streaming=True)]
+    script = ["currentGroupKey", _publish_custom(status="opened", merge_request=MR), "currentGroupKey"]
+    assert _drive(turns, script=script) == [None, None]
 
 
 def test_failed_publish_suppresses_the_generic_failure_marker():

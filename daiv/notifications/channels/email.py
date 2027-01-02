@@ -10,6 +10,7 @@ from django.template import TemplateDoesNotExist, TemplateSyntaxError
 from django.template.loader import render_to_string
 from django.utils.translation import gettext_lazy as _
 
+from codebase.conf import settings as codebase_settings
 from notifications.channels.base import NotificationChannel
 from notifications.channels.registry import register_channel
 from notifications.choices import ChannelType
@@ -30,7 +31,11 @@ class EmailChannel(NotificationChannel):
         from core.utils import build_absolute_url, prefixed_email_subject
 
         link_absolute_url = build_absolute_url(notification.link_url) if notification.link_url else ""
-        context = {"notification": notification, "link_absolute_url": link_absolute_url}
+        context = {
+            "notification": notification,
+            "link_absolute_url": link_absolute_url,
+            "git_platform": codebase_settings.CLIENT.value,
+        }
         try:
             text_body = render_to_string("notifications/emails/notification.txt", context)
             html_body = render_to_string("notifications/emails/notification.html", context)

@@ -60,6 +60,20 @@
     };
   };
 
+  // Each run's last assistant turn and publish results, by the run's id.
+  const publishesByRun = (turns) => {
+    const runs = new Map();
+    let id = null;
+    for (const turn of turns) {
+      if (turn.run_id) id = turn.run_id;
+      else if (turn.role === "user" || turn.role === "inbox_event") id = null;
+      if (!id || turn.role !== "assistant") continue;
+      const before = runs.get(id);
+      runs.set(id, { turn: turn.publish || !before?.publish ? turn : before.turn, publish: turn.publish ?? before?.publish });
+    }
+    return runs;
+  };
+
   // Reads a Django ``json_script`` payload. Returns `fallback` when the element is
   // absent or its content isn't valid JSON, so a missing block degrades rather than
   // taking the whole component down at init.
@@ -773,10 +787,15 @@
       });
     },
 
-    // A streamed call lacks what the server adds to it: a link to a skill's page, a delegate call's legs from the
-    // database, which win over its tool result. The turns fetched after its run carry both.
+    // The turns fetched after a run carry what is never streamed: a link to a skill's page, a delegate call's legs from
+    // the database, which win over its tool result, and the draft merge request saved from a failed run.
     applyServerSegments(turns) {
       if (this.streaming || this.resuming || !Array.isArray(turns)) return;
+      const shown = publishesByRun(this.turns);
+      for (const [id, { publish }] of publishesByRun(turns)) {
+        const run = shown.get(id);
+        if (publish && run && JSON.stringify(publish) !== JSON.stringify(run.publish)) run.turn.publish = publish;
+      }
       const served = new Map();
       for (const turn of turns) {
         for (const seg of turn?.segments ?? []) {
@@ -867,7 +886,7 @@
         }
         this.runBlocks = publishedBlocks;
         const live = publishedBlocks[publishedBlocks.length - 1];
-        const last = live?.live ? live.items[live.items.length - 1] : null;
+        const last = live?.live && !live.endingTail.length ? live.items[live.items.length - 1] : null;
         const groupKey = last?.kind === "group" ? last.key : null;
         if (groupKey !== publishedGroupKey) this.currentGroupKey = publishedGroupKey = groupKey;
       });
@@ -2217,6 +2236,17 @@
         this.turns.push({ id, role: "run_status", status, message, silent });
       }
       this.scrollToBottom();
+    },
+
+    // Teal for the one review button whose page has no other filled button: not with a question to answer, **Unarchive**
+    // or **New session** on it. A question counts while its run still streams, so the button never flashes teal.
+    isReviewFilled(block) {
+      if (!block.isLatest || this.archived || config.expired) return false;
+      return !this.runBlocks.some(({ items, endingTail }) =>
+        [...items, ...endingTail].some(
+          ({ kind, seg, turnIndex }) => kind === "question" && this.isQuestionCard(seg) && !this._repliedAfter(turnIndex),
+        ),
+      );
     },
 
     publishFailed(entry) {

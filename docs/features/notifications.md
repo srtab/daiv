@@ -62,6 +62,15 @@ A batch rollup can carry both lines, one for the repositories you are subscribed
 
 An email, Rocket.Chat or Telegram message about one session also links the merge requests its runs worked on, in any of its repositories and submodules, merged and closed ones included. It lists only those on repositories you can read, newest first: up to 5, then how many more. **Job finished**, **Schedule finished**, [**CI still failing**](pipeline-watch.md#notifications) and the message that DAIV [paused the session](sessions.md#the-session-inbox) list them after the message's other details. A **Job batch finished** rollup lists none, and a session without a merge request you can read gets no list. Telegram messages show no link preview.
 
+When a run opened or updated exactly one merge request, the main button of its **Job finished** or **Schedule finished** email is **Review merge request** (**Review pull request** on GitHub), and **View full result** below it opens the session. The button opens the session when the run:
+
+- opened or updated no merge request, or more than one
+- waits for your answer or failed
+- couldn't publish its changes to one of the repositories
+- published to a repository you can't read
+
+Rocket.Chat and Telegram messages, in-app notifications and every other email open what they are about.
+
 ### The in-app list
 
 DAIV writes an in-app entry for each run whose outcome notifies, and none for an all-clear run.

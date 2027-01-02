@@ -135,7 +135,7 @@ def _publish_entry(publish: Mapping[str, Any], *, repository: str, sibling: bool
     """The entry of a ``publish_result`` payload; only a publish that landed shows the merge request and figures, as
     the live line does."""
     status = publish["status"]
-    landed = status in (PublishStatus.OPENED, PublishStatus.PUSHED)
+    landed = status in PublishStatus.landed()
     return {
         "status": str(status),
         "repository": repository,
@@ -149,30 +149,19 @@ def _publish_entry(publish: Mapping[str, Any], *, repository: str, sibling: bool
     }
 
 
-def _main_publish_entry(run: Run, status: str, *, error_kind: str | None = None) -> dict[str, Any]:
-    publish = {
-        "status": status,
-        "error_kind": error_kind,
-        "merge_request_iid": run.merge_request_iid,
-        "merge_request_web_url": run.merge_request_web_url,
-        "merge_request_title": run.merge_request_title,
-        "lines_added": run.lines_added,
-        "lines_removed": run.lines_removed,
-    }
-    return _publish_entry(publish, repository=run.repo_id, sibling=False)
-
-
 def _main_publish_entries(run: Run) -> list[dict[str, Any]]:
     """A failed main publish is the red line and carries the retry anchor, followed by the draft recovery opened
-    after it."""
+    after it: the only way a failed publish has a pushed commit."""
     if not run.publish_status:
         return []
-    entry = _main_publish_entry(run, run.publish_status, error_kind=run.publish_error)
+    publish = run.main_publish()
+    entry = _publish_entry(publish, repository=run.repo_id, sibling=False)
     if run.publish_status != PublishStatus.FAILED:
         return [entry]
     entries = [{"id": marker_id(run), **entry}]
-    if run.code_changes and run.merge_request_iid:
-        entries.append(_main_publish_entry(run, PublishStatus.OPENED))
+    if run.pushed_sha and run.merge_request_iid:
+        draft = {**publish, "status": PublishStatus.OPENED, "error_kind": None}
+        entries.append(_publish_entry(draft, repository=run.repo_id, sibling=False))
     return entries
 
 

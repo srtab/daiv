@@ -102,6 +102,7 @@ def test_the_sessions_merge_requests_the_owner_can_read_travel_with_the_notice(m
     context = Notification.objects.get().context
     assert context["merge_request_urls"] == ["https://git/group/repo/-/merge_requests/3"]
     assert context["merge_request_urls_overflow"] == 0
+    assert "review_url" not in context
 
 
 PAUSED = (

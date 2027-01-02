@@ -41,6 +41,12 @@
     window.toolRow(seg, ctx),
   );
 
+  // A publish that landed with a merge request goes in the run's card, every other one on a row below it.
+  const publishFor = memoByObject([], (entries) => {
+    const inCard = ({ status, merge_request_iid: iid }) => iid != null && ["opened", "pushed"].includes(status);
+    return { mergeRequests: entries.filter(inCard), publishRows: entries.filter((entry) => !inCard(entry)) };
+  });
+
   const artifactFor = memoByObject(["args", "result", "status"], (seg, latest) => window.artifactItem(seg, latest));
 
   const delegatedFor = memoByObject(["args", "result", "status", "legs"], (seg) => window.delegatedItem(seg));
@@ -452,6 +458,12 @@
         if (shots.length) cards.push({ kind: "screenshots", key: claim(`m-${key}`), items: shots });
       }
 
+      const publish = run.turns.findLast(({ turn }) => turn.publish)?.turn.publish ?? NO_PUBLISH;
+      // The run's publish results show above its question, before the run folds too.
+      if (!folded && publish.length) {
+        while (items.at(-1)?.kind === "question") endingTail.unshift(items.pop());
+      }
+
       const lastText = entries.slice(folded ? foldEnd : 0).findLast((e) => e.kind === "text");
       return {
         key,
@@ -469,7 +481,8 @@
         endingTail,
         statuses: run.statuses,
         lastTurn: run.turns.findLast(({ turn }) => turn.role === "assistant")?.turn ?? null,
-        publish: run.turns.findLast(({ turn }) => turn.publish)?.turn.publish ?? NO_PUBLISH,
+        ...publishFor(publish),
+        isLatest: ri === lastRun,
         // Copies only text the page shows: in a folded run, what follows its last step.
         copyTurn: !streaming && lastText ? lastText.turn : null,
         activity: live ? activityOf(entries, servers, serversId, latest) : "",

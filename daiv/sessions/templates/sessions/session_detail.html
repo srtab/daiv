@@ -81,6 +81,7 @@
          {% endcomment %}
          sessionLive: {{ is_in_flight|yesno:"true,false" }},
          archived: {{ archived|yesno:"true,false" }},
+         expired: {{ expired|yesno:"true,false" }},
          readOnly: {{ read_only_reason|yesno:"true,false" }},
          diffInDetails: {{ session|yesno:"true,false" }},
          waitingSince: "{{ waiting_since|default:''|escapejs }}",
@@ -275,16 +276,23 @@
 
             <template x-for="(list, li) in [block.folded ? [] : block.items, block.endingText, block.cards, block.endingTail]"
                       :key="li">
-              <template x-if="list.length">
-                <div class="run-items" :data-run-ending="li < 2 ? '' : false">
-                  <template x-for="item in list" :key="item.key">
-                    {% include "sessions/_run_item.html" %}
-                  </template>
-                </div>
-              </template>
+              <div class="contents">
+                <template x-if="li === 3">
+                  <div class="contents">
+                    {% include "sessions/_merge_request_card.html" %}
+                    {% include "sessions/_publish_rows.html" %}
+                  </div>
+                </template>
+                <template x-if="list.length">
+                  <div class="run-items"
+                       :data-run-ending="li < 2 || !(block.items.length || block.endingText.length) ? '' : false">
+                    <template x-for="item in list" :key="item.key">
+                      {% include "sessions/_run_item.html" %}
+                    </template>
+                  </div>
+                </template>
+              </div>
             </template>
-
-            {% include "sessions/_publish_rows.html" %}
 
             <template x-for="status in block.statuses" :key="status.id">
               <div class="chat-run-status" :id="runAnchorId(status)" :class="`chat-run-status--${status.status}`"
