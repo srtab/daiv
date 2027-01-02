@@ -57,9 +57,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Show what needs you in a **Needs you** group at the top of the sidebar, with a grey dot on **Notifications** for unread updates in place of the count, and open the notifications page on a **Needs you** tab, with the history under **Updates** ([#1903](https://github.com/srtab/daiv/pull/1903))
 - Show only images DAIV serves itself in agent messages, Markdown artifacts and repository memory, and only embedded media in HTML artifacts, so they can't make your browser send data to another site ([#1911](https://github.com/srtab/daiv/pull/1911))
 - Continue a session after its merge request merged when a job names its `thread_id`: the job unarchives it instead of being refused with `400`, as it still is on a session a person archived ([#1972](https://github.com/srtab/daiv/pull/1972))
+- Open **Home** on **Ways to use DAIV**, with **New session** first, until you start a run or something needs you ([#2090](https://github.com/srtab/daiv/pull/2090))
 
 ### Added
 
+- Offer four starter tasks above the empty message box of a new session, with a hint that `/` lists commands and skills, and say above a dimmed **Send** that it needs a repository ([#2090](https://github.com/srtab/daiv/pull/2090))
 - Keep the text you leave unsent in a session's message box in your browser until you send it, empty the box or sign out, and return a message that fails to send to the box ([#2087](https://github.com/srtab/daiv/pull/2087))
 - Give a sandbox a Docker engine of its own, so the agent can run containers, build images and use Compose, in the sandbox environments that turn **Docker** on (default off), when the sandbox service supports it ([#2017](https://github.com/srtab/daiv/pull/2017))
 - Show admins on **Insights → Impact** whether each active developer merges more than in the year before DAIV, what became of DAIV's merge requests and what a merged change cost in model spend, for all repositories and for each one, from a merge history DAIV now fetches in the background ([#2082](https://github.com/srtab/daiv/pull/2082), [#2083](https://github.com/srtab/daiv/pull/2083), [#2084](https://github.com/srtab/daiv/pull/2084), [#2085](https://github.com/srtab/daiv/pull/2085))

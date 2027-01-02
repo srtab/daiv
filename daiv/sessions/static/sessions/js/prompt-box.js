@@ -44,6 +44,7 @@ document.addEventListener("alpine:init", () => {
         conflictIndex: null,
         _conflictTimer: null,
         _announceOpen: null,
+        _onRepoPickerClose: null,
         language: "",
         topic: "",
         filterMenu: null,
@@ -238,8 +239,9 @@ document.addEventListener("alpine:init", () => {
                 this._findConflict(slug, defaultBranch || "", this.editingIndex, defaultBranch || "") === -1;
         },
 
-        openRepoPicker(index = null) {
+        openRepoPicker(index = null, onClose = null) {
             this.editingIndex = index;
+            this._onRepoPickerClose = onClose;
             this.popover = "repo";
             this._announceOpen();
             this.$nextTick(() => {
@@ -260,6 +262,7 @@ document.addEventListener("alpine:init", () => {
             const repo = this.repos[index];
             if (!repo) return;
             this.editingIndex = index;
+            this._onRepoPickerClose = null;
             this.branchLoading = true;
             this.branchAnchor = trigger ? this._anchorUnder(trigger) : null;
             this.popover = "branch";
@@ -305,8 +308,11 @@ document.addEventListener("alpine:init", () => {
         },
 
         closePopover() {
+            const onClose = this._onRepoPickerClose;
             this.popover = null;
             this.editingIndex = null;
+            this._onRepoPickerClose = null;
+            onClose?.();
         },
 
         setRepo(slug, defaultBranch) {

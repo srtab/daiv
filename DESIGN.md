@@ -564,6 +564,9 @@ so the section's `<h2>` sits outside it, `sr-only`. The open state is per
 browser (`localStorage` key `daiv.home.ways`), applied by an inline script right after the element
 so a folded guide never paints open.
 
+Until a person starts a run, and while nothing needs them, Home puts the guide above Needs you, with **Right here** as its
+first column. The order is the document's, not CSS's, so a screen reader and a phone get it too.
+
 ### Empty State
 
 Centered card for "nothing here yet" and "can't show this" states, on every list; classes in
@@ -579,7 +582,8 @@ Centered card for "nothing here yet" and "can't show this" states, on every list
 ```
 
 `empty-state--compact` is the shorter one inside a page section or for "no match"; a failure's
-icon takes `empty-state__icon--fail`. The signed-out pages use the same `__icon`, `__title` and
+icon takes `empty-state__icon--fail`. Where an empty section isn't what the reader came for, as Needs you on a
+first visit to Home, `.empty-line` says it in one 13px `text-muted` line on `surface-2`, with no icon or title. The signed-out pages use the same `__icon`, `__title` and
 `__body` without the card.
 
 ### Confirm Dialog
@@ -1250,6 +1254,17 @@ The Tools trigger, the text, the model and Send share one row. Send, a 30px circ
 a full-size button would move it by half a pixel. Below `sm` the text takes a row of its own above
 them, and its placeholder stays on one line.
 
+- **Starter tasks.** `chat/_starter_tasks.html`, above the box on a new session only, from `sessions/starter_tasks.py`:
+  **Start with** and the `/` hint in 12px `text-faint`, its `/` drawn as a key, over a `role="group"` of four
+  `.starter__task` buttons on `surface-2` with a `text-muted` icon. None is teal, so **Send** stays the dock's only filled
+  button. Picking one fills the box, puts the cursor where the person types on and never sends. They show only while the
+  box is empty and the page isn't leaving for a session. From `sm` up the hidden row keeps its space (`visibility`), so
+  the **Workspace** card stays still; below it, it gives the space up, and the tasks form two columns of 44px buttons.
+- **Repository needed.** With text in the box and no repository, the same grid cell says at its right end, over the
+  dimmed Send, "Add a repository to send." ("to hand off." in Hand off): 13px `text-muted`, its button `accent-bright`.
+  The line is a `role="status"`, in the page from the start and empty until then. Its button opens the card's picker with
+  `daiv:open-repo-picker`; closing it moves the focus to the box, or back to the button when none was chosen, unless the
+  person already moved to another control.
 - **Unsent text.** The box opens with what the person left unsent there (`core/js/unsent-text.js`), kept per
   browser in `localStorage` under `daiv.unsent.<user id>.<thread id, or new>`, until it is sent, emptied or the
   person signs out. No label or notice says so. A message that fails to send leaves the transcript and returns to the

@@ -5001,6 +5001,55 @@ html {
     color: var(--color-text-faint);
   }
 
+  /* Above a new session's message box: the starter tasks, or why Send is dimmed, in one grid cell. */
+  .starter-slot {
+    @apply grid;
+
+    & > * {
+      grid-area: 1 / 1;
+      min-width: 0;
+    }
+  }
+
+  .starter {
+    @apply flex flex-col gap-2 pb-2.5;
+  }
+
+  /* Hidden, it keeps its space, so the Workspace card above stays still. */
+  .starter--off {
+    @apply invisible max-sm:hidden;
+  }
+
+  .starter__head {
+    @apply flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-1 text-[12px] text-text-faint;
+  }
+
+  .starter__hint > kbd {
+    @apply inline-block rounded border border-border bg-surface-3 px-1.5 font-mono text-[11px] leading-[17px] text-text;
+  }
+
+  .starter__tasks {
+    @apply flex flex-wrap gap-2 max-sm:grid max-sm:grid-cols-2;
+  }
+
+  .starter__task {
+    @apply inline-flex items-center gap-2 rounded-[10px] border border-border bg-surface-2 px-3 py-[7px] text-left
+           text-[13px] font-medium text-text transition-colors duration-(--motion-fast) hover:bg-surface-3
+           hover:text-text-strong max-sm:min-h-11 max-sm:px-2.5 max-sm:py-1.5 max-sm:leading-tight;
+  }
+
+  .send-need {
+    @apply self-end justify-self-end px-1 text-[13px] text-text-muted;
+
+    & > span {
+      @apply block pb-2 max-sm:pb-0;
+    }
+
+    & button {
+      @apply font-medium text-accent-bright hover:underline max-sm:min-h-11;
+    }
+  }
+
   /* The plug, the text and the buttons share one row; they sit on its last line as the text grows. */
   .chat-composer {
     --composer-font: 15px;
@@ -6919,6 +6968,8 @@ html {
       bg-surface-3;
   }
   .empty-state--compact { @apply py-8; }
+  /* An empty section that is not what the reader came for. */
+  .empty-line { @apply rounded-2xl border border-border bg-surface-2 px-5 py-4 text-[13px] text-text-muted; }
   .empty-state__icon--fail {
     @apply text-status-fail;
     border-color: var(--edge-fail);

@@ -24,6 +24,8 @@ Parameters:
 - unique_repos (default False)  — one entry per repository: the same repo on another branch is refused
 - on_change_event (default "")  — when set, promptBox dispatches this window event with detail={repos} on every chip mutation
 - limits_event (default "")     — a window event whose detail {maxRepos, uniqueRepos, showMain} replaces those limits
+- open_event (default "")       — a window event that opens the picker to add a repository; its detail's `onClose`
+                                  is called once, when the picker closes
 - variant (default "")          — "card" renders one `.workspace-row` per repo (MAIN tag or "Make main",
                                   branch button, remove) plus an "Add repository" button. Any other value
                                   keeps the default rendering.
@@ -42,6 +44,7 @@ Parameters:
         onChangeEvent: "{{ on_change_event|default:''|escapejs }}"
      })'
      {% if limits_event %}@{{ limits_event }}.window="applyLimits($event.detail)"{% endif %}
+     {% if open_event %}@{{ open_event }}.window="openRepoPicker(null, $event.detail.onClose)"{% endif %}
      class="relative">
 
     {% if variant == "card" %}

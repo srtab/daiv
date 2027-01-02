@@ -14,6 +14,7 @@ import re
 
 import pytest
 from bs4 import BeautifulSoup
+from skills.models import DisabledBuiltinSkill
 
 from tests.unit_tests.chat.chat_pages import create_session, render_new_chat, render_thread
 from tests.unit_tests.chat.chat_stream_driver import CHAT_STREAM_JS
@@ -492,3 +493,34 @@ def test_a_new_chat_shows_its_locked_environment_with_its_usage(member_client):
     assert environment.select_one(".sr-only").string == "Locked for this conversation"
     assert environment.find("button") is None
     assert "daiv:env-changed" not in str(sheet)
+
+
+@pytest.mark.django_db
+def test_only_a_new_session_offers_starter_tasks_less_the_one_an_admin_turned_off(member_client, member_user):
+    def tasks(html: str) -> list[str]:
+        return [node.get_text(strip=True) for node in BeautifulSoup(html, "html.parser").select(".starter__task")]
+
+    before = tasks(render_new_chat(member_client))
+    DisabledBuiltinSkill.objects.create(name="code-review")
+
+    assert before == ["Explain this repository", "Plan a change", "Fix a bug", "Review a merge request"]
+    assert tasks(render_new_chat(member_client)) == before[:3]
+    assert tasks(render_thread(member_client, create_session(member_user))) == []
+
+
+@pytest.mark.django_db
+def test_the_send_line_is_announced_from_the_start_and_opens_the_cards_picker(member_client):
+    soup = BeautifulSoup(render_new_chat(member_client), "html.parser")
+
+    line = soup.select_one('[data-testid="send-need"]')
+    assert line["role"] == "status"
+    assert all(child.name == "template" for child in line.find_all(recursive=False))
+    assert soup.select_one('[data-testid="workspace-card"] [\\@daiv\\:open-repo-picker\\.window]')
+
+
+@pytest.mark.django_db
+def test_only_the_review_task_depends_on_how_many_repositories_a_hand_off_holds(member_client):
+    soup = BeautifulSoup(render_new_chat(member_client), "html.parser")
+
+    conditional = soup.select('.starter__task[x-show="offersOneRepositoryTasks"]')
+    assert [node.get_text(strip=True) for node in conditional] == ["Review a merge request"]

@@ -1,0 +1,17 @@
+{% load i18n icon_tags %}
+{% comment %}The dashboard's own column of ``_ways_to_use.html``, which puts it first on a first visit.{% endcomment %}
+<div class="min-w-0" data-testid="ways-dashboard">
+    <h3 class="flex items-center gap-2 text-[14px] font-semibold text-text-strong">
+        {% icon "squares-2x2" "h-4 w-4 text-text-muted" %}
+        {% translate "Right here" %}
+    </h3>
+    <p class="mt-2 text-[13px] text-text-muted">
+        {% translate "Chat to work with the agent turn by turn, or hand off a task to one or many repositories and get notified when it's done." %}
+    </p>
+    <div class="mt-3 flex flex-wrap gap-2">
+        <a href="{% url 'session_new_chat' %}"
+           class="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-1.5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-bright">
+            {% icon "plus" "h-4 w-4" %}{% translate "New session" %}
+        </a>
+    </div>
+</div>

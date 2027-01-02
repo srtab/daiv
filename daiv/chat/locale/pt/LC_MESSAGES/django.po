@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 23:14+0000\n"
+"POT-Creation-Date: 2027-01-02 13:52+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -110,6 +110,18 @@ msgstr "Mostrar todos"
 
 msgid "Session progress"
 msgstr "Progresso da sessão"
+
+msgid "Start with"
+msgstr "Comece por"
+
+msgid "Type <kbd>/</kbd> for commands and skills"
+msgstr "Escreva <kbd>/</kbd> para ver comandos e competências"
+
+msgid "<button type=\"button\">Add a repository</button> to send."
+msgstr "<button type=\"button\">Adicione um repositório</button> para enviar."
+
+msgid "<button type=\"button\">Add a repository</button> to hand off."
+msgstr "<button type=\"button\">Adicione um repositório</button> para delegar."
 
 msgid "Context"
 msgstr "Contexto"

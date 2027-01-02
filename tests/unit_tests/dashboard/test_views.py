@@ -899,6 +899,44 @@ class TestWaysToUse:
         assert not later.select_one('[data-testid="ways-git"] details').has_attr("open")
 
 
+@pytest.mark.django_db
+class TestFirstVisit:
+    def _page(self, client) -> BeautifulSoup:
+        return BeautifulSoup(client.get(reverse("dashboard")).content, "html.parser").select_one("main")
+
+    def _order(self, page: BeautifulSoup) -> list[str]:
+        sections = page.select('[data-testid="needs-you"], [data-testid="your-week"], [data-testid^="ways-"]')
+        return [node["data-testid"] for node in sections]
+
+    def test_nothing_started_and_nothing_waiting_opens_on_the_ways_to_start(self, member_user, member_client):
+        page = self._page(member_client)
+
+        assert self._order(page) == ["ways-to-use", "ways-dashboard", "ways-git", "ways-editor", "needs-you"]
+        needs_you = page.select_one('[data-testid="needs-you"]')
+        assert "Nothing needs you. Questions waiting for your answer" in needs_you.get_text()
+        assert not needs_you.select(".empty-state")
+        assert f"Welcome, {member_user.name or member_user.email}" in page.get_text()
+
+    def test_something_waiting_comes_first_even_before_the_first_run(self, admin_user, admin_client, service_account):
+        expires_at = timezone.now() + timedelta(days=3)
+        APIKey.objects.create(user=service_account, name="CI", prefix="p", hashed_key="h", expires_at=expires_at)
+
+        page = self._page(admin_client)
+
+        assert self._order(page) == ["needs-you", "ways-to-use", "ways-git", "ways-editor", "ways-dashboard"]
+        assert f"Welcome, {admin_user.name or admin_user.email}" in page.get_text()
+
+    def test_the_first_run_brings_the_usual_page(self, member_user, member_client):
+        _make_session(member_user, SessionOrigin.CHAT)
+
+        page = self._page(member_client)
+
+        ways = ["ways-to-use", "ways-git", "ways-editor", "ways-dashboard"]
+        assert self._order(page) == ["needs-you", "your-week", *ways]
+        assert page.select_one('[data-testid="needs-you"] .empty-state')
+        assert f"Welcome back, {member_user.name or member_user.email}" in page.get_text()
+
+
 def _insights(client, **params):
     return client.get(reverse("insights"), params).context
 
