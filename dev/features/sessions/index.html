@@ -1035,6 +1035,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#unsent-messages" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unsent messages
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#model-thinking-level-and-sandbox-environment" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2410,6 +2421,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#unsent-messages" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unsent messages
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#model-thinking-level-and-sandbox-environment" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3061,6 +3083,9 @@
 </ul>
 <p>Only one run can be in flight per session at a time. While a run streams, select <strong>Stop</strong> to cancel it on the server. If DAIV has not started answering yet, <strong>Stop</strong> takes your message back: it leaves the conversation, the agent never sees it, and its text returns to the message box. Refreshing the page or losing the connection does not stop the run, because reopening the session rejoins the live stream. <strong>Stop</strong> is offered to the session's owner (<a href="#who-can-answer-a-session">Who can answer a session</a>), on chat runs and on the runs a job or the session's inbox started. A run that a webhook started on an issue or merge request that no session owns streams without it.</p>
 <p>A message you send while the session is busy is not refused. It shows as <strong>Pending</strong> and waits for the session's next run, which starts as soon as the current one ends and answers it together with anything else that arrived meanwhile. The page follows that run when it starts. <a href="#the-session-inbox">The session inbox</a> describes the rule.</p>
+<h3 id="unsent-messages">Unsent messages</h3>
+<p>Text you leave in the message box is still there when you open the page again in the same browser. Each session keeps its own, and so does <strong>New session</strong>. It stays until you send the message, empty the box or sign out. If your sign-in expires, the text waits until you sign in again, and nobody else who signs in on that browser sees it.</p>
+<p>DAIV's server receives the text only when you send it, so it doesn't follow you to another browser or device. If a message can't be sent, its text returns to the message box and an error says why. If the connection drops before DAIV answers, the page asks whether the message arrived, then and when you send the text again, so DAIV doesn't get it twice. With the same page open in two tabs, the text typed last is kept. Repositories, the model, the environment and the other choices on <strong>New session</strong> are not kept, and neither is what you type on a question card.</p>
 <h3 id="model-thinking-level-and-sandbox-environment">Model, thinking level and sandbox environment</h3>
 <p>Each session pins three choices, set before your first message and fixed afterwards:</p>
 <table>
@@ -3271,7 +3296,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 05:04:13 UTC">December 31, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 2, 2027 11:37:18 UTC">January 2, 2027</span>
   </span>
 
     
