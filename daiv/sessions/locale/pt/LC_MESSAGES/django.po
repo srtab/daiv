@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-31 00:52+0000\n"
+"POT-Creation-Date: 2027-01-02 13:52+0000\n"
 "PO-Revision-Date: 2026-07-08 09:00+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -1099,6 +1099,33 @@ msgstr "Entradas de revisão"
 msgid "Unknown person"
 msgstr "Pessoa desconhecida"
 
+msgid "Fix this bug."
+msgstr "Corrija este erro."
+
+msgid "What happens:"
+msgstr "O que acontece:"
+
+msgid "What should happen:"
+msgstr "O que devia acontecer:"
+
+msgid "Explain this repository"
+msgstr "Explicar este repositório"
+
+msgid "Explain how this repository is structured and where to start reading."
+msgstr "Explique como este repositório está estruturado e por onde começar a ler."
+
+msgid "Plan a change"
+msgstr "Planear uma alteração"
+
+msgid "Fix a bug"
+msgstr "Corrigir um erro"
+
+msgid "Review a pull request"
+msgstr "Rever um pull request"
+
+msgid "Review a merge request"
+msgstr "Rever um merge request"
+
 msgid "No artifacts match these filters."
 msgstr "Nenhum artefacto corresponde a estes filtros."
 
@@ -2096,14 +2123,8 @@ msgstr "Automático"
 #~ msgid "Show request"
 #~ msgstr "Mostrar pedido"
 
-#~ msgid "Hide request"
-#~ msgstr "Ocultar pedido"
-
 #~ msgid "Auto · {name}"
 #~ msgstr "Automático · {name}"
-
-#~ msgid "Repositories and merge requests"
-#~ msgstr "Repositórios e merge requests"
 
 #~ msgid "{count} MR"
 #~ msgid_plural "{count} MRs"

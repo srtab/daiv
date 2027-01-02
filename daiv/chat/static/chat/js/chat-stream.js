@@ -471,6 +471,7 @@
     workspaceMode: config.workspaceMode === "handoff" ? "handoff" : "chat",
     handingOff: false,
     handOffError: "",
+    leaving: false,
     streaming: false,
     resuming: !!config.activeRunId,
     // Whether the session has a run in flight, streamed here or not; turns fetches and own runs keep it current.
@@ -551,6 +552,36 @@
     // Whether Send hands the draft off: a new session in Hand off mode, or one whose first chat turn was refused.
     get sendsHandOff() {
       return this.awaitsFirstTurn && this.workspaceMode === "handoff";
+    },
+
+    // Sending empties the box while the page waits or leaves. Every condition is here, as `x-show` on the
+    // slot hides a frame late.
+    get offersStarterTasks() {
+      if (this.draftMessage || this.handingOff || this.leaving) return false;
+      return this.awaitsFirstTurn && this.turns.length === 0;
+    },
+
+    // Each repository gets the same message, so one merge request's number fits only one of them.
+    get offersOneRepositoryTasks() {
+      return !(this.sendsHandOff && this.draftRepos.length > 1);
+    },
+
+    get needsRepository() {
+      return Boolean(this.draftMessage.trim()) && !this.draftRepoId;
+    },
+
+    addRepository() {
+      window.dispatchEvent(new CustomEvent("daiv:open-repo-picker", {
+        detail: { onClose: () => this.$nextTick(() => this._focusAfterRepoPicker()) },
+      }));
+    },
+
+    _focusAfterRepoPicker() {
+      // Another control took the focus, as when a click on it closed the picker.
+      const focused = document.activeElement;
+      if (focused && focused !== document.body && !focused.closest(".picker-popover")) return;
+      const next = this.draftRepoId ? this.$refs.prompt : this.$refs.sendNeed?.querySelector("button");
+      next?.focus();
     },
 
     get workspaceCap() {
@@ -695,7 +726,8 @@
       } else if (!window.matchMedia?.("(pointer: coarse)").matches) {
         e.preventDefault();
         // Through the form, where the model picker can hold back a message no model would answer.
-        if (this.canSend()) e.target.form.requestSubmit();
+        // Not a key held since it picked a starter task or a command, which moved the focus here.
+        if (!e.repeat && this.canSend()) e.target.form.requestSubmit();
       }
     },
 
@@ -744,15 +776,19 @@
     // Whole-draft replacement is safe: the menu is only open while the entire draft is
     // the token. The trailing space breaks SLASH_TOKEN_RE, which closes the menu.
     selectSlashCommand(row) {
-      this.draftMessage = `/${row.name} `;
-      this.$nextTick(() => {
-        this.autosize();
-        const el = this.$refs.prompt;
-        if (el) {
-          el.focus();
-          el.setSelectionRange(el.value.length, el.value.length);
-        }
-      });
+      this.fillPrompt(`/${row.name} `);
+    },
+
+    fillPrompt(beforeCursor, afterCursor = "") {
+      this.draftMessage = beforeCursor + afterCursor;
+      const el = this.$refs.prompt;
+      if (el) {
+        // Now, not on the next tick: letters typed at once would miss the box.
+        el.value = this.draftMessage;
+        el.focus();
+        el.setSelectionRange(beforeCursor.length, beforeCursor.length);
+      }
+      this.$nextTick(() => this.autosize());
     },
 
     applyPolledTurns(turns, waitingSince, active) {
@@ -1633,6 +1669,7 @@
     },
 
     _openSession(threadId) {
+      this.leaving = true;
       unsent.keep(this.draftMessage);
       unsent.moveTo(threadId);
       window.location.replace(`/dashboard/sessions/${threadId}/`);
@@ -1757,6 +1794,11 @@
         this.handOffError = CONNECTION_LOST;
       }
       this.handingOff = false;
+    },
+
+    // Back to the page a hand-off left, as the browser kept it.
+    onPageShow(event) {
+      if (event.persisted) this.handingOff = false;
     },
 
     // Only user turns: a streamed assistant turn's client-minted id slips past ag_ui_langgraph's id dedupe, so

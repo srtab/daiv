@@ -1331,6 +1331,9 @@ msgstr "%(shown)s de %(total)s, mais graves primeiro"
 msgid "Nothing needs you"
 msgstr "Nada precisa de si"
 
+msgid "Nothing needs you. Questions waiting for your answer, failed runs, paused sessions and findings from jobs you started show up here."
+msgstr "Nada precisa de si. As perguntas à espera da sua resposta, as execuções falhadas, as sessões em pausa e as descobertas dos trabalhos que iniciou aparecem aqui."
+
 msgid "Questions waiting for your answer, failed runs, paused sessions and findings from jobs you started show up here."
 msgstr "As perguntas à espera da sua resposta, as execuções falhadas, as sessões em pausa e as descobertas dos trabalhos que iniciou aparecem aqui."
 
@@ -1719,6 +1722,10 @@ msgstr "Adicione a etiqueta <code class=\"rounded-md bg-surface-3 px-1.5 py-0.5 
 #, python-format
 msgid "Welcome back, %(name)s"
 msgstr "Bem-vindo de volta, %(name)s"
+
+#, python-format
+msgid "Welcome, %(name)s"
+msgstr "Bem-vindo, %(name)s"
 
 msgid "Team insights"
 msgstr "Estatísticas da equipa"

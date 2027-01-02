@@ -1,0 +1,37 @@
+{% load i18n icon_tags %}
+{% comment %}
+What sits above a new session's message box: the starter tasks while it is empty, or, once it holds text and no
+repository is chosen, why Send is dimmed. Both share one grid cell, which keeps its height from `sm` up.
+
+Context:
+- starter_tasks: the list ``sessions.starter_tasks.StarterTask.offered`` builds.
+{% endcomment %}
+<div class="starter-slot" x-show="awaitsFirstTurn && turns.length === 0" data-testid="starter-slot">
+  <div class="starter" :class="{ 'starter--off': !offersStarterTasks }" role="group" aria-labelledby="starter-label">
+    <div class="starter__head">
+      <span id="starter-label">{% translate "Start with" %}</span>
+      <span class="starter__hint">{% blocktranslate %}Type <kbd>/</kbd> for commands and skills{% endblocktranslate %}</span>
+    </div>
+    <div class="starter__tasks">
+      {% for task in starter_tasks %}
+      <button type="button" class="starter__task"
+              data-before="{{ task.before_cursor }}" data-after="{{ task.after_cursor }}"
+              {% if task.one_repository %}x-show="offersOneRepositoryTasks"{% endif %}
+              @click="fillPrompt($el.dataset.before, $el.dataset.after)">
+        {% icon task.icon "h-4 w-4 shrink-0 text-text-muted" %}
+        <span>{{ task.label }}</span>
+      </button>
+      {% endfor %}
+    </div>
+  </div>
+  {# In the page from the start and filled later, or a screen reader would not announce it. #}
+  <p class="send-need" role="status" x-ref="sendNeed" data-testid="send-need"
+     @click.stop="$event.target.closest('button') && addRepository()">
+    <template x-if="needsRepository && !sendsHandOff">
+      <span>{% blocktranslate %}<button type="button">Add a repository</button> to send.{% endblocktranslate %}</span>
+    </template>
+    <template x-if="needsRepository && sendsHandOff">
+      <span>{% blocktranslate %}<button type="button">Add a repository</button> to hand off.{% endblocktranslate %}</span>
+    </template>
+  </p>
+</div>

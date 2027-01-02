@@ -50,7 +50,7 @@ Starts a fresh conversation context for the current issue or merge/pull request.
 
 ### In the dashboard chat
 
-`/help` and `/agents` are also registered for the global scope, so they work in the dashboard chat too. Typing `/` in the chat composer opens a list of suggestions with those commands, the global skills, your own skills, and the skills and commands of [the plugins that are on](../customization/plugins.md#use-a-plugins-skills-and-commands). Per-repository skills do not appear there: they live in the repository's sandbox, which DAIV cannot read while the page renders. Disabled skills do not appear there either.
+`/help` and `/agents` are also registered for the global scope, so they work in the dashboard chat too. Typing `/` in the chat composer, as the hint above a new session's empty message box says, opens a list of suggestions with those commands, the global skills, your own skills, and the skills and commands of [the plugins that are on](../customization/plugins.md#use-a-plugins-skills-and-commands). Per-repository skills do not appear there: they live in the repository's sandbox, which DAIV cannot read while the page renders. Disabled skills do not appear there either. Two of a new session's [starter tasks](sessions.md#starter-tasks) put `/plan` and `/code-review` in the box for you.
 
 ## Built-in skills
 

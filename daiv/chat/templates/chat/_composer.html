@@ -6,6 +6,8 @@ Anatomy, top to bottom inside the sticky dock:
 
 - **Progress drawer** — tucked behind the composer's top edge, naming the step the run is on;
   it opens upwards in place into todos and files changed (``_progress_drawer.html``).
+- **Starter tasks** — a new session's only, while its box is empty; then the line saying that
+  sending needs a repository (``_starter_tasks.html``).
 - **Composer** — one row: the Tools trigger (a plug and a count), the textarea, then the
   context ring, the model as plain text, and an icon-only Send / Stop. On a phone the textarea takes
   a row of its own above the rest. A viewer who can't continue the session
@@ -20,7 +22,7 @@ the container differs (see ``.composer-sheet`` in input.css).
 Typing ``/`` as the draft's first token opens the command autocomplete above the composer
 box (``_command_menu.html``).
 {% endcomment %}
-<div class="chat-dock" @keydown.escape.window="closeSheet()">
+<div class="chat-dock" @keydown.escape.window="closeSheet()" @pageshow.window="onPageShow($event)">
 
   {% if session %}
   <div class="chat-archived" x-show="archived" data-testid="composer-archived">
@@ -52,6 +54,7 @@ box (``_command_menu.html``).
     {% else %}
     {% translate "Describe the change, the bug, or what to explore…" as chat_placeholder %}
     {% translate "Describe the task to hand off…" as handoff_placeholder %}
+    {% if not session %}{% include "chat/_starter_tasks.html" %}{% endif %}
     <form @submit.prevent="submit()"
           class="chat-composer"
           :class="{ 'chat-composer--sending': (streaming || resuming || waiting) }">

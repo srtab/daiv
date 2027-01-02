@@ -21,6 +21,10 @@
         {% endfor %}
     </div>
     {% endif %}
+    {% elif first_visit %}
+    <p class="empty-line">
+        {% translate "Nothing needs you. Questions waiting for your answer, failed runs, paused sessions and findings from jobs you started show up here." %}
+    </p>
     {% else %}
     <div class="empty-state empty-state--compact outcome--clear">
         <div class="empty-state__icon">{% icon "check-circle" "h-6 w-6 text-status-clear" %}</div>

@@ -177,9 +177,11 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         user = self.request.user
         has_started_runs = home.has_started_runs(user)  # ty: ignore[invalid-argument-type]
+        needs_you = home.needs_you_panel(NeedsYou.of_request(self.request))
         context.update({
-            "needs_you": home.needs_you_panel(NeedsYou.of_request(self.request)),
+            "needs_you": needs_you,
             "has_started_runs": has_started_runs,
+            "first_visit": not has_started_runs and not needs_you["total"],
             "your_week": home.your_week(user) if has_started_runs else None,  # ty: ignore[invalid-argument-type]
             "ways": home.ways_to_use(user),  # ty: ignore[invalid-argument-type]
         })

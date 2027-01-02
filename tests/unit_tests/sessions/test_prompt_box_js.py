@@ -80,7 +80,8 @@ for (const [method, ...params] of actions) {
   } else if (method === "observe") {
     const [name, ...values] = params;
     observations.push(picker[name]?.(...values) ?? null);
-  } else picker[method](...params.map((p) => p?.rect ? { getBoundingClientRect: () => p.rect } : p));
+  } else if (method === "openFor") picker.openRepoPicker(null, () => observations.push(`${params[0]} closed`));
+  else picker[method](...params.map((p) => p?.rect ? { getBoundingClientRect: () => p.rect } : p));
 }
 process.stdout.write(JSON.stringify({
   repos: picker.repos, popover: picker.popover, editingIndex: picker.editingIndex, conflictIndex: picker.conflictIndex,
@@ -668,3 +669,21 @@ def test_the_branch_picker_opened_without_a_button_keeps_its_own_place():
     )
 
     assert state["branchAnchor"] is None
+
+
+def test_who_opened_the_picker_hears_once_that_it_closed():
+    state = drive([["openFor", "line"], ["closePopover"], ["closePopover"], ["openRepoPicker"], ["closePopover"]])
+
+    assert state["observations"] == ["line closed"]
+
+
+def test_picking_the_only_repository_closes_the_picker_for_who_opened_it():
+    state = drive([["openFor", "line"], ["setRepo", "acme/api", "main"]], maxRepos=1)
+
+    assert state["observations"] == ["line closed"]
+
+
+def test_moving_on_to_the_branch_picker_drops_who_opened_the_repository_picker():
+    state = drive([["setRepo", "acme/api", "main"], ["openFor", "line"], ["openBranchPicker", 0], ["closePopover"]])
+
+    assert state["observations"] == []

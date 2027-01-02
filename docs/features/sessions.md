@@ -134,7 +134,7 @@ A [service account's](../getting-started/accounts.md#service-accounts) sessions 
 
 Below **Needs you**, Home shows **Your week**: what the runs in your own sessions came to over the last 7 days. A column per day is stacked by outcome (**Changed code**, **Done, no changes**, **Needed you**, **Failed**), and the section lists the merge requests those runs worked on and where you started work from. A run you cancelled, or a job that never ran because its merge request was merged or closed, is not counted. A day's column opens your sessions that ran that day. Your recent sessions are in the [app sidebar](#the-app-sidebar).
 
-Last comes **Ways to use DAIV**: how to start work from your Git platform (issue labels, mentions and slash commands), from your editor (this instance's MCP URL), and right here (**New session**). Fold it away with **Hide**; this browser remembers. A user who has not started a run yet sees only **Needs you** and **Ways to use DAIV**.
+Last comes **Ways to use DAIV**: how to start work from your Git platform (issue labels, mentions and slash commands), from your editor (this instance's MCP URL), and right here (**New session**). Fold it away with **Hide**; this browser remembers. Until you start your first run, **Your week** is not there, and while nothing needs you either, **Ways to use DAIV** comes first, opening with **Right here**.
 
 Team statistics are on **Insights**, linked as **Team insights** at the top of Home.
 
@@ -361,11 +361,24 @@ A chat is the interactive workspace where you work with the agent turn by turn. 
 3. To work from another branch, select the branch button on the repository's row, and pick the branch.
 4. Optional: in **Environment**, pick the [sandbox environment](sandbox-environments.md) the agent's commands run in. It stays on **Auto**, resolved for the main repository, until you pick one.
 5. Optional: in the message row, next to **Send**, [pick a model and effort](#pick-a-model-and-effort). Left alone, the session runs on the model shown there, the main repository's default.
-6. Type your first message and send it. The send button stays disabled until a repository is selected.
+6. Type your first message, or pick a [starter task](#starter-tasks), and send it. The send button stays disabled until a repository is selected. Until then, **Add a repository to send.** shows above the message box, and opens the same picker.
 
 The session now has its own URL (`/dashboard/sessions/<thread_id>/`), which you can bookmark or share with teammates who have access. The repositories, their refs, the model, the thinking level and the sandbox environment are fixed from your first message for the life of the session. For what the workspace shows as the agent works, see [Chat workspace](#chat-workspace). To use a different repository, branch, model or environment, start a new session.
 
 The ref is the branch the work is based on. When the agent opens a merge request, that ref is its target branch, and if the remote has deleted the branch by the time the agent publishes, the request targets the default branch instead. DAIV assigns the new merge request to you when your DAIV account is linked to the Git platform through OAuth login. If the ref already has an open merge request, the workspace shows it.
+
+### Starter tasks
+
+While the message box of a new session is empty, four tasks above it fill it for you. Picking one never sends it: finish the text, then send it yourself. They go once the box holds text, and come back when you empty it. **Chat** and **Hand off** show the same tasks.
+
+| Task | What it puts in the message box |
+|------|---------------------------------|
+| **Explain this repository** | A question about how the repository is structured and where to start reading |
+| **Plan a change** | [`/plan`](slash-commands.md#plan), for you to add the change you want |
+| **Fix a bug** | A prompt with a place for what happens and one for what should happen |
+| **Review a merge request**, or **Review a pull request** on GitHub | [`/code-review`](slash-commands.md#code-review), for you to add the number |
+
+**Review a merge request** is not there while a hand-off holds more than one repository, because each has its own numbers. A task whose command your runs don't load, such as `/code-review` after an admin [turned it off](../customization/agent-skills.md#turn-a-skill-off-or-on), is not there either.
 
 ### Start a chat over several repositories
 
@@ -465,7 +478,7 @@ A hand-off gives a task to the agent without a chat: you describe the task, DAIV
 2. In the **Workspace** card, set **Mode** to **Hand off**. The hint now shows the [hand-off limit](../reference/env-variables.md#jobs-api), `up to 20 repositories` by default.
 3. Select **Add repository** and pick one or more repositories. The ref defaults to the repository's default branch, and you can pick another with the branch button on its row. The same repository can be listed twice, on two branches.
 4. Optional: set the [hand-off fields](#hand-off-fields).
-5. Describe the task in the message box, and select **Hand off**, the bolt next to the model picker.
+5. Describe the task in the message box, or start from a [starter task](#starter-tasks), and select **Hand off**, the bolt next to the model picker.
 
 You land on the **Sessions** list filtered to the hand-off's batch, where each repository's new session has its own row. If some repositories fail to submit, a warning there names them. If none can, you stay on the page with your message kept, and the **Workspace** card says why. Sessions started this way have the **Background Run** origin.
 
