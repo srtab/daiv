@@ -19,7 +19,8 @@ from accounts.models import User
 from schedules.models import DispatchError, Frequency, Intent, ScheduledJob, ScheduleTemplate
 from tests.unit_tests.chat.chat_pages import create_session
 from tests.unit_tests.conftest import choose_language
-from tests.unit_tests.plugins.helpers import install, plugin_json
+from tests.unit_tests.dashboard.factories import make_schedule
+from tests.unit_tests.plugins.helpers import install, plugin_json, soup
 from tests.unit_tests.translation_stub import ON_MEANINGS, catalog
 
 
@@ -105,6 +106,56 @@ class TestScheduleCreateView:
 
 def _repos(count: int) -> list[dict]:
     return [{"repo_id": f"a/r{i}", "ref": ""} for i in range(count)]
+
+
+@pytest.mark.django_db
+class TestScheduleDefaultTime:
+    def test_a_new_schedule_starts_at_nine_and_lists_its_next_runs(self, member_client):
+        page = soup(member_client.get(reverse("schedule_create")))
+        assert page.select_one("#id_time")["value"] == "09:00"
+        runs = page.select(".next-runs__row")
+        assert len(runs) == 3
+        assert all("09:00" in _text(run) for run in runs)
+
+    @pytest.mark.parametrize(
+        ("cadence", "shown"),
+        [
+            ({"frequency": Frequency.DAILY, "time": time(18, 0)}, "18:00"),
+            ({"frequency": Frequency.DAILY, "time": time(0, 0)}, "00:00"),
+            ({"frequency": Frequency.HOURLY, "time": None}, "09:00"),
+        ],
+    )
+    def test_a_duplicate_keeps_its_time_or_starts_at_nine(self, member_client, member_user, cadence, shown):
+        source = make_schedule(member_user, **cadence)
+        page = soup(member_client.get(reverse("schedule_create") + f"?from={source.pk}"))
+        assert page.select_one("#id_time")["value"] == shown
+
+    def test_a_saved_schedule_shows_its_own_time(self, member_client, member_user):
+        timed = make_schedule(member_user, frequency=Frequency.DAILY, time=time(18, 0))
+        hourly = make_schedule(member_user, frequency=Frequency.HOURLY, time=None)
+        timed_page, hourly_page = (
+            soup(member_client.get(reverse("schedule_detail", args=[schedule.pk]))) for schedule in (timed, hourly)
+        )
+        assert timed_page.select_one("#id_time")["value"] == "18:00"
+        assert not hourly_page.select_one("#id_time").get("value")
+
+    def test_an_hourly_schedule_ignores_the_time_the_form_opened_with(self, member_client):
+        response = member_client.post(
+            reverse("schedule_create"),
+            {
+                "name": "hourly",
+                "prompt": "p",
+                "repos": json.dumps([{"repo_id": "x/y", "ref": ""}]),
+                "frequency": Frequency.HOURLY,
+                "time": "09:00",
+                "intent": Intent.WATCH_FIND,
+            },
+        )
+        assert response.status_code == 302
+        saved = ScheduledJob.objects.get(name="hourly")
+        assert saved.time is None
+        assert saved.get_effective_cron() == "0 * * * *"
+        assert saved.next_run_at.minute == 0
 
 
 @pytest.mark.django_db

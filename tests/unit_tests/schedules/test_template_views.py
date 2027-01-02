@@ -122,6 +122,18 @@ class TestScheduleCreatePrefill:
         # in the gallery's JSON payload).
         assert json.dumps(template.repos) in body
 
+    @pytest.mark.parametrize(
+        ("cadence", "shown"),
+        [
+            ({"frequency": Frequency.DAILY, "time": time(7, 30)}, "07:30"),
+            ({"frequency": Frequency.HOURLY, "time": None}, "09:00"),
+        ],
+    )
+    def test_a_template_s_time_wins_over_the_default(self, member_client, template, cadence, shown):
+        ScheduleTemplate.objects.filter(pk=template.pk).update(**cadence)
+        page = _soup(member_client.get(reverse("schedule_create") + f"?template={template.pk}"))
+        assert page.select_one("#id_time")["value"] == shown
+
     def test_picker_hidden_when_no_templates(self, member_client):
         ScheduleTemplate.objects.all().delete()
         response = member_client.get(reverse("schedule_create"))
@@ -284,6 +296,10 @@ def _fields(page) -> list[str]:
 
 @pytest.mark.django_db
 class TestTemplateForm:
+    def test_a_new_template_starts_without_a_time(self, admin_client):
+        page = _soup(admin_client.get(reverse("schedule_template_create")))
+        assert not page.select_one("#id_time").get("value")
+
     def test_it_shows_the_schedule_pages_fields_in_the_same_order(self, admin_client, template):
         edit = _soup(admin_client.get(reverse("schedule_template_update", args=[template.pk])))
         schedule = _soup(admin_client.get(reverse("schedule_create")))

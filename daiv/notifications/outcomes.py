@@ -46,8 +46,8 @@ CI_STILL_FAILING = Outcome("ci-still-failing", _("CI still failing"), "arrow-pat
 CANT_RUN = Outcome("cant-run", _("Can't run"), "pause", "fail")
 PAUSED = Outcome("paused", _("Paused"), "pause", "fail")
 KEY_EXPIRING = Outcome("key-expiring", _("Key expiring"), "key", "found")
-HOOKS_CHANGED = Outcome("hooks-changed", _("Hooks changed"), "cube", "attn")
-MESSAGE_BLOCKED = Outcome("message-blocked", _("Message blocked"), "cube", "attn")
+HOOKS_CHANGED = Outcome("hooks-changed", _("Hooks changed"), "plugin", "attn")
+MESSAGE_BLOCKED = Outcome("message-blocked", _("Message blocked"), "plugin", "attn")
 KEY_EXPIRED = Outcome("key-expired", _("Key expired"), "key", "fail")
 
 _BATCH_COUNT_KEYS = {

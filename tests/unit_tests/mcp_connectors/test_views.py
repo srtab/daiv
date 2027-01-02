@@ -1981,12 +1981,19 @@ def test_delete_confirm_leads_back_to_the_server(admin_client):
 
 @pytest.mark.django_db
 def test_empty_states(member_client):
+    def add_buttons(body) -> list[str]:
+        buttons = BeautifulSoup(body, "html.parser").select(f'.btn-accent[href="{reverse("mcp_connectors:create")}"]')
+        return ["card" if button.find_parent(class_="empty-state") else "header" for button in buttons]
+
     _drop_builtins()
     body = _list(member_client)
     assert "No MCP servers yet" in body
-    assert f'href="{reverse("mcp_connectors:create")}"' in body
+    assert add_buttons(body) == ["card"]
+    assert add_buttons(_list(member_client, q="zzz")) == ["header"]
     _global()
+    assert add_buttons(_list(member_client)) == ["header"]
     body = _list(member_client, q="zzz")
+    assert add_buttons(body) == ["header"]
     assert "No servers match" in body
     assert "No MCP servers yet" not in body
     assert re.search(rf'<a href="{reverse("mcp_connectors:list")}"[^>]*>\s*Clear filters', body)

@@ -57,7 +57,7 @@
     {% if object.is_from_plugin %}
     {% url "plugins:detail" object.plugin_id as plugin_url %}
     <div class="notice mt-6" data-testid="plugin-server-notice">
-        {% icon "cube" "notice__icon" %}
+        {% icon "plugin" "notice__icon" %}
         <p>
             {% with plugin=object.plugin.name %}
             {% if about.owns_plugin %}

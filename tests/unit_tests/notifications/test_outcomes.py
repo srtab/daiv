@@ -93,6 +93,11 @@ def test_a_key_alert_shows_its_stage_with_the_key_icon():
     assert (str(KEY_EXPIRED.label), KEY_EXPIRED.icon, KEY_EXPIRED.tone) == ("Key expired", "key", "fail")
 
 
+@pytest.mark.parametrize("event_type", [EventType.PLUGIN_HOOKS_CHANGED, EventType.PLUGIN_MESSAGE_BLOCKED])
+def test_a_plugin_alert_shows_the_plugins_icon(event_type):
+    assert outcome_for(_notification(event_type)).icon == "plugin"
+
+
 @pytest.mark.django_db
 def test_attach_outcomes_reads_each_runs_envelope_in_one_query(member_user, django_assert_num_queries):
     found, waiting, gone = _run(), _run(), _run()

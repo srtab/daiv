@@ -8,7 +8,7 @@
        aria-label="{% blocktranslate with name=plugin.name %}Open {{ name }}{% endblocktranslate %}"></a>
 
     <div class="schedule-row__main">
-        <span class="schedule-row__tile">{% icon "cube" "h-4 w-4" %}</span>
+        <span class="schedule-row__tile">{% icon "plugin" "h-4 w-4" %}</span>
         <div class="min-w-0">
             <p class="mcp-row__title"><span class="schedule-row__name">{{ plugin.name }}</span></p>
             <p class="schedule-row__meta">{{ page.label }} · {% if plugin.is_from_marketplace %}{% blocktranslate with marketplace=plugin.marketplace_name %}from {{ marketplace }}{% endblocktranslate %}{% else %}{{ page.source.label }}{% endif %}</p>

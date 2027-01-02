@@ -89,7 +89,7 @@ sets up once, and for admins the instance's own.
     {% translate "Plugins" as label %}
     {% translate "Skills and agents from Claude Code plugins" as description %}
     {% url 'plugins:list' as href %}
-    {% include "dashboard/_described_nav_item.html" with section="plugins" icon="cube" %}
+    {% include "dashboard/_described_nav_item.html" with section="plugins" icon="plugin" %}
 
     {% translate "Memory" as label %}
     {% translate "What the agent has learned about each repository" as description %}

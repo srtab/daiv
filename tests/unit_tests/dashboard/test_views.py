@@ -58,6 +58,7 @@ from schedules.models import DispatchError, Frequency, ScheduledJob, ScheduleTem
 from tests.unit_tests.conftest import choose_language, json_ld
 from tests.unit_tests.dashboard.factories import make_firing, make_schedule, spend_record, spend_run, spend_session
 from tests.unit_tests.htmltree import TextByTestId
+from tests.unit_tests.plugins.helpers import soup
 from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event
 from tests.unit_tests.translation_stub import catalog
@@ -1833,29 +1834,40 @@ class TestScheduleListViewGalleryWiring:
             created_by=admin_user,
         )
 
-    def test_header_button_and_gallery_present_when_templates_exist(self, member_client, tpl):
-        response = member_client.get(reverse("schedule_list"))
-        body = response.content.decode()
-        assert "From template" in body
-        assert "schedule-templates-data" in body
+    @staticmethod
+    def _page(client) -> BeautifulSoup:
+        return soup(client.get(reverse("schedule_list")))
 
-    def test_header_button_absent_when_no_templates(self, member_client):
-        response = member_client.get(reverse("schedule_list"))
-        body = response.content.decode()
-        assert "From template" not in body
-        assert "schedule-templates-data" not in body
+    @staticmethod
+    def _buttons(page, place) -> list[tuple[str, str]]:
+        return [(button["class"][0], button.get_text(strip=True)) for button in page.select(f"{place} [class^=btn-]")]
 
-    def test_empty_state_shows_template_cta_when_templates_exist(self, member_client, tpl):
-        response = member_client.get(reverse("schedule_list"))
-        body = response.content.decode()
-        assert "No schedules yet" in body
-        assert "Start from template" in body
+    def test_an_empty_list_offers_its_buttons_only_in_the_card(self, member_client):
+        page = self._page(member_client)
+        assert self._buttons(page, ".page-header") == []
+        assert self._buttons(page, ".empty-state") == [("btn-accent", "Create schedule")]
 
-    def test_empty_state_without_templates_keeps_only_create_button(self, member_client):
-        response = member_client.get(reverse("schedule_list"))
-        body = response.content.decode()
-        assert "No schedules yet" in body
-        assert "Start from template" not in body
+    def test_an_empty_list_offers_one_template_button_when_there_are_templates(self, member_client, tpl):
+        page = self._page(member_client)
+        assert self._buttons(page, ".page-header") == []
+        assert self._buttons(page, ".empty-state") == [
+            ("btn-secondary", "Start from template"),
+            ("btn-accent", "Create schedule"),
+        ]
+        assert page.select_one("#schedule-templates-data")
+
+    def test_a_list_with_schedules_offers_its_buttons_in_the_header(self, member_client, member_user):
+        make_schedule(member_user)
+        page = self._page(member_client)
+        assert self._buttons(page, ".page-header") == [("btn-accent", "Create schedule")]
+        assert not page.select_one("#schedule-templates-data")
+
+    def test_the_header_offers_templates_when_there_are_some(self, member_client, member_user, tpl):
+        make_schedule(member_user)
+        assert self._buttons(self._page(member_client), ".page-header") == [
+            ("btn-secondary", "From template"),
+            ("btn-accent", "Create schedule"),
+        ]
 
     def test_gallery_apply_url_matches_prefill_contract(self, member_client, tpl):
         # Pins the gallery <-> prefill contract: the drawer's "Use this template"

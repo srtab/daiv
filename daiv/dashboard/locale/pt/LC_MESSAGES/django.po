@@ -2022,9 +2022,6 @@ msgstr "Ainda não há agendamentos. Crie um para automatizar execuções do age
 msgid "Start from template"
 msgstr "Começar a partir de um modelo"
 
-msgid "Create blank schedule"
-msgstr "Criar agendamento em branco"
-
 msgid "Cannot resume this schedule. Its schedule settings may be invalid: fix them and save."
 msgstr "Não é possível retomar este agendamento. As suas definições podem ser inválidas: corrija-as e guarde."
 
@@ -2258,6 +2255,9 @@ msgstr "agora"
 #, python-format
 msgid "in %(time)s"
 msgstr "dentro de %(time)s"
+
+#~ msgid "Create blank schedule"
+#~ msgstr "Criar agendamento em branco"
 
 #~ msgid "Switch off an account that a tool uses."
 #~ msgstr "Desligue uma conta usada por uma ferramenta."
