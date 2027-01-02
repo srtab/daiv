@@ -271,6 +271,7 @@ class SandboxSession:
                 self._hook_plugins = frozenset(prior_hook_plugins)
                 self._checkpointed = True
                 return
+            await self._resolve_docker()
             await self._progress.drop(SetupStep.UPDATE)
         archives = await seed()
         async with self._progress.step(SetupStep.START):
@@ -393,10 +394,11 @@ class SandboxSession:
                 "Failed to close sandbox session %s after %s; the container may have leaked", session_id, after
             )
 
-    async def _resolve_docker(self, prior_fingerprint: str | None) -> None:
+    async def _resolve_docker(self, prior_fingerprint: str | None = None) -> None:
         """Turn ``spec.docker`` off when the service says it has no Docker, for a warm container started with Docker
-        too: the service no longer starts its engine. Without an answer only such a container keeps it, because a
-        service older than Docker ignores the request for it instead of refusing."""
+        too: the service no longer starts its engine. Without an answer only such a container, which
+        ``prior_fingerprint`` tells, keeps it, because a service older than Docker ignores the request for it instead of
+        refusing."""
         if not self._spec.docker:
             return
         status = await SandboxCapabilityProbe().aget(self._client)

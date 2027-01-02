@@ -586,6 +586,29 @@ class TestDocker:
         assert (session.session_id, session.acquisition) == (prior_id, SandboxAcquisition.WARM)
         assert session.spec.docker is True
 
+    @pytest.mark.parametrize("prior_hook_plugins", [(), (1,)], ids=["gone", "plugin-removed"])
+    async def test_the_successor_of_a_container_with_docker_does_not_ask_for_it_without_an_answer(
+        self, caplog, prior_hook_plugins
+    ):
+        client = self._client(supported=True)
+        client.fail("get_capabilities", status=None)
+        prior_id = await _running(client, None)
+        if not prior_hook_plugins:
+            del client.sessions[prior_id]
+        session = _session(client, sandbox_spec(docker=True))
+
+        await session.acquire(
+            prior_id=prior_id,
+            prior_fingerprint=sandbox_spec(docker=True).fingerprint,
+            seed=_seed(),
+            prior_hook_plugins=prior_hook_plugins,
+        )
+
+        assert client.sessions[session.session_id].request.docker is False
+        assert session.spec.docker is False
+        [error] = self._errors(caplog)
+        assert "could not be asked" in error
+
     async def test_a_warm_container_with_docker_is_replaced_once_the_service_has_none(self, caplog):
         """The service no longer starts its engine, so the agent must not be told it has one."""
         client = self._client(supported=False)
