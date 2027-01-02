@@ -16,6 +16,14 @@ PRELUDE = (
     + """
 const storage = browserStorage(payload.stored, { blocked: payload.blocked });
 const posted = [];
+// The messages the server has, which a page asks about when an answer to one was lost; null while it can't be asked.
+let taken = {};
+const ask = (url) => {
+  if (!taken) throw new Error("offline");
+  const found = taken[new URL(url, "http://daiv").searchParams.get("message_id")];
+  return { ok: Boolean(found), status: found ? 200 : 404, json: async () => found };
+};
+const post = ({ body }) => new Promise((resolve, reject) => posted.push({ ...JSON.parse(body), resolve, reject }));
 """
 )
 
@@ -25,11 +33,16 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const left = [];
 sandbox.window.location.replace = (url) => left.push(url);
 sandbox.window.location.assign = (url) => left.push(url);
+const toasts = [];
+sandbox.window.showToast = (text) => toasts.push(text);
+let navigation = "navigate";
+sandbox.window.performance = { getEntriesByType: () => [{ type: navigation }] };
 // Opening a page again is what a reload does: a new component over the same storage.
 const open = (threadId = null, config = {}) => {
   const thread = threadId ? { thread_id: threadId, repo_id: "r", ref: "main" } : null;
   const chat = reactive(registry.chat({
     endpoint: "/api/chat", batchEndpoint: "/api/chat/batches", cancelEndpoint: "/cancel", sessionsUrl: "/sessions/",
+    sentMessageEndpoint: "/api/chat/sent-message",
     maxChatRepos: 5, maxHandoffRepos: 20, userId: "7", thread, ...config,
   }));
   Object.assign(chat, { scrollToBottom: () => {}, autosize: () => {}, $refs: {}, $nextTick: (cb) => cb?.() });
@@ -41,7 +54,8 @@ const open = (threadId = null, config = {}) => {
   return chat;
 };
 const box = (threadId) => open(threadId).draftMessage;
-// Each request waits here until the scenario answers it.
+const lastSent = () => ({ threadId: posted.at(-1).threadId, id: posted.at(-1).messages.at(-1).id });
+// Each message sent waits here until the scenario answers it.
 const answer = async (status, body = {}) => {
   const { resolve, reject } = posted.shift();
   if (status === 0) reject(new Error("offline"));
@@ -54,7 +68,7 @@ process.stdout.write(JSON.stringify(result));
 
 GLOBALS = (
     "surfaceGroup: { join: () => () => {} }, requestAnimationFrame: (cb) => cb(), cancelAnimationFrame: () => {},"
-    " setTimeout, fetch: () => new Promise((resolve, reject) => posted.push({ resolve, reject })),"
+    " setTimeout, fetch: async (url, options) => (options.method === 'POST' ? post(options) : ask(url)),"
 )
 
 
@@ -120,7 +134,7 @@ WAITING = pytest.mark.parametrize("waiting", ["", "2026-11-02T10:00:00Z"], ids=[
 @WAITING
 @pytest.mark.parametrize(
     ("typed", "meanwhile", "left"),
-    [(None, "first", ""), ("second", "second", "second"), ("", "first", "")],
+    [(None, "first", ""), ("second", "first\n\nsecond", "second"), ("", "first", "")],
     ids=["nothing-typed", "typed", "typed-and-emptied"],
 )
 def test_an_accepted_message_is_forgotten_and_what_was_typed_meanwhile_is_kept(waiting, typed, meanwhile, left):
@@ -136,6 +150,65 @@ def test_a_message_that_fails_to_send_is_back_in_the_box_and_kept(waiting, statu
     out = _run(SEND_IN_SESSION, waiting=waiting, typed=typed, status=status)
 
     assert (out["box"], out["kept"]) == (back, back)
+
+
+@pytest.mark.parametrize("answered", ["", "posted.reverse();"], ids=["first-first", "second-first"])
+def test_two_messages_that_fail_to_send_come_back_in_order(answered):
+    out = _run(f"""
+const chat = open("t1");
+chat.draftMessage = "do A";
+chat.submit();
+chat.draftMessage = "then do B";
+chat.submit();
+{answered}
+await answer(0);
+await answer(0);
+return [chat.draftMessage, box("t1")];
+""")
+
+    assert out == ["do A\n\nthen do B"] * 2
+
+
+@pytest.mark.parametrize("status", [0, 502])
+@WAITING
+def test_a_message_whose_answer_was_lost_is_sent_once(waiting, status):
+    out = _run(
+        """
+const chat = open("t1", { sessionLive: false });
+let streamed = 0;
+chat._streamRun = async () => { streamed += 1; return "finished"; };
+chat.waitingSince = payload.waiting;
+chat.draftMessage = "first";
+chat.submit();
+taken = { [lastSent().id]: payload.waiting ? { queued: { event_id: "e1", run_id: "r2" } } : {} };
+await answer(payload.status);
+return { box: chat.draftMessage, kept: box("t1"), toasts, streamed, queued: chat.queuedRunId };
+""",
+        waiting=waiting,
+        status=status,
+    )
+
+    followed = {"streamed": 0, "queued": "r2"} if waiting else {"streamed": 1, "queued": ""}
+    assert out == {"box": "", "kept": "", "toasts": [], **followed}
+
+
+def test_sending_again_a_message_the_session_has_takes_it_out_of_the_box():
+    out = _run("""
+const chat = open("t1");
+chat.draftMessage = "first";
+chat.submit();
+const { id } = lastSent();
+taken = null;
+await answer(0);
+const offered = chat.draftMessage;
+chat.draftMessage = "first\\n\\nand then";
+taken = { [id]: {} };
+chat.submit();
+await tick();
+return [offered, posted.map(({ messages }) => messages.at(-1).content), chat.draftMessage];
+""")
+
+    assert out == ["first", ["and then"], ""]
 
 
 def test_a_sent_message_spares_what_another_tab_typed_since():
@@ -220,6 +293,111 @@ return [onItsWay, box(), box(chat.thread.thread_id)];
 """)
 
     assert out == ["second", "", ""]
+
+
+LOST_FIRST_MESSAGE = """
+let chat = open();
+chat.draftMessage = "first";
+chat.submit();
+const sent = lastSent();
+const session = `/dashboard/sessions/${sent.threadId}/`;
+"""
+
+
+@pytest.mark.parametrize("status", [0, 502, 504])
+def test_a_first_message_whose_answer_was_lost_opens_its_session(status):
+    out = _run(
+        LOST_FIRST_MESSAGE
+        + """
+taken = { [sent.id]: {} };
+await answer(payload.status);
+return [left.length === 1 && left[0] === session, box(), box(sent.threadId), toasts];
+""",
+        status=status,
+    )
+
+    assert out == [True, "", "", []]
+
+
+@pytest.mark.parametrize("reload", [False, True])
+def test_a_first_message_found_when_sent_again_opens_its_session(reload):
+    out = _run(
+        LOST_FIRST_MESSAGE
+        + """
+taken = null;
+await answer(0);
+const offered = chat.draftMessage;
+if (payload.reload) chat = open();
+chat.draftMessage += "\\n\\nand then";
+taken = { [sent.id]: {} };
+chat.submit();
+await tick();
+return [offered, posted.length, left.length === 1 && left[0] === session, box(), box(sent.threadId)];
+""",
+        reload=reload,
+    )
+
+    assert out == ["first", 0, True, "", "and then"]
+
+
+@pytest.mark.parametrize("reload", [False, True])
+def test_a_first_message_that_never_arrived_is_sent_again_as_the_same_one(reload):
+    out = _run(
+        LOST_FIRST_MESSAGE
+        + """
+if (!payload.reload) await answer(0);
+else { posted.length = 0; navigation = "reload"; chat = open(); await tick(); }
+const offered = chat.draftMessage;
+chat.submit();
+await tick();
+const again = lastSent();
+return [offered, again.threadId === sent.threadId && again.id === sent.id, left];
+""",
+        reload=reload,
+    )
+
+    assert out == ["first", True, []]
+
+
+@pytest.mark.parametrize(("how", "opened"), [("reload", True), ("navigate", False)])
+def test_only_a_reload_of_new_session_follows_the_first_message(how, opened):
+    out = _run(
+        LOST_FIRST_MESSAGE
+        + """
+taken = { [sent.id]: {} };
+navigation = payload.how;
+chat = open();
+await tick();
+return [chat.draftMessage, left.length === 1 && left[0] === session, box()];
+""",
+        how=how,
+    )
+
+    assert out == ["", opened, ""]
+
+
+@pytest.mark.parametrize("status", [0, 400, 502])
+@pytest.mark.parametrize("first_fails", ["before", "after"])
+def test_a_second_message_accepted_without_the_first_opens_the_session(status, first_fails):
+    out = _run(
+        LOST_FIRST_MESSAGE
+        + """
+chat.applyAgentSelection({ model: "p:m", thinking_level: "high" });
+chat.draftMessage = "second";
+chat.submit();
+const { agent_model, agent_thinking_level } = posted[1].forwardedProps;
+if (payload.firstFails === "after") posted.reverse();
+for (const _ of [1, 2]) await answer(posted[0].messages.at(-1).content === "first" ? payload.status : 200);
+return {
+  opened: left.length === 1 && left[0] === session, model: [agent_model, agent_thinking_level],
+  newSession: box(), session: box(sent.threadId),
+};
+""",
+        status=status,
+        firstFails=first_fails,
+    )
+
+    assert out == {"opened": True, "model": ["p:m", "high"], "newSession": "", "session": "first"}
 
 
 @pytest.mark.parametrize("status", [0, 400, 404])

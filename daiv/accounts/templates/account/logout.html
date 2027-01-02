@@ -9,7 +9,7 @@
 
 {% block open_graph %}{% endblock %}
 
-{% block alpine_plugins %}<script defer src="{% static 'core/js/unsent-text.js' %}"></script>{% endblock %}
+{% block alpine_plugins %}<script defer src="{% static 'core/js/unsent-text.js' %}" data-user-id="{{ user.pk|unlocalize }}"></script>{% endblock %}
 
 {% block content %}
 <div class="auth-page">

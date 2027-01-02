@@ -635,7 +635,14 @@ class TestLogoutPage:
         page = BeautifulSoup(logged_in_client.get(reverse("account_logout")).content, "html.parser")
 
         assert page.select_one("form[method=post]")["data-signs-out"] == str(user.pk)
-        assert page.select_one('script[src*="core/js/unsent-text"]')
+        assert page.select_one('script[src*="core/js/unsent-text"]')["data-user-id"] == str(user.pk)
+
+    def test_the_page_it_leads_to_deletes_that_text_as_nobody_is_signed_in(self, logged_in_client):
+        landed = logged_in_client.post(reverse("account_logout"), follow=True)
+
+        script = BeautifulSoup(landed.content, "html.parser").select_one('script[src*="core/js/unsent-text"]')
+        assert script is not None
+        assert not script.has_attr("data-user-id")
 
 
 @pytest.mark.django_db

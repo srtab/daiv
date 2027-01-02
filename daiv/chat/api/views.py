@@ -31,7 +31,7 @@ from sessions.inbox.complete import RunEnd
 from sessions.inbox.next_runs import NextRuns
 from sessions.inbox.post import Inbox
 from sessions.live import relay
-from sessions.models import EventKind, Run, RunStatus, Session, SessionOrigin
+from sessions.models import EventKind, InboxEvent, Run, RunStatus, Session, SessionOrigin
 from sessions.multi_repo import SharedSessionError, asubmit_jobs, validate_shared_repos
 from sessions.services import RepoTarget
 from sessions.spend import build_session_spend
@@ -580,8 +580,11 @@ async def _queue_message(thread_id: str, *, user, prompt: str, message_id: str, 
         wake=True,
         author=user,
     )
-    next_run_id = str(result.run_id) if result.run_id else None
-    return {"event_id": str(result.event.pk), "run_id": next_run_id, "position": "next"}
+    return _queued_payload(result.event, result.run_id)
+
+
+def _queued_payload(event: InboxEvent, run_id: uuid.UUID | None) -> dict:
+    return {"event_id": str(event.pk), "run_id": str(run_id) if run_id else None, "position": "next"}
 
 
 def _queued_frames(thread_id: str, run_id: str, queued: dict):
@@ -635,6 +638,27 @@ async def _background_run(session: Session, holder_id: str) -> Run | None:
     except ValueError:
         return None
     return await Run.objects.filter(pk=run_pk, session=session, task_result__isnull=False).afirst()
+
+
+class SentMessage(Schema):
+    """A message its session has. ``queued`` is set when it waits, or waited, for the session's next run."""
+
+    queued: QueuedMessage | None = None
+
+
+@chat_router.get("/sent-message", response=SentMessage, exclude_none=True, url_name="chat_sent_message")
+async def sent_message(
+    request: HttpRequest, thread_id: str, message_id: Annotated[str, StringConstraints(min_length=1)]
+):
+    """What became of a message whose ``POST /completions`` got no answer: 404 while its session does not have it."""
+    session = Session.objects.by_owner(request.auth).filter(thread_id=thread_id)  # ty: ignore[missing-attribute]
+    source_key = kinds.SourceKey.chat(message_id)
+    event = await InboxEvent.objects.filter(session__in=session, source_key=source_key).afirst()
+    if event is not None:
+        return {"queued": _queued_payload(event, event.run_id)}
+    if await Run.objects.filter(session__in=session, message_id=message_id).aexists():
+        return {}
+    raise HttpError(404, "Message not found")
 
 
 @chat_router.get("/spend", url_name="chat_session_spend")

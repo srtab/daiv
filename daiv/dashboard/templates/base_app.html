@@ -10,7 +10,7 @@
 {{ formats|json_script:"age-formats" }}
 <script defer src="{% static 'core/js/sidebar-ages.js' %}"></script>
 <script defer src="{% static 'core/js/session-actions.js' %}"></script>
-<script defer src="{% static 'core/js/unsent-text.js' %}"></script>
+<script defer src="{% static 'core/js/unsent-text.js' %}" data-user-id="{{ user.pk|unlocalize }}"></script>
 {% endblock alpine_stores %}
 
 {% block content %}

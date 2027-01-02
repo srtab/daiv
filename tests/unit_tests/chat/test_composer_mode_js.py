@@ -249,7 +249,10 @@ def test_a_chat_first_turn_is_unchanged():
         SETUP
         + """
 const urls = [];
-sandbox.fetch = async (url) => { urls.push(url); throw new Error("stop"); };
+sandbox.fetch = async (url) => {
+  urls.push(url);
+  return { ok: false, status: 400, json: async () => ({ detail: "no" }), clone() { return this; } };
+};
 chat.applyRepoSelection(payload.repos);
 await chat.submit("hi").catch(() => {});
 process.stdout.write(JSON.stringify({ urls, thread: !!chat.thread }));

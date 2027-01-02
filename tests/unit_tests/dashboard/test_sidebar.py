@@ -116,7 +116,8 @@ class TestAccountMenu:
         return sidebar.select_one('[data-testid="app-user-menu"] .sidebar__account-menu')
 
     def test_the_email_menu_holds_help_and_sign_out(self, member_user, member_client):
-        menu = self._menu(_sidebar(member_client))
+        page = _soup(member_client, "dashboard")
+        menu = self._menu(page.select_one("#app-sidebar"))
 
         assert menu.select_one("p").get_text() == member_user.email
         assert [item.get_text(strip=True) for item in menu.select(".account-menu__item")] == [
@@ -130,6 +131,7 @@ class TestAccountMenu:
         ]
         assert menu.select_one("form")["action"] == reverse("account_logout")
         assert menu.select_one("form")["data-signs-out"] == str(member_user.pk)
+        assert page.select_one('script[src*="core/js/unsent-text"]')["data-user-id"] == str(member_user.pk)
         assert menu.select_one('[data-testid="build-info"]').find_next("form")
 
     def test_the_folded_sidebar_hides_nothing_of_the_menu(self, member_client):

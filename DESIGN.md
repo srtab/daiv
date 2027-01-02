@@ -1253,9 +1253,11 @@ them, and its placeholder stays on one line.
 - **Unsent text.** The box opens with what the person left unsent there (`core/js/unsent-text.js`), kept per
   browser in `localStorage` under `daiv.unsent.<user id>.<thread id, or new>`, until it is sent, emptied or the
   person signs out. No label or notice says so. A message that fails to send leaves the transcript and returns to the
-  box, above anything typed since, and an error toast gives the reason. A new chat's address changes to its session
-  only once the server takes the first message. A form that signs someone out carries `data-signs-out="<user id>"`,
-  which deletes their texts; open pages learn of it from `daiv.unsent-signed-out.<user id>` and keep nothing more.
+  box, above anything typed since and below those sent before it, and an error toast gives the reason. When the answer
+  is lost, the page asks `api:chat_sent_message` whether the message arrived before it offers the text again. A new
+  chat's address changes to its session only once the server takes a message. A form that signs someone out carries
+  `data-signs-out="<user id>"`; the signed-out page that follows loads the script too, and deletes their texts. Open
+  pages learn of it from `daiv.unsent-signed-out.<user id>` and keep nothing more.
 - **Tools menu.** `mcp_connectors/_tools_menu.html`, shared with the schedule page: a `.composer-trigger`
   pill at the composer's left edge, the `plug` icon and how many plugins and servers are on in `font-mono`, with
   a dot once that differs from the defaults. It opens `.tools-menu` on the `.composer-sheet` container: a 380px popover from
