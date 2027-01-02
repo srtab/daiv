@@ -34,7 +34,7 @@ The schedule is active as soon as you save it. To pause it, see [Manage schedule
 | **Tools** | The [plugins](../customization/plugins.md#switch-plugins-for-a-chat-a-hand-off-or-a-schedule) and [MCP servers](../customization/mcp-tools.md) the runs load, behind the plug in the prompt box. The number beside the plug is how many are on. The selection starts on the **Active** ones, and a dot on the plug shows that it differs from them. The menu lists the schedule owner's plugins and servers. |
 | **Environment** | In the **Workspace** card: the named [sandbox](sandbox.md) environment the runs use. It defaults to **Auto**, which resolves an environment for each repository. |
 | **Repeats** | How often the schedule runs; see [Frequency options](#frequency-options). |
-| **At** | The time of day for **Daily**, **Weekdays** and **Weekly** schedules. |
+| **At** | The time of day for **Daily**, **Weekdays** and **Weekly** schedules. A new schedule starts at 09:00, unless the template or the schedule it is copied from sets another time. |
 | **On** | The days a **Weekly** schedule runs, from Monday to Sunday. At least one day stays on, and a new schedule starts on Monday. |
 | **Cron expression** | The five-field cron expression for a **Custom** schedule. |
 | **Date & time** | The moment a **Once** schedule fires. |

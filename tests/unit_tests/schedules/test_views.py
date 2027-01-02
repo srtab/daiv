@@ -108,6 +108,66 @@ def _repos(count: int) -> list[dict]:
 
 
 @pytest.mark.django_db
+class TestScheduleDefaultTime:
+    @staticmethod
+    def _page(client, url) -> BeautifulSoup:
+        return BeautifulSoup(client.get(url).content, "html.parser")
+
+    @staticmethod
+    def _source(user, **cadence) -> ScheduledJob:
+        return ScheduledJob.objects.create(
+            user=user, name="source", prompt="hello", repos=[{"repo_id": "x/y", "ref": ""}], **cadence
+        )
+
+    def test_a_new_schedule_starts_at_nine_and_lists_its_next_runs(self, member_client):
+        page = self._page(member_client, reverse("schedule_create"))
+        assert page.select_one("#id_time")["value"] == "09:00"
+        runs = page.select(".next-runs__row")
+        assert len(runs) == 3
+        assert all("09:00" in _text(run) for run in runs)
+
+    @pytest.mark.parametrize(
+        ("cadence", "shown"),
+        [
+            ({"frequency": Frequency.DAILY, "time": time(18, 0)}, "18:00"),
+            ({"frequency": Frequency.DAILY, "time": time(0, 0)}, "00:00"),
+            ({"frequency": Frequency.HOURLY}, "09:00"),
+        ],
+    )
+    def test_a_duplicate_keeps_its_time_or_starts_at_nine(self, member_client, member_user, cadence, shown):
+        source = self._source(member_user, **cadence)
+        page = self._page(member_client, reverse("schedule_create") + f"?from={source.pk}")
+        assert page.select_one("#id_time")["value"] == shown
+
+    def test_a_saved_schedule_shows_its_own_time(self, member_client, member_user):
+        timed = self._source(member_user, frequency=Frequency.DAILY, time=time(18, 0))
+        hourly = self._source(member_user, frequency=Frequency.HOURLY)
+        timed_page, hourly_page = (
+            self._page(member_client, reverse("schedule_detail", args=[schedule.pk])) for schedule in (timed, hourly)
+        )
+        assert timed_page.select_one("#id_time")["value"] == "18:00"
+        assert not hourly_page.select_one("#id_time").get("value")
+
+    def test_an_hourly_schedule_ignores_the_time_the_form_opened_with(self, member_client):
+        response = member_client.post(
+            reverse("schedule_create"),
+            {
+                "name": "hourly",
+                "prompt": "p",
+                "repos": json.dumps([{"repo_id": "x/y", "ref": ""}]),
+                "frequency": Frequency.HOURLY,
+                "time": "09:00",
+                "intent": Intent.WATCH_FIND,
+            },
+        )
+        assert response.status_code == 302
+        saved = ScheduledJob.objects.get(name="hourly")
+        assert saved.time is None
+        assert saved.get_effective_cron() == "0 * * * *"
+        assert saved.next_run_at.minute == 0
+
+
+@pytest.mark.django_db
 class TestScheduleToggleView:
     @pytest.mark.parametrize("is_enabled", [True, False], ids=["pause", "resume"])
     def test_a_schedule_saved_over_a_lowered_limit_is_not_toggled(

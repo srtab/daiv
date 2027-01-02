@@ -1,5 +1,6 @@
 import json
 import logging
+from datetime import time
 from functools import cached_property
 
 from django.contrib import messages
@@ -37,6 +38,8 @@ from schedules.models import ScheduledJob, ScheduleTemplate
 from schedules.signals import schedule_viewed
 
 logger = logging.getLogger("daiv.schedules")
+
+NEW_SCHEDULE_TIME = time(9, 0)
 
 
 class _ScheduleOwnerMixin:
@@ -157,6 +160,8 @@ class ScheduleCreateView(
             initial.update(self._template.to_schedule_kwargs())
         if self._source_schedule is not None:
             initial.update(self._source_schedule.to_schedule_kwargs())
+        if initial.get("time") is None:
+            initial["time"] = NEW_SCHEDULE_TIME
         return initial
 
     def get_context_data(self, **kwargs):

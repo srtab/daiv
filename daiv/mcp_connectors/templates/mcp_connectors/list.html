@@ -15,12 +15,14 @@
         <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "MCP servers" %}</h1>
         <p class="page-lede">{% translate "Servers that give the agent tools. Global ones load in everyone's runs; personal ones only in their owner's." %}</p>
     </div>
+    {% if servers or narrowed %}
     <div class="page-header__actions">
         <a href="{% url 'mcp_connectors:create' %}" class="btn-accent gap-2">
             {% icon "plus" "h-4 w-4" %}
             {% translate "Add server" %}
         </a>
     </div>
+    {% endif %}
 </div>
 
 {% if servers or narrowed %}

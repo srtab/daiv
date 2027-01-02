@@ -1265,7 +1265,7 @@ them, and its placeholder stays on one line.
   with 52px rows and 44px targets. Its head names it, links the **Plugins** and **MCP servers** pages, and says on a
   line of its own what a change affects. Plugins and servers sit by name in two groups, **On by default** and
   **On demand**, each heading counting its own; a switch never moves its row. Each row is a `<label>`: a 28px `surface-3` tile with the
-  server's icon, or `cube` in `accent` for a plugin, the name, what it loads in 12px `text-muted`, and a
+  server's icon, or `plugin` in `accent` for a plugin, the name, what it loads in 12px `text-muted`, and a
   `.toggle-switch`. A server that can't load says so in `status-found`, with no switch, and offers **Fix** to
   whoever may manage it.
 - **A plugin's servers in the Tools menu.** `mcp_connectors/_tools_menu_plugin_servers.html`: folded under the plugin,
@@ -1332,8 +1332,8 @@ Icons are SVGs rendered via a CSS-mask technique for easy theming with `currentC
 
 See `daiv/core/static/core/img/icons/` — the filename (without `.svg`) is the icon name.
 
-A section has one icon wherever it appears: `plug` for MCP servers, `puzzle-piece` for Skills, `light-bulb`
-for Memory. Never type a character (✓, ▲, ▸) where an icon belongs.
+A section has one icon wherever it appears: `plug` for MCP servers, `plugin` for Plugins,
+`puzzle-piece` for Skills, `light-bulb` for Memory. Never type a character (✓, ▲, ▸) where an icon belongs.
 
 ### Icon Container Pattern
 

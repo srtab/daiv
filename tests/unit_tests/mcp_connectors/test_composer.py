@@ -246,6 +246,12 @@ def test_the_icon_is_the_one_the_mcp_servers_page_shows(member_user):
     assert _row(menu, "wiki").select_one(".tools-menu__tile").get_text(strip=True) == "W"
 
 
+def test_a_plugin_shows_the_plugins_icon(member_user):
+    install(member_user, _devkit())
+
+    assert "icons/plugin.svg" in str(_row(_plugin_menu(member_user), "devkit").select_one(".tools-menu__tile"))
+
+
 @pytest.mark.parametrize(("count", "filterable"), [(8, False), (9, True)])
 def test_the_filter_shows_only_past_eight_servers(member_user, count, filterable):
     menu = _menu(*(make_server(f"server-{n}") for n in range(count)), viewer=member_user)
