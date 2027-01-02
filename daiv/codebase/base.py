@@ -367,11 +367,9 @@ class HistoryItem(BaseModel):
     ``authorship`` when the platform needs a call of its own for it."""
 
     iid: int
-    title: str
     state: HistoryState
     author: HistoryAccount | None = None
     assignee: HistoryAccount | None = None
-    source_branch: str
     target_branch: str
     head_sha: str = ""
     merge_commit_sha: str = ""

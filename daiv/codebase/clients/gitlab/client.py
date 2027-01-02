@@ -44,7 +44,7 @@ from codebase.base import (
     User,
 )
 from codebase.clients import RepoClient
-from codebase.clients.base import Emoji, GitAuthEnv, T, is_refused
+from codebase.clients.base import Emoji, GitAuthEnv, T, is_not_found
 from codebase.clients.gitlab.clone_tokens import get_ephemeral_clone_token, invalidate_clone_token
 from codebase.clients.gitlab.utils import CHILD_PIPELINE_SOURCE, title_in_draft_state
 from codebase.conf import settings as codebase_settings
@@ -1500,7 +1500,7 @@ class GitLabClient(RepoClient):
         try:
             user = self.client.users.get(uid)
         except GitlabGetError as err:
-            if is_refused(err):
+            if is_not_found(err):
                 return None
             raise
         return HistoryAccount(
@@ -1573,11 +1573,9 @@ class GitLabClient(RepoClient):
         assignees = [self._to_history_account(user) for user in row.get("assignees") or []]
         return HistoryItem(
             iid=row["iid"],
-            title=row["title"],
             state=state,
             author=self._to_history_account(row["author"]) if row.get("author") else None,
             assignee=next((account for account in assignees if account.uid != self.bot_identity.uid), None),
-            source_branch=row["source_branch"],
             target_branch=row["target_branch"],
             head_sha=row.get("sha") or "",
             merge_commit_sha=(merged and row.get("merge_commit_sha")) or "",

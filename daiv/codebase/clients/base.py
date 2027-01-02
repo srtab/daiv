@@ -118,6 +118,17 @@ def is_transient_platform_error(exc: BaseException) -> bool:
     return isinstance(exc, OSError)
 
 
+def platform_error_text(err: BaseException) -> str:
+    """What the platform said, for a log. A GitHub error's own text holds the whole answer, which for a GraphQL query
+    that failed in part is the data it did give, with people's names and addresses."""
+    if not isinstance(err, GithubException):
+        return str(err)
+    data = err.data if isinstance(err.data, dict) else {}
+    errors = [error for error in data.get("errors") or [] if isinstance(error, dict)]
+    said = [err.message or data.get("message"), *(error.get("message") for error in errors)]
+    return " ".join([str(err.status), *(text for text in dict.fromkeys(said) if text)])
+
+
 class Emoji(StrEnum):
     THUMBSUP = "thumbsup"
     EYES = "eyes"
@@ -750,7 +761,8 @@ class RepoClient(abc.ABC):
 
     @abc.abstractmethod
     def get_platform_account(self, uid: str) -> HistoryAccount | None:
-        """The account ``uid`` with its bot flag and public email, or ``None`` when it is gone."""
+        """The account ``uid`` with its bot flag and public email, or ``None`` when the platform answers 404. A 403
+        raises, since the account can still be there."""
 
     @cached_property
     def bot_identity(self) -> BotIdentity:

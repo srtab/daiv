@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import sys
 import traceback
 from typing import TYPE_CHECKING, Any
 
@@ -13,13 +14,21 @@ if TYPE_CHECKING:
 _URL_QUERY = re.compile(r"\?[^\s'\"?]*=[^\s'\"]*")
 
 
+# Their command line and variables hold the details of the person the operator is removing.
+_UNREPORTED_COMMANDS = {"remove_person"}
+
+
 def before_send(event: Event, hint: Hint) -> Event | None:
     """Take URL queries out of the exceptions, since a signed URL's holds a credential, and drop invalid tool arguments,
     which the agent's ``ToolNode`` turns into an error ``ToolMessage`` to retry on.
 
     langchain fires ``on_tool_error`` for them before the ``ToolNode`` handles them, so the Sentry integration
     records each one as unhandled. A ``ValidationError`` raised by a tool's own code is still reported.
+
+    Nothing is sent from ``_UNREPORTED_COMMANDS``, which tell their operator on the terminal what failed.
     """
+    if _UNREPORTED_COMMANDS.intersection(sys.argv):
+        return None
     exc_info = hint.get("exc_info")
     if exc_info and _is_tool_argument_error(exc_info[1]):
         return None

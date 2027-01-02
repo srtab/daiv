@@ -15,6 +15,7 @@ from dashboard.impact_accounts import ACCOUNTS_PER_PAGE, ImpactAccounts
 from codebase.base import GitPlatform
 from codebase.conf import settings as codebase_settings
 from codebase.models import MergeHistorySync, MergeMetric, PlatformAccount
+from codebase.removed_people import PersonRemoval
 from tests.unit_tests.codebase.history import START, account, author, commits_by, mail, merge_request
 
 pytestmark = pytest.mark.django_db
@@ -262,3 +263,19 @@ def test_the_history_changes_nothing_in_code_velocity(admin_user, sync):
     merge_request(sync, 2, account("7", "ada"), target_branch="release", merged_at=now)
 
     assert insights.velocity(admin_user, window) == before
+
+
+def test_a_removed_person_is_neither_listed_nor_found_nor_corrected(admin_client, bot, sync):
+    zoe = account("7", "zoe-k", name="Zoe Kite")
+    nia = author("Nia", mail("nia"))
+    account("8", "ada", name="Ada")
+    commits_by(merge_request(sync, 1, bot), [(nia, "Nia", mail("nia"), 2, 0), (zoe, "Zoe Kite", mail("zoe"), 1, 0)])
+    assert _names(admin_client.get(URL)) == {"left_out": [], "counted": ["Ada", "Zoe Kite"], "authors": ["Nia"]}
+
+    for person in (zoe, nia):
+        PersonRemoval(person).run()
+
+    assert _names(admin_client.get(URL)) == {"left_out": [], "counted": ["Ada"]}
+    assert not any(_names(admin_client.get(URL, {"q": "zoe"})).values())
+    for person in (zoe, nia):
+        assert _save(admin_client, person, "").status_code == 404
