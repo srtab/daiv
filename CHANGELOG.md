@@ -37,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Manage every MCP server from one **MCP servers** page, where you edit a server in place, switch its tools on and off, and see its health and the schedules that pick it ([#1946](https://github.com/srtab/daiv/pull/1946))
 - Start chats and hand-offs from one composer, which replaces the **Start a run** page and the **Start something new** chooser; `DAIV_JOBS_MAX_SESSION_REPOSITORIES` sets how many repositories a chat takes ([#1936](https://github.com/srtab/daiv/pull/1936))
 - Open each schedule on a page of its own, with its next and recent runs, and pick the days a **Weekly** schedule runs, also over MCP with `days_of_week`; existing ones stay on Mondays ([#1932](https://github.com/srtab/daiv/pull/1932))
-- Start a new schedule at 09:00 instead of with no time set ([#](https://github.com/srtab/daiv/pull/))
+- Start a new schedule at 09:00 instead of with no time set ([#2089](https://github.com/srtab/daiv/pull/2089))
 - Show scheduled jobs as a list with each one's last 14 runs, its next run and **Run now**, **Pause** or **Resume** at hand ([#1930](https://github.com/srtab/daiv/pull/1930))
 - Use hybrid post-quantum key exchange (`X25519MLKEM768`) for DAIV's outbound HTTPS, except git's, wherever the server offers it, and base the image on Debian trixie ([#1921](https://github.com/srtab/daiv/pull/1921))
 - Encrypt stored secrets with AES-256-GCM instead of Fernet; values stored before stay readable, `django-admin reencrypt_secrets` rewrites them, and `DAIV_ENCRYPTION_ALGORITHM=fernet` keeps Fernet ([#1921](https://github.com/srtab/daiv/pull/1921))
