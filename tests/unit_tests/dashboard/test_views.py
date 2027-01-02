@@ -207,7 +207,11 @@ class TestPrivacy:
         assert "and the people who contribute to the repositories it works in." in text
         headings = [heading["id"] for heading in soup.select("article h2")]
         assert headings[headings.index("accounts") + 1] == "contributing"
-        assert "We then keep only your GitHub user ID and a code made from each address, to recognize them." in text
+        assert "whoever opened it, was assigned to it or wrote one of its commits;" in text
+        assert (
+            "We then keep only your GitHub user ID and a code made from each address, to recognize them. The names of "
+            "repositories and branches stay as they are, even if they contain your username."
+        ) in text
 
     def test_the_contact_link_opens_a_mail_to_the_address(self, monkeypatch):
         monkeypatch.setattr(core_settings, "EXTERNAL_URL", HttpUrl("https://daivagent.com"))
