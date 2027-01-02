@@ -4,7 +4,7 @@ import json
 import logging
 import uuid
 from datetime import UTC, datetime
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 
 from django.contrib.sites.models import Site
 from django.urls import reverse
@@ -81,6 +81,7 @@ def _run(
     is_interrupted=False,
     publish_status="",
     publish_error="",
+    pushed_sha="",
     files_changed=None,
     lines_added=None,
     lines_removed=None,
@@ -95,7 +96,7 @@ def _run(
     runs_alone=False,
     setup=None,
 ):
-    return SimpleNamespace(
+    run = SimpleNamespace(
         id=rid,
         status=status,
         message_id=message_id,
@@ -109,6 +110,7 @@ def _run(
         is_interrupted=is_interrupted,
         publish_status=publish_status,
         publish_error=publish_error,
+        pushed_sha=pushed_sha,
         files_changed=files_changed,
         lines_added=lines_added,
         lines_removed=lines_removed,
@@ -123,6 +125,8 @@ def _run(
         runs_alone=runs_alone,
         setup=setup,
     )
+    run.main_publish = MethodType(Run.main_publish, run)
+    return run
 
 
 def _holding(holder):
@@ -1203,6 +1207,7 @@ def test_failed_publish_with_a_recovered_draft_shows_red_then_opened():
             status=RunStatus.FAILED,
             publish_status="failed",
             publish_error="mr_failed",
+            pushed_sha="abc",
             code_changes=True,
             merge_request_iid=9,
             merge_request_web_url="https://git/mr/9",
@@ -1234,6 +1239,40 @@ def test_failed_publish_on_a_run_that_already_had_an_mr_shows_only_the_red_entry
     publish = annotate_transcript([_user("h1"), _assistant("a1")], runs)[-1]["publish"]
 
     assert [p["status"] for p in publish] == ["failed"]
+
+
+def test_a_failed_publish_beside_another_repositorys_does_not_show_the_sessions_earlier_merge_request():
+    sibling = {"status": "opened", "repository": "srtab/stack", "merge_request_iid": 3}
+    run = _run(
+        "r1",
+        message_id="h1",
+        publish_status="failed",
+        publish_error="push_rejected",
+        code_changes=True,
+        merge_request_iid=9,
+        repo_publishes=[sibling],
+    )
+
+    publish = annotate_transcript([_user("h1"), _assistant("a1")], [run])[-1]["publish"]
+
+    assert [(p["status"], p["repository"]) for p in publish] == [("failed", "srtab/daiv"), ("opened", "srtab/stack")]
+
+
+def test_a_push_whose_merge_request_is_pending_does_not_show_the_sessions_earlier_one():
+    run = _run(
+        "r1",
+        message_id="h1",
+        publish_status="pushed",
+        publish_error="mr_pending",
+        merge_request_iid=9,
+        merge_request_web_url="https://git/mr/9",
+        lines_added=5,
+    )
+
+    (entry,) = annotate_transcript([_user("h1"), _assistant("a1")], [run])[-1]["publish"]
+
+    assert (entry["status"], entry["merge_request_iid"], entry["merge_request_web_url"]) == ("pushed", None, "")
+    assert (entry["lines_added"], entry["error"]) == (5, "The merge request isn't created yet")
 
 
 def test_a_draft_recovered_after_the_run_failed_shows_opened_above_the_marker():

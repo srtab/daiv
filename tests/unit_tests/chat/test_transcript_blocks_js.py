@@ -202,18 +202,46 @@ def test_checking_delegated_jobs_is_a_step_and_delegating_is_not():
     assert b["stats"]["steps"] == 3
 
 
-def test_a_block_exposes_the_publish_list_of_its_last_assistant_turn():
+def test_a_block_holds_the_merge_requests_its_own_run_published():
     entry = {"status": "opened", "merge_request_iid": 7}
     stamped = {**asst("a2", text("Done.")), "publish": [entry]}
     blocks = _blocks([user("u1"), asst("a1", read("c1")), stamped, user("u2"), asst("a3", text("Hi"))])
-    assert [b["publish"] for b in blocks] == [[entry], []]
+    assert [b["mergeRequests"] for b in blocks] == [[entry], []]
+    assert [b["isLatest"] for b in blocks] == [False, True]
+
+
+def test_only_a_publish_that_landed_with_a_merge_request_goes_in_the_card():
+    opened = {"status": "opened", "merge_request_iid": 7}
+    updated = {"status": "pushed", "merge_request_iid": 8}
+    pushed = {"status": "pushed", "merge_request_iid": None}
+    failed = {"status": "failed", "merge_request_iid": None}
+    refused = {"status": "not_published", "merge_request_iid": None}
+    turn = {**asst("a1", text("Done.")), "publish": [failed, opened, pushed, updated, refused]}
+    (block,) = _blocks([user("u1"), turn])
+    assert block["mergeRequests"] == [opened, updated]
+    assert block["publishRows"] == [failed, pushed, refused]
+
+
+@pytest.mark.parametrize("steps", [[], [read("c1")]], ids=["no-steps", "steps"])
+@pytest.mark.parametrize("streaming", [True, False], ids=["live", "ended"])
+def test_a_runs_question_goes_in_the_tail_below_its_publish_results(steps, streaming):
+    turn = asst("a1", *steps, text("Done."), question("q1"), streaming=streaming)
+    (block,) = _blocks([user("u1"), {**turn, "publish": [{"status": "opened", "merge_request_iid": 7}]}])
+    assert _kinds(block["endingTail"]) == ["question"]
+    assert "question" not in _kinds(block["items"])
+
+
+def test_an_event_after_the_last_run_leaves_it_the_latest():
+    event = {"id": "inbox-1", "role": "inbox_event", "kind": "ci_passed"}
+    blocks = _blocks([user("u1"), asst("a1", text("Done.")), event])
+    assert [b["isLatest"] for b in blocks] == [True, False]
 
 
 def test_a_publish_list_survives_a_later_turn_that_joins_its_run():
     entry = {"status": "failed", "id": "run-status-r1"}
     carrier = {**asst("r1-publish"), "publish": [entry]}
     (block,) = _blocks([user("u1"), carrier, asst("r1-artifacts", publish("p1"))])
-    assert block["publish"] == [entry]
+    assert block["publishRows"] == [entry]
 
 
 def test_write_todos_and_blank_text_add_nothing_and_do_not_split_a_group():

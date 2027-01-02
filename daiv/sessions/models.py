@@ -96,6 +96,11 @@ class PublishStatus(models.TextChoices):
     NOT_PUBLISHED = "not_published", _("Not published")
     FAILED = "failed", _("Failed")
 
+    @classmethod
+    def landed(cls) -> tuple[str, ...]:
+        """The results of a publish that reached the git platform."""
+        return (cls.OPENED, cls.PUSHED)
+
 
 class PublishErrorKind(models.TextChoices):
     """What kept a run's publish from completing; the labels are the only text shown, never exception text."""
@@ -811,6 +816,35 @@ class Run(models.Model):
         if not links and self.merge_request_web_url:
             links = [{"repo_id": self.repo_id, "url": self.merge_request_web_url}]
         return links
+
+    def main_publish(self) -> dict[str, Any]:
+        """The main repository's ``publish_result`` payload, as the run's fields keep it. A push whose merge request is
+        still to be created names none: the fields then hold the session's earlier one."""
+        pending = self.publish_error == PublishErrorKind.MR_PENDING
+        return {
+            "status": self.publish_status,
+            "error_kind": self.publish_error,
+            "repository": self.repo_id,
+            "merge_request_iid": None if pending else self.merge_request_iid,
+            "merge_request_web_url": "" if pending else self.merge_request_web_url,
+            "merge_request_title": "" if pending else self.merge_request_title,
+            "lines_added": self.lines_added,
+            "lines_removed": self.lines_removed,
+        }
+
+    def merge_request_to_review(self) -> dict[str, str] | None:
+        """``{"repo_id", "url"}`` of the one merge request a finished run leads its reader to, or ``None`` when it
+        opened or updated none or several, asked a question, failed, couldn't publish to a repository, or has no
+        address for it. It reads what the run itself published: ``merge_requests`` also names those of earlier runs."""
+        if self.status != RunStatus.SUCCESSFUL or self.question or self.publish_errors:
+            return None
+        publishes = [item for item in [self.main_publish(), *self.repo_publishes] if item.get("status")]
+        if any(item["status"] not in PublishStatus.landed() for item in publishes):
+            return None
+        merge_requests = [item for item in publishes if item.get("merge_request_iid")]
+        if len(merge_requests) != 1 or not merge_requests[0].get("merge_request_web_url"):
+            return None
+        return {"repo_id": merge_requests[0]["repository"], "url": merge_requests[0]["merge_request_web_url"]}
 
     @property
     def service_account(self) -> User | None:

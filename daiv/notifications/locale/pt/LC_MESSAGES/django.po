@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-30 04:18+0000\n"
+"POT-Creation-Date: 2027-01-02 13:55+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -404,6 +404,9 @@ msgstr "Hooks alterados"
 msgid "Key expired"
 msgstr "Chave expirada"
 
+msgid "Hooks are turned off on this site, so DAIV runs none of them now."
+msgstr "Os hooks estão desligados neste site, por isso o DAIV não executa nenhum deles por agora."
+
 #, python-format
 msgid "An update changed the hooks of %(plugin)s"
 msgstr "Uma atualização alterou os hooks de %(plugin)s"
@@ -433,9 +436,6 @@ msgid "This release of DAIV supports %(count)d hook of %(plugin)s that earlier r
 msgid_plural "This release of DAIV supports %(count)d hooks of %(plugin)s that earlier releases skipped. If you don't want them to run, turn the plugin off or remove it. A hook is a command that DAIV runs in the sandbox of each run that has the plugin on:"
 msgstr[0] "Esta versão do DAIV suporta %(count)d hook de %(plugin)s que as versões anteriores ignoravam. Se não quiser que seja executado, desligue ou remova o plugin. Um hook é um comando que o DAIV executa na sandbox de cada execução que tenha o plugin ligado:"
 msgstr[1] "Esta versão do DAIV suporta %(count)d hooks de %(plugin)s que as versões anteriores ignoravam. Se não quiser que sejam executados, desligue ou remova o plugin. Um hook é um comando que o DAIV executa na sandbox de cada execução que tenha o plugin ligado:"
-
-msgid "Hooks are turned off on this site, so DAIV runs none of them now."
-msgstr "Os hooks estão desligados neste site, por isso o DAIV não executa nenhum deles por agora."
 
 #, python-format
 msgid "%(plugin)s blocked a message"
@@ -666,8 +666,19 @@ msgstr "Desligar"
 msgid "Status"
 msgstr "Estado"
 
+msgid "Pull request"
+msgid_plural "Pull requests"
+msgstr[0] "Pull request"
+msgstr[1] "Pull requests"
+
 msgid "View full result"
 msgstr "Ver resultado completo"
+
+msgid "Review pull request"
+msgstr "Rever pull request"
+
+msgid "Review merge request"
+msgstr "Rever merge request"
 
 msgid "Mark all as read"
 msgstr "Marcar tudo como lido"

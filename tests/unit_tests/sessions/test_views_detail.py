@@ -16,6 +16,7 @@ from django.utils.html import escapejs
 import pytest
 from allauth.socialaccount.models import SocialAccount
 from bs4 import BeautifulSoup
+from bs4.element import TemplateString
 from notifications.models import RunAudience
 from sessions.conf import settings as sessions_settings
 from sessions.delegation import LegRun
@@ -39,6 +40,8 @@ from sessions.transcript_icons import transcript_icons
 
 from accounts.models import User
 from codebase.authorization import runnable_repo_ids
+from codebase.base import GitPlatform
+from codebase.conf import settings as codebase_settings
 from tests.unit_tests.chat.chat_pages import render_new_chat
 from tests.unit_tests.htmltree import VOID_TAGS, ElementStack
 from tests.unit_tests.plugins.helpers import install, plugin_json, skill
@@ -1930,7 +1933,6 @@ def test_session_page_renders_a_delegated_jobs_card_in_a_runs_items(member_clien
     html = _detail_html(member_client, _create_session(user=member_user))
 
     card = html.index("x-if=\"item.kind === 'delegated'\"", html.index('x-for="item in list"'))
-    assert card < html.index('x-for="(p, pi) in block.publish"')
     assert 'data-testid="delegated-card"' in html[card:]
 
 
@@ -2031,36 +2033,64 @@ def test_detail_context_has_no_publish_entries_for_a_run_that_published_nothing(
 
 
 @pytest.mark.django_db
-def test_detail_renders_the_published_label_once_and_only_when_there_are_publish_entries(member_client, member_user):
+def test_detail_labels_the_publish_rows_only_without_a_merge_request_card_above_them(member_client, member_user):
     markup = _publish_markup(member_client, _create_session(user=member_user))
 
     assert markup.count('class="publish-rows__label"') == 1
-    assert markup.index("block.publish.length") < markup.index("publish-rows__label")
-    assert markup.index("publish-rows__label") < markup.index('x-for="(p, pi) in block.publish"')
+    label = markup.index("publish-rows__label")
+    assert markup.rindex('x-if="!block.mergeRequests.length"', 0, label) > markup.index("block.publishRows.length")
 
 
 @pytest.mark.django_db
-def test_detail_renders_publish_rows_between_the_ending_tail_and_the_statuses(member_client, member_user):
+def test_detail_renders_the_card_then_the_rows_above_the_ending_tail(member_client, member_user):
     content = _detail_html(member_client, _create_session(user=member_user))
 
-    assert content.index("block.endingTail") < content.index("block.publish") < content.index("block.statuses")
+    lists = content.index("block.items, block.endingText, block.cards, block.endingTail]")
+    tail_only = content.index('x-if="li === 3"', lists)
+    card, rows = content.index("block.mergeRequests.length", tail_only), content.index("block.publishRows.length")
+    assert card < rows < content.index('x-for="item in list"', tail_only) < content.index("block.statuses")
 
 
 @pytest.mark.django_db
-def test_detail_renders_each_publish_entry_as_a_reminder_row(member_client, member_user):
+@pytest.mark.parametrize(
+    ("platform", "button", "mark"),
+    [(GitPlatform.GITLAB, "Review merge request", "!"), (GitPlatform.GITHUB, "Review pull request", "#")],
+)
+def test_detail_words_the_merge_request_card_as_the_platform_does(member_client, member_user, platform, button, mark):
+    session = _create_session(user=member_user)
+    with patch.object(codebase_settings, "CLIENT", platform):
+        content = _detail_html(member_client, session)
+
+    card = BeautifulSoup(content[content.index('<div class="mr-card"') :], "html.parser").div
+    link = card.find(attrs={"data-testid": "review-merge-request"})
+    assert " ".join(link.get_text(types=TemplateString).split()) == f"{button} (opens in a new tab)"
+    assert f"return '{mark}' + mr.merge_request_iid" in str(card)
+
+
+@pytest.mark.django_db
+def test_detail_links_a_merge_request_in_a_new_tab_only_when_it_has_an_address(member_client, member_user):
+    content = _detail_html(member_client, _create_session(user=member_user))
+
+    card = BeautifulSoup(content[content.index('<div class="mr-card"') :], "html.parser").div
+    links = card.find_all("a")
+    assert [link.parent["x-if"] for link in links] == [
+        "mr.merge_request_web_url && block.mergeRequests.length === 1",
+        "mr.merge_request_web_url && block.mergeRequests.length > 1",
+    ]
+    assert {(link[":href"], link["target"]) for link in links} == {("mr.merge_request_web_url", "_blank")}
+    assert links[1].find(attrs={"x-text": "mr.merge_request_title || number"})
+
+
+@pytest.mark.django_db
+def test_detail_renders_each_publish_without_a_merge_request_as_a_reminder_row(member_client, member_user):
     markup = _publish_markup(member_client, _create_session(user=member_user))
 
-    assert 'class="chat-inbox-event"' in markup
     assert 'data-testid="publish-row"' in markup
     assert ':data-status="p.status"' in markup
     assert "'chat-inbox-event--failed': publishFailed(p)" in markup
     assert "'chat-inbox-event--published': !publishFailed(p)" in markup
-    assert '<span class="chat-inbox-event__summary" :title="p.merge_request_title"' in markup
     assert 'x-text="p.repository"' in markup
-    assert 'x-text="p.merge_request_title"' in markup
-    assert markup.count(':href="p.merge_request_web_url || null"') == 1
-    assert "Open ↗" not in markup
-    assert "publish_files" not in markup
+    assert 'x-text="p.error"' in markup
 
 
 @pytest.mark.django_db

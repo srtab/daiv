@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- End a run that opened or updated a merge request with a card whose **Review merge request** button opens it, and make that the main button of the run's **Job finished** or **Schedule finished** email when there is exactly one ([#2088](https://github.com/srtab/daiv/pull/2088))
 - Ask sites for Markdown in `web_fetch`, read only the main content of an HTML page, and reuse a fetched page for later questions about it until the cache time ends ([#2079](https://github.com/srtab/daiv/pull/2079))
 - Say in one sentence what DAIV is about to do, then report findings, changes of approach and blockers while it works, in runs where it can ask you a question ([#2048](https://github.com/srtab/daiv/pull/2048))
 - Keep a session's system prompt and tool descriptions as its first run sent them, and tell the agent in a message what changed since, such as the date, the branch, the memory or an MCP tool it loaded, so a later run can reuse the provider's prompt cache and Claude keeps its earlier reasoning ([#2027](https://github.com/srtab/daiv/pull/2027), [#2028](https://github.com/srtab/daiv/pull/2028))

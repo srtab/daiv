@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-31 00:52+0000\n"
+"POT-Creation-Date: 2027-01-02 13:55+0000\n"
 "PO-Revision-Date: 2026-07-08 09:00+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -1266,12 +1266,26 @@ msgstr "A carregar…"
 msgid "Open ↗"
 msgstr "Abrir ↗"
 
+msgctxt "merge request card"
+msgid "Updated"
+msgstr "Atualizado"
+
+msgid "Review pull request"
+msgstr "Rever pull request"
+
+msgid "Review merge request"
+msgstr "Rever merge request"
+
+msgid "(opens in a new tab)"
+msgstr "(abre num novo separador)"
+
+msgctxt "merge request card"
+msgid "Review"
+msgstr "Rever"
+
 msgctxt "publish rows heading"
 msgid "Published"
 msgstr "Publicado"
-
-msgid "Pushed to"
-msgstr "Enviado para"
 
 msgid "Pick one."
 msgstr "Escolha uma."
@@ -1642,6 +1656,9 @@ msgstr "Sem execuções"
 
 msgid "Auto"
 msgstr "Automático"
+
+#~ msgid "Pushed to"
+#~ msgstr "Enviado para"
 
 #, python-format
 #~ msgid "Clear %(label)s filter"

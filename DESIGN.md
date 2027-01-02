@@ -830,6 +830,23 @@ How a run got ready, first in its transcript block (`sessions/_run_setup.html`, 
   gap), dash (not needed, stopped), cross and label in `status-fail` (failed). A mark fades in over `--motion-fast`.
 - **Announcements.** One polite live region says that the run is getting ready and how that ended, never each step.
 
+### Merge request card
+
+The merge requests a run itself opened or updated, at the end of its transcript block and above its question
+(`sessions/_merge_request_card.html`, `.mr-card*` in `input.css`).
+
+- **Row.** One per merge request: a `surface-3` tile with the `merge-request` icon in `status-clear`, the title (the
+  number when it has none), then **Opened** or **Updated**, the repository, the number (`!482` on GitLab, `#482` on
+  GitHub) and the line counts.
+- **One merge request.** Its button, **Review merge request** (**Review pull request** on GitHub), opens it in a new
+  tab. Only the latest run's is `btn-accent`, and not while the page has another filled button: a question to answer,
+  **Unarchive** or **New session**. Every other one is `btn-secondary`.
+- **Several.** Each row ends with a **Review** text link, and the card has no button. Without an address, a row has
+  neither.
+- **Phone.** The button goes under the row at full width, 44px high. A **Review** link stays in its row.
+- **What didn't publish.** A push without a merge request, and a publish that was refused or failed, is a row below the
+  card (`sessions/_publish_rows.html`), headed **Published** only when there is no card.
+
 ### Badges / Pills
 
 A neutral chip is `.meta-pill`; a status is `.status-badge` with its tone, the status colour as

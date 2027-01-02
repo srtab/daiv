@@ -42,7 +42,7 @@
     {% if ctx.merge_request_urls %}
     <tr>
         <td style="padding: 10px 0; font-size: 13px; color: #9ca3af; vertical-align: top; border-top: 1px solid #f3f4f6;">
-            {% blocktranslate count counter=ctx.merge_request_urls|length %}Merge request{% plural %}Merge requests{% endblocktranslate %}
+            {% if git_platform == "github" %}{% blocktranslate count counter=ctx.merge_request_urls|length %}Pull request{% plural %}Pull requests{% endblocktranslate %}{% else %}{% blocktranslate count counter=ctx.merge_request_urls|length %}Merge request{% plural %}Merge requests{% endblocktranslate %}{% endif %}
         </td>
         <td style="padding: 10px 0 10px 16px; font-size: 13px; color: #111827; text-align: right; word-break: break-all; border-top: 1px solid #f3f4f6;">
             {% for url in ctx.merge_request_urls %}
@@ -55,16 +55,22 @@
 </table>
 {% endwith %}
 
-{% if link_absolute_url %}
+{% firstof notification.context.review_url link_absolute_url as button_url %}
+{% if button_url %}
 <table role="presentation" cellpadding="0" cellspacing="0">
     <tr>
         <td style="border-radius: 8px; background-color: #111827;">
-            <a href="{{ link_absolute_url }}"
+            <a href="{{ button_url }}"
                style="display: inline-block; padding: 12px 24px; font-size: 14px; font-weight: 600; color: #ffffff; text-decoration: none;">
-                {% translate "View full result" %}
+                {% if not notification.context.review_url %}{% translate "View full result" %}{% elif git_platform == "github" %}{% translate "Review pull request" %}{% else %}{% translate "Review merge request" %}{% endif %}
             </a>
         </td>
     </tr>
 </table>
+{% endif %}
+{% if notification.context.review_url and link_absolute_url %}
+<p style="margin: 16px 0 0; font-size: 14px;">
+    <a href="{{ link_absolute_url }}" style="color: #111827; text-decoration: underline;">{% translate "View full result" %}</a>
+</p>
 {% endif %}
 {% endblock content %}

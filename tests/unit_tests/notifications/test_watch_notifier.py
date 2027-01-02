@@ -135,6 +135,7 @@ class TestPayload:
         ctx = Notification.objects.get().context
         assert ctx["merge_request_urls"] == ["https://git/group/repo/-/merge_requests/7"]
         assert ctx["merge_request_urls_overflow"] == 0
+        assert "review_url" not in ctx
 
     def test_the_failing_jobs_reach_the_body(self, watch_ownership):
         _emit(watch_ownership)

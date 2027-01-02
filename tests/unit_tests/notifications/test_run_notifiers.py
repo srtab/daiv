@@ -4,6 +4,7 @@ import uuid
 from unittest.mock import patch
 
 from django.template.loader import render_to_string
+from django.urls import reverse
 from django.utils import timezone, translation
 
 import pytest
@@ -634,6 +635,113 @@ class TestMergeRequestUrlsInContext:
 
         ctx = Notification.objects.get(recipient=member_user, event_type="job_batch.finished").context
         assert "merge_request_urls" not in ctx
+
+
+def _publish(n: int, repo_id: str = "x/y", status: str = "opened") -> dict:
+    return {
+        "status": status,
+        "repository": repo_id,
+        "merge_request_iid": n,
+        "merge_request_web_url": _mr_url(n, repo_id),
+    }
+
+
+@pytest.mark.django_db
+class TestReviewUrlInContext:
+    """The merge request a finished run's email leads to. Every other channel keeps the session's link."""
+
+    PUBLISHED = {"publish_status": "opened", "merge_request_iid": 1, "merge_request_web_url": _mr_url(1)}
+
+    def _emit(self, member_user, *, status=EnvelopeStatus.NEEDS_ATTENTION, **run_fields):
+        run, envelope = _classified_run(
+            _session(user=member_user), user=member_user, status=status, **(self.PUBLISHED | run_fields)
+        )
+        emit_run_notification(run, envelope)
+        return Notification.objects.get(recipient=member_user, event_type="job.finished")
+
+    @pytest.mark.parametrize("publish_status", ["opened", "pushed"])
+    def test_the_one_merge_request_the_run_published_travels(self, member_user, email_binding, publish_status):
+        grant_read_access(member_user, "x/y")
+
+        notification = self._emit(member_user, publish_status=publish_status)
+
+        assert notification.context["review_url"] == _mr_url(1)
+        assert notification.link_url == reverse("session_detail", kwargs={"thread_id": "thread-run-1"})
+
+    def test_one_published_outside_the_main_repository_travels(self, member_user, email_binding):
+        grant_read_access(member_user, "x/extra")
+
+        notification = self._emit(member_user, publish_status="", repo_publishes=[_publish(4, "x/extra")])
+
+        assert notification.context["review_url"] == _mr_url(4, "x/extra")
+
+    @pytest.mark.parametrize(
+        "run_fields",
+        [
+            {"publish_status": ""},
+            {"merge_request_web_url": ""},
+            {"repo_publishes": [_publish(2)]},
+            {"repo_publishes": [_publish(2, status="failed")]},
+            {"question": {"questions": []}},
+        ],
+        ids=["published-nothing", "no-address", "several", "one-failed", "asked"],
+    )
+    def test_a_run_without_exactly_one_to_review_carries_none(self, member_user, email_binding, run_fields):
+        grant_read_access(member_user, "x/y")
+
+        assert "review_url" not in self._emit(member_user, **run_fields).context
+
+    @pytest.mark.parametrize("status", [EnvelopeStatus.NEEDS_INPUT, EnvelopeStatus.FAILED])
+    def test_a_run_that_waits_or_failed_carries_none(self, member_user, email_binding, status):
+        grant_read_access(member_user, "x/y")
+
+        assert "review_url" not in self._emit(member_user, status=status).context
+
+    def test_a_recipient_who_cannot_read_the_repository_never_sees_the_address(self, member_user, email_binding):
+        notification = self._emit(member_user)
+
+        assert _mr_url(1) not in json.dumps(notification.context)
+        context = {"notification": notification, "link_absolute_url": "https://daiv.example/s/"}
+        for extension in ("html", "txt"):
+            assert _mr_url(1) not in render_to_string(f"notifications/emails/notification.{extension}", context)
+
+    def test_a_failed_read_check_still_notifies_without_it(self, member_user, email_binding):
+        grant_read_access(member_user, "x/y")
+        with patch("notifications.run_notifiers.viewable_repo_ids", side_effect=ConnectionError("redis down")):
+            assert "review_url" not in self._emit(member_user).context
+
+    def test_each_schedule_recipient_gets_it_only_when_it_can_read_it(self, member_user, run_schedule):
+        subscriber = User.objects.create_user(username="mr_sub", email="mr_sub@test.com", password="x")  # noqa: S106
+        run_schedule.subscribers.add(subscriber)
+        grant_read_access(member_user, "x/y")
+        session = _session(origin=SessionOrigin.SCHEDULE, thread_id=str(uuid.uuid4()), scheduled_job=run_schedule)
+        run, envelope = _classified_run(
+            session, trigger_type=SessionOrigin.SCHEDULE, user=member_user, **self.PUBLISHED
+        )
+
+        emit_run_notification(run, envelope)
+
+        sent = Notification.objects.filter(event_type="schedule.finished")
+        assert sent.get(recipient=member_user).context["review_url"] == _mr_url(1)
+        assert "review_url" not in sent.get(recipient=subscriber).context
+
+    def test_rocket_chat_and_telegram_say_the_same_with_and_without_it(self, member_user, email_binding):
+        grant_read_access(member_user, "x/y")
+        notification = self._emit(member_user)
+        with_it = [rocketchat.render(notification), telegram.render(notification)]
+        del notification.context["review_url"]
+
+        assert with_it == [rocketchat.render(notification), telegram.render(notification)]
+
+    def test_a_batch_rollup_carries_none(self, member_user, email_binding):
+        for repo in ("acme/repo0", "acme/repo1"):
+            grant_read_access(member_user, repo)
+        for run in _make_run_batch(member_user, statuses=[RunStatus.SUCCESSFUL] * 2):
+            Run.objects.filter(pk=run.pk).update(finished_at=timezone.now(), **self.PUBLISHED)
+            run.refresh_from_db()
+            emit_run_notification(run, _classify(run, EnvelopeStatus.NEEDS_ATTENTION))
+
+        assert "review_url" not in Notification.objects.get(event_type="job_batch.finished").context
 
 
 @pytest.mark.django_db
