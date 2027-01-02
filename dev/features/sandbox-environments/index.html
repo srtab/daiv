@@ -1153,6 +1153,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#docker" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Docker
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#repository-bindings" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1886,6 +1897,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#docker" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Docker
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#repository-bindings" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2116,6 +2138,10 @@
 <td><strong>Off</strong> (the default) or <strong>On</strong>. <strong>On</strong> lets the agent use a headless browser beside the sandbox, when the site's <strong>Browser</strong> setting is on too. See <a href="#browser">Browser</a>.</td>
 </tr>
 <tr>
+<td><strong>Docker</strong></td>
+<td><strong>Off</strong> (the default) or <strong>On</strong>. <strong>On</strong> gives the sandbox a Docker engine of its own, when the sandbox service supports it. See <a href="#docker">Docker</a>.</td>
+</tr>
+<tr>
 <td><strong>Resources</strong></td>
 <td>Expand it to set <strong>Memory</strong> and <strong>CPUs</strong>. Each is <strong>Use default</strong> or <strong>Custom</strong>.</td>
 </tr>
@@ -2129,11 +2155,11 @@
 </tr>
 </tbody>
 </table>
-<p><strong>Use default</strong> leaves <strong>Memory</strong> or <strong>CPUs</strong> unset, so the value comes from the global default environment. If that sets none either, the <a href="../../getting-started/deployment/#sandbox-service">sandbox service's defaults</a> apply: no memory limit and 2 CPUs. On the global default itself, the option reads <strong>Unconstrained</strong> for <strong>Memory</strong> and <strong>Service default</strong> for <strong>CPUs</strong>. <strong>Network</strong> never comes from the global default: each environment sets its own.</p>
+<p><strong>Use default</strong> leaves <strong>Memory</strong> or <strong>CPUs</strong> unset, so the value comes from the global default environment. If that sets none either, the <a href="../../getting-started/deployment/#sandbox-service">sandbox service's defaults</a> apply: no memory limit and 2 CPUs. On the global default itself, the option reads <strong>Unconstrained</strong> for <strong>Memory</strong> and <strong>Service default</strong> for <strong>CPUs</strong>. <strong>Network</strong>, <strong>Browser</strong> and <strong>Docker</strong> never come from the global default: each environment sets its own.</p>
 <h2 id="change-an-environment">Change an environment</h2>
 <div class="admonition warning">
 <p class="admonition-title">Changing an environment replaces the sandbox</p>
-<p>A change to the base image, memory, CPUs, environment variables or egress policy replaces the sandbox of every existing session that uses the environment, on that session's next turn. The new sandbox starts from the repository, so anything installed in the old one, and anything a stopped turn left uncommitted, is lost.</p>
+<p>A change to the base image, memory, CPUs, environment variables, egress policy or <strong>Docker</strong> replaces the sandbox of every existing session that uses the environment, on that session's next turn. The new sandbox starts from the repository, so anything installed in the old one, and anything a stopped turn left uncommitted, is lost.</p>
 </div>
 <p>To change an environment:</p>
 <ol>
@@ -2265,6 +2291,25 @@
 <p>If DAIV cannot decrypt an environment's egress credentials at run time, or its egress configuration is invalid, the run starts with no network access.</p>
 <h2 id="browser">Browser</h2>
 <p>With <strong>Browser</strong> set to <strong>On</strong>, runs in the environment get a headless browser beside the sandbox, as long as an administrator turned on the site's <strong>Browser</strong> setting. Changing the field never replaces a session's sandbox. In a session's <strong>Environment</strong> field, an environment's summary ends in <code>browser</code> when it is on. For what the browser needs and reaches, what it keeps between a session's runs, and its limits, see <a href="../browser/">Browser</a>.</p>
+<h2 id="docker">Docker</h2>
+<p>With <strong>Docker</strong> set to <strong>On</strong>, each sandbox of the environment gets a Docker engine of its own, so the agent can run containers, build images, and use Compose or Testcontainers, for example to start the database your tests need. It is off by default. With it off, DAIV tells the agent not to use Docker.</p>
+<p>Docker needs two things besides the field:</p>
+<ul>
+<li><strong>A sandbox service that supports it.</strong> An operator registers a gVisor runtime for the engines and names it in <code>DAIV_SANDBOX_ENGINE_RUNTIME</code> on the sandbox service, as daiv-sandbox's <a href="https://github.com/srtab/daiv-sandbox#docker-in-a-session">Docker in a session</a> describes. For admins, the page's <strong>Settings</strong> view shows whether the service supports Docker, under <a href="../sandbox/#sandbox-service-status"><strong>Docker in sandboxes</strong></a>.</li>
+<li><strong>A base image with the <code>docker</code> CLI</strong>, and with its Compose plugin if you use Compose.</li>
+</ul>
+<p>When the service does not support Docker, the environment's runs start without it, and the environment form shows <code>The sandbox service does not support Docker, so this has no effect yet.</code> under <strong>On</strong>. A new sandbox also starts without Docker when the service does not answer whether it supports it, or cannot start the engine. The run that starts such a sandbox shows <strong>without Docker</strong> in its <a href="../sessions/#chat-workspace"><strong>Setup</strong> line</a>, and DAIV logs the cause at ERROR each time. A session's sandbox is replaced on its next turn when the service gains Docker, which gives it an engine, and when the service loses it.</p>
+<p>What containers can reach and how long they last:</p>
+<ul>
+<li><strong>Network.</strong> Pulls, builds and containers follow the environment's <a href="#network-access-and-egress-policy">network access</a>. With <strong>Network</strong> <strong>Off</strong> no image can be pulled. With <strong>Unlisted hosts</strong> on <strong>Deny</strong>, allow the image registry's hosts, which <a href="#package-registries"><strong>Package registries</strong></a> does not cover: for Docker Hub, <code>registry-1.docker.io</code>, <code>auth.docker.io</code>, <code>production.cloudfront.docker.com</code> and <code>production.cloudflare.docker.com</code>.</li>
+<li><strong>HTTPS from inside a container.</strong> Containers and build steps trust the certificate authority of the egress proxy, with no change to the image, the Dockerfile or the command. HTTPS still fails certificate checks in clients with built-in roots or pinned certificates, and in the steps of a builder from <code>docker buildx create</code>.</li>
+<li><strong>HTTP between services.</strong> Containers get the proxy's address in <code>HTTP_PROXY</code>, so services that call each other by name over HTTP need those names in <code>NO_PROXY</code>.</li>
+<li><strong>Files.</strong> Only paths under <code>/workspace</code>, which holds the repository, can be bind-mounted into a container. Containers run as root by default, and the agent cannot edit or delete the files root writes there, so DAIV tells it to run such a container as its own user. DAIV <a href="../../customization/repository-config/#what-daiv-doesnt-publish">leaves out of its commits</a> the files it has no permission to read, and the run's reply names them.</li>
+<li><strong>Ports.</strong> A published TCP port opens on the sandbox's <code>localhost</code>, where the agent's <a href="../browser/">browser</a> reaches it too. UDP ports and the ports of containers on the host network do not.</li>
+<li><strong>Lifetime.</strong> The engine starts with the sandbox, and the first Docker command waits about 10 seconds for it. A command that times out leaves the containers it started running. Images, containers and volumes last until the sandbox is removed.</li>
+<li><strong>Resources.</strong> The engine and its containers share limits of their own, set on the sandbox service and separate from the environment's <strong>Memory</strong> and <strong>CPUs</strong>.</li>
+</ul>
+<p>In a session's <strong>Environment</strong> field, an environment's summary ends in <code>docker</code> when it is on.</p>
 <h2 id="repository-bindings">Repository bindings</h2>
 <p>The <strong>Repositories</strong> field lists the repositories the environment claims. To add one, type <code>owner/repo</code> or <code>group/subgroup/repo</code> and select <strong>+ Add</strong>. When a run targets a claimed repository and no environment is selected, DAIV picks this one (see <a href="#how-an-environment-is-resolved">How an environment is resolved</a>).</p>
 <p>A repository can be claimed by one environment per scope. For User environments, that means one of your own. DAIV rejects a binding that overlaps another environment of the same scope and names that environment. The same repository can still appear in one User environment and one Global environment, and the User one wins.</p>
@@ -2288,7 +2333,7 @@
     E -- Yes --&gt; Z
     E -- No --&gt; F[No sandbox]</code></pre>
 <p>Runs that a webhook starts, such as <a href="../issue-addressing/">issue addressing</a>, skip step 2: DAIV does not match User environments for them, even when the author has a DAIV account. They start at step 3.</p>
-<p>DAIV then merges the chosen environment over the global default to get the effective runtime. The chosen environment wins for the base image, memory and CPUs when it sets a value, and the global default fills the rest. The environment variables of both are combined, and the chosen environment's variables replace same-named ones of the default. The egress policy is the exception: it comes from the chosen environment alone, so an environment with <strong>Network</strong> <strong>Off</strong> never inherits the default's policy.</p>
+<p>DAIV then merges the chosen environment over the global default to get the effective runtime. The chosen environment wins for the base image, memory and CPUs when it sets a value, and the global default fills the rest. The environment variables of both are combined, and the chosen environment's variables replace same-named ones of the default. The egress policy, <strong>Browser</strong> and <strong>Docker</strong> are the exceptions: they come from the chosen environment alone, so an environment with <strong>Network</strong> <strong>Off</strong> never inherits the default's policy.</p>
 <p>The run starts from the recorded choice, so changing a binding afterwards moves no existing run. A run that a session's inbox starts, such as a <a href="../pipeline-watch/">pipeline watch</a> CI fix, uses the environment recorded on the session. For a run on behalf of someone else, such as a reply to another person's mention, DAIV never uses the session owner's User environment. It resolves one for that person instead: their own, a repository binding, or the global default. A session with no recorded environment, because its publishing run had none, it started before any environment existed, or its environment was deleted, runs on the global default.</p>
 <h2 id="choose-an-environment-for-a-run">Choose an environment for a run</h2>
 <p>You do not have to bind an environment to a repository, because you can select one for a run. A selected environment always wins. Each surface has its own control, described on its page:</p>
@@ -2350,7 +2395,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 28, 2026 00:55:19 UTC">December 28, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 2, 2027 00:14:33 UTC">January 2, 2027</span>
   </span>
 
     
