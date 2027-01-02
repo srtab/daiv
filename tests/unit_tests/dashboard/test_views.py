@@ -58,6 +58,7 @@ from schedules.models import DispatchError, Frequency, ScheduledJob, ScheduleTem
 from tests.unit_tests.conftest import choose_language, json_ld
 from tests.unit_tests.dashboard.factories import make_firing, make_schedule, spend_record, spend_run, spend_session
 from tests.unit_tests.htmltree import TextByTestId
+from tests.unit_tests.plugins.helpers import soup
 from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event
 from tests.unit_tests.translation_stub import catalog
@@ -1834,42 +1835,36 @@ class TestScheduleListViewGalleryWiring:
         )
 
     @staticmethod
-    def _buttons(client, place) -> list[tuple[str, str]]:
-        page = BeautifulSoup(client.get(reverse("schedule_list")).content, "html.parser")
+    def _page(client) -> BeautifulSoup:
+        return soup(client.get(reverse("schedule_list")))
+
+    @staticmethod
+    def _buttons(page, place) -> list[tuple[str, str]]:
         return [(button["class"][0], button.get_text(strip=True)) for button in page.select(f"{place} [class^=btn-]")]
 
     def test_an_empty_list_offers_its_buttons_only_in_the_card(self, member_client):
-        assert self._buttons(member_client, ".page-header") == []
-        assert self._buttons(member_client, ".empty-state") == [("btn-accent", "Create schedule")]
+        page = self._page(member_client)
+        assert self._buttons(page, ".page-header") == []
+        assert self._buttons(page, ".empty-state") == [("btn-accent", "Create schedule")]
 
     def test_an_empty_list_offers_one_template_button_when_there_are_templates(self, member_client, tpl):
-        assert self._buttons(member_client, ".page-header") == []
-        assert self._buttons(member_client, ".empty-state") == [
+        page = self._page(member_client)
+        assert self._buttons(page, ".page-header") == []
+        assert self._buttons(page, ".empty-state") == [
             ("btn-secondary", "Start from template"),
             ("btn-accent", "Create schedule"),
         ]
-        assert "schedule-templates-data" in member_client.get(reverse("schedule_list")).content.decode()
+        assert page.select_one("#schedule-templates-data")
 
     def test_a_list_with_schedules_offers_its_buttons_in_the_header(self, member_client, member_user):
-        ScheduledJob.objects.create(
-            user=member_user,
-            name="hourly",
-            prompt="p",
-            repos=[{"repo_id": "x/y", "ref": ""}],
-            frequency=Frequency.HOURLY,
-        )
-        assert self._buttons(member_client, ".page-header") == [("btn-accent", "Create schedule")]
-        assert "schedule-templates-data" not in member_client.get(reverse("schedule_list")).content.decode()
+        make_schedule(member_user)
+        page = self._page(member_client)
+        assert self._buttons(page, ".page-header") == [("btn-accent", "Create schedule")]
+        assert not page.select_one("#schedule-templates-data")
 
     def test_the_header_offers_templates_when_there_are_some(self, member_client, member_user, tpl):
-        ScheduledJob.objects.create(
-            user=member_user,
-            name="hourly",
-            prompt="p",
-            repos=[{"repo_id": "x/y", "ref": ""}],
-            frequency=Frequency.HOURLY,
-        )
-        assert self._buttons(member_client, ".page-header") == [
+        make_schedule(member_user)
+        assert self._buttons(self._page(member_client), ".page-header") == [
             ("btn-secondary", "From template"),
             ("btn-accent", "Create schedule"),
         ]
