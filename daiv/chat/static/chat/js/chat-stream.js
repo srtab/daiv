@@ -418,6 +418,7 @@
   let publishedBlocks = [];
   let publishedGroupKey = null;
   let publishedDrawer = null;
+  const unsent = new window.UnsentText(config.userId, config.thread?.thread_id || "new");
   const component = {
     endpoint: config.endpoint,
     streamEndpoint: config.streamEndpoint || "",
@@ -455,7 +456,7 @@
     // the getters below derive everything a binding renders from these two objects.
     contextUsage: loadInitialContextUsage(),
     spend: loadInitialSpend(),
-    draftMessage: "",
+    draftMessage: unsent.text,
     draftRepos: [],
     get draftRepoId() {
       return this.draftRepos[0]?.repo_id || "";
@@ -465,6 +466,7 @@
     },
     // A new chat's first turn was refused: the Workspace card shows again and the next send re-reads it.
     firstTurnRefused: false,
+    _sessionStarted: false,
     // A new session's mode: "chat" runs one live session; "handoff" starts one background session per repository.
     workspaceMode: config.workspaceMode === "handoff" ? "handoff" : "chat",
     handingOff: false,
@@ -542,9 +544,13 @@
       if (this.draftRepoId !== previousMain && this.workspaceMode === "chat") this._resolveAutoEnv(this.draftRepoId);
     },
 
+    get awaitsFirstTurn() {
+      return !this.thread || this.firstTurnRefused;
+    },
+
     // Whether Send hands the draft off: a new session in Hand off mode, or one whose first chat turn was refused.
     get sendsHandOff() {
-      return (!this.thread || this.firstTurnRefused) && this.workspaceMode === "handoff";
+      return this.awaitsFirstTurn && this.workspaceMode === "handoff";
     },
 
     get workspaceCap() {
@@ -816,6 +822,14 @@
       const announceSlashOpen = surfaceGroup.join(() => { this.slashDismissed = true; });
       this.$watch("slashMenuOpen", (open) => {
         if (open) announceSlashOpen();
+      });
+
+      this.$watch("draftMessage", () => unsent.keep(this.draftMessage));
+      if (this.draftMessage) this.$nextTick(() => this.autosize());
+      // Only a reload follows the message to its session: New session opened afresh is for another one.
+      this._dropTaken().then((threadId) => {
+        const reloaded = window.performance?.getEntriesByType("navigation")[0]?.type === "reload";
+        if (threadId && !config.thread && reloaded) this._openSession(threadId);
       });
 
       // Seed + 60s ticker (the `now` field explains why reassignment re-renders labels).
@@ -1585,7 +1599,7 @@
 
     canSend(text = this.draftMessage) {
       if (!text.trim() || this.readOnly || this.archived || this.queueing || this.handingOff) return false;
-      if (this.thread && !this.firstTurnRefused) return true;
+      if (!this.awaitsFirstTurn) return true;
       return !!(this.draftRepoId && this.draftRef);
     },
 
@@ -1596,24 +1610,61 @@
       el.style.height = el.scrollHeight + "px";
     },
 
+    _updateUnsent(change) {
+      unsent.keep(this.draftMessage);
+      change();
+      this.draftMessage = unsent.text;
+      this.$nextTick(() => this.autosize());
+    },
+
+    // A message that may have reached the server before goes out under the same id.
+    _sendFromBox(text) {
+      const id = unsent.unsure.find((message) => message.text === text)?.id ?? uuid();
+      this._updateUnsent(() => unsent.send({ id, threadId: this.thread.thread_id, text }));
+      return id;
+    },
+
+    async _dropTaken() {
+      const { unsure } = unsent;
+      const found = await Promise.all(unsure.map((message) => this._findSent(message)));
+      const taken = unsure.filter((_, index) => found[index]);
+      for (const { id } of taken) this._updateUnsent(() => unsent.accepted(id));
+      return taken.at(-1)?.threadId ?? "";
+    },
+
+    _openSession(threadId) {
+      unsent.keep(this.draftMessage);
+      unsent.moveTo(threadId);
+      window.location.replace(`/dashboard/sessions/${threadId}/`);
+    },
+
     async submit(text = null) {
+      const fromBox = text === null;
+      if (!this.canSend(text ?? this.draftMessage)) return;
+      if (fromBox && unsent.unsure.length) {
+        this.queueing = true;
+        const threadId = await this._dropTaken();
+        this.queueing = false;
+        if (threadId && !config.thread) return this._openSession(threadId);
+      }
       const message = text ?? this.draftMessage;
       if (!this.canSend(message)) return;
-      if (this.streaming || this.resuming || this.waiting) return this._sendToNextRun(message, text === null);
+      if (this.streaming || this.resuming || this.waiting) return this._sendToNextRun(message, fromBox);
 
       if (this.sendsHandOff) return this._handOff(message);
 
       if (!this.thread) {
-        const threadId = uuid();
+        // The session a first message that got no answer may still start.
+        const threadId = unsent.unsure[0]?.threadId ?? uuid();
         this.thread = { thread_id: threadId, repo_id: this.draftRepoId, ref: this.draftRef };
-        history.replaceState(null, "", `/dashboard/sessions/${threadId}/`);
       } else if (this.firstTurnRefused) {
         this.thread = { ...this.thread, repo_id: this.draftRepoId, ref: this.draftRef };
         this.firstTurnRefused = false;
       }
 
+      const messageId = fromBox ? this._sendFromBox(message) : uuid();
       this.turns.push({
-        id: uuid(),
+        id: messageId,
         role: "user",
         segments: [{ type: "text", content: message }],
         // Optimistic stamp; a reload reconciles it to the server's Run.created_at and
@@ -1636,14 +1687,10 @@
 
       // The server pins these to ``Session.agent_model`` / ``agent_thinking_level`` on
       // first sight of the thread and rejects a divergent value afterwards.
-      const forwardedProps = {};
-      if (this._agentModel) forwardedProps.agent_model = this._agentModel;
-      if (this._agentThinkingLevel) forwardedProps.agent_thinking_level = this._agentThinkingLevel;
+      const forwardedProps = this._pickedModel();
 
       const runId = uuid();
 
-      if (text === null) this.draftMessage = "";
-      this.$nextTick(() => this.autosize());
       this.streaming = true;
       this.runStoppable = true;
       this.runStartedAt = Date.now();
@@ -1652,26 +1699,20 @@
 
       let reason = "not_started";
       try {
-        const resp = await this._postRun({ runId, messages: priorMessages, forwardedProps });
-
-        if (!resp.ok) {
-          if (config.thread && CANT_CONTINUE.has(resp.status)) {
-            this._takeBackRefused(assistantTurn, text === null ? message : "");
-            return;
-          }
-          this._pushRunStatus("failed", await formatHttpError(resp));
+        const handle = await this._deliver({ runId, messages: priorMessages, forwardedProps }, fromBox);
+        if (!handle) this._detachTurn(assistantTurn);
+        // The session page rejoins the run the server recorded, or lists the message it queued. The address changes only
+        // now, so that a reload after a failure still finds New session.
+        if (!config.thread && (handle || this._sessionStarted)) {
+          reason = "handed-over";
+          this._openSession(this.thread.thread_id);
+          return;
+        }
+        if (!handle) {
           if (!config.thread) this.firstTurnRefused = true;
           return;
         }
-        // This page has no session top bar, details or Up next; the session page, already at this address, has them
-        // and rejoins the run the server recorded or lists the message it queued.
-        if (!config.thread) {
-          reason = "handed-over";
-          window.location.reload();
-          return;
-        }
-        const handle = await resp.json().catch(() => ({}));
-        if (handle?.queued) {
+        if (handle.queued) {
           reason = "queued";
           this._queueTurn(assistantTurn, handle.queued);
           return;
@@ -1680,9 +1721,6 @@
         // The run now executes server-side detached from any connection; all
         // event consumption goes through the resumable relay stream.
         reason = await this._streamRun(this._activeRun, assistantTurn);
-      } catch (err) {
-        console.error("chat: failed to start run", err);
-        this._pushRunStatus("failed", CONNECTION_LOST);
       } finally {
         if (reason !== "queued" && reason !== "handed-over") this._finishTurn(assistantTurn, reason);
       }
@@ -1695,8 +1733,7 @@
       const body = {
         prompt: message,
         repos: this.draftRepos,
-        agent_model: this._agentModel,
-        agent_thinking_level: this._agentThinkingLevel,
+        ...this._pickedModel(),
         ...this.toolsRequest(),
       };
       if (this.selectedSandboxEnvId) body.sandbox_environment_id = this.selectedSandboxEnvId;
@@ -1709,6 +1746,7 @@
         });
         if (resp.ok) {
           const { batch_id: batchId } = await resp.json();
+          if (this.draftMessage === message) this._updateUnsent(() => unsent.clear());
           window.location.assign(`${config.sessionsUrl}?batch=${encodeURIComponent(batchId)}`);
           return;
         }
@@ -1735,6 +1773,13 @@
             .join("\n\n"),
         }))
         .filter((m) => m.content);
+    },
+
+    _pickedModel() {
+      const props = {};
+      if (this._agentModel) props.agent_model = this._agentModel;
+      if (this._agentThinkingLevel) props.agent_thinking_level = this._agentThinkingLevel;
+      return props;
     },
 
     _postRun({ runId = uuid(), messages, forwardedProps }) {
@@ -1773,36 +1818,58 @@
       });
     },
 
+    // The server's answer, or ``undefined`` once the person is told why the message failed.
+    async _deliver(run, fromBox) {
+      const { handle, failure, unsure } = await this._postMessage(run);
+      const { id } = run.messages.at(-1);
+      if (fromBox) this._updateUnsent(() => (handle ? unsent.accepted(id) : unsent.refused(id, { unsure })));
+      if (!handle) window.showToast?.(failure, "error");
+      return handle;
+    },
+
+    // The server's answer, or the failure in words. Only a refusal says the server did not take the message: after a
+    // lost connection or a gateway's error it is asked, and the failure is `unsure` when it has not, or can't say.
+    async _postMessage(run) {
+      let failure = CONNECTION_LOST;
+      try {
+        const resp = await this._postRun(run);
+        if (resp.ok) return { handle: await resp.json().catch(() => ({})) };
+        failure = config.thread && CANT_CONTINUE.has(resp.status) ? STALE_THREAD : await formatHttpError(resp);
+        if (resp.status < 500) return { failure, unsure: false };
+      } catch (err) {
+        console.error("chat: failed to send a message", err);
+      }
+      const handle = await this._findSent({ id: run.messages.at(-1).id, threadId: this.thread.thread_id });
+      return handle ? { handle } : { failure, unsure: true };
+    },
+
+    async _findSent({ id, threadId }) {
+      try {
+        const query = `thread_id=${encodeURIComponent(threadId)}&message_id=${encodeURIComponent(id)}`;
+        const resp = await fetch(`${config.sentMessageEndpoint}?${query}`, { credentials: "include" });
+        return resp.ok ? await resp.json() : null;
+      } catch {
+        return null;
+      }
+    },
+
     // While the session is busy a message waits for its next run, shown in Up next; the run on screen keeps its
     // stream. ``queue`` keeps it waiting even if that run ended before it arrived, so this page never misses a run.
-    async _sendToNextRun(message, fromDraft) {
-      if (fromDraft) {
-        this.draftMessage = "";
-        this.$nextTick(() => this.autosize());
-      }
+    async _sendToNextRun(message, fromBox) {
+      const id = fromBox ? this._sendFromBox(message) : uuid();
       this.queueing = true;
-      let failure = "";
-      try {
-        const resp = await this._postRun({
-          messages: [{ id: uuid(), role: "user", content: message }],
-          forwardedProps: { queue: true },
-        });
-        if (resp.ok) {
-          this._announceQueued((await resp.json()).queued, message);
-        } else if (config.thread && CANT_CONTINUE.has(resp.status)) {
-          failure = STALE_THREAD;
-        } else {
-          failure = await formatHttpError(resp);
-        }
-      } catch (err) {
-        console.error("chat: failed to queue a message", err);
-        failure = CONNECTION_LOST;
-      } finally {
-        this.queueing = false;
-      }
-      if (!failure) return;
-      if (fromDraft) this._returnToDraft(message);
-      window.showToast?.(failure, "error");
+      const run = {
+        messages: [{ id, role: "user", content: message }],
+        // Behind a first message that fails, this one starts the session, which pins the model.
+        forwardedProps: { queue: true, ...(config.thread ? {} : this._pickedModel()) },
+      };
+      const handle = await this._deliver(run, fromBox);
+      this.queueing = false;
+      if (!handle) return;
+      if (handle.queued) this._announceQueued(handle.queued, message);
+      if (config.thread) return;
+      this._sessionStarted = true;
+      if (this.firstTurnRefused) this._openSession(this.thread.thread_id);
     },
 
     // What a remembered inbox event is, for its row in the timeline.
@@ -1865,18 +1932,7 @@
     _withdrawTurn(assistantTurn) {
       const text = this._detachTurn(assistantTurn);
       if (!text || !this._activeRun?.stopped) return;
-      this._returnToDraft(text);
-    },
-
-    _takeBackRefused(assistantTurn, draft) {
-      this._detachTurn(assistantTurn);
-      if (draft) this._returnToDraft(draft);
-      window.showToast?.(STALE_THREAD, "error");
-    },
-
-    _returnToDraft(text) {
-      this.draftMessage = this.draftMessage.trim() ? `${text}\n\n${this.draftMessage}` : text;
-      this.$nextTick(() => this.autosize());
+      this._updateUnsent(() => unsent.takeBack({ id: uuid(), threadId: this.thread.thread_id, text }));
     },
 
     // The session was busy, so the message waits for its next run (the ``daiv.queued`` answer). It leaves the

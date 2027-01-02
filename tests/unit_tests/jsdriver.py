@@ -34,6 +34,25 @@ DATE_FORMATS_JS = Path(__file__).resolve().parents[2] / "daiv" / "core" / "stati
 
 requires_node = pytest.mark.skipif(NODE is None, reason="node is required to drive JS modules under test")
 
+BROWSER_STORAGE = """
+/* `localStorage`: entries are its enumerable keys, and one that takes it over `quota` characters raises, which leaves
+   the one it replaces. */
+const browserStorage = (entries = {}, quota = null) => {
+  const storage = Object.defineProperties({ ...entries }, {
+    getItem: { value: (key) => (Object.hasOwn(storage, key) ? storage[key] : null) },
+    setItem: {
+      value: (key, value) => {
+        const size = Object.entries({ ...storage, [key]: String(value) }).flat().join("").length;
+        if (size > (quota ?? Infinity)) throw new Error("storage full");
+        storage[key] = String(value);
+      },
+    },
+    removeItem: { value: (key) => { delete storage[key]; } },
+  });
+  return storage;
+};
+"""
+
 _PRELUDE = """
 import __catalogVm from "node:vm";
 {

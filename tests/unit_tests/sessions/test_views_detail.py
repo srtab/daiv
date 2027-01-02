@@ -213,6 +213,14 @@ def test_the_hand_off_cap_follows_the_setting(member_client, monkeypatch):
 
 
 @pytest.mark.django_db
+def test_the_message_box_keeps_its_text_per_person(member_client, member_user):
+    html = render_new_chat(member_client)
+
+    assert f'userId: "{member_user.pk}"' in html
+    assert html.index("core/js/unsent-text") < html.index("chat/js/chat-stream")
+
+
+@pytest.mark.django_db
 def test_a_session_page_has_no_mode_row(member_client, member_user):
     html = _get_detail(member_client, _create_session(user=member_user)).content.decode()
 
@@ -230,7 +238,7 @@ def test_the_workspace_card_is_in_the_page_at_load_not_inserted_by_alpine(member
 
     assert parser.tags is not None
     assert "template" not in parser.tags
-    assert 'class="chat-hero" x-show="(!thread && turns.length === 0) || firstTurnRefused"' in html
+    assert 'class="chat-hero" x-show="awaitsFirstTurn && turns.length === 0"' in html
 
 
 @pytest.mark.django_db
@@ -643,8 +651,16 @@ def test_detail_reconstructs_deltachannel_transcript(member_client, member_user)
 
 
 @pytest.mark.django_db
-def test_detail_with_missing_checkpoint_flags_expired(member_client, member_user):
-    session = _create_session(user=member_user)
+@pytest.mark.parametrize(
+    ("idle", "has_run", "expired"),
+    [(timedelta(minutes=90), False, True), (timedelta(0), True, True), (timedelta(0), False, False)],
+    ids=["outlived", "ran", "first-message-taken-back"],
+)
+def test_detail_with_missing_checkpoint_flags_expired(member_client, member_user, settings, idle, has_run, expired):
+    settings.DJANGO_REDIS_CHECKPOINT_TTL_MINUTES = 60
+    session = _create_session(user=member_user, last_active_at=timezone.now() - idle)
+    if has_run:
+        _create_run(session)
 
     with patch("sessions.hydration.open_checkpointer") as cp_ctx:
         saver = MagicMock()
@@ -654,7 +670,8 @@ def test_detail_with_missing_checkpoint_flags_expired(member_client, member_user
         resp = member_client.get(reverse("session_detail", kwargs={"thread_id": session.thread_id}))
 
     assert resp.status_code == 200
-    assert resp.context["expired"] is True
+    assert resp.context["expired"] is expired
+    assert (b'id="chat_prompt"' in resp.content) is not expired
 
 
 @pytest.mark.django_db
@@ -717,6 +734,7 @@ def test_the_ci_watch_notice_hides_once_the_transcript_has_turns(member_client, 
 @pytest.mark.parametrize(("expired", "rendered"), [(True, "true"), (False, "false")])
 def test_session_sync_knows_whether_the_page_rendered_expired(member_client, member_user, expired, rendered):
     session = _create_session(user=member_user, ref="")
+    _create_run(session)
 
     with (
         patch("sessions.page_state.aread_session_revision", AsyncMock(return_value=3)),
@@ -735,6 +753,7 @@ def test_detail_expired_checkpoint_disables_composer(member_client, member_user)
     """_ahydrate returning (.., expired=True, ..) => context['expired'] is True
     and the template renders the expired notice."""
     session = _create_session(user=member_user)
+    _create_run(session)
 
     with patch("sessions.hydration.open_checkpointer") as cp_ctx:
         saver = MagicMock()

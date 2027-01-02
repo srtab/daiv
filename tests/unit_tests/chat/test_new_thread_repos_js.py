@@ -18,7 +18,7 @@ process.stdout.write(JSON.stringify(request));
 """
 
 TWO = [{"repo_id": "g/a", "ref": "main"}, {"repo_id": "g/b", "ref": ""}]
-GLOBALS = "history: { replaceState: () => {} }, setTimeout,"
+GLOBALS = "setTimeout,"
 
 
 def test_a_first_turn_over_several_repositories_forwards_them():

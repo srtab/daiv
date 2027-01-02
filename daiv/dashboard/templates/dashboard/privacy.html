@@ -92,6 +92,12 @@
                 choices, such as the sidebar's width and the sections you folded.
             </p>
             <p>
+                Local storage also keeps the text you typed in a session's message box and have not sent, so a reload
+                doesn't lose it. It is deleted when you send it, empty the box or sign out, and stays if your sign-in
+                only expires. DAIV's server receives it only when you send it. After you sign out, your browser keeps
+                the time you did, so that a page still open in another tab stops keeping text.
+            </p>
+            <p>
                 The one cookie is <code>{{ session_cookie }}</code>, which daivagent.com sets once you open the sign-in
                 page. It protects the sign-in form, keeps you signed in and carries short notices from one page to the
                 next, such as the one saying you signed out. It lasts {{ session_days }} days and is renewed each day

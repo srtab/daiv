@@ -2038,6 +2038,62 @@ async def test_a_turn_whose_run_cannot_be_recorded_frees_the_slot_and_puts_back_
     await user.adelete()
 
 
+async def _ask_about(client, raw: str, thread_id: str, message_id: str):
+    return await client.get(
+        f"/chat/sent-message?thread_id={thread_id}&message_id={message_id}", headers=_auth_headers(raw)
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_first_message_is_found_once_its_run_started(
+    client: TestAsyncClient, authed, fake_redis, captured_runs, patched_streamer
+):
+    _, raw, _user = authed
+    before = await _ask_about(client, raw, "t-lost", "m-1")
+    await client.post(
+        "/chat/completions",
+        json=_run_agent_input(threadId="t-lost"),
+        headers=_auth_headers(raw, **{"X-Repo-ID": "a/b", "X-Ref": "main"}),
+    )
+    after = await _ask_about(client, raw, "t-lost", "m-1")
+    other = await _ask_about(client, raw, "t-lost", "m-2")
+    await asyncio.gather(*captured_runs)
+
+    assert (before.status_code, other.status_code) == (404, 404)
+    assert (after.status_code, after.json()) == (200, {})
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_queued_message_is_found_as_it_was_answered(client: TestAsyncClient, authed):
+    _, raw, user = authed
+    await Session.objects.acreate(
+        origin=SessionOrigin.CHAT, thread_id="t-busy", user=user, repo_id="a/b", ref="main", active_run_id="r-existing"
+    )
+    answered = await _send(client, raw, "t-busy", [])
+
+    found = await _ask_about(client, raw, "t-busy", "m-1")
+
+    assert (found.status_code, found.json()) == (200, {"queued": answered.json()["queued"]})
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_another_users_message_and_a_blank_id_are_not_found(client: TestAsyncClient, authed):
+    _, raw, user = authed
+    other = await User.objects.acreate_user(username="sent-other", email="sent-other@example.com")
+    for thread_id, owner, message_id in [("t-theirs", other, "m-1"), ("t-mine", user, "")]:
+        session = await Session.objects.acreate(
+            origin=SessionOrigin.CHAT, thread_id=thread_id, user=owner, repo_id="a/b", ref="main"
+        )
+        await Run.objects.acreate(
+            session=session, trigger_type=SessionOrigin.CHAT, repo_id="a/b", ref="main", message_id=message_id
+        )
+
+    theirs = await _ask_about(client, raw, "t-theirs", "m-1")
+    blank = await _ask_about(client, raw, "t-mine", "")
+
+    assert (theirs.status_code, blank.status_code) == (404, 422)
+
+
 # ---------------------------------------------------------------------------
 # GET /chat/spend — session spend refresh
 # ---------------------------------------------------------------------------

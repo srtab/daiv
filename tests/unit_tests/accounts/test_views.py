@@ -630,6 +630,22 @@ class TestPasskeyLogin:
 
 
 @pytest.mark.django_db
+class TestLogoutPage:
+    def test_signing_out_there_names_whose_unsent_text_to_delete(self, logged_in_client, user):
+        page = BeautifulSoup(logged_in_client.get(reverse("account_logout")).content, "html.parser")
+
+        assert page.select_one("form[method=post]")["data-signs-out"] == str(user.pk)
+        assert page.select_one('script[src*="core/js/unsent-text"]')["data-user-id"] == str(user.pk)
+
+    def test_the_page_it_leads_to_deletes_that_text_as_nobody_is_signed_in(self, logged_in_client):
+        landed = logged_in_client.post(reverse("account_logout"), follow=True)
+
+        script = BeautifulSoup(landed.content, "html.parser").select_one('script[src*="core/js/unsent-text"]')
+        assert script is not None
+        assert not script.has_attr("data-user-id")
+
+
+@pytest.mark.django_db
 class TestConfirmLoginCodePage:
     def test_back_to_sign_in_abandons_the_pending_code(self):
         # While a code is pending, allauth redirects the login page back to this one.
@@ -646,6 +662,15 @@ class TestConfirmLoginCodePage:
 
         assert landed.status_code == 200
         assert landed.request["PATH_INFO"] == reverse("account_login")
+
+    def test_back_to_sign_in_spares_the_unsent_text_of_an_expired_sign_in(self):
+        client = Client()
+        client.post(reverse("account_request_login_code"), {"email": "typo@test.com"})
+
+        page = BeautifulSoup(client.get(reverse("account_confirm_login_code")).content, "html.parser")
+
+        assert page.select_one(f'form[action="{reverse("account_logout")}"]')
+        assert not page.select("[data-signs-out]")
 
     def test_a_code_typed_in_lowercase_signs_in(self):
         user = User.objects.create_user(username="lower", email="lower@test.com", password="x")  # noqa: S106

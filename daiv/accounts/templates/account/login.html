@@ -9,6 +9,9 @@
 
 {% block open_graph %}{% endblock %}
 
+{# Signing out lands here, where the script deletes the person's unsent texts. #}
+{% block alpine_plugins %}<script defer src="{% static 'core/js/unsent-text.js' %}"></script>{% endblock %}
+
 {% block content %}
 <div class="auth-page">
     {% include "core/_backdrop_lines.html" %}

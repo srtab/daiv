@@ -1,4 +1,4 @@
-{% load avatar_tags i18n icon_tags nav_tags %}
+{% load avatar_tags i18n icon_tags l10n nav_tags %}
 
 <aside data-testid="app-sidebar"
        {% if sheet %}class="flex min-h-0 w-full flex-1 flex-col shrink-0 bg-surface-1"{% else %}id="app-sidebar" class="sidebar sidebar--rail relative hidden w-(--app-sidebar-width) shrink-0 border-r border-border bg-surface-1 md:flex md:flex-col"{% endif %}
@@ -88,7 +88,7 @@
           {% endif %}
         </p>
         <div class="my-1 border-t border-border"></div>
-        <form method="post" action="{% url 'account_logout' %}">
+        <form method="post" action="{% url 'account_logout' %}" data-signs-out="{{ user.pk|unlocalize }}">
           {% csrf_token %}
           <button type="submit" class="account-menu__item">
             {% icon "arrow-right-start-on-rectangle" "h-4 w-4 shrink-0" %}

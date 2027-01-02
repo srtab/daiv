@@ -1598,8 +1598,7 @@ process.stdout.write(JSON.stringify({ ended }));
 UNSTARTED_SCENARIO = """
 await chat.submit();
 const ended = dispatched.filter((e) => e.type === "daiv:live-run-ended").map((e) => e.detail);
-const failed = chat.turns.filter((t) => t.role === "run_status" && t.status === "failed").length;
-process.stdout.write(JSON.stringify({ ended, failed, constructed }));
+process.stdout.write(JSON.stringify({ ended, turns: chat.turns.length, constructed }));
 """
 
 
@@ -1617,7 +1616,7 @@ def test_a_send_that_never_streamed_announces_not_started(fetch):
     (detail,) = out["ended"]
     assert detail["runId"]
     assert (detail["reason"], detail["own"]) == ("not_started", True)
-    assert (out["failed"], out["constructed"]) == (1, 0)
+    assert (out["turns"], out["constructed"]) == (0, 0)
 
 
 def test_a_live_run_named_while_sending_is_not_followed():
@@ -1682,10 +1681,10 @@ def test_a_refused_answer_to_a_question_is_dropped_and_leaves_the_draft_alone(vi
 
 
 @pytest.mark.parametrize(("status", "message"), [(409, BUSY_THREAD), (400, "Bad ref")], ids=["409", "400"])
-def test_a_send_refused_for_another_reason_keeps_its_failed_marker(status, message):
+def test_a_send_refused_for_another_reason_comes_back_to_the_draft_saying_why(status, message):
     out = _refused_send(status)
 
-    assert (out["failed"], out["toasts"]) == ([["failed", message]], [])
+    assert out == {"turns": ["u1", "a1"], "failed": [], "draft": "hello", "toasts": [[message, "error"]]}
 
 
 SERVED_STATE = {

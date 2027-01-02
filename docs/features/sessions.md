@@ -412,6 +412,12 @@ Only one run can be in flight per session at a time. While a run streams, select
 
 A message you send while the session is busy is not refused. It shows as **Pending** and waits for the session's next run, which starts as soon as the current one ends and answers it together with anything else that arrived meanwhile. The page follows that run when it starts. [The session inbox](#the-session-inbox) describes the rule.
 
+### Unsent messages
+
+Text you leave in the message box is still there when you open the page again in the same browser. Each session keeps its own, and so does **New session**. It stays until you send the message, empty the box or sign out. If your sign-in expires, the text waits until you sign in again, and nobody else who signs in on that browser sees it.
+
+DAIV's server receives the text only when you send it, so it doesn't follow you to another browser or device. If a message can't be sent, its text returns to the message box and an error says why. If the connection drops before DAIV answers, the page asks whether the message arrived, then and when you send the text again, so DAIV doesn't get it twice. With the same page open in two tabs, the text typed last is kept. Repositories, the model, the environment and the other choices on **New session** are not kept, and neither is what you type on a question card.
+
 ### Model, thinking level and sandbox environment
 
 Each session pins three choices, set before your first message and fixed afterwards:

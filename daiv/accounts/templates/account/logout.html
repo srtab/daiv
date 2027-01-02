@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n l10n static %}
 
 {% block title %}{% translate "Sign out" %} — DAIV{% endblock %}
 
@@ -9,6 +9,8 @@
 
 {% block open_graph %}{% endblock %}
 
+{% block alpine_plugins %}<script defer src="{% static 'core/js/unsent-text.js' %}" data-user-id="{{ user.pk|unlocalize }}"></script>{% endblock %}
+
 {% block content %}
 <div class="auth-page">
     <div class="auth-card">
@@ -16,7 +18,7 @@
             <h2 class="empty-state__title">{% translate "Sign out" %}</h2>
             <p class="empty-state__body">{% translate "Are you sure you want to sign out?" %}</p>
         </div>
-        <form method="post" class="animate-fade-up mt-6 flex gap-3" style="--stagger: 1">
+        <form method="post" data-signs-out="{{ user.pk|unlocalize }}" class="animate-fade-up mt-6 flex gap-3" style="--stagger: 1">
             {% csrf_token %}
             <a href="{% url 'dashboard' %}" class="btn-secondary flex-1 px-4 py-3">
                 {% translate "Cancel" %}
