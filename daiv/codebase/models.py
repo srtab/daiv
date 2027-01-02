@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Self
 
 from django.conf import settings
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
@@ -484,9 +484,13 @@ class PlatformAccountQuerySet(models.QuerySet):
         """Without the commit authors for whom the platform names no account."""
         return self.exclude(uid__startswith=PlatformAccount.AUTHOR_PREFIX)
 
+    def removed(self) -> PlatformAccountQuerySet:
+        """The people an operator removed, in the order DAIV first stored them."""
+        return self.filter(removed_at__isnull=False).order_by("pk")
+
     def correctable(self) -> PlatformAccountQuerySet:
-        """The accounts and commit authors an administrator can correct: all but the bot user."""
-        return self.on_platform().filter(is_bot_user=False)
+        """The accounts and commit authors an administrator can correct: all but the bot user and removed people."""
+        return self.on_platform().filter(is_bot_user=False, removed_at=None)
 
     def automated(self) -> PlatformAccountQuerySet:
         return self.filter(self.AUTOMATED, is_bot_user=False)
@@ -500,6 +504,8 @@ class PlatformAccount(models.Model):
     platform names no account for, whose ``uid`` starts with ``email:``.
 
     Whether it is automated is decided when read: an administrator's correction, else what DAIV detected.
+
+    One removed on request (``codebase.removed_people``) keeps its row, without a name or an address.
     """
 
     AUTHOR_PREFIX = "email:"
@@ -553,6 +559,15 @@ class PlatformAccount(models.Model):
         verbose_name=_("corrected by"),
     )
     override_at = models.DateTimeField(_("corrected at"), null=True, blank=True)
+    removed_at = models.DateTimeField(
+        _("removed at"), null=True, blank=True, help_text=_("When an operator removed the person from the history.")
+    )
+    address_codes = models.JSONField(
+        _("address codes"),
+        default=list,
+        blank=True,
+        help_text=_("What DAIV recognizes the commits of a removed person by."),
+    )
 
     objects = PlatformAccountQuerySet.as_manager()
 
@@ -582,6 +597,11 @@ class PlatformAccount(models.Model):
         return self.uid.startswith(self.AUTHOR_PREFIX)
 
     @property
+    def removed_marker(self) -> str:
+        """What the commits of a removed person hold for an email address."""
+        return f"removed:{self.pk}"
+
+    @property
     def is_automated(self) -> bool:
         if self.is_bot_user:
             return False
@@ -608,7 +628,19 @@ class PlatformAccount(models.Model):
         self.automated_override = automated
         self.override_by = by
         self.override_at = timezone.now()
-        self.save(update_fields=["automated_override", "override_by", "override_at"])
+        with transaction.atomic():
+            self.save(update_fields=["automated_override", "override_by", "override_at"])
+            self._forget_answers()
+
+    def _forget_answers(self) -> None:
+        """Have this correction decide for the authorship whose answer a removal had settled."""
+        from codebase.commit_authors import CommitAuthors
+
+        settled = MergeRequestAuthorship.objects.of_provider(self.provider).exclude(counts_as_person=None)  # ty: ignore[missing-attribute]
+        if rows := list(settled):
+            authors = CommitAuthors()
+            own = [row.pk for row in rows if authors.owner_of(row.name, row.email, row.account) == self]
+            settled.filter(models.Q(pk__in=own) | models.Q(account=self)).update(counts_as_person=None)
 
 
 class _ListHolds(models.Func):
@@ -665,7 +697,6 @@ class HistoryMergeRequest(models.Model):
 
     sync = models.ForeignKey(MergeHistorySync, on_delete=models.CASCADE, related_name="merge_requests", db_index=False)
     iid = models.PositiveIntegerField(_("merge request IID"))
-    title = models.CharField(_("title"), max_length=512, blank=True)
     state = models.CharField(_("state"), max_length=10, choices=State.choices)
     author = models.ForeignKey(
         PlatformAccount,
@@ -685,7 +716,6 @@ class HistoryMergeRequest(models.Model):
         related_name="assigned_merge_requests",
         verbose_name=_("assignee"),
     )
-    source_branch = models.CharField(_("source branch"), max_length=255)
     target_branch = models.CharField(_("target branch"), max_length=255)
     opened_at = models.DateTimeField(_("opened at"))
     merged_at = models.DateTimeField(_("merged at"), null=True, blank=True)
@@ -713,6 +743,12 @@ class HistoryMergeRequest(models.Model):
         return f"{self.sync_id}!{self.iid} ({self.state})"
 
 
+class MergeRequestAuthorshipQuerySet(models.QuerySet):
+    def of_provider(self, provider: str) -> MergeRequestAuthorshipQuerySet:
+        """What the history of one platform holds, with the accounts."""
+        return self.filter(merge_request__sync__provider=provider).select_related("account")
+
+
 class MergeRequestAuthorship(models.Model):
     """What one commit author added to a merge request."""
 
@@ -733,6 +769,14 @@ class MergeRequestAuthorship(models.Model):
     is_daiv = models.BooleanField(_("is DAIV"), default=False)
     commits = models.PositiveIntegerField(_("commits"))
     merge_commits = models.PositiveIntegerField(_("merge commits"), default=0)
+    counts_as_person = models.BooleanField(
+        _("counts as a person's"),
+        null=True,
+        blank=True,
+        help_text=_("Set where removing a person would have changed the answer; empty works it out when read."),
+    )
+
+    objects = MergeRequestAuthorshipQuerySet.as_manager()
 
     class Meta:
         verbose_name = _("Merge Request Authorship")

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-31 00:52+0000\n"
+"POT-Creation-Date: 2027-01-01 23:50+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -281,6 +281,18 @@ msgstr "corrigida por"
 msgid "corrected at"
 msgstr "corrigida em"
 
+msgid "removed at"
+msgstr "removida em"
+
+msgid "When an operator removed the person from the history."
+msgstr "Quando um operador removeu a pessoa do histórico."
+
+msgid "address codes"
+msgstr "códigos dos endereços"
+
+msgid "What DAIV recognizes the commits of a removed person by."
+msgstr "Aquilo por que o DAIV reconhece os commits de uma pessoa removida."
+
 msgid "Platform Account"
 msgstr "Conta na Plataforma"
 
@@ -353,6 +365,12 @@ msgstr "commits"
 
 msgid "merge commits"
 msgstr "commits de merge"
+
+msgid "counts as a person's"
+msgstr "conta como de uma pessoa"
+
+msgid "Set where removing a person would have changed the answer; empty works it out when read."
+msgstr "Preenchido quando remover uma pessoa teria mudado a resposta; vazio calcula-a na leitura."
 
 msgid "Merge Request Authorship"
 msgstr "Autoria de Merge Request"

@@ -725,9 +725,9 @@ class ImpactReport:
             merge_request__in=merges.values("pk"), is_daiv=False, commits__gt=F("merge_commits")
         )
         edited = {
-            (row.repository, row.merge_request_id)  # ty: ignore[missing-attribute]
+            (row.repository, row.merge_request_id)
             for row in added.annotate(repository=F("merge_request__sync")).select_related("account")
-            if authors.is_person(row.name, row.email, row.account)
+            if authors.counts_as_person(row)
         }
         return Counter(repository for repository, _pk in edited)
 

@@ -38,7 +38,7 @@ from codebase.base import (
     User,
 )
 from codebase.clients import RepoClient
-from codebase.clients.base import CommentThread, Emoji, GitAuthEnv, T, WebhookSetupResult, is_not_found, is_refused
+from codebase.clients.base import CommentThread, Emoji, GitAuthEnv, T, WebhookSetupResult, is_not_found
 from codebase.exceptions import CloneRefNotFoundError, PlatformRateLimitedError, ReviewCheckRefused
 from codebase.utils import is_git_ref_not_found_text
 from core.constants import REVIEW_CHECK_NAME, has_bot_label
@@ -76,7 +76,7 @@ query($owner: String!, $name: String!, $size: Int!, $cursor: String) {{
     pullRequests(first: $size, after: $cursor, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{
       pageInfo {{ hasNextPage endCursor }}
       nodes {{
-        number title state createdAt mergedAt closedAt updatedAt headRefName baseRefName headRefOid
+        number state createdAt mergedAt closedAt updatedAt baseRefName headRefOid
         mergeCommit {{ oid }}
         author {{
           __typename login
@@ -1017,7 +1017,7 @@ class GitHubClient(RepoClient):
         try:
             _headers, user = self.client.requester.requestJsonAndCheck("GET", f"/user/{uid}")
         except GithubException as err:
-            if is_refused(err):
+            if is_not_found(err):
                 return None
             raise
         return HistoryAccount(
@@ -1115,11 +1115,9 @@ class GitHubClient(RepoClient):
         commits = node["commits"]
         return HistoryItem(
             iid=node["number"],
-            title=node["title"],
             state=state,
             author=self._to_history_account(node["author"]),
             assignee=next((account for account in assignees if account and account.uid != self.bot_identity.uid), None),
-            source_branch=node["headRefName"],
             target_branch=node["baseRefName"],
             head_sha=node["headRefOid"] or "",
             merge_commit_sha=node["mergeCommit"]["oid"] if state == HistoryState.MERGED and node["mergeCommit"] else "",

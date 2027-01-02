@@ -193,6 +193,26 @@ class TestPrivacy:
         assert links
         assert {link.get_text() for link in links} == {landing.PRIVACY_CONTACT}
 
+    def test_it_tells_contributors_what_is_kept_about_them(self, monkeypatch):
+        monkeypatch.setattr(core_settings, "EXTERNAL_URL", HttpUrl("https://daivagent.com"))
+
+        soup = BeautifulSoup(Client().get(reverse("privacy")).content, "html.parser")
+
+        assert soup.find("time")["datetime"] == "2027-01-02"
+        text = " ".join(soup.find("article").get_text(" ").split())
+        assert (
+            "collect when you visit them, sign in or contribute to a repository DAIV works in, who receives it, and "
+            "how to reach us."
+        ) in text
+        assert "and the people who contribute to the repositories it works in." in text
+        headings = [heading["id"] for heading in soup.select("article h2")]
+        assert headings[headings.index("accounts") + 1] == "contributing"
+        assert "whoever opened it, was assigned to it or wrote one of its commits;" in text
+        assert (
+            "We then keep only your GitHub user ID and a code made from each address, to recognize them. The names of "
+            "repositories and branches stay as they are, even if they contain your username."
+        ) in text
+
     def test_the_contact_link_opens_a_mail_to_the_address(self, monkeypatch):
         monkeypatch.setattr(core_settings, "EXTERNAL_URL", HttpUrl("https://daivagent.com"))
 
