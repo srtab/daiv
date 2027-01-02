@@ -198,7 +198,7 @@ class TestPrivacy:
 
         soup = BeautifulSoup(Client().get(reverse("privacy")).content, "html.parser")
 
-        assert soup.find("time")["datetime"] == "2027-01-01"
+        assert soup.find("time")["datetime"] == "2027-01-02"
         text = " ".join(soup.find("article").get_text(" ").split())
         assert (
             "collect when you visit them, sign in or contribute to a repository DAIV works in, who receives it, and "

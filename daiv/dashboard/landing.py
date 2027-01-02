@@ -15,7 +15,7 @@ DEPLOYMENT_URL = f"{DOCS_ROOT}/getting-started/deployment/"
 PROJECT_HOST = urlsplit(CANONICAL_ORIGIN).hostname
 PRIVACY_MAILBOX = "privacy"
 PRIVACY_CONTACT = f"{PRIVACY_MAILBOX}@{PROJECT_HOST}"
-PRIVACY_UPDATED = date(2027, 1, 1)
+PRIVACY_UPDATED = date(2027, 1, 2)
 PRIVACY_DESCRIPTION = (
     "What daivagent.com and its docs collect when you visit, sign in or contribute to a repository, who gets it and "
     "how to reach us."
