@@ -14,7 +14,7 @@ PRELUDE = (
     REACTIVITY
     + BROWSER_STORAGE
     + """
-const storage = browserStorage(payload.stored, { blocked: payload.blocked });
+const storage = browserStorage(payload.stored);
 const posted = [];
 // The messages the server has, which a page asks about when an answer to one was lost; null while it can't be asked.
 let taken = {};
@@ -28,7 +28,9 @@ const post = ({ body }) => new Promise((resolve, reject) => posted.push({ ...JSO
 )
 
 BODY = """
-Object.defineProperty(sandbox.window, "localStorage", { get: () => storage });
+Object.defineProperty(sandbox.window, "localStorage", {
+  get: () => { if (payload.blocked) throw new Error("storage blocked"); return storage; },
+});
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const left = [];
 sandbox.window.location.replace = (url) => left.push(url);
@@ -121,8 +123,10 @@ chat.waitingSince = payload.waiting;
 chat.draftMessage = "first";
 chat.submit();
 const onItsWay = [chat.draftMessage, box("t1")];
-if (payload.typed !== null) chat.draftMessage = "x";
-if (payload.typed !== null) chat.draftMessage = payload.typed;
+if (payload.typed !== null) {
+  chat.draftMessage = "x";
+  chat.draftMessage = payload.typed;
+}
 const meanwhile = box("t1");
 await answer(payload.status);
 return { onItsWay, meanwhile, box: chat.draftMessage, kept: box("t1") };

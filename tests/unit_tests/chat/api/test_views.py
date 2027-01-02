@@ -2038,11 +2038,6 @@ async def test_a_turn_whose_run_cannot_be_recorded_frees_the_slot_and_puts_back_
     await user.adelete()
 
 
-# ---------------------------------------------------------------------------
-# GET /chat/sent-message — what became of a message whose answer was lost
-# ---------------------------------------------------------------------------
-
-
 async def _ask_about(client, raw: str, thread_id: str, message_id: str):
     return await client.get(
         f"/chat/sent-message?thread_id={thread_id}&message_id={message_id}", headers=_auth_headers(raw)
@@ -2074,11 +2069,7 @@ async def test_a_queued_message_is_found_as_it_was_answered(client: TestAsyncCli
     await Session.objects.acreate(
         origin=SessionOrigin.CHAT, thread_id="t-busy", user=user, repo_id="a/b", ref="main", active_run_id="r-existing"
     )
-    answered = await client.post(
-        "/chat/completions",
-        json=_run_agent_input(threadId="t-busy"),
-        headers=_auth_headers(raw, **{"X-Repo-ID": "a/b", "X-Ref": "main"}),
-    )
+    answered = await _send(client, raw, "t-busy", [])
 
     found = await _ask_about(client, raw, "t-busy", "m-1")
 

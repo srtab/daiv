@@ -18,9 +18,8 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const payload = JSON.parse(readFileSync(0, "utf8"));
-const storage = browserStorage(payload.stored, { blocked: payload.blocked, quota: payload.quota });
+const storage = browserStorage(payload.stored, payload.quota);
 let now = 1_000_000;
-// Loads a page that says `userId` is signed in, or nobody.
 const loadPage = (userId) => {
   const listeners = {};
   const sandbox = {

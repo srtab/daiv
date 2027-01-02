@@ -129,7 +129,7 @@
   <div class="chat-shell">
 
     <div class="chat-column"
-         :class="{ 'chat-column--empty': (!thread || firstTurnRefused) && turns.length === 0 }">
+         :class="{ 'chat-column--empty': awaitsFirstTurn && turns.length === 0 }">
       {% if watch_only %}
         <div x-show="turns.length === 0" class="notice mb-4">
           {% blocktranslate with iid=session.merge_request_iid|unlocalize %}This session tracks CI on !{{ iid }}. It gets a transcript once DAIV looks at a failure or someone mentions it on the merge request.{% endblocktranslate %}
@@ -157,7 +157,7 @@
       <div class="chat-transcript">
         {% if not session %}
         {# Empty state, centred above the composer. ``x-show``, not ``x-if``: HTMX wires the card's pickers only at page load. #}
-        <div class="chat-hero" x-show="(!thread && turns.length === 0) || firstTurnRefused">
+        <div class="chat-hero" x-show="awaitsFirstTurn && turns.length === 0">
           <span class="chat-hero__eyebrow">{% translate "New session" %}</span>
           <h1 class="chat-hero__title">{% translate "What are we building today?" %}</h1>
           {% include "chat/_workspace_card.html" %}

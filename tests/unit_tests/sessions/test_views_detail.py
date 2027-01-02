@@ -215,13 +215,9 @@ def test_the_hand_off_cap_follows_the_setting(member_client, monkeypatch):
 @pytest.mark.django_db
 def test_the_message_box_keeps_its_text_per_person(member_client, member_user):
     html = render_new_chat(member_client)
-    scripts = [script.get("src", "") for script in BeautifulSoup(html, "html.parser").select("script")]
-    (storage,), (chat,) = (
-        [i for i, src in enumerate(scripts) if name in src] for name in ("core/js/unsent-text", "chat/js/chat-stream")
-    )
 
     assert f'userId: "{member_user.pk}"' in html
-    assert storage < chat
+    assert html.index("core/js/unsent-text") < html.index("chat/js/chat-stream")
 
 
 @pytest.mark.django_db
@@ -242,7 +238,7 @@ def test_the_workspace_card_is_in_the_page_at_load_not_inserted_by_alpine(member
 
     assert parser.tags is not None
     assert "template" not in parser.tags
-    assert 'class="chat-hero" x-show="(!thread && turns.length === 0) || firstTurnRefused"' in html
+    assert 'class="chat-hero" x-show="awaitsFirstTurn && turns.length === 0"' in html
 
 
 @pytest.mark.django_db

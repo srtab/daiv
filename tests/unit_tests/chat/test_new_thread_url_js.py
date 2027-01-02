@@ -9,6 +9,7 @@ pytestmark = requires_node
 
 BODY = """
 const opened = [];
+let openedBeforeTheAnswer = null;
 let streamed = 0;
 sandbox.window.location.replace = (url) => opened.push(url);
 const chat = registry.chat({ endpoint: "/api/chat" });
@@ -32,7 +33,7 @@ process.stdout.write(JSON.stringify({
 
 
 def _send_first(reply: dict, *, status: int = 200) -> dict:
-    return run_chat_stream(BODY, {"reply": reply, "status": status}, prelude="let openedBeforeTheAnswer = null;")
+    return run_chat_stream(BODY, {"reply": reply, "status": status})
 
 
 @pytest.mark.parametrize(

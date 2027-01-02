@@ -157,6 +157,10 @@ class QueuedMessage(Schema):
     run_id: str | None
     position: str = "next"
 
+    @classmethod
+    def holding(cls, event: InboxEvent) -> QueuedMessage:
+        return cls(event_id=str(event.pk), run_id=str(event.run_id) if event.run_id else None)
+
 
 class RunHandle(Schema):
     """The default ``POST /completions`` response: a pointer to the detached run.
@@ -569,7 +573,7 @@ async def _waiting_to_start(session: Session) -> bool:
     return session_activity(session, unfinished).waiting  # ty: ignore[invalid-explicit-return]
 
 
-async def _queue_message(thread_id: str, *, user, prompt: str, message_id: str, tools_selection: dict) -> dict:
+async def _queue_message(thread_id: str, *, user, prompt: str, message_id: str, tools_selection: dict) -> QueuedMessage:
     """Hold a message sent while the session is busy as a ``chat_message`` event for its next run, with the Tools
     selection it was sent with, which the session takes when that run does."""
     payload: dict = {"text": prompt, "agui_message_id": message_id, **tools_selection}
@@ -580,19 +584,15 @@ async def _queue_message(thread_id: str, *, user, prompt: str, message_id: str, 
         wake=True,
         author=user,
     )
-    return _queued_payload(result.event, result.run_id)
+    return QueuedMessage.holding(result.event)
 
 
-def _queued_payload(event: InboxEvent, run_id: uuid.UUID | None) -> dict:
-    return {"event_id": str(event.pk), "run_id": str(run_id) if run_id else None, "position": "next"}
-
-
-def _queued_frames(thread_id: str, run_id: str, queued: dict):
+def _queued_frames(thread_id: str, run_id: str, queued: QueuedMessage):
     """The well-formed AG-UI stream a queued message answers with: the run starts, says it is queued, and finishes
     with no assistant content."""
     events = (
         RunStartedEvent(type=EventType.RUN_STARTED, thread_id=thread_id, run_id=run_id),
-        CustomEvent(type=EventType.CUSTOM, name="daiv.queued", value=queued),
+        CustomEvent(type=EventType.CUSTOM, name="daiv.queued", value=queued.model_dump()),
         RunFinishedEvent(type=EventType.RUN_FINISHED, thread_id=thread_id, run_id=run_id),
     )
     for event in events:
@@ -655,7 +655,7 @@ async def sent_message(
     source_key = kinds.SourceKey.chat(message_id)
     event = await InboxEvent.objects.filter(session__in=session, source_key=source_key).afirst()
     if event is not None:
-        return {"queued": _queued_payload(event, event.run_id)}
+        return {"queued": QueuedMessage.holding(event)}
     if await Run.objects.filter(session__in=session, message_id=message_id).aexists():
         return {}
     raise HttpError(404, "Message not found")

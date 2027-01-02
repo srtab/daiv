@@ -4,7 +4,7 @@ from tests.unit_tests.jsdriver import requires_node
 pytestmark = requires_node
 
 TWO = [{"repo_id": "g/a", "ref": "main"}, {"repo_id": "g/b", "ref": ""}]
-GLOBALS = "history: { replaceState: () => {} }, setTimeout,"
+GLOBALS = "setTimeout,"
 
 SETUP = """
 const chat = registry.chat({

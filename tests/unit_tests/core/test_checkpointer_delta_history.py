@@ -71,7 +71,6 @@ def _graph(saver: AsyncRedisSaver):
 @pytest.fixture
 async def saver(settings):
     settings.DJANGO_REDIS_CHECKPOINT_URL = REDIS_URL
-    settings.DJANGO_REDIS_CHECKPOINT_TTL_MINUTES = 60 * 24 * 7
     for attempt in range(2):
         try:
             async with open_checkpointer() as saver:

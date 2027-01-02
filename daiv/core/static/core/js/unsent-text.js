@@ -51,14 +51,17 @@
       this._key = entriesOf(userId) + page;
       this._stored = read(this._key);
       this.text = this._stored;
-      // In the order they were sent.
       this._messages = this._readMessages();
       for (const message of this._messages.filter((message) => !message.returned)) this._putBack(message);
     }
 
     /** The messages back in the box that the server may have taken. */
     get unsure() {
-      return this._messages.filter((message) => message.returned && message.unsure);
+      return this._returned.filter((message) => message.unsure);
+    }
+
+    get _returned() {
+      return this._messages.filter((message) => message.returned);
     }
 
     keep(text) {
@@ -94,10 +97,8 @@
 
     /** A message the server took and gave back: it was sent before any still on its way. */
     takeBack(message) {
-      const first = { ...message, sentAt: 0, unsure: false, returned: false };
-      this._messages.unshift(first);
-      this._putBack(first);
-      this._saveBox();
+      this._messages.unshift({ ...message, sentAt: 0, unsure: false, returned: false });
+      this.refused(message.id, { unsure: false });
     }
 
     /** The box's text left it for good. */
@@ -111,8 +112,7 @@
     moveTo(page) {
       const { text, _messages: messages } = this;
       for (const message of messages) this._forget(message);
-      this.text = "";
-      this._saveBoxUnlessTypedElsewhere();
+      this.clear();
       this._key = entriesOf(this._userId) + page;
       this._messages = messages;
       this.text = text;
@@ -130,14 +130,14 @@
     }
 
     _forgetReturned() {
-      for (const message of this._messages.filter((message) => message.returned)) this._forget(message);
+      for (const message of this._returned) this._forget(message);
     }
 
     /** The returned messages the box still starts with, and what is below them. */
     _split() {
       const returned = [];
       let below = this.text;
-      for (const message of this._messages.filter((message) => message.returned)) {
+      for (const message of this._returned) {
         if (below !== message.text && !below.startsWith(message.text + GAP)) continue;
         returned.push(message);
         below = below.slice(message.text.length + GAP.length);
@@ -161,7 +161,7 @@
     }
 
     _readSignedOut() {
-      return attempt((storage) => storage.getItem(signedOutKey(this._userId)));
+      return read(signedOutKey(this._userId));
     }
 
     _readMessages() {
@@ -178,7 +178,7 @@
     _saveBox() {
       if (!this._keeps) return;
       this._stored = write(this._key, this.text);
-      for (const message of this._messages.filter((message) => message.returned)) this._saveMessage(message);
+      for (const message of this._returned) this._saveMessage(message);
     }
 
     _saveBoxUnlessTypedElsewhere() {
