@@ -1578,6 +1578,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#remove_person" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        remove_person
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#setup_checkpoint_saver" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1807,6 +1818,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#remove_person" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        remove_person
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#setup_checkpoint_saver" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1935,10 +1957,10 @@
 
 
 <h1 id="management-commands">Management commands</h1>
-<p>DAIV ships twelve <code>django-admin</code> commands for setup and operator repairs. Run them inside the app container:</p>
+<p>DAIV ships thirteen <code>django-admin</code> commands for setup and operator repairs. Run them inside the app container:</p>
 <div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Bash</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1">1</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>app<span class="w"> </span>django-admin<span class="w"> </span>&lt;command&gt;
 </code></pre></div></td></tr></table></div>
-<p>Four of the twelve run on their own, so a manual run is the exception:</p>
+<p>Four of the thirteen run on their own, so a manual run is the exception:</p>
 <table>
 <thead>
 <tr>
@@ -1965,7 +1987,7 @@
 </tr>
 </tbody>
 </table>
-<p>The other eight run only when you run them.</p>
+<p>The other nine run only when you run them.</p>
 <h2 id="archive_sessions"><code>archive_sessions</code></h2>
 <p>Copies the live checkpoint of every session that has no archive into the session archive, so the transcript outlives the checkpointer TTL. Run it once after upgrading to the release that archives sessions, before those checkpoints expire; <code>UPGRADING.md</code> says so. Running it again retries the sessions that failed. It does not run on its own.</p>
 <p>This command takes no options.</p>
@@ -2106,15 +2128,47 @@
 <p>This command takes no options.</p>
 <div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Bash</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-7-1">1</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>app<span class="w"> </span>django-admin<span class="w"> </span>release_orphan_queued_sessions
 </code></pre></div></td></tr></table></div>
+<h2 id="remove_person"><code>remove_person</code></h2>
+<p>Erases one person's name, username and email addresses from the merge history behind <strong>Impact</strong>, in every repository, and keeps later fetches from storing them again. See <a href="../../features/impact/#remove-a-person-from-the-history">Remove a person from the history</a> for the steps and for what DAIV keeps. It does not run on its own.</p>
+<p>The command prints the account, its addresses, how many merge requests and commits it covers, and the commit authors left with the same name. It waits up to three minutes for a running fetch of the merge history to end, and fails without changing anything when nobody matches, when several accounts match, or when the match is the bot user. When several match, it lists their user IDs so you can name one.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>A removal can't be undone. Run the command with <code>--dry-run</code> first.</p>
+</div>
+<table>
+<thead>
+<tr>
+<th>Argument / option</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>person</code></td>
+<td>Username, email address or git platform user ID of the person. Write a user ID as <code>id:&lt;user-id&gt;</code> when it could also be a username.</td>
+</tr>
+<tr>
+<td><code>--dry-run</code></td>
+<td>Say what would be erased without changing anything.</td>
+</tr>
+<tr>
+<td><code>--accept-new-key</code></td>
+<td>After the <a href="../env-variables/#external-url-and-encryption-key">encryption key</a> changed, drop the address codes made with the old one, so that the merge history is fetched again. Takes no person.</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Bash</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-8-1">1</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>app<span class="w"> </span>django-admin<span class="w"> </span>remove_person<span class="w"> </span>&lt;username-or-email&gt;<span class="w"> </span>--dry-run
+</code></pre></div></td></tr></table></div>
+<p>Replace <code>&lt;username-or-email&gt;</code> with the person's username or one of their email addresses.</p>
 <h2 id="setup_checkpoint_saver"><code>setup_checkpoint_saver</code></h2>
 <p>Initializes the LangGraph Redis checkpointer indices. It runs on every container start, so run it by hand only after you reset the checkpointer's Redis store while DAIV is running.</p>
 <p>This command takes no options.</p>
-<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Bash</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-8-1">1</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>app<span class="w"> </span>django-admin<span class="w"> </span>setup_checkpoint_saver
+<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Bash</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-9-1">1</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>app<span class="w"> </span>django-admin<span class="w"> </span>setup_checkpoint_saver
 </code></pre></div></td></tr></table></div>
 <h2 id="setup_default_site"><code>setup_default_site</code></h2>
 <p>Updates the default Django <code>Site</code> domain from <code>DAIV_EXTERNAL_URL</code>, so sign-in emails link to the right host. It runs on every container start; run it by hand after you change <code>DAIV_EXTERNAL_URL</code> without restarting.</p>
 <p>This command takes no options.</p>
-<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Bash</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-9-1">1</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>app<span class="w"> </span>django-admin<span class="w"> </span>setup_default_site
+<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Bash</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-10-1">1</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>app<span class="w"> </span>django-admin<span class="w"> </span>setup_default_site
 </code></pre></div></td></tr></table></div>
 <h2 id="setup_langsmith_dashboard"><code>setup_langsmith_dashboard</code></h2>
 <p>Creates the LangSmith custom dashboard <strong>DAIV Monitoring</strong>, with the monitoring charts for DAIV. See <a href="../monitoring/#create-the-langsmith-dashboard">Create the LangSmith dashboard</a>. It needs <code>LANGSMITH_API_KEY</code> set in the container. It does not run on its own.</p>
@@ -2140,7 +2194,7 @@
 </tr>
 </tbody>
 </table>
-<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Bash</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-10-1">1</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>app<span class="w"> </span>django-admin<span class="w"> </span>setup_langsmith_dashboard<span class="w"> </span>--project<span class="w"> </span>&lt;project-name&gt;
+<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Bash</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-11-1">1</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>app<span class="w"> </span>django-admin<span class="w"> </span>setup_langsmith_dashboard<span class="w"> </span>--project<span class="w"> </span>&lt;project-name&gt;
 </code></pre></div></td></tr></table></div>
 <p>Replace <code>&lt;project-name&gt;</code> with your LangSmith project.</p>
 <h2 id="setup_webhooks"><code>setup_webhooks</code></h2>
@@ -2184,7 +2238,7 @@
 </tr>
 </tbody>
 </table>
-<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Bash</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-11-1">1</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>app<span class="w"> </span>django-admin<span class="w"> </span>setup_webhooks<span class="w"> </span>--update
+<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Bash</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-12-1">1</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>app<span class="w"> </span>django-admin<span class="w"> </span>setup_webhooks<span class="w"> </span>--update
 </code></pre></div></td></tr></table></div>
 <h2 id="sync_stuck_runs"><code>sync_stuck_runs</code></h2>
 <p>Reconciles runs that are not in a terminal state:</p>
@@ -2196,7 +2250,7 @@
 </ul>
 <p>It runs on its own every 5 minutes, so run it by hand only to reconcile right away.</p>
 <p>This command takes no options.</p>
-<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Bash</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-12-1">1</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>app<span class="w"> </span>django-admin<span class="w"> </span>sync_stuck_runs
+<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Bash</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-13-1">1</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>app<span class="w"> </span>django-admin<span class="w"> </span>sync_stuck_runs
 </code></pre></div></td></tr></table></div>
 
 
@@ -2220,7 +2274,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 20:12:08 UTC">December 17, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 2, 2027 01:33:41 UTC">January 2, 2027</span>
   </span>
 
     

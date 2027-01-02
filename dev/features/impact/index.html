@@ -1085,6 +1085,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#what-the-history-holds-about-people" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the history holds about people
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What the history holds about people">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#remove-a-person-from-the-history" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Remove a person from the history
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-the-encryption-key-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the encryption key changes
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#related-pages" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1997,6 +2036,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#what-the-history-holds-about-people" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the history holds about people
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What the history holds about people">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#remove-a-person-from-the-history" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Remove a person from the history
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-the-encryption-key-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the encryption key changes
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#related-pages" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2088,7 +2166,7 @@
 <li><a href="#cost-of-a-merged-change">What did a merged change cost?</a> The model spend on code for each merged change with DAIV's code.</li>
 </ul>
 <p>Under the answers, a table gives the <a href="#figures-per-repository">same figures for each repository</a>, so you can see where DAIV's merge requests are closed or left open.</p>
-<p>DAIV works the figures out from a history it keeps of every merge request in the repositories it worked in, from 52 weeks before the week it opened its first one. Below, a merge request is also a GitHub pull request.</p>
+<p>DAIV works the figures out from a history it keeps of every merge request in the repositories it worked in, from 52 weeks before the week it opened its first one. See <a href="#what-the-history-holds-about-people">what the history holds about people</a>. Below, a merge request is also a GitHub pull request.</p>
 <hr />
 <h2 id="change-in-delivery">Change in delivery</h2>
 <p>The two figures compare the 12 most recent full weeks with the year before DAIV:</p>
@@ -2347,6 +2425,57 @@
 <p>The bot user, the account DAIV works with on the git platform, isn't listed, because its merge requests count for the person who asked for them.</p>
 <p>To correct an account, turn its switch off or on. The change applies to the whole history, before and since DAIV, so on <strong>Impact</strong> it changes delivery in both periods, and whose commits count as added by people in the <a href="#outcome-of-daivs-merge-requests">outcome</a>. The row then says that an administrator left the account out or counted it, with the date. Your choice replaces what DAIV detected, and it stays when DAIV reads the account again.</p>
 <p>A switch in <strong>Commit authors without an account</strong> applies to that author only. While it is off, their commits don't count as added by people in the <a href="#outcome-of-daivs-merge-requests">outcome</a>.</p>
+<hr />
+<h2 id="what-the-history-holds-about-people">What the history holds about people</h2>
+<p>The merge history covers everyone who contributed to the repositories DAIV worked in, also people who never signed in to DAIV. If you run a DAIV, you are responsible for this data, so tell those people about it where your rules ask for it.</p>
+<table>
+<thead>
+<tr>
+<th>What DAIV keeps</th>
+<th>About whom</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Platform user ID, username, name and public email address</td>
+<td>Whoever opened a merge request or was assigned to it. On GitHub, also whoever wrote one of its commits</td>
+</tr>
+<tr>
+<td>The name and email address on the commits, and how many commits each author made</td>
+<td>Authors of commits in merge requests updated since DAIV opened its first one</td>
+</tr>
+</tbody>
+</table>
+<p>Beside these, DAIV keeps the number, target branch, dates, outcome and commit IDs of each merge request.</p>
+<p><strong>Who sees it:</strong> administrators only. <strong>Impact</strong> shows totals and names nobody. <strong>Accounts that count</strong> shows names, usernames and how much each one merged or committed. No page shows an email address.</p>
+<p><strong>When it goes:</strong> DAIV keeps the history for as long as it can reach the repository, because the comparison needs the year before DAIV. Once the git platform has refused DAIV a repository for 30 days, DAIV deletes what it holds of it. An outage, a rate limit or a rejected token deletes nothing. People known from that repository only go with it, and so does your correction of them on <strong>Accounts that count</strong>. <strong>Impact</strong> still counts the repository among those DAIV can no longer reach.</p>
+<p>If DAIV gets access to the repository back, it fetches the history again from the start, without the corrections it deleted. After more than 30 days without access to any repository, that is the whole history and every correction.</p>
+<h3 id="remove-a-person-from-the-history">Remove a person from the history</h3>
+<p>Whoever runs the server removes a person, with the <a href="../../reference/management-commands/#remove_person"><code>remove_person</code></a> command. It erases the person's name, username and email addresses from the history of every repository. The figures on <strong>Impact</strong> stay the same, and the person is no longer on <strong>Accounts that count</strong>, so correct their account before you remove them if you need to.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>A removal can't be undone. Copies in your database backups stay until you delete those backups.</p>
+</div>
+<ol>
+<li>
+<p>See what the command would erase. Give a username when the person has an account on the git platform, and an email address when they only wrote commits:</p>
+<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Bash</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1">1</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>app<span class="w"> </span>django-admin<span class="w"> </span>remove_person<span class="w"> </span>&lt;username-or-email&gt;<span class="w"> </span>--dry-run
+</code></pre></div></td></tr></table></div>
+<p>Replace <code>&lt;username-or-email&gt;</code> with the person's username or one of their email addresses.</p>
+</li>
+<li>
+<p>Check the account and the addresses it prints.</p>
+</li>
+<li>Run the command again without <code>--dry-run</code>.</li>
+<li>If it lists commit authors left with the same name, and one of them is the same person, run it again with that author's address.</li>
+</ol>
+<p>DAIV then keeps only the platform's user ID and, for each address, a code from which nobody can read the address. Later fetches recognize the person by these, by the account the platform links a commit to, and by the name their account has on the platform, so their merge requests and commits go on counting without a name. Someone removed by email address, without an account, is recognized by that address only: if they commit under another one, or open a merge request, remove them again.</p>
+<p>The command covers the people in the merge history only. A DAIV user of the same person stays as it is, with their sessions and runs, and so do the path of a repository and the target branch of a merge request that have their username in them, such as <code>&lt;username&gt;/feature</code>.</p>
+<h3 id="when-the-encryption-key-changes">When the encryption key changes</h3>
+<p>The codes depend on the instance's <a href="../../reference/env-variables/#external-url-and-encryption-key">encryption key</a>. After that key changes, DAIV can't recognize removed people by address, so it stops fetching the merge history and logs an error instead of storing them again. Restore the old key, or accept the new one:</p>
+<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Bash</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-1-1">1</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>app<span class="w"> </span>django-admin<span class="w"> </span>remove_person<span class="w"> </span>--accept-new-key
+</code></pre></div></td></tr></table></div>
+<p>This drops the codes made with the old key, and the next fetch goes on. DAIV still recognizes the merge requests of removed people who have an account on the git platform, and the commits under that account's current name or public email address, or that GitHub links to the account. Other commits of removed people can come back with their name and email address. Remove these people again by the email address on those commits, also when you removed them by username before.</p>
 <h2 id="related-pages">Related pages</h2>
 <ul>
 <li><a href="../merge-metrics/">Merge metrics</a> — the lines and commits DAIV counts for each merge into a default branch, and <a href="../merge-metrics/#difference-from-the-impact-figures">why they can differ from Impact</a></li>
@@ -2374,7 +2503,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 08:30:04 UTC">December 31, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 2, 2027 01:33:41 UTC">January 2, 2027</span>
   </span>
 
     
