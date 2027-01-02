@@ -289,12 +289,12 @@ class GitManager:
         ``ref`` must resolve — there is no empty-repo (``--cached``) fallback like the
         pre-sandbox implementation had.
         """
-        specs: list[tuple[str, ...]] = [("diff", ref), ("ls-files", "--others", "--exclude-standard")]
+        specs: list[tuple[str, ...]] = [("diff", ref), ("ls-files", "--others", "--exclude-standard", "-z")]
         diff_res, untracked_res = await self._git_batch(specs)
         self._require_ok(specs[0], diff_res)
         self._require_ok(specs[1], untracked_res)
 
-        untracked = self._nonempty_lines(untracked_res.output)
+        untracked = _listed_paths(untracked_res.output)
         batch_b = await self._git_batch([("diff", "--no-index", "/dev/null", f) for f in untracked])
         return self._append_untracked(diff_res.output, untracked, batch_b)
 
@@ -305,11 +305,14 @@ class GitManager:
         diagnose one via the other), but names come straight from git — no diff-header
         parsing, so paths with spaces/quotes are exact. One batched round-trip.
         """
-        specs: list[tuple[str, ...]] = [("diff", "--name-only", ref), ("ls-files", "--others", "--exclude-standard")]
+        specs: list[tuple[str, ...]] = [
+            ("diff", "--name-only", "-z", ref),
+            ("ls-files", "--others", "--exclude-standard", "-z"),
+        ]
         changed_res, untracked_res = await self._git_batch(specs)
         self._require_ok(specs[0], changed_res)
         self._require_ok(specs[1], untracked_res)
-        return self._nonempty_lines(changed_res.output) + self._nonempty_lines(untracked_res.output)
+        return _listed_paths(changed_res.output) + _listed_paths(untracked_res.output)
 
     async def pending_merge(self) -> PendingMerge | None:
         """The merge in progress, or ``None``. One round-trip, and a second when the merge left unmerged files.
@@ -335,8 +338,7 @@ class GitManager:
             grep_res = await self._git(*grep_args, check=False)
             if grep_res.exit_code not in (0, 1):
                 self._require_ok(grep_args, grep_res)
-            # The output interleaves stderr, so a warning can lead the first path's chunk.
-            hits = {chunk.rsplit("\n", 1)[-1] for chunk in grep_res.output.split("\0")}
+            hits = set(_listed_paths(grep_res.output))
             conflicted = tuple(path for path in unmerged if path in hits)
         names = self._nonempty_lines(name_res.output) if name_res.exit_code == 0 else []
         branch = names[-1] if names and not any(char in names[-1] for char in "~^") else None
@@ -401,7 +403,7 @@ class GitManager:
         batch_a: list[tuple[str, ...]] = [
             ("status", "--porcelain", *flags, *spec),
             ("merge-base", f"origin/{base_branch}", "HEAD", *([merge_head] if merge_head else [])),
-            ("ls-files", "--others", "--exclude-standard", *spec),
+            ("ls-files", "--others", "--exclude-standard", "-z", *spec),
             ("ls-remote", "--heads", "origin"),
             ("rev-parse", "HEAD"),
         ]
@@ -452,7 +454,7 @@ class GitManager:
         self._require_ok(batch_a[3], lsremote_res)
         head = self._sha_from(batch_a[4], self._require_ok(batch_a[4], head_res))
 
-        untracked = self._nonempty_lines(_without_unreadable(untracked_res.output))
+        untracked = _listed_paths(untracked_res.output)
         embedded: list[str] = []
         if scope.submodules:
             # ls-files lists a directory holding its own repository as ``dir/`` and never looks inside it.
@@ -1032,6 +1034,12 @@ def _raise_for_push_failure(push_args: list[str], result: GitResult) -> NoReturn
             "retry against the updated branch."
         )
     raise GitCommandError(["git", *push_args], result.exit_code, result.output)
+
+
+def _listed_paths(listing: str) -> list[str]:
+    """The paths of a ``-z`` listing, as they are on disk: without ``-z`` git quotes and escapes unusual ones."""
+    # The output interleaves stderr, so a warning can lead a path's chunk or follow the last one.
+    return [chunk.rsplit("\n", 1)[-1] for chunk in listing.split("\0")[:-1]]
 
 
 def _unreadable_in(output: str) -> tuple[str, ...]:
