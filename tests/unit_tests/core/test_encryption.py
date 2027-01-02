@@ -12,6 +12,8 @@ from core.encryption import (
     encryption_algorithm,
     get_encryption_key,
     get_fernet,
+    is_current_code,
+    keyed_code,
     mask_secret,
 )
 
@@ -130,6 +132,24 @@ class TestGetEncryptionKey:
                 get_encryption_key()
         finally:
             core.encryption._fernet = original_fernet
+
+
+class TestKeyedCode:
+    def test_the_same_value_gives_the_same_code_without_holding_it(self):
+        code = keyed_code("ada")
+
+        assert keyed_code("ada") == code
+        assert is_current_code(code)
+        assert "ada" not in code
+        assert keyed_code("bo").partition(".")[0] == code.partition(".")[0]
+        assert keyed_code("bo") != code
+
+    def test_another_secret_gives_another_code_and_says_so(self, monkeypatch):
+        code = keyed_code("ada")
+        monkeypatch.setattr("core.encryption._secret_material", lambda: b"another secret")
+
+        assert not is_current_code(code)
+        assert keyed_code("ada").partition(".")[2] != code.partition(".")[2]
 
 
 class TestMaskSecret:

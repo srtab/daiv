@@ -83,6 +83,32 @@ async def test_a_later_run_repeats_the_prompt_and_tools_and_is_told_what_changed
     assert third.reminders == [reminder]
 
 
+async def test_docker_gained_or_lost_with_a_new_sandbox_is_announced(session):
+    [without] = await session.run()
+    [gained] = await session.run(docker=True)
+
+    assert_same_prefix(without, gained)
+    [reminder] = gained.reminders
+    assert set(reminder.additional_kwargs[FACTS_KWARG]) == {"sandbox_docker", "tool:bash"}
+    assert "This sandbox has a Docker engine of its own." in reminder.text
+    assert "- Never push a Docker image." in reminder.text.partition("Added:")[2].partition("Removed:")[0]
+
+    [lost] = await session.run()
+
+    assert_same_prefix(gained, lost)
+    assert "The sandbox has no Docker engine" in lost.reminders[-1].text
+
+
+async def test_the_docker_rules_follow_the_sandbox_network(session):
+    [closed] = await session.run(docker=True)
+    [opened] = await session.run(docker=True, networked=True)
+
+    assert_same_prefix(closed, opened)
+    [reminder] = opened.reminders
+    assert "no image can be pulled" in closed.system
+    assert "Pulls, builds and containers reach only the hosts the sandbox may reach." in reminder.text
+
+
 async def test_a_run_with_nothing_new_is_told_nothing(session):
     [first] = await session.run()
     [second] = await session.run()

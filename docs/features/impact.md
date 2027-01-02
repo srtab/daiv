@@ -12,7 +12,7 @@ description: "See whether your developers merge more since DAIV started, what be
 
 Under the answers, a table gives the [same figures for each repository](#figures-per-repository), so you can see where DAIV's merge requests are closed or left open.
 
-DAIV works the figures out from a history it keeps of every merge request in the repositories it worked in, from 52 weeks before the week it opened its first one. Below, a merge request is also a GitHub pull request.
+DAIV works the figures out from a history it keeps of every merge request in the repositories it worked in, from 52 weeks before the week it opened its first one. See [what the history holds about people](#what-the-history-holds-about-people). Below, a merge request is also a GitHub pull request.
 
 ---
 
@@ -177,6 +177,58 @@ The bot user, the account DAIV works with on the git platform, isn't listed, bec
 To correct an account, turn its switch off or on. The change applies to the whole history, before and since DAIV, so on **Impact** it changes delivery in both periods, and whose commits count as added by people in the [outcome](#outcome-of-daivs-merge-requests). The row then says that an administrator left the account out or counted it, with the date. Your choice replaces what DAIV detected, and it stays when DAIV reads the account again.
 
 A switch in **Commit authors without an account** applies to that author only. While it is off, their commits don't count as added by people in the [outcome](#outcome-of-daivs-merge-requests).
+
+---
+
+## What the history holds about people
+
+The merge history covers everyone who contributed to the repositories DAIV worked in, also people who never signed in to DAIV. If you run a DAIV, you are responsible for this data, so tell those people about it where your rules ask for it.
+
+| What DAIV keeps | About whom |
+|-----------------|------------|
+| Platform user ID, username, name and public email address | Whoever opened a merge request or was assigned to it. On GitHub, also whoever wrote one of its commits |
+| The name and email address on the commits, and how many commits each author made | Authors of commits in merge requests updated since DAIV opened its first one |
+
+Beside these, DAIV keeps the number, target branch, dates, outcome and commit IDs of each merge request.
+
+**Who sees it:** administrators only. **Impact** shows totals and names nobody. **Accounts that count** shows names, usernames and how much each one merged or committed. No page shows an email address.
+
+**When it goes:** DAIV keeps the history for as long as it can reach the repository, because the comparison needs the year before DAIV. Once the git platform has refused DAIV a repository for 30 days, DAIV deletes what it holds of it. An outage, a rate limit or a rejected token deletes nothing. People known from that repository only go with it, and so does your correction of them on **Accounts that count**. **Impact** still counts the repository among those DAIV can no longer reach.
+
+If DAIV gets access to the repository back, it fetches the history again from the start, without the corrections it deleted. After more than 30 days without access to any repository, that is the whole history and every correction.
+
+### Remove a person from the history
+
+Whoever runs the server removes a person, with the [`remove_person`](../reference/management-commands.md#remove_person) command. It erases the person's name, username and email addresses from the history of every repository. The figures on **Impact** stay the same, and the person is no longer on **Accounts that count**, so correct their account before you remove them if you need to.
+
+!!! warning
+    A removal can't be undone. Copies in your database backups stay until you delete those backups.
+
+1. See what the command would erase. Give a username when the person has an account on the git platform, and an email address when they only wrote commits:
+
+    ```bash
+    docker compose exec app django-admin remove_person <username-or-email> --dry-run
+    ```
+
+    Replace `<username-or-email>` with the person's username or one of their email addresses.
+
+2. Check the account and the addresses it prints.
+3. Run the command again without `--dry-run`.
+4. If it lists commit authors left with the same name, and one of them is the same person, run it again with that author's address.
+
+DAIV then keeps only the platform's user ID and, for each address, a code from which nobody can read the address. Later fetches recognize the person by these, by the account the platform links a commit to, and by the name their account has on the platform, so their merge requests and commits go on counting without a name. Someone removed by email address, without an account, is recognized by that address only: if they commit under another one, or open a merge request, remove them again.
+
+The command covers the people in the merge history only. A DAIV user of the same person stays as it is, with their sessions and runs, and so do the path of a repository and the target branch of a merge request that have their username in them, such as `<username>/feature`.
+
+### When the encryption key changes
+
+The codes depend on the instance's [encryption key](../reference/env-variables.md#external-url-and-encryption-key). After that key changes, DAIV can't recognize removed people by address, so it stops fetching the merge history and logs an error instead of storing them again. Restore the old key, or accept the new one:
+
+```bash
+docker compose exec app django-admin remove_person --accept-new-key
+```
+
+This drops the codes made with the old key, and the next fetch goes on. DAIV still recognizes the merge requests of removed people who have an account on the git platform, and the commits under that account's current name or public email address, or that GitHub links to the account. Other commits of removed people can come back with their name and email address. Remove these people again by the email address on those commits, also when you removed them by username before.
 
 ## Related pages
 

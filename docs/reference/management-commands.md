@@ -4,13 +4,13 @@ description: "Reference for every django-admin management command DAIV ships: wh
 
 # Management commands
 
-DAIV ships twelve `django-admin` commands for setup and operator repairs. Run them inside the app container:
+DAIV ships thirteen `django-admin` commands for setup and operator repairs. Run them inside the app container:
 
 ```bash
 docker compose exec app django-admin <command>
 ```
 
-Four of the twelve run on their own, so a manual run is the exception:
+Four of the thirteen run on their own, so a manual run is the exception:
 
 | Command | Runs on its own |
 |---------|-----------------|
@@ -19,7 +19,7 @@ Four of the twelve run on their own, so a manual run is the exception:
 | [`sync_stuck_runs`](#sync_stuck_runs) | Every 5 minutes |
 | [`setup_webhooks`](#setup_webhooks) | On the `CODEBASE_WEBHOOK_SETUP_CRON` schedule, on GitLab only |
 
-The other eight run only when you run them.
+The other nine run only when you run them.
 
 ## `archive_sessions`
 
@@ -120,6 +120,27 @@ This command takes no options.
 ```bash
 docker compose exec app django-admin release_orphan_queued_sessions
 ```
+
+## `remove_person`
+
+Erases one person's name, username and email addresses from the merge history behind **Impact**, in every repository, and keeps later fetches from storing them again. See [Remove a person from the history](../features/impact.md#remove-a-person-from-the-history) for the steps and for what DAIV keeps. It does not run on its own.
+
+The command prints the account, its addresses, how many merge requests and commits it covers, and the commit authors left with the same name. It waits up to three minutes for a running fetch of the merge history to end, and fails without changing anything when nobody matches, when several accounts match, or when the match is the bot user. When several match, it lists their user IDs so you can name one.
+
+!!! warning
+    A removal can't be undone. Run the command with `--dry-run` first.
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `person` | Username, email address or git platform user ID of the person. Write a user ID as `id:<user-id>` when it could also be a username. |
+| `--dry-run` | Say what would be erased without changing anything. |
+| `--accept-new-key` | After the [encryption key](env-variables.md#external-url-and-encryption-key) changed, drop the address codes made with the old one, so that the merge history is fetched again. Takes no person. |
+
+```bash
+docker compose exec app django-admin remove_person <username-or-email> --dry-run
+```
+
+Replace `<username-or-email>` with the person's username or one of their email addresses.
 
 ## `setup_checkpoint_saver`
 

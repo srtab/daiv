@@ -15,6 +15,7 @@ import hashlib
 import io
 import logging
 import tarfile
+from dataclasses import replace
 from enum import StrEnum
 from itertools import zip_longest
 from pathlib import Path, PurePosixPath
@@ -49,6 +50,14 @@ logger = logging.getLogger("daiv.tools")
 # Couples to the detail of daiv-sandbox's POST /session/ 400 ("egress requires the egress proxy, which is not
 # configured on this deployment"): the sandbox exposes no machine-readable code for it.
 _EGRESS_PROXY_UNAVAILABLE_MARKER = "egress proxy"
+# The same for a session that asks for Docker where no node runs engines ("docker requires a …").
+_DOCKER_UNAVAILABLE_MARKER = "docker requires"
+# What a start whose Docker engine fails answers; nothing in the answer names the engine.
+_START_FAILURE_STATUS = frozenset({500, 503})
+_DOCKER_UNSUPPORTED = (
+    "the sandbox service does not support it. Configure a Docker engine runtime (DAIV_SANDBOX_ENGINE_RUNTIME) on the "
+    "sandbox deployment."
+)
 
 _SKILL_PARTS_PATH = f"{WORKSPACE_PATH}/.skills"
 
@@ -108,14 +117,18 @@ class SandboxSession:
     """One run's hold on a sandbox container.
 
     ``acquire`` reuses the thread's warm container when it still exists and was started from the same spec (a
-    checkpoint with no recorded fingerprint counts as the same), and otherwise starts and seeds a fresh one. Either way
-    the container runs with the egress this run provisions, when it provisions any: the environment's policy plus the
-    git-platform rules and a freshly minted token per repository, and with the run's skills in ``/workspace/skills`` in
-    place of whatever was there. A container that another person's run used loses the scratchpad and the saved long
-    results, and one where a plugin's hooks may have run is only reused by runs that have the plugin.
-    ``refresh_credential`` re-mints them before a publish.
+    checkpoint with no recorded fingerprint counts as the same, unless the spec asks for Docker), and otherwise starts
+    and seeds a fresh one. Either way the container runs with the egress this run provisions, when it provisions any:
+    the environment's policy plus the git-platform rules and a freshly minted token per repository, and with the run's
+    skills in ``/workspace/skills`` in place of whatever was there. A container that another person's run used loses the
+    scratchpad and the saved long results, and one where a plugin's hooks may have run is only reused by runs that have
+    the plugin. ``refresh_credential`` re-mints them before a publish.
     ``release`` stops the container so the thread's next turn can reuse it, or removes it for a one-shot run and for a
     container no checkpoint names, which no later turn could find.
+
+    A spec that asks for Docker where the sandbox service has none, or can't start its engine, runs without it:
+    ``acquire`` turns ``spec.docker`` off, so ``spec`` and ``fingerprint`` say what the held container has, and a later
+    turn gets a container with Docker once the service can give it one.
 
     Args:
         client: The run's sandbox transport, opened by ``set_runtime_ctx``; the session never opens or closes it.
@@ -236,6 +249,8 @@ class SandboxSession:
         self._person = "nobody" if person_id is None else str(person_id)
         self._hook_plugins = frozenset()
         self._skills = SkillBundle() if skills is None else skills
+        wants_docker = self._spec.docker
+        await self._resolve_docker(prior_fingerprint)
         egress = await self._provision_egress()
         acquisition = SandboxAcquisition.NEW
         if prior_id is not None:
@@ -256,10 +271,13 @@ class SandboxSession:
                 self._hook_plugins = frozenset(prior_hook_plugins)
                 self._checkpointed = True
                 return
+            await self._resolve_docker()
             await self._progress.drop(SetupStep.UPDATE)
         archives = await seed()
         async with self._progress.step(SetupStep.START):
             session_id = await self._start(egress)
+            if wants_docker and not self._spec.docker:
+                await self._progress.finish(SetupStep.START, StepState.GAP)
         async with self._progress.step(SetupStep.COPY):
             await self._seed(session_id, archives)
         self._session_id, self._egress, self._acquisition = session_id, egress, acquisition
@@ -376,6 +394,24 @@ class SandboxSession:
                 "Failed to close sandbox session %s after %s; the container may have leaked", session_id, after
             )
 
+    async def _resolve_docker(self, prior_fingerprint: str | None = None) -> None:
+        """Turn ``spec.docker`` off when the service says it has no Docker, for a warm container started with Docker
+        too: the service no longer starts its engine. Without an answer only such a container, which
+        ``prior_fingerprint`` tells, keeps it, because a service older than Docker ignores the request for it instead of
+        refusing."""
+        if not self._spec.docker:
+            return
+        status = await SandboxCapabilityProbe().aget(self._client)
+        if status is None:
+            if prior_fingerprint != self.fingerprint:
+                self._drop_docker("the sandbox service could not be asked whether it supports it")
+        elif not status.docker:
+            self._drop_docker(_DOCKER_UNSUPPORTED)
+
+    def _drop_docker(self, reason: str) -> None:
+        logger.error("The sandbox environment turns Docker on, but the run gets no Docker: %s", reason)
+        self._spec = replace(self._spec, docker=False)
+
     async def _provision_egress(self) -> EgressConfigRequest | None:
         """The spec's egress plus the package registries' rules, when the environment allows them, and the git-platform
         rules.
@@ -401,9 +437,9 @@ class SandboxSession:
         may not (``ENV_CHANGED``, ``GONE``, ``EGRESS_FAILED`` or ``SKILLS_FAILED``).
 
         One started from another spec is removed without being woken first; one that could not be readied is
-        removed too.
+        removed too. A checkpoint without a fingerprint predates Docker, so its container never has an engine.
         """
-        if prior_fingerprint is not None and prior_fingerprint != self.fingerprint:
+        if prior_fingerprint != self.fingerprint and (prior_fingerprint is not None or self._spec.docker):
             logger.info(
                 "Sandbox environment or fetched submodules changed since session %s started; replacing it", prior_id
             )
@@ -473,6 +509,30 @@ class SandboxSession:
         return True
 
     async def _start(self, egress: EgressConfigRequest | None) -> str:
+        """Start a container, once more without Docker when Docker is what the service could not give it."""
+        try:
+            return await self._start_container(egress)
+        except httpx.HTTPStatusError as exc:
+            reason = self._docker_failure(exc) if self._spec.docker else None
+            if reason is None:
+                raise
+        self._drop_docker(reason)
+        return await self._start_container(egress)
+
+    @staticmethod
+    def _docker_failure(exc: httpx.HTTPStatusError) -> str | None:
+        """Why a start that asked for Docker may work without it; ``None`` for a failure of something else."""
+        status = exc.response.status_code
+        if status == 400 and _DOCKER_UNAVAILABLE_MARKER in exc.response.text.lower():
+            return _DOCKER_UNSUPPORTED
+        if status in _START_FAILURE_STATUS:
+            return (
+                f"the sandbox service could not start the session with it ({status}), so DAIV tries again without it. "
+                "Check that the service can pull and start its Docker engine image."
+            )
+        return None
+
+    async def _start_container(self, egress: EgressConfigRequest | None) -> str:
         spec = self._spec
         start = asyncio.ensure_future(
             self._client.start_session(
@@ -482,6 +542,7 @@ class SandboxSession:
                     memory_bytes=spec.memory_bytes,
                     cpus=spec.cpus,
                     environment=spec.env_vars or None,
+                    docker=spec.docker,
                 )
             )
         )

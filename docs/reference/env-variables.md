@@ -206,7 +206,7 @@ DAIV uses `DAIV_EXTERNAL_URL` to define webhooks on the Git platform and as the 
 `django-admin reencrypt_secrets` rewrites the stored Fernet values with AES-256-GCM. It skips values already in that format, so you can stop it and run it again, and `--dry-run` only counts them. Set `DAIV_ENCRYPTION_ALGORITHM` to `fernet` before you roll back to a DAIV version that only reads Fernet, and run the command again to rewrite the AES-256-GCM values as Fernet.
 
 !!! warning
-    Back up `DAIV_ENCRYPTION_KEY`, or `DJANGO_SECRET_KEY` when you leave it unset. If the key is lost or changed, DAIV cannot decrypt the stored secrets, and you must enter them again.
+    Back up `DAIV_ENCRYPTION_KEY`, or `DJANGO_SECRET_KEY` when you leave it unset. If the key is lost or changed, DAIV cannot decrypt the stored secrets, and you must enter them again. If people were removed from the merge history, DAIV also stops fetching it until you [restore the key or accept the new one](../features/impact.md#when-the-encryption-key-changes).
 
 ### Analytics
 

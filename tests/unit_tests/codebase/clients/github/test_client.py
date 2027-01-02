@@ -1035,13 +1035,11 @@ def _commit(sha: str = "c1", name: str = "Ada", email: str = "", user: dict | No
 def _node(number: int, minutes: int, **fields) -> dict:
     defaults = {
         "number": number,
-        "title": f"Change {number}",
         "state": "OPEN",
         "createdAt": _time(minutes),
         "mergedAt": None,
         "closedAt": None,
         "updatedAt": _time(minutes),
-        "headRefName": f"feature-{number}",
         "baseRefName": "main",
         "headRefOid": f"head-{number}",
         "mergeCommit": None,
@@ -1061,6 +1059,7 @@ class FakeRequester:
         self.cursors: list[str | None] = []
 
     def graphql_query(self, query: str, variables: dict) -> tuple[dict, dict]:
+        assert not {"title", "headRefName"} & set(query.split())
         self.cursors.append(variables["cursor"])
         start = int(variables["cursor"] or 0)
         nodes = sorted(self.nodes, key=lambda node: node["updatedAt"], reverse=True)
@@ -1251,6 +1250,7 @@ class TestMergeHistory:
         client.client.requester.requestJsonAndCheck.side_effect = [
             ({}, {"login": "scanner[bot]", "name": None, "email": None, "type": "Bot"}),
             UnknownObjectException(404),
+            GithubException(403),
             RateLimitExceededException(403),
         ]
 
@@ -1258,8 +1258,10 @@ class TestMergeHistory:
 
         assert (found.uid, found.username, found.name, found.is_bot) == ("20", "scanner[bot]", "", True)
         assert client.get_platform_account("21") is None
-        with pytest.raises(RateLimitExceededException):
+        with pytest.raises(GithubException):
             client.get_platform_account("22")
+        with pytest.raises(RateLimitExceededException):
+            client.get_platform_account("23")
 
     def test_a_repository_is_found_by_its_numeric_id(self, client):
         client.client.get_repo.return_value = SimpleNamespace(

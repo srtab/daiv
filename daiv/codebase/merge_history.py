@@ -9,21 +9,31 @@ A turn starts no platform call after ``TURN_SECONDS`` and its client never waits
 that waits for its worker goes next. Each page is saved with its position, so the next turn goes on from there.
 
 The rows hold what the platform said. Which accounts are automated and which branches count is decided when read.
+Nothing is stored of people who were removed (``codebase.removed_people``), and a repository the platform refuses for
+``KEPT_WHEN_REFUSED`` loses its history. No log line holds a name, a username or an address.
 """
 
 from __future__ import annotations
 
 import logging
+import traceback
+from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from django.db import transaction
-from django.db.models import F
+from django.db.models import Exists, F, OuterRef, Q
 from django.utils import timezone
 
 from codebase.base import AUTHOR_MAX_LENGTH, Deadline, HistoryAccount
 from codebase.clients import RepoClient
-from codebase.clients.base import PLATFORM_ERRORS, is_rate_limited, is_refused, is_transient_platform_error
+from codebase.clients.base import (
+    PLATFORM_ERRORS,
+    is_rate_limited,
+    is_refused,
+    is_transient_platform_error,
+    platform_error_text,
+)
 from codebase.exceptions import PlatformRateLimitedError, RepositoryCodeHiddenError, TurnOver
 from codebase.models import (
     DaivCommit,
@@ -33,11 +43,14 @@ from codebase.models import (
     MergeRequestAuthorship,
     PlatformAccount,
 )
+from codebase.removed_people import AddressCodes, RemovedPeople
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from codebase.base import Authorship, HistoryItem, HistoryPage, Repository
+    from django.db.models import QuerySet
+
+    from codebase.base import Authorship, CommitAuthor, HistoryItem, HistoryPage, Repository
     from codebase.models import PlatformAccountQuerySet
 
 logger = logging.getLogger("daiv.tasks")
@@ -48,6 +61,7 @@ UPKEEP_EVERY = timedelta(hours=6)
 RETRY_AFTER = timedelta(minutes=10)
 UPDATE_OVERLAP = timedelta(minutes=10)
 COMMITS_BATCH = 100
+KEPT_WHEN_REFUSED = timedelta(days=30)
 
 
 class PlatformOutError(Exception):
@@ -62,11 +76,17 @@ TURN_ENDS = (TurnOver, PlatformRateLimitedError, PlatformOutError)
 
 
 def log_failure(err: BaseException, message: str, *args: Any) -> None:
-    """An outage heals by itself, so it is a warning; anything else is an operator's to look at."""
+    """An outage heals by itself, so it is a warning; anything else is an operator's to look at.
+
+    The error goes in without ``exc_info``, whose frames Sentry sends with their variables, and its message only when it
+    is the platform's: a database error quotes the row. Both hold people's names and addresses.
+    """
     if is_transient_platform_error(err):
         logger.warning("%s (%s)", message % args, type(err).__name__)
     else:
-        logger.error(message, *args, exc_info=err)
+        raised_at = "".join(traceback.format_tb(err.__traceback__))
+        said = platform_error_text(err) if isinstance(err, PLATFORM_ERRORS) else ""
+        logger.error(message + ": %s %s\n%s", *args, type(err).__name__, said, raised_at)  # noqa: G003
 
 
 class PlatformCalls:
@@ -83,7 +103,7 @@ class PlatformCalls:
             answer = method(*args, **kwargs)
         except Exception as err:
             if is_rate_limited(err):
-                raise PlatformRateLimitedError(str(err)) from err
+                raise PlatformRateLimitedError(platform_error_text(err)) from err
             if is_refused(err):
                 self.reached_at = timezone.now()
             raise
@@ -109,6 +129,8 @@ class AccountStore:
         new, changed = [], []
         for uid, account in wanted.items():
             row = rows.get(uid) or PlatformAccount(provider=self._provider, uid=uid)
+            if row.removed_at:
+                continue
             before = self._values(row)
             self._fill(row, account)
             if row.pk is None:
@@ -136,7 +158,7 @@ class AccountStore:
         return (
             PlatformAccount.objects
             .platform_accounts()  # ty: ignore[missing-attribute]
-            .filter(provider=self._provider, is_platform_bot=None, is_bot_user=False)
+            .filter(provider=self._provider, is_platform_bot=None, is_bot_user=False, removed_at=None)
             .exclude(pk__in=self._given_up)
             .order_by("pk")
         )
@@ -145,14 +167,42 @@ class AccountStore:
         """Leave ``row`` to the next turn."""
         self._given_up.add(row.pk)
 
+    def delete_left_over(self) -> None:
+        """Delete the accounts nothing in the history refers to, but the bot user's and those of removed people. Commits
+        the platform links to no account refer to those with their author's address, name or username; any commit does
+        to an automated one, which tells that it isn't a person's."""
+        committed = MergeRequestAuthorship.objects.filter(account=OuterRef("pk"))
+        opened = HistoryMergeRequest.objects.filter(author=OuterRef("pk"))
+        assigned = HistoryMergeRequest.objects.filter(assignee=OuterRef("pk"))
+        accounts = PlatformAccount.objects.filter(provider=self._provider, is_bot_user=False, removed_at=None)
+        unreferenced = list(accounts.filter(~Exists(committed), ~Exists(opened), ~Exists(assigned)))
+        if not unreferenced:
+            return
+        commits = MergeRequestAuthorship.objects.filter(account__provider=self._provider)
+        by_anyone = self._signs(commits)
+        without_account = self._signs(commits.filter(account__uid__startswith=PlatformAccount.AUTHOR_PREFIX))
+        left_over = [
+            row.pk
+            for row in unreferenced
+            if row.is_author
+            or {("name", row.name), ("name", row.username), ("email", row.email.lower())}.isdisjoint(
+                by_anyone if row.is_automated else without_account
+            )
+        ]
+        PlatformAccount.objects.filter(pk__in=left_over).delete()
+
+    @staticmethod
+    def _signs(commits: QuerySet[MergeRequestAuthorship]) -> set[tuple[str, str]]:
+        """The names and addresses on ``commits``."""
+        pairs = commits.values_list("name", "email").distinct()
+        return {sign for name, email in pairs for sign in (("name", name), ("email", email)) if sign[1]}
+
 
 class HistoryRows:
     """Writes merge requests, and who committed to them, into the history of one repository."""
 
     ITEM_FIELDS = (
-        "title",
         "state",
-        "source_branch",
         "target_branch",
         "opened_at",
         "merged_at",
@@ -163,9 +213,12 @@ class HistoryRows:
         "squash_commit_sha",
     )
 
-    def __init__(self, sync: MergeHistorySync, accounts: AccountStore, daiv_start: datetime) -> None:
+    def __init__(
+        self, sync: MergeHistorySync, accounts: AccountStore, removed: RemovedPeople, daiv_start: datetime
+    ) -> None:
         self._sync = sync
         self._accounts = accounts
+        self._removed = removed
         self._daiv_start = daiv_start
 
     def save(self, items: Iterable[HistoryItem]) -> None:
@@ -208,6 +261,7 @@ class HistoryRows:
     @transaction.atomic
     def save_authorship(self, row: HistoryMergeRequest, authorship: Authorship) -> None:
         """Replace who committed to ``row``, read at its ``head_sha``."""
+        people = self._removed.recognize(authorship.authors, self._accounts)
         accounts = {
             (author.name, author.email): author.account
             or HistoryAccount(
@@ -218,23 +272,37 @@ class HistoryRows:
                 is_bot=False,
             )
             for author in authorship.authors
-            if not author.is_daiv
+            if not author.is_daiv and (author.name, author.email) not in people
         }
         pks = self._accounts.store(accounts.values())
+        commits: defaultdict[tuple[str, str, int | None, bool], list[CommitAuthor]] = defaultdict(list)
+        for author in authorship.authors:
+            if author.is_daiv:
+                key = author.name, self._removed.without_address(author.email), None, True
+            elif person := people.get((author.name, author.email)):
+                key = "", person.removed_marker, person.pk, False
+            else:
+                key = author.name, author.email, pks[accounts[author.name, author.email].uid], False
+            commits[key].append(author)
+        kept = self._removed.kept_answers(row)
         row.authorship.all().delete()  # ty: ignore[missing-attribute]
         row.daiv_commits.all().delete()  # ty: ignore[missing-attribute]
-        MergeRequestAuthorship.objects.bulk_create(
-            MergeRequestAuthorship(
+        rows = []
+        for (name, email, account, is_daiv), authors in commits.items():
+            held = MergeRequestAuthorship(
                 merge_request=row,
-                name=author.name,
-                email=author.email,
-                account_id=None if author.is_daiv else pks[accounts[author.name, author.email].uid],
-                is_daiv=author.is_daiv,
-                commits=author.commits,
-                merge_commits=author.merge_commits,
+                name=name,
+                email=email,
+                account_id=account,
+                is_daiv=is_daiv,
+                commits=sum(author.commits for author in authors),
+                merge_commits=sum(author.merge_commits for author in authors),
             )
-            for author in authorship.authors
-        )
+            if not is_daiv:
+                answer = kept.get((name, email))
+                held.counts_as_person = self._removed.settled(authors, held) if answer is None else answer
+            rows.append(held)
+        MergeRequestAuthorship.objects.bulk_create(rows)
         DaivCommit.objects.bulk_create(
             DaivCommit(merge_request=row, sha=commit.sha, authored_at=commit.authored_at)
             for commit in authorship.daiv_commits
@@ -322,6 +390,7 @@ class RepositoryFetch:
         platform: PlatformCalls,
         accounts: AccountStore,
         commits: CommitReads,
+        removed: RemovedPeople,
         state: MergeHistoryState,
     ) -> None:
         self._sync = sync
@@ -329,6 +398,7 @@ class RepositoryFetch:
         self._platform = platform
         self._accounts = accounts
         self._commits = commits
+        self._removed = removed
         self._daiv_start: datetime = state.daiv_start  # ty: ignore[invalid-assignment]
         self._history_since = state.history_since
         self._failed_commits: set[int] = set()
@@ -337,7 +407,8 @@ class RepositoryFetch:
         """Raises one of ``TURN_ENDS`` when the turn has to end; every other failure is this repository's alone."""
         try:
             self._identify()
-            self._walk()
+            if self._read_removed_people():
+                self._walk()
         except TURN_ENDS:
             raise
         except RepositoryRefusedError:
@@ -351,6 +422,9 @@ class RepositoryFetch:
         with transaction.atomic():
             self._settle(repository.pk, repository.slug)
             self._sync.count_branches(repository.default_branch)
+            if self._sync.unreachable_since and self._sync.updated_through is None:
+                # Its history was deleted, so it is fetched from the start and is incomplete until then.
+                self._sync.backfilled_at = None
             self._sync.unreachable_since = None
             self._sync.history_since = self._sync.history_since or self._history_since
             self._sync.save()
@@ -399,6 +473,27 @@ class RepositoryFetch:
                 holder.save()
         self._sync.move_to(path)
 
+    def _read_removed_people(self) -> bool:
+        """Whether every removed person can be recognized. If not, this repository isn't fetched now, since something
+        of theirs could be stored again."""
+        try:
+            self._removed.read(self._platform)
+        except TURN_ENDS:
+            raise
+        except Exception as err:
+            self._blame(err)
+            message = (
+                "Merge history: failed to read the account of a removed person, so %s waits; trying again in ten"
+                " minutes"
+            )
+            if is_refused(err):
+                # A lasting refusal stops every fetch, so it isn't the outage ``log_failure`` takes a 403 for.
+                logger.error(message + " (the platform refuses the account)", self._sync.repo_id)  # noqa: G003
+            else:
+                log_failure(err, message, self._sync.repo_id)
+            return False
+        return True
+
     def _walk(self) -> None:
         sync = self._sync
         since: datetime = sync.updated_through - UPDATE_OVERLAP if sync.updated_through else sync.history_since  # ty: ignore[invalid-assignment]
@@ -424,7 +519,7 @@ class RepositoryFetch:
 
     @property
     def _rows(self) -> HistoryRows:
-        return HistoryRows(self._sync, self._accounts, self._daiv_start)
+        return HistoryRows(self._sync, self._accounts, self._removed, self._daiv_start)
 
     @transaction.atomic
     def _save_page(self, page: HistoryPage) -> None:
@@ -445,13 +540,18 @@ class RepositoryFetch:
             except TURN_ENDS:
                 raise
             except Exception as err:
-                self._blame(err)
-                self._accounts.give_up_on(row)
-                log_failure(
-                    err, "Merge history: failed to read platform account %s, trying again in the next turn", row.pk
-                )
-                continue
-            self._accounts.store([account or HistoryAccount(uid=row.uid, username=row.username, is_bot=False)])
+                if not is_refused(err):
+                    self._blame(err)
+                    self._accounts.give_up_on(row)
+                    log_failure(
+                        err, "Merge history: failed to read platform account %s, trying again in the next turn", row.pk
+                    )
+                    continue
+                account = None
+            with transaction.atomic():
+                self._accounts.store([account or HistoryAccount(uid=row.uid, username=row.username, is_bot=False)])
+                if account is not None:
+                    self._removed.take_in(account, self._accounts)
 
     def _missing_commits(self):
         return HistoryMergeRequest.objects.filter(sync=self._sync).missing_commits(self._daiv_start)
@@ -477,6 +577,8 @@ class RepositoryFetch:
             PlatformOutError: the platform fails for the repository as well.
             RepositoryRefusedError: the platform refuses the repository.
         """
+        # The failure may have rolled back a removed person's new code or account.
+        self._removed.load()
         self._postpone()
         if not isinstance(err, PLATFORM_ERRORS):
             return
@@ -499,7 +601,7 @@ class RepositoryFetch:
         log_failure(err, "Merge history: failed to fetch %s, trying again in ten minutes", self._sync.repo_id)
 
     def _refuse(self) -> None:
-        """Keep what the history holds of a repository the platform answers 403 or 404 for."""
+        """Mark a repository the platform answers 403 or 404 for, and delete its history once that has lasted."""
         sync = self._sync
         if sync.platform_id is None and (
             MergeHistorySync.objects
@@ -512,8 +614,30 @@ class RepositoryFetch:
         if sync.unreachable_since is None:
             logger.warning("Merge history: the platform refuses %s; keeping what is held", sync.repo_id)
             sync.unreachable_since = timezone.now()
+        elif timezone.now() - sync.unreachable_since >= KEPT_WHEN_REFUSED:
+            self._delete_history()
         sync.due_at = timezone.now() + UPKEEP_EVERY
         sync.save(update_fields=["unreachable_since", "due_at"])
+
+    @transaction.atomic
+    def _delete_history(self) -> None:
+        """Forget the merge requests. ``backfilled_at`` is cleared only where DAIV worked: the Impact view takes a
+        repository without one for one DAIV worked in, and would count another as unreachable from now on."""
+        sync = self._sync
+        held = HistoryMergeRequest.objects.filter(sync=sync)
+        if not (sync.updated_through or sync.resume or held.exists()):
+            return
+        by_daiv = Q(author__is_bot_user=True) | Exists(DaivCommit.objects.filter(merge_request=OuterRef("pk")))
+        if held.filter(by_daiv).exists():
+            sync.backfilled_at = None
+        held.delete()
+        sync.updated_through, sync.resume = None, ""
+        sync.save(update_fields=["updated_through", "resume", "backfilled_at"])
+        logger.warning(
+            "Merge history: deleted what was held of %s, which the platform has refused for %d days",
+            sync.repo_id,
+            KEPT_WHEN_REFUSED.days,
+        )
 
 
 class MergeHistoryTurn:
@@ -523,6 +647,12 @@ class MergeHistoryTurn:
         self._deadline = deadline or Deadline(TURN_SECONDS)
 
     def run(self) -> None:
+        if not AddressCodes.are_current():
+            logger.error(
+                "Merge history: nothing is fetched, because the encryption key changed and DAIV can't recognize the"
+                " people who were removed. Restore the key, or run django-admin remove_person --accept-new-key"
+            )
+            return
         platform = None
         try:
             platform = PlatformCalls(RepoClient.create_no_wait_instance(), self._deadline)
@@ -535,6 +665,9 @@ class MergeHistoryTurn:
             log_failure(err.__cause__ or err, "Merge history: the git platform is out, trying again in the next turn")
         except PLATFORM_ERRORS as err:
             log_failure(err, "Merge history: could not reach the git platform")
+        except Exception as err:
+            # Raised further, Sentry would send its frames and the names in them. The next turn goes on from there.
+            log_failure(err, "Merge history: the turn failed, trying again in the next one")
         finally:
             if platform is not None and platform.reached_at is not None:
                 MergeHistoryState.objects.filter(pk=MergeHistoryState.SINGLETON_PK).update(
@@ -555,8 +688,10 @@ class MergeHistoryTurn:
             return
         accounts = AccountStore(platform.client.git_platform.value, bot.uid)
         commits = CommitReads(platform)
+        removed = RemovedPeople()
         while sync := self._next_due():
-            RepositoryFetch(sync, platform, accounts, commits, state).run()
+            RepositoryFetch(sync, platform, accounts, commits, removed, state).run()
+        accounts.delete_left_over()
 
     @staticmethod
     def _next_due() -> MergeHistorySync | None:

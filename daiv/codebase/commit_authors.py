@@ -10,11 +10,17 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 from functools import cached_property
+from typing import TYPE_CHECKING
 
 from django.db.models import F, Sum
 
 from codebase.conf import settings as codebase_settings
 from codebase.models import MergeRequestAuthorship, PlatformAccount
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from codebase.base import HistoryAccount
 
 
 @dataclass(frozen=True)
@@ -28,11 +34,21 @@ class UnmatchedAuthor:
 
 
 class CommitAuthors:
-    """The commit authors of the merge history on the configured platform, as its accounts are now."""
+    """The commit authors of the merge history on the configured platform, as its accounts are now.
+
+    ``removed`` is what the platform calls the removed people, by primary key, which the history doesn't hold.
+    """
+
+    def __init__(self, removed: Mapping[int, HistoryAccount] | None = None) -> None:
+        self._removed = removed or {}
 
     @cached_property
     def _accounts(self) -> list[PlatformAccount]:
-        return list(PlatformAccount.objects.on_platform().platform_accounts().order_by("pk"))  # ty: ignore[missing-attribute]
+        accounts = list(PlatformAccount.objects.on_platform().platform_accounts().order_by("pk"))  # ty: ignore[missing-attribute]
+        for account in accounts:
+            if called := self._removed.get(account.pk):
+                account.username, account.name, account.email = called.username, called.name, called.email
+        return accounts
 
     @cached_property
     def _by_email(self) -> dict[str, PlatformAccount]:
@@ -57,9 +73,23 @@ class CommitAuthors:
         same_name = self._by_name.get(name, [])
         return same_name[0] if len(same_name) == 1 else None
 
+    def owner_of(self, name: str, email: str, account: PlatformAccount | None) -> PlatformAccount | None:
+        """The platform account whose commits these are: the one the platform links, ``account``, else the one the
+        author matches. A removed person without an account owns theirs too."""
+        if account is not None and (not account.is_author or account.removed_at):
+            return account
+        return self.account_of(name, email)
+
+    def counts_as_person(self, row: MergeRequestAuthorship) -> bool:
+        """Whether the commits of ``row`` count as a person's: the answer a removal kept, else ``is_person``."""
+        if row.counts_as_person is not None:
+            return row.counts_as_person
+        return self.is_person(row.name, row.email, row.account)
+
     def is_person(self, name: str, email: str, account: PlatformAccount | None) -> bool:
-        """Whether the commits of an author, held under ``account``, count as a person's. An administrator's correction
-        decides, of that account or else of the one the author matches; an author nobody knows is a person."""
+        """Whether the commits of an author, held under ``account``, count as a person's, whatever a removal kept. An
+        administrator's correction decides, of that account or else of the one the author matches; an author nobody
+        knows is a person."""
         if account is not None and account.is_bot_user:
             return False
         matched = self.account_of(name, email) if account is None or account.is_author else None
@@ -89,9 +119,10 @@ class CommitAuthors:
                 merge_request__author__provider=codebase_settings.CLIENT.value,
                 merge_request__author__is_bot_user=True,
                 account__uid__startswith=PlatformAccount.AUTHOR_PREFIX,
+                account__removed_at=None,
                 commits__gt=F("merge_commits"),
             )
-            .values("account", "name", "email")
+            .values("account", "name", "email", "counts_as_person")
             .annotate(added=Sum(F("commits") - F("merge_commits")))
             .order_by("account", "-added", "name")
         )
@@ -101,8 +132,10 @@ class CommitAuthors:
         names: dict[int, str] = {}
         for pair in unmatched:
             account = accounts[pair["account"]]
-            is_corrected = account.automated_override is not None
-            if is_corrected or self.is_person(pair["name"], pair["email"], account):
+            is_person = pair["counts_as_person"]
+            if is_person is None:
+                is_person = self.is_person(pair["name"], pair["email"], account)
+            if is_person or account.automated_override is not None:
                 commits[account.pk] += pair["added"]
                 names.setdefault(account.pk, pair["name"] or pair["email"].partition("@")[0])
         rows = [UnmatchedAuthor(account=accounts[pk], name=names[pk], commits=total) for pk, total in commits.items()]

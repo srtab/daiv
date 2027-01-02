@@ -195,6 +195,7 @@ Merge a submodule's merge request before the merge request that records it. When
 - Changes to LFS-tracked files, new ones included, in the repository or in a submodule DAIV publishes.
 - Changes inside read-only submodules.
 - Adding, removing or moving a submodule. Edits to `.gitmodules` are published like any other file.
+- Files and folders DAIV has no permission to read, such as a database's data folder that a container created. This applies to every repository, with or without submodules and LFS.
 
 DAIV publishes the rest of the run's changes, and the run's reply names what it left out and why. A turn whose only changes are left out publishes nothing.
 

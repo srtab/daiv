@@ -118,6 +118,7 @@
     setup_connect_missing: gettext("couldn't connect to %(names)s"),
     setup_without_one: gettext("without %(name)s"),
     setup_without: (n) => ngettext("without %(count)s MCP server", "without %(count)s MCP servers", n),
+    setup_without_docker: gettext("without Docker"),
     setup_not_updated: gettext("%(branch)s not updated"),
     setup_hooks: gettext("Run the plugins' hooks"),
     setup_hooks_missing: gettext("hooks are off for %(names)s"),

@@ -2067,11 +2067,9 @@ def _row(iid: int, minutes: int, **fields) -> dict:
     user = {"id": 7, "username": "ada", "name": "Ada"}
     defaults = {
         "iid": iid,
-        "title": f"Change {iid}",
         "state": "opened",
         "author": user,
         "assignees": [],
-        "source_branch": f"feature-{iid}",
         "target_branch": "main",
         "sha": f"head-{iid}",
         "merge_commit_sha": None,
@@ -2238,6 +2236,7 @@ class TestMergeHistory:
         client.client.users.get.side_effect = [
             SimpleNamespace(username="scanner", name="Scanner", public_email=None, bot=True),
             GitlabGetError("gone", response_code=404),
+            GitlabGetError("forbidden", response_code=403),
             GitlabGetError("down", response_code=502),
         ]
 
@@ -2245,8 +2244,9 @@ class TestMergeHistory:
 
         assert (found.uid, found.username, found.email, found.is_bot) == ("7", "scanner", "", True)
         assert client.get_platform_account("8") is None
-        with pytest.raises(GitlabGetError):
-            client.get_platform_account("9")
+        for uid in ("9", "10"):
+            with pytest.raises(GitlabGetError):
+                client.get_platform_account(uid)
 
     @pytest.mark.parametrize("status", [429, 502])
     def test_a_no_wait_client_asks_once_and_never_sleeps(self, status):

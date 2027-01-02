@@ -54,6 +54,13 @@ def test_keeps_a_validation_error_raised_outside_a_tool():
     assert before_send(EVENT, _hint(info.value)) is EVENT
 
 
+@pytest.mark.parametrize("program", ["django-admin", "manage.py"])
+def test_sends_nothing_from_the_command_that_removes_a_person(monkeypatch, program):
+    monkeypatch.setattr("sys.argv", [program, "remove_person", "ada"])
+
+    assert before_send(EVENT, {}) is None
+
+
 def test_keeps_events_without_an_exception():
     assert before_send(EVENT, {}) is EVENT
 

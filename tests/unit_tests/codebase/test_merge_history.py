@@ -3,17 +3,17 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
 from django.utils import timezone
 
 import pytest
-from gitlab.exceptions import GitlabGetError, GitlabHttpError
+from dashboard.impact import ImpactReport
+from github import GithubException
+from gitlab.exceptions import GitlabAuthenticationError, GitlabGetError
 
-from codebase.base import Authorship, Deadline, GitPlatform, HistoryAccount, HistoryPage, Repository
+from codebase.base import Authorship, Deadline, HistoryAccount
 from codebase.clients import RepoClient
 from codebase.exceptions import PlatformRateLimitedError, RepositoryCodeHiddenError
 from codebase.merge_history import MergeHistoryTurn
@@ -26,113 +26,23 @@ from codebase.models import (
     MergeRequestAuthorship,
     PlatformAccount,
 )
-from tests.unit_tests.codebase.history import ADA, BOT, BOT_ACCOUNT, START, authorship, commit, item, mail
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from codebase.base import HistoryItem
+from tests.unit_tests.codebase.history import (
+    ADA,
+    BOT,
+    BOT_ACCOUNT,
+    DOWN,
+    GONE,
+    START,
+    FakePlatform,
+    Project,
+    authorship,
+    commit,
+    item,
+    mail,
+    report_parts,
+)
 
 pytestmark = pytest.mark.django_db
-
-DOWN = GitlabHttpError("down", response_code=502)
-GONE = GitlabGetError("not found", response_code=404)
-
-
-@dataclass
-class Project:
-    pk: int
-    path: str
-    items: list[HistoryItem] = field(default_factory=list)
-    default_branch: str = "main"
-    refused: Exception | None = None
-    walk_error: Exception | None = None
-
-
-class FakePlatform:
-    """The merge history's side of a ``RepoClient``. Every call moves the clock on by ``seconds``."""
-
-    git_platform = GitPlatform.GITLAB
-    bot_identity = BOT
-    page_size = 1
-
-    def __init__(self) -> None:
-        self.projects: list[Project] = []
-        self.opened: list[tuple[str, datetime]] = []
-        self.commits: dict[tuple[str, int], Authorship | Exception] = {}
-        self.bots: set[str] = set()
-        self.listing_error: Exception | None = None
-        self.now = 0.0
-        self.seconds = 0.0
-        self.calls: list[tuple] = []
-
-    def _call(self, *call) -> None:
-        self.calls.append((*call, self.now))
-        self.now += self.seconds
-
-    def called(self, name: str) -> list[tuple]:
-        return [call[1:-1] for call in self.calls if call[0] == name]
-
-    def project(self, path: str) -> Project:
-        return next(project for project in self.projects if project.path == path)
-
-    def get_repository(self, ref: str) -> Repository:
-        self._call("repository", ref)
-        project = next((project for project in self.projects if ref in (str(project.pk), project.path)), None)
-        if project is None:
-            raise GONE
-        if project.refused:
-            raise project.refused
-        return Repository(
-            pk=project.pk,
-            slug=project.path,
-            name=project.path,
-            clone_url="",
-            html_url="",
-            default_branch=project.default_branch,
-            git_platform=GitPlatform.GITLAB,
-        )
-
-    def iter_merge_request_history(
-        self, repo_id: str, *, updated_since: datetime, resume: str = ""
-    ) -> Iterator[HistoryPage]:
-        project = self.project(repo_id)
-        start, since = resume.split("|") if resume else ("0", updated_since.isoformat())
-        start, updated_since = int(start), datetime.fromisoformat(since)
-        while True:
-            items = sorted(project.items, key=lambda item: item.updated_at)
-            items = [item for item in items if item.updated_at >= updated_since]
-            self._call("page", repo_id, start)
-            if project.walk_error:
-                raise project.walk_error
-            shown = items[start : start + self.page_size]
-            start += self.page_size
-            ended = start >= len(items)
-            yield HistoryPage(
-                items=shown,
-                resume="" if ended else f"{start}|{since}",
-                updated_through=shown[-1].updated_at if shown else None,
-                as_of=timezone.now() if ended else None,
-            )
-            if ended:
-                return
-
-    def get_merge_request_authorship(self, repo_id: str, merge_request_id: int, *, deadline: Deadline) -> Authorship:
-        self._call("commits", repo_id, merge_request_id)
-        answer = self.commits.get((repo_id, merge_request_id), authorship(commit()))
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
-
-    def iter_bot_merge_requests(self, *, opened_since: datetime | None = None) -> Iterator[list[tuple[str, datetime]]]:
-        self._call("listing", opened_since)
-        if self.listing_error:
-            raise self.listing_error
-        yield [row for row in sorted(self.opened, key=lambda row: row[1]) if not opened_since or row[1] >= opened_since]
-
-    def get_platform_account(self, uid: str) -> HistoryAccount | None:
-        self._call("account", uid)
-        return HistoryAccount(uid=uid, username="", is_bot=uid in self.bots)
 
 
 @pytest.fixture
@@ -290,6 +200,103 @@ def test_a_refused_repository_keeps_its_rows_and_lets_the_others_go_on(platform)
     _due()
     _turn(platform)
     assert MergeHistorySync.objects.complete().count() == 2
+
+
+def _refused_for(platform: FakePlatform, project: Project, days: int) -> MergeHistorySync:
+    """Have the platform refuse ``project``, as it did ``days`` ago, and run the next turn."""
+    project.refused = GONE
+    _due()
+    _turn(platform)
+    MergeHistorySync.objects.filter(platform_id=project.pk).update(
+        unreachable_since=timezone.now() - timedelta(days=days)
+    )
+    _due()
+    _turn(platform)
+    return MergeHistorySync.objects.get(platform_id=project.pk)
+
+
+@pytest.mark.parametrize(("days", "held"), [(29, 1), (31, 0)])
+def test_a_repository_refused_for_thirty_days_loses_its_history_and_still_counts(platform, days, held):
+    project = Project(5, "g/a", [item(1, author=BOT_ACCOUNT)])
+    _worked_in(platform, project)
+    platform.commits["g/a", 1] = authorship(commit("c1"), commit("d1", "daiv-bot", BOT.email))
+    _turn(platform)
+
+    sync = _refused_for(platform, project, days)
+
+    assert sync.merge_requests.count() == held
+    assert (MergeRequestAuthorship.objects.count(), DaivCommit.objects.count()) == (2 * held, held)
+    assert ImpactReport().coverage.unreachable == 1
+
+
+@pytest.mark.parametrize("days", [29, 31])
+def test_a_refused_repository_daiv_never_worked_in_is_not_counted(platform, days):
+    _worked_in(platform, Project(6, "g/b", [item(2, author=BOT_ACCOUNT)]))
+    project = Project(5, "g/a", [item(1)])
+    platform.projects.append(project)
+    MergeHistorySync.objects.track("g/a")
+    _turn(platform)
+
+    sync = _refused_for(platform, project, days)
+
+    assert sync.merge_requests.exists() is (days == 29)
+    assert ImpactReport().coverage.unreachable == 0
+
+
+def test_people_known_from_a_deleted_history_only_go_with_it(platform, admin_user):
+    bo = HistoryAccount(uid="8", username="bo", name="Bo")
+    lost = Project(5, "g/a", [item(1), item(2, author=bo)])
+    _worked_in(platform, lost, Project(6, "g/b", [item(3, assignee=ADA, author=None)]))
+    platform.commits = {("g/a", 2): authorship(commit("c", "Cy", mail("cy")))}
+    _turn(platform)
+    for account in PlatformAccount.objects.filter(uid__in=["7", "8"]):
+        account.correct(automated=True, by=admin_user)
+    PlatformAccount.objects.create(provider="gitlab", uid="1", username="daiv-bot", is_bot_user=True)
+    PlatformAccount.objects.create(provider="gitlab", uid="9", removed_at=timezone.now())
+
+    _refused_for(platform, lost, 31)
+
+    accounts = PlatformAccount.objects.platform_accounts()
+    assert set(accounts.values_list("uid", "automated_override")) == {("1", None), ("7", True), ("9", None)}
+    assert not PlatformAccount.objects.filter(name="Cy").exists()
+
+
+@pytest.mark.parametrize("by", [ADA, BOT_ACCOUNT])
+def test_a_deleted_history_is_fetched_from_the_start_once_access_is_back(platform, by):
+    items = [item(iid, author=by, updated_at=START + timedelta(iid)) for iid in range(3)]
+    project = Project(5, "g/a", items)
+    _worked_in(platform, project)
+    _turn(platform)
+    _refused_for(platform, project, 31)
+
+    project.refused = None
+    platform.seconds = 8
+    _due()
+    _turn(platform)
+    assert MergeHistorySync.objects.get().backfilled_at is None
+
+    platform.seconds = 0
+    _turn(platform)
+    assert sorted(HistoryMergeRequest.objects.values_list("iid", flat=True)) == [0, 1, 2]
+    assert MergeHistorySync.objects.complete().exists()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [DOWN, PlatformRateLimitedError("limit"), GitlabAuthenticationError("401", response_code=401)],
+    ids=["outage", "rate limit", "rejected token"],
+)
+def test_no_other_failure_deletes_a_history(platform, answer):
+    project = Project(5, "g/a", [item(1)])
+    _worked_in(platform, project)
+    _turn(platform)
+    MergeHistorySync.objects.update(unreachable_since=timezone.now() - timedelta(days=31))
+    project.refused = answer
+    _due()
+
+    _turn(platform)
+
+    assert HistoryMergeRequest.objects.count() == 1
 
 
 def test_a_repository_whose_code_is_hidden_is_refused(platform, caplog):
@@ -554,6 +561,101 @@ def test_an_unread_account_is_asked_for_once_a_turn(platform, caplog):
     assert platform.called("account") == [("7",)]
     assert HistoryMergeRequest.objects.count() == 2
     assert PlatformAccount.objects.get(uid="7").is_platform_bot is None
+
+
+def test_an_account_the_platform_refuses_counts_as_no_bot(platform, caplog):
+    _worked_in(platform, Project(5, "g/a", [item(1)]))
+    platform.accounts["7"] = GitlabGetError("forbidden", response_code=403)
+
+    _turn(platform)
+
+    assert PlatformAccount.objects.get(uid="7").is_platform_bot is False
+    assert "failed to read platform account" not in caplog.text
+
+
+@pytest.mark.parametrize("sign", ["address", "name", "username"])
+def test_an_account_unlinked_commits_match_outlives_a_deleted_history(platform, admin_user, sign):
+    now = timezone.now()
+    recent = now - timedelta(weeks=3)
+    lost = Project(5, "g/a", [item(1, author=HistoryAccount(uid="8", username="bo", name="Bo"))])
+    held = item(2, author=BOT_ACCOUNT, updated_at=recent)
+    _worked_in(platform, lost, Project(6, "g/b", [held]))
+    platform.accounts["8"] = HistoryAccount(uid="8", username="bo", name="Bo", email=mail("BO"), is_bot=False)
+    name = {"address": "someone", "name": "Bo", "username": "bo"}[sign]
+    address = mail("bo") if sign == "address" else mail("x")
+    platform.commits = {
+        ("g/a", 1): Authorship(),
+        ("g/b", 2): authorship(commit("d1", "daiv-bot", BOT.email), commit("c1", name, address)),
+    }
+    _turn(platform)
+    PlatformAccount.objects.get(uid="8").correct(automated=True, by=admin_user)
+    lost.refused = GONE
+    _due()
+    _turn(platform)
+    before = report_parts(now)
+    assert (before["outcomes"].as_written, before["outcomes"].after_commits) == (1, 0)
+
+    sync = _refused_for(platform, lost, 31)
+
+    assert not sync.merge_requests.exists()
+    assert PlatformAccount.objects.get(uid="8").automated_override is True
+    assert report_parts(now) == before
+
+
+@pytest.mark.parametrize(("automated", "outlives"), [(True, True), (None, False)])
+def test_a_tool_outlives_a_deleted_history_while_a_linked_commit_has_its_name(
+    platform, admin_user, automated, outlives
+):
+    now = timezone.now()
+    lost = Project(5, "g/a", [item(1, author=HistoryAccount(uid="8", username="bo", name="Bo"))])
+    held = item(2, author=BOT_ACCOUNT, updated_at=now - timedelta(weeks=3))
+    _worked_in(platform, lost, Project(6, "g/b", [held]))
+    namesake = HistoryAccount(uid="9", username="bo-2", name="Bo")
+    platform.commits = {
+        ("g/a", 1): Authorship(),
+        ("g/b", 2): authorship(commit("d1", "daiv-bot", BOT.email), commit("c1", "Bo", mail("x"), account=namesake)),
+    }
+    _turn(platform)
+    if automated:
+        PlatformAccount.objects.get(uid="8").correct(automated=True, by=admin_user)
+    lost.refused = GONE
+    _due()
+    _turn(platform)
+    before = report_parts(now)
+    assert before["outcomes"].as_written == (1 if automated else 0)
+
+    _refused_for(platform, lost, 31)
+
+    assert PlatformAccount.objects.filter(uid="8").exists() is outlives
+    assert report_parts(now) == before
+
+
+def test_a_github_error_is_logged_without_the_people_in_its_answer(platform, caplog):
+    answer = {
+        "data": {"repository": {"author": {"name": "Ada", "email": mail("ada")}}},
+        "errors": [{"type": "FORBIDDEN", "message": "Resource not accessible by integration"}],
+    }
+    project = Project(5, "g/a", [item(1)], walk_error=GithubException(400, answer))
+    _worked_in(platform, project)
+
+    _turn(platform)
+
+    assert "GithubException 400 Resource not accessible by integration" in caplog.text
+    assert mail("ada") not in caplog.text
+
+
+def test_an_unexpected_failure_of_the_turn_is_logged_without_its_details(platform, caplog, monkeypatch):
+    def fail(_accounts) -> None:
+        raise ValueError(mail("ada"))
+
+    _worked_in(platform, Project(5, "g/a", [item(1)]))
+    monkeypatch.setattr("codebase.merge_history.AccountStore.delete_left_over", fail)
+
+    _turn(platform)
+
+    [record] = [record for record in caplog.records if "the turn failed" in record.message]
+    assert (record.levelno, record.exc_info) == (logging.ERROR, None)
+    assert mail("ada") not in caplog.text
 
 
 def test_no_email_reaches_the_log(platform, caplog):

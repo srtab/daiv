@@ -10,13 +10,16 @@ configured format.
 
 Both keys come from the same secret, ``DAIV_ENCRYPTION_KEY`` or else ``DJANGO_SECRET_KEY``, through
 separate HKDF derivations, except that a raw Fernet key in ``DAIV_ENCRYPTION_KEY`` is the Fernet key.
+``keyed_code`` derives a third key from it, for codes that recognize a value DAIV must not keep.
 """
 
 from __future__ import annotations
 
 import base64
+import hmac
 import logging
 import os
+from functools import lru_cache
 
 from django.conf import settings
 
@@ -162,6 +165,33 @@ def decrypt_value(ciphertext: str) -> str:
     except (InvalidTag, ValueError) as err:
         raise InvalidToken from err
     return plaintext.decode()
+
+
+@lru_cache(maxsize=2)
+def _code_key(material: bytes) -> tuple[bytes, str]:
+    """
+    Return the key of the codes made under ``material``, and that key's public ID.
+    """
+    key = HKDF(algorithm=SHA384(), length=48, salt=_HKDF_SALT, info=b"keyed-code-key").derive(material)
+    key_id = HKDF(algorithm=SHA384(), length=8, salt=_HKDF_SALT, info=b"keyed-code-key-id").derive(material)
+    return key, key_id.hex()
+
+
+def keyed_code(value: str) -> str:
+    """
+    Return ``<key ID>.<HMAC-SHA-384>`` of a value, which recognizes it without the value being kept.
+
+    Nobody can confirm a guessed value without the configured secret, and another secret gives another key ID.
+    """
+    key, key_id = _code_key(_secret_material())
+    return f"{key_id}.{hmac.digest(key, value.encode(), 'sha384').hex()}"
+
+
+def is_current_code(code: str) -> bool:
+    """
+    Return whether :func:`keyed_code` made ``code`` with the secret configured now.
+    """
+    return code.partition(".")[0] == _code_key(_secret_material())[1]
 
 
 class DecryptionError(Exception):

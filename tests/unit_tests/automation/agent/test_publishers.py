@@ -762,7 +762,9 @@ class TestPublishPendingMerge:
 
         outcome = await publisher.publish(merge_request=make_merge_request())
 
-        gm.commit_all.assert_awaited_once_with(expected, keep_out=(), record=None, merging=True, probe_path=None)
+        gm.commit_all.assert_awaited_once_with(
+            expected, keep_out=(), unreadable=(), record=None, merging=True, probe_path=None
+        )
         assert gm.status_snapshot.await_args.kwargs["merge_head"] == "b" * 40
         assert outcome.published is True
 
@@ -2546,6 +2548,31 @@ class TestKeptOutOfThePublish:
         (kept,) = outcome.kept_out.submodules
         assert (kept.path, kept.changed_files) == ("libs/lib", ("lib.h",))
         assert kept.block is not None
+
+    async def test_files_git_cannot_read_are_left_out_and_the_rest_is_published(self, tmp_path, chmod):
+        from automation.agent.workspace.disk import DiskWorkspace
+        from tests.unit_tests.submodule_repos import Access, World, app_with_nested_lib
+
+        world = World(tmp_path)
+        app_with_nested_lib(world)
+        ctx, _ = await _submodule_ctx(world, access=Access(writable={"group/app"}))
+        top = Path(ctx.gitrepo.working_dir)
+        (top / "libs/lib/lib.h").write_text("edited\n")
+        (top / "app.py").write_text("x = 1\n")
+        (top / "key.pem").write_text("secret\n")
+        (top / "pgdata").mkdir()
+        for name in ("key.pem", "pgdata"):
+            chmod(top / name, 0)
+        publisher = GitChangePublisher(ctx, DiskWorkspace(ctx), settings=agent_settings(), session_links=None)
+
+        with patch.object(GitChangePublisher, "_diff_to_metadata", AsyncMock(return_value=_metadata("daiv/app"))):
+            outcome = await publisher.publish()
+
+        assert outcome.published is True
+        assert set(outcome.kept_out.unreadable_paths) == {"key.pem", "pgdata/"}
+        assert [kept.path for kept in outcome.kept_out.submodules] == ["libs/lib"]
+        assert _remote_tree(world, "group/app", "daiv/app", "app.py")
+        assert _remote_tree(world, "group/app", "daiv/app", "key.pem") == []
 
     async def test_a_remote_pointer_bump_survives_a_second_publish_from_the_same_checkout(self, tmp_path):
         from automation.agent.workspace.disk import DiskWorkspace

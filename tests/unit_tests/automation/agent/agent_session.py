@@ -31,8 +31,9 @@ from automation.agent.session_links import SessionLinks
 from automation.agent.synthetic import CHANGED_FACTS_KIND, request_message, synthetic_kind
 from automation.agent.workspace.backends import PLUGIN_ROOTS_READ_ONLY
 from codebase.base import GitPlatform, Scope
+from core.sandbox.schemas import EgressConfigRequest
 from tests.unit_tests.automation.agent.conftest import make_repo_handle
-from tests.unit_tests.conftest import FakeArtifactStore, FakeWorkspace, agent_settings, site_snapshot
+from tests.unit_tests.conftest import FakeArtifactStore, FakeWorkspace, agent_settings, sandbox_spec, site_snapshot
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -161,6 +162,7 @@ class AgentSession:
         deferred: bool = True,
         extra_repository: bool = False,
         networked: bool = False,
+        docker: bool = False,
         claude: str = "",
         scope: Scope = Scope.GLOBAL,
         requests: tuple[str, ...] | None = None,
@@ -186,10 +188,11 @@ class AgentSession:
         handle.client.git_platform = self.platform
         handle.repository.html_url = "https://git.example.com/group/repo"
         handle.config.context_file_name = "AGENTS.md"
+        spec = sandbox_spec(egress=EgressConfigRequest() if networked else None, docker=docker)
         ctx = RuntimeCtx(
             bot_username="daiv",
             repos=(handle, make_repo_handle("group/lib")) if extra_repository else (handle,),
-            sandbox=MagicMock(egress=MagicMock() if networked else None),
+            sandbox=spec,
             scope=scope,
             issue=issue,
             acting_user_id=person,
@@ -204,7 +207,7 @@ class AgentSession:
                 default=FilesystemBackend(root_dir=self.root, virtual_mode=True), routes={}, artifacts_root="/workspace"
             ),
             bash=bash or MagicMock(),
-            session=MagicMock(session_id=None),
+            session=SimpleNamespace(session_id=None, spec=spec),
             hooks=hooks,
             fs_permissions=PLUGIN_ROOTS_READ_ONLY,
             skills=bundle,
