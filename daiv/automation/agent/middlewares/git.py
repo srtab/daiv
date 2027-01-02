@@ -362,10 +362,12 @@ def kept_out_notice(
     sources: list[tuple[str, KeptOut | None]] = [("", kept_out)]
     sources += [(f"{publish.submodule_path}/", publish.kept_out) for publish in submodule_publishes]
     lfs_paths: list[str] = []
+    unreadable_paths: list[str] = []
     for prefix, source in sources:
         if not source:
             continue
         lfs_paths += [f"{prefix}{path}" for path in source.lfs_paths]
+        unreadable_paths += [f"{prefix}{path}" for path in source.unreadable_paths]
         for entry in source.submodules:
             lines.append(_kept_out_line(f"{prefix}{entry.path}", entry, subs, submodule_publishes))
     for publish in submodule_publishes:
@@ -374,10 +376,14 @@ def kept_out_notice(
                 "The submodule `%(path)s` couldn't be published, so its parent still points at its old commit."
             ) % {"path": publish.submodule_path}
             lines.append(f"- {sentence}")
-    if lfs_paths:
-        shown, more = _capped(lfs_paths)
-        files = ", ".join(f"`{path}`" for path in shown)
-        lines.append("- " + _("LFS-tracked files: %(files)s%(more)s.") % {"files": files, "more": _and_more(more)})
+    for paths, sentence in (
+        (lfs_paths, _("LFS-tracked files: %(files)s%(more)s.")),
+        (unreadable_paths, _("Files and folders I don't have permission to read: %(files)s%(more)s.")),
+    ):
+        if paths:
+            shown, more = _capped(paths)
+            files = ", ".join(f"`{path}`" for path in shown)
+            lines.append("- " + sentence % {"files": files, "more": _and_more(more)})
     pins = _pin_lines(subs, submodule_publishes)
     if not lines and not pins:
         return None

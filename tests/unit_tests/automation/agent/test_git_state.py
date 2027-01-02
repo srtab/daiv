@@ -128,6 +128,7 @@ def test_a_submodule_publish_round_trips_its_placement_and_what_it_kept_out():
         submodules=(
             KeptOutSubmodule(path="vendor/x", block=PublishBlock.PERSON_NO_WRITE, changed_files=("f",), more=2),
         ),
+        unreadable_paths=("pgdata/",),
     )
     publish = RepoPublish(
         repo_id="g/lib",

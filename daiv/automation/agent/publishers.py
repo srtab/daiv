@@ -157,7 +157,7 @@ def annotate_kept_out(kept_out: KeptOut, handle: RepoHandle) -> KeptOut:
         if role is not None and role.publish_block is None and not (entry.added or entry.removed or entry.remote_moved):
             continue
         submodules.append(replace(entry, block=role.publish_block) if role is not None else entry)
-    return KeptOut(lfs_paths=kept_out.lfs_paths, submodules=tuple(submodules))
+    return replace(kept_out, submodules=tuple(submodules))
 
 
 class GitChangePublisher:
@@ -327,6 +327,7 @@ class GitChangePublisher:
             commit = await git_manager.commit_all(
                 self._with_trailers(commit_message, links),
                 keep_out=snapshot.kept_out.paths,
+                unreadable=snapshot.kept_out.unreadable_paths,
                 record=scope.record if scope.submodules else None,
                 merging=pending_merge is not None,
                 probe_path=ci_config_file,

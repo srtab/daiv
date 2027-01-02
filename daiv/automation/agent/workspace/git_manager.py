@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass, field, replace
+from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
@@ -27,6 +28,9 @@ _FULL_SHA_RE = re.compile(r"[0-9a-f]{40}")
 FastForward = Literal["advanced", "replaced", "unchanged", "unreachable", "diverged"]
 # Only the opening and closing markers: a bare ``=======`` is also a setext heading underline.
 _CONFLICT_MARKER_PATTERN = r"^(<{7}|>{7})( |$)"
+_UNREADABLE_RE = re.compile(
+    r"""^(?:error: open\("(.+)"\)|warning: could not open directory '(.+)'): Permission denied$""", re.MULTILINE
+)
 
 KEPT_OUT_FILES_CAP = 20
 _GITLINK_MODE = "160000"
@@ -44,14 +48,16 @@ class PublishScope:
     ``submodules`` keeps every gitlink and every change inside a submodule out; ``lfs`` keeps every LFS-tracked path
     out. ``record`` maps a direct child submodule's path to the commit the commit records for it: the only gitlinks a
     commit may change. An entry is recorded only when it contains the commit the parent records now, unless
-    ``pinned`` names it: a merged commit the worker already checked (R21). ``PublishScope()`` sends exactly the
-    commands a publish sent before submodules and LFS.
+    ``pinned`` names it: a merged commit the worker already checked (R21). ``unreadable`` names the files and folders
+    git has no permission to read. ``PublishScope()`` sends exactly the commands a publish sent before submodules and
+    LFS.
     """
 
     submodules: bool = False
     lfs: bool = False
     record: Mapping[str, str] = field(default=_NO_RECORD)
     pinned: frozenset[str] = frozenset()
+    unreadable: tuple[str, ...] = ()
 
     @classmethod
     def from_config(cls, checkout: Checkout, *, record: Mapping[str, str] | None = None) -> PublishScope:
@@ -59,7 +65,7 @@ class PublishScope:
 
     @property
     def is_default(self) -> bool:
-        return not (self.submodules or self.lfs or self.record)
+        return not (self.submodules or self.lfs or self.record or self.unreadable)
 
     @property
     def flags(self) -> tuple[str, ...]:
@@ -68,8 +74,10 @@ class PublishScope:
 
     @property
     def pathspec(self) -> tuple[str, ...]:
-        """A trailing pathspec that leaves LFS-tracked paths out."""
-        return ("--", *_WITHOUT_LFS) if self.lfs else ()
+        """A trailing pathspec that leaves LFS-tracked and ``unreadable`` paths out."""
+        if self.lfs:
+            return ("--", *_WITHOUT_LFS, *_excluding(self.unreadable))
+        return _all_but(self.unreadable)
 
 
 @dataclass(frozen=True)
@@ -119,23 +127,30 @@ class KeptOut:
 
     lfs_paths: tuple[str, ...] = ()
     submodules: tuple[KeptOutSubmodule, ...] = ()
+    unreadable_paths: tuple[str, ...] = ()
+    """The files, and the folders with a trailing ``/``, that git has no permission to read."""
 
     def __bool__(self) -> bool:
-        return bool(self.lfs_paths or self.submodules)
+        return bool(self.lfs_paths or self.submodules or self.unreadable_paths)
 
     @property
     def paths(self) -> tuple[str, ...]:
-        """Every path ``commit_all`` must leave as it is in ``HEAD``."""
+        """Every path ``commit_all`` must leave as it is in ``HEAD``, besides the ``unreadable_paths``."""
         return (*self.lfs_paths, *(sub.path for sub in self.submodules if not sub.remote_moved))
 
     def to_state(self) -> dict[str, Any]:
-        return {"lfs_paths": list(self.lfs_paths), "submodules": [sub.to_state() for sub in self.submodules]}
+        return {
+            "lfs_paths": list(self.lfs_paths),
+            "submodules": [sub.to_state() for sub in self.submodules],
+            "unreadable_paths": list(self.unreadable_paths),
+        }
 
     @classmethod
     def from_state(cls, data: Mapping[str, Any]) -> KeptOut:
         return cls(
             lfs_paths=tuple(data.get("lfs_paths") or ()),
             submodules=tuple(KeptOutSubmodule.from_state(sub) for sub in data.get("submodules") or ()),
+            unreadable_paths=tuple(data.get("unreadable_paths") or ()),
         )
 
 
@@ -151,7 +166,7 @@ class RepoStatus:
     remote_branches: list[str]
     has_unpushed: bool
     kept_out: KeptOut = KeptOut()
-    """What the publish's scope keeps out of the commit; empty under ``PublishScope()``."""
+    """What the publish's scope, or a file git can't read, keeps out of the commit."""
     head: str = ""
     record: Mapping[str, str] = field(default=_NO_RECORD)
     """The ``scope.record`` entries the commit may write; one left out is ``remote_moved`` in ``kept_out``."""
@@ -335,7 +350,7 @@ class GitManager:
         merge_head: str | None = None,
         scope: PublishScope = PublishScope(),  # noqa: B008
     ) -> RepoStatus:
-        """Collect everything the publisher needs in exactly two sandbox round-trips.
+        """Collect everything the publisher needs in two sandbox round-trips.
 
         Batch A: working-tree status, merge-base of ``origin/<base_branch>`` and ``HEAD``, untracked
         file list, remote branch list, ``HEAD``'s SHA, and — when ``mr_source_branch`` is given —
@@ -356,7 +371,32 @@ class GitManager:
         of the commits it brings to the diffs. One that doesn't contain the index's commit (the branch or a pending
         merge moved the pointer past it) would undo that move: batch B checks each, and those are left out of
         ``record`` and are ``remote_moved`` in ``kept_out``.
+
+        One file or folder git has no permission to read fails these commands. The snapshot is then taken again
+        without every such path, which ``kept_out`` lists.
         """
+        snapshot = partial(
+            self._snapshot, base_branch=base_branch, mr_source_branch=mr_source_branch, merge_head=merge_head
+        )
+        try:
+            return await snapshot(scope=scope)
+        except GitCommandError as exc:
+            unreadable = await self._unreadable_paths() if "Permission denied" in str(exc) else ()
+            if not unreadable:
+                raise
+        logger.info("Leaving %d path(s) git has no permission to read out of the publish", len(unreadable))
+        return await snapshot(scope=replace(scope, unreadable=unreadable))
+
+    async def _unreadable_paths(self) -> tuple[str, ...]:
+        """The files and folders a commit of every change would stop at or skip because git may not read them."""
+        # --ignore-errors goes on past the first one; the exit code then says only that there was one.
+        staging = await self._git("add", "-A", "--dry-run", "--ignore-errors", check=False)
+        return _unreadable_in(staging.output)
+
+    async def _snapshot(
+        self, *, base_branch: str, mr_source_branch: str | None, merge_head: str | None, scope: PublishScope
+    ) -> RepoStatus:
+        """One attempt at :meth:`status_snapshot`."""
         flags, spec = scope.flags, scope.pathspec
         batch_a: list[tuple[str, ...]] = [
             ("status", "--porcelain", *flags, *spec),
@@ -371,10 +411,11 @@ class GitManager:
             log_idx = len(batch_a) - 1
         submodules_idx = lfs_idx = record_idx = -1
         if scope.submodules:
-            batch_a.append(("status", "--porcelain=v2", "-z"))
+            batch_a.append(("status", "--porcelain=v2", "-z", *_all_but(scope.unreadable)))
             submodules_idx = len(batch_a) - 1
         if scope.lfs:
-            batch_a.append(("status", "--porcelain", "-z", "--untracked-files=all", "--", _LFS_ONLY))
+            lfs_spec = ("--", _LFS_ONLY, *_excluding(scope.unreadable))
+            batch_a.append(("status", "--porcelain", "-z", "--untracked-files=all", *lfs_spec))
             lfs_idx = len(batch_a) - 1
         if scope.record:
             batch_a.append(("--literal-pathspecs", "ls-files", "-s", "-z", "--", *scope.record))
@@ -386,6 +427,9 @@ class GitManager:
         # status/ls-files use the same exit-code discipline as before.
         self._require_ok(batch_a[0], status_res)
         self._require_ok(batch_a[2], untracked_res)
+        if set(_unreadable_in(untracked_res.output)) - set(scope.unreadable):
+            # git exits 0 after skipping a folder it can't open.
+            raise GitCommandError(["git", *batch_a[2]], untracked_res.exit_code, untracked_res.output)
 
         # merge-base is not gated like the others: exit 1 ("no common ancestor") is expected for
         # unrelated histories, so fall back to the base tip; any other non-zero exit is a real failure.
@@ -408,7 +452,7 @@ class GitManager:
         self._require_ok(batch_a[3], lsremote_res)
         head = self._sha_from(batch_a[4], self._require_ok(batch_a[4], head_res))
 
-        untracked = self._nonempty_lines(untracked_res.output)
+        untracked = self._nonempty_lines(_without_unreadable(untracked_res.output))
         embedded: list[str] = []
         if scope.submodules:
             # ls-files lists a directory holding its own repository as ``dir/`` and never looks inside it.
@@ -417,7 +461,7 @@ class GitManager:
         kept_submodules: list[KeptOutSubmodule] = []
         with_files: set[str] = set()
         if submodules_idx >= 0:
-            v2 = self._require_ok(batch_a[submodules_idx], res[submodules_idx]).output
+            v2 = _without_unreadable(self._require_ok(batch_a[submodules_idx], res[submodules_idx]).output)
             kept_submodules, with_files = _parse_submodule_changes(v2, record=scope.record)
             kept_submodules += [KeptOutSubmodule(path=path, added=True) for path in embedded]
         lfs_paths: tuple[str, ...] = ()
@@ -480,7 +524,7 @@ class GitManager:
                 uncommitted_diff += summary
         if inside:
             changed = {
-                sub.path: _parse_porcelain_paths(result.output) if result.exit_code == 0 else ()
+                sub.path: _parse_porcelain_paths(_without_unreadable(result.output)) if result.exit_code == 0 else ()
                 for sub, result in zip(inside, inside_res, strict=True)
             }
             kept_submodules = [
@@ -508,7 +552,7 @@ class GitManager:
             uncommitted_diff=uncommitted_diff,
             remote_branches=self._parse_remote_branches(lsremote_res.output),
             has_unpushed=has_unpushed,
-            kept_out=KeptOut(lfs_paths=lfs_paths, submodules=tuple(kept_submodules)),
+            kept_out=KeptOut(lfs_paths=lfs_paths, submodules=tuple(kept_submodules), unreadable_paths=scope.unreadable),
             head=head,
             record=MappingProxyType({path: sha for path, sha in scope.record.items() if path not in superseded}),
         )
@@ -519,6 +563,7 @@ class GitManager:
         message: str,
         *,
         keep_out: Sequence[str] = (),
+        unreadable: Sequence[str] = (),
         record: Mapping[str, str] | None = None,
         merging: bool = False,
         probe_path: str | None = None,
@@ -529,6 +574,7 @@ class GitManager:
         ``keep_out`` paths stay as they are in ``HEAD``. With ``record`` (a publish that handles submodules), every
         gitlink ``git add -A`` staged that ``record`` doesn't name stays as in ``HEAD`` too, and each ``record`` entry
         is written as its gitlink's commit. When nothing is left to commit after that, no commit is made.
+        ``unreadable`` paths stay as they are in the index: git can't stage them.
 
         ``merging``: a merge is pending. A path left out then keeps what the merge staged for it instead of ``HEAD``'s,
         and the merge commit is made even when the merge staged nothing.
@@ -538,8 +584,9 @@ class GitManager:
         """
         probe = [self._ls_tree_args(probe_path)] if probe_path is not None else []
         restricted = bool(keep_out) or record is not None
+        stage = ("add", "-A", *_all_but((*keep_out, *unreadable)))
         if not restricted:
-            commands: list[tuple[str, ...]] = [("add", "-A"), ("commit", "-m", message)]
+            commands: list[tuple[str, ...]] = [stage, ("commit", "-m", message)]
             results = await self._runner.run_sequence([*commands, *probe])
             for args, result in zip(commands, results, strict=False):
                 self._require_ok(args, result)
@@ -548,7 +595,7 @@ class GitManager:
         if merging:
             raw = await self._git("diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", "HEAD")
             merge_staged = _parse_raw_entries(raw.output)
-        await self._git("add", "-A")
+        await self._git(*stage)
         left_out = list(keep_out)
         if keep_out:
             await self._git("--literal-pathspecs", "reset", "-q", "--", *keep_out)
@@ -985,6 +1032,25 @@ def _raise_for_push_failure(push_args: list[str], result: GitResult) -> NoReturn
             "retry against the updated branch."
         )
     raise GitCommandError(["git", *push_args], result.exit_code, result.output)
+
+
+def _unreadable_in(output: str) -> tuple[str, ...]:
+    """The paths ``output``, which interleaves stderr, says git has no permission to read."""
+    return tuple(dict.fromkeys(match[1] or match[2] for match in _UNREADABLE_RE.finditer(output)))
+
+
+def _without_unreadable(listing: str) -> str:
+    """``listing`` without git's messages about the folders it skipped, which would read as entries."""
+    return _UNREADABLE_RE.sub("", listing).lstrip("\n")
+
+
+def _excluding(paths: Sequence[str]) -> tuple[str, ...]:
+    return tuple(f":(exclude,literal){path}" for path in paths)
+
+
+def _all_but(paths: Sequence[str]) -> tuple[str, ...]:
+    """A trailing pathspec of everything but ``paths``; empty without any."""
+    return ("--", ".", *_excluding(paths)) if paths else ()
 
 
 def _parse_submodule_changes(output: str, *, record: Mapping[str, str]) -> tuple[list[KeptOutSubmodule], set[str]]:

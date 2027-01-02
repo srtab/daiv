@@ -1789,3 +1789,124 @@ async def test_a_failed_probe_leaves_the_commit_standing() -> None:
     gm, _ = _sandbox_manager({"ls-tree": (128, "fatal: not a tree object")})
 
     assert await gm.commit_all("msg", probe_path=".gitlab-ci.yml") == CommitResult(committed=True)
+
+
+class TestUnreadablePaths:
+    """A file or folder git may not read, such as one a container created as root."""
+
+    async def _publish(self, gm: GitManager, scope=None):
+        from automation.agent.workspace.git_manager import PublishScope
+
+        status = await _snapshot(gm, scope or PublishScope())
+        if status.dirty:
+            await gm.commit_all(
+                "msg",
+                keep_out=status.kept_out.paths,
+                unreadable=status.kept_out.unreadable_paths,
+                record={} if scope and scope.submodules else None,
+            )
+        return status
+
+    @pytest.fixture
+    def app(self, tmp_path):
+        repo, _ = _init_repo_with_origin(tmp_path)
+        top = Path(repo.working_dir)
+        for name in ("conf/app.ini", "notes.txt"):
+            (top / name).parent.mkdir(exist_ok=True)
+            (top / name).write_text("committed\n")
+        repo.git.add("-A")
+        repo.index.commit("More files")
+        repo.remotes.origin.push("main")
+        return repo, top
+
+    async def test_the_rest_is_committed_and_each_one_is_named(self, app, chmod):
+        repo, top = app
+        (top / "README.md").write_text("changed\n")
+        (top / "notes.txt").write_text("changed\n")
+        (top / 'kéy "1".pem').write_text("secret\n")
+        (top / "pgdata").mkdir()
+        (top / "pgdata/PG_VERSION").write_text("17\n")
+        for name in ("notes.txt", 'kéy "1".pem', "pgdata", "conf"):
+            chmod(top / name, 0)
+
+        status = await self._publish(GitManager(LocalGitRunner(repo)))
+
+        assert set(status.kept_out.unreadable_paths) == {"notes.txt", 'kéy "1".pem', "pgdata/", "conf/"}
+        assert [file.path for file in PatchSet(status.diff)] == ["README.md"]
+        assert status.uncommitted_diff == status.diff
+        assert _committed_paths(top) == ["README.md"]
+
+    @pytest.mark.parametrize("name", ["key.pem", "pgdata"])
+    async def test_alone_it_is_no_change(self, app, chmod, name):
+        repo, top = app
+        if name == "pgdata":
+            (top / name).mkdir()
+        else:
+            (top / name).write_text("secret\n")
+        chmod(top / name, 0)
+
+        status = await self._publish(GitManager(LocalGitRunner(repo)))
+
+        assert (status.dirty, status.diff) == (False, "")
+        assert status.kept_out.unreadable_paths == ("pgdata/" if name == "pgdata" else name,)
+
+    async def test_a_pending_merge_keeps_what_it_staged_for_one(self, app, chmod):
+        from tests.unit_tests.submodule_repos import git
+
+        repo, top = app
+        git(top, "checkout", "-q", "-b", "other")
+        (top / "notes.txt").write_text("merged\n")
+        git(top, "commit", "-qam", "other")
+        git(top, "checkout", "-q", "main")
+        git(top, "merge", "-q", "--no-ff", "--no-commit", "other")
+        (top / "notes.txt").write_text("edited by the run\n")
+        chmod(top / "notes.txt", 0)
+        gm = GitManager(LocalGitRunner(repo))
+        merge = await gm.pending_merge()
+
+        status = await gm.status_snapshot(base_branch="main", mr_source_branch=None, merge_head=merge.head)
+        await gm.commit_all("merge", unreadable=status.kept_out.unreadable_paths, merging=True)
+
+        assert status.kept_out.unreadable_paths == ("notes.txt",)
+        assert git(top, "show", "HEAD:notes.txt") == "merged\n"
+
+    async def test_with_submodules_and_lfs_the_other_changes_left_out_are_still_listed(self, tmp_path, chmod):
+        from automation.agent.workspace.git_manager import PublishScope
+
+        _, repo, top = _submodule_app(tmp_path, lfs_files={"a.bin": b"a", "b.bin": b"b"})
+        (top / "README.md").write_text("changed\n")
+        (top / "libs/lib/lib.h").write_text("edited\n")
+        (top / "libs/lib/cache").mkdir()
+        (top / "a.bin").write_bytes(b"edited")
+        (top / "b.bin").write_bytes(b"edited")
+        (top / "pgdata").mkdir()
+        for name in ("b.bin", "pgdata", "libs/lib/cache"):
+            chmod(top / name, 0)
+
+        status = await self._publish(GitManager(LocalGitRunner(repo)), PublishScope(submodules=True, lfs=True))
+
+        assert set(status.kept_out.unreadable_paths) == {"b.bin", "pgdata/"}
+        assert status.kept_out.lfs_paths == ("a.bin",)
+        assert [(sub.path, sub.changed_files) for sub in status.kept_out.submodules] == [("libs/lib", ("lib.h",))]
+        assert _committed_paths(top) == ["README.md"]
+
+    async def test_an_unreadable_lfs_file_does_not_stop_the_commit(self, tmp_path, chmod):
+        from automation.agent.workspace.git_manager import PublishScope
+
+        _, repo, top = _submodule_app(tmp_path, lfs_files={"a.bin": b"a"})
+        (top / "README.md").write_text("changed\n")
+        (top / "a.bin").write_bytes(b"edited")
+        chmod(top / "a.bin", 0)
+
+        status = await self._publish(GitManager(LocalGitRunner(repo)), PublishScope(lfs=True))
+
+        assert status.kept_out.lfs_paths == ("a.bin",)
+        assert _committed_paths(top) == ["README.md"]
+
+    async def test_a_failure_that_is_not_about_reading_still_raises(self, app):
+        repo, top = app
+        (top / "README.md").write_text("changed\n")
+        gm = GitManager(LocalGitRunner(repo))
+
+        with pytest.raises(GitCommandError, match="no-such-branch"):
+            await gm.status_snapshot(base_branch="no-such-branch", mr_source_branch=None)
